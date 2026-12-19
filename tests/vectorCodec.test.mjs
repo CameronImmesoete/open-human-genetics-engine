@@ -847,7 +847,7 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
           includeIndividualStrata: true,
         }),
       }),
-      '254138a52b92be81641daceefd7a200065fa51e7564b18df635ddc9d45657053',
+      '7031696f938840ddee1e5e8e66d0a431e01b5c9d4732ebc584564a259d5fbf9f',
     );
     assert.equal(
       sha256({
@@ -941,6 +941,8 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
       'pangenomeBias.js',
       'domesticateComigration.js',
       'adnaTaphonomy.js',
+      'languageAtlas.js',
+      'languageAtlasShard.js',
     ]);
     let coreAndPriorJsBytes = 0;
     for (const f of jsFiles) {

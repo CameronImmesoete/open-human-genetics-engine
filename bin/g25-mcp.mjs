@@ -31,6 +31,7 @@ import {
   loadPangenomeBiasModule,
   loadDomesticateComigrationModule,
   loadAdnaTaphonomyModule,
+  loadLanguageAtlasModule,
   loadNonClinicalRsidModule,
   loadOpenBasisPaneModule,
   loadPhylotreeAuditorModule,
@@ -1511,6 +1512,44 @@ export const MCP_TOOLS = Object.freeze([
       },
     },
   },
+  {
+    name: 'ohge_language_atlas',
+    description:
+      'Read-only lazy 4-Tier Glottolog 5.4 Global Language Atlas (496 nodes across 40 families, 89 subfamilies, 209 parent languages, 158 dialects; 11 canonical epochs plus early_modern bridge; diachronic anc chains; Glottocode and ISO 639-3 lookups; WCAG/CVD swatches; and 8 Genes-vs-Languages concordance cases; CC-BY-4.0).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['summary', 'nodes', 'node', 'lineage', 'concordance', 'year'],
+          description: 'Query mode (default inferred from arguments or "summary").',
+        },
+        tier: { type: 'integer', minimum: 1, maximum: 4, description: 'Optional tier filter (1=Family, 2=Subfamily, 3=Parent, 4=Dialect).' },
+        epoch: {
+          type: 'string',
+          enum: ['S1', 'S1b', 'S2', 'S3', 'S4', 'S5', 'iron_age', 'migration', 'medieval', 'early_modern', 'modern_1900', 'modern_2026'],
+          description: 'Optional linguistic checkpoint or early_modern bridge filter.',
+        },
+        scope: {
+          type: 'string',
+          enum: ['eu', 'mn', 'sa', 'ec', 'so', 'af', 'am', 'europe', 'mena', 'south_asia', 'east_asia', 'southeast_asia', 'sub_saharan_africa', 'americas'],
+          description: 'Optional scope code or WorldScopeId filter.',
+        },
+        attestation: {
+          type: 'string',
+          enum: ['attested_written', 'reconstructed_consensus', 'hypothesized_substrate'],
+          description: 'Optional epigraphic attestation status filter.',
+        },
+        nodeId: { type: 'string', description: 'Exact language node ID (fam_*, sub_*, lang_*, dial_*) for mode="node", "lineage", or family filter in "concordance".' },
+        glottocode: { type: 'string', description: 'Glottolog 5.4 Glottocode lookup (e.g. "homs1234", "indo1319").' },
+        iso: { type: 'string', description: 'ISO 639-3 3-letter language code lookup (e.g. "eng", "lat", "hyw").' },
+        query: { type: 'string', description: 'Optional diacritic-folding search query across IDs, names, scripts, and notes.' },
+        yearCe: { type: 'number', minimum: -10000, maximum: 2500, description: 'Optional calendar year CE (negative for BCE) for epoch resolution or attestation check.' },
+        limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum nodes returned (default: 40).' },
+      },
+    },
+  },
 ]);
 
 const TOOL_BY_NAME = new Map(MCP_TOOLS.map(t => [t.name, t]));
@@ -1532,6 +1571,7 @@ const TOOL_ALIASES = new Map([
   ['g25_pangenome_bias', 'ohge_pangenome_bias'],
   ['g25_domesticate_comigration', 'ohge_domesticate_comigration'],
   ['g25_adna_taphonomy', 'ohge_adna_taphonomy'],
+  ['g25_language_atlas', 'ohge_language_atlas'],
   ...MCP_TOOLS.filter(t => t.name.startsWith('g25_')).map(t => [`ohge_${t.name.slice(4)}`, t.name]),
 ]);
 
@@ -4349,6 +4389,125 @@ async function executeTool(rawName, rawArgs) {
           'alluvial_laminated_sand',
         ),
         citations: Object.values(mod.ADNA_TAPHONOMY_CITATIONS),
+      };
+    }
+
+    case 'ohge_language_atlas': {
+      const la = await loadLanguageAtlasModule();
+      const VALID_LA_MODES = new Set(['summary', 'nodes', 'node', 'lineage', 'concordance', 'year']);
+      const mode = validateEnum(
+        args.mode ??
+          (args.nodeId !== undefined
+            ? 'node'
+            : args.glottocode !== undefined ||
+                args.iso !== undefined ||
+                args.query !== undefined ||
+                args.epoch !== undefined ||
+                args.tier !== undefined ||
+                args.scope !== undefined ||
+                args.attestation !== undefined
+              ? 'nodes'
+              : args.yearCe !== undefined
+                ? 'year'
+                : 'summary'),
+        VALID_LA_MODES,
+        'mode',
+      );
+      const limit = validateIntRange(args.limit, 40, 1, 500, 'limit');
+
+      if (mode === 'summary') {
+        const summary = la.getLanguageAtlasSummary();
+        const ds = la.loadLanguageAtlas();
+        return {
+          mode,
+          summary,
+          epochCheckpoints: ds.epochCheckpoints,
+          citations: Object.values(la.LANGUAGE_ATLAS_CITATIONS),
+        };
+      }
+
+      if (mode === 'concordance') {
+        const familyId = validateOptionalString(args.nodeId, 'nodeId')?.trim() || undefined;
+        const cases = la.listLanguageConcordanceCases(familyId);
+        return { mode, count: cases.length, cases };
+      }
+
+      if (mode === 'year') {
+        if (typeof args.yearCe !== 'number' || !Number.isFinite(args.yearCe)) {
+          throw new Error('mode="year" requires finite numeric "yearCe".');
+        }
+        const resolution = la.resolveLinguisticYear(args.yearCe);
+        const activeNodes = la.getLanguageNodesByEpoch(resolution.effectiveEpoch);
+        return { mode, resolution, activeNodeCount: activeNodes.length };
+      }
+
+      if (mode === 'node' || mode === 'lineage') {
+        const nodeId = validateOptionalString(args.nodeId, 'nodeId')?.trim() ?? '';
+        if (!nodeId) throw new Error(`mode="${mode}" requires non-empty "nodeId".`);
+        const node = la.getLanguageNodeById(nodeId);
+        if (!node) throw new Error(`Unknown language atlas nodeId "${nodeId}".`);
+        const breadcrumb = la.getLanguageHierarchyBreadcrumb(nodeId);
+        const swatch = la.getLanguageSwatch(nodeId);
+        const children = la.getLanguageChildren(nodeId);
+        const lineage = la.getDiachronicAncestryChain(nodeId) ?? null;
+        let resolvedAttestation = null;
+        if (args.yearCe !== undefined) {
+          if (typeof args.yearCe !== 'number' || !Number.isFinite(args.yearCe) || args.yearCe < -10000 || args.yearCe > 2500) {
+            throw new Error('"yearCe" must be a finite number in [-10000, 2500].');
+          }
+          resolvedAttestation = la.resolveEpochAttestation(node, args.yearCe);
+        }
+        return {
+          mode,
+          node,
+          breadcrumb,
+          swatch,
+          childrenCount: children.length,
+          children,
+          lineage,
+          ...(resolvedAttestation !== null ? { yearCe: args.yearCe, resolvedAttestation } : {}),
+        };
+      }
+
+      const requireNonEmptyArg = (val, field) => {
+        if (val === undefined) return undefined;
+        const s = validateOptionalString(val, field)?.trim() ?? '';
+        if (!s) throw new Error(`"${field}" must be a non-empty string.`);
+        return s;
+      };
+      const tier = args.tier !== undefined ? validateIntRange(args.tier, 1, 1, 4, 'tier') : undefined;
+      const epoch = requireNonEmptyArg(args.epoch, 'epoch');
+      const scope = requireNonEmptyArg(args.scope, 'scope');
+      const attestation = requireNonEmptyArg(args.attestation, 'attestation');
+      const gc = requireNonEmptyArg(args.glottocode, 'glottocode');
+      const iso = requireNonEmptyArg(args.iso, 'iso');
+      const query = validateOptionalString(args.query, 'query')?.trim() ?? '';
+
+      let matches = la.searchLanguageAtlas(query, {
+        ...(tier !== undefined ? { tier } : {}),
+        ...(epoch !== undefined ? { epoch } : {}),
+        ...(scope !== undefined ? { scope } : {}),
+        ...(attestation !== undefined ? { attestation } : {}),
+      });
+
+      if (gc !== undefined) {
+        const gcIds = new Set(la.lookupLanguageByGlottocode(gc).map(n => n.id));
+        matches = matches.filter(n => gcIds.has(n.id));
+      }
+      if (iso !== undefined) {
+        const isoIds = new Set(la.lookupLanguageByIso6393(iso).map(n => n.id));
+        matches = matches.filter(n => isoIds.has(n.id));
+      }
+
+      return {
+        mode,
+        ...(gc !== undefined ? { glottocode: gc } : {}),
+        ...(iso !== undefined ? { iso } : {}),
+        filters: { tier: tier ?? null, epoch: epoch ?? null, scope: scope ?? null, attestation: attestation ?? null, query },
+        count: matches.length,
+        totalMatched: matches.length,
+        returned: Math.min(matches.length, limit),
+        nodes: matches.slice(0, limit),
       };
     }
 

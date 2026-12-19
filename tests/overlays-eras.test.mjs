@@ -345,7 +345,7 @@ describe('Module 3: Alternative Modern Eras modern_1900 & modern_2026 (src/alter
     const menaComps = pop1900.filter(p => altEras.isAlternativeModernComposite(p) && p.worldScope === 'mena');
     assert.equal(euComps.length, 21);
     assert.equal(menaComps.length, 2);
-    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.primarySources, 62);
+    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.primarySources, 77);
     assert.equal(Object.hasOwn(altEras.PRIMARY_STATISTICAL_SOURCES, 'it_1901'), false);
     const trieste = byId.get('m1900_eu_istria_trieste');
     assert.ok(trieste && trieste.primarySourceName.includes('Austro-Hungarian'));
@@ -391,15 +391,15 @@ describe('Module 3: Alternative Modern Eras modern_1900 & modern_2026 (src/alter
     assert.ok(salonica && salonica.constituents.some(c => c.sourceId === 'mod_sephardic_jew' && c.weight >= 0.40));
   });
 
-  it('m38-2: enforces 121 total-resident 2026 regions, 52 cosmopolitan hubs, 802 verified sourceIds, 47 zero-orphan sources, and strict regional shares', () => {
+  it('m38-2 + m38-3: enforces 136 total-resident 2026 regions, 54 cosmopolitan hubs, 876 verified sourceIds, 77 zero-orphan sources, and strict regional shares', () => {
     const built2026 = altEras.buildAlternativeModernPopulations('modern_2026', datasets.MODERN_POPULATIONS);
     const comps2026 = built2026.filter(altEras.isAlternativeModernComposite);
     const byId = new Map(comps2026.map(c => [c.id, c]));
     const modById = new Map(datasets.MODERN_POPULATIONS.map(p => [p.id, p]));
 
-    assert.equal(comps2026.length, 121);
-    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.modern_2026, 121);
-    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.primarySources, 62);
+    assert.equal(comps2026.length, 136);
+    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.modern_2026, 136);
+    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.primarySources, 77);
 
     // Every one of the 7 continental scopes must be covered
     const scopes = new Set(comps2026.map(c => c.worldScope));
@@ -407,7 +407,7 @@ describe('Module 3: Alternative Modern Eras modern_1900 & modern_2026 (src/alter
       assert.ok(scopes.has(sc), `Missing 2026 coverage for worldScope "${sc}"`);
     }
 
-    // Verify all 738 sourceId references exist verbatim in MODERN_POPULATIONS, sum to 1.0000 within 1e-6, and 45 cosmopolitan hubs
+    // Verify all 876 sourceId references exist verbatim in MODERN_POPULATIONS, sum to 1.0000 within 1e-6, and 54 cosmopolitan hubs
     let totalRefs = 0;
     let cosmoHubs = 0;
     for (const c of comps2026) {
@@ -422,8 +422,8 @@ describe('Module 3: Alternative Modern Eras modern_1900 & modern_2026 (src/alter
       assert.ok(Math.abs(pSum - 1) <= 1e-6, `${c.id} parentGroupShares sum ${pSum}`);
       if (c.isCosmopolitanMultiOrigin) cosmoHubs++;
     }
-    assert.equal(totalRefs, 802);
-    assert.equal(cosmoHubs, 52);
+    assert.equal(totalRefs, 876);
+    assert.equal(cosmoHubs, 54);
 
     // Zero orphan sources across PRIMARY_STATISTICAL_SOURCES
     const usedUrls = new Set(

@@ -30,6 +30,7 @@ import {
   loadPangenomeBiasModule,
   loadDomesticateComigrationModule,
   loadAdnaTaphonomyModule,
+  loadLanguageAtlasModule,
   loadNonClinicalRsidModule,
   loadOpenBasisPaneModule,
   loadPhylotreeAuditorModule,
@@ -437,6 +438,19 @@ const COMMAND_ALLOWED_FLAGS = Object.freeze({
   'pangenome-bias': new Set(['superpop', 'linear-pct', 'pangenome-pct', 'baseline-unreliable', 'improved-unreliable']),
   'domesticate-comigration': new Set(['species', 'delta-h', 'delta-d']),
   'adna-taphonomy': new Set(['region', 'temp-c', 'burial-age', 'adsorption']),
+  'language-atlas': new Set([
+    'mode',
+    'tier',
+    'epoch',
+    'scope',
+    'attestation',
+    'node-id',
+    'glottocode',
+    'iso',
+    'query',
+    'year-ce',
+    'limit',
+  ]),
 });
 
 const ALL_KNOWN_FLAGS = new Set([
@@ -907,6 +921,7 @@ function buildUsageText() {
     '  pangenome-bias                    Inspect lazy Studio 13 HPRC2 pangenome linear-reference bias & ascertainment (OD-N13-02 GRCh37-safe) ([--superpop AFR|AMR|EAS|SAS|EUR] [--linear-pct 78.5] [--pangenome-pct 99.43])',
     '  domesticate-comigration           Query lazy Studio 13 ancient sheep & dog human-domesticate co-migration concordance C_HD ([--species all|ovis_aries|canis_familiaris] [--delta-h <0..1> --delta-d <0..1>])',
     '  adna-taphonomy                    Compute lazy Studio 13 Arrhenius aDNA thermal-age kinetics, sedaDNA enrichment, & M64 regional crosswalk ([--region europe|...] [--temp-c 26] [--burial-age 2000] [--adsorption 0])',
+    '  language-atlas                    Query lazy 4-Tier Glottolog 5.4 Language Atlas (496 nodes, 11 checkpoints + early_modern bridge, diachronic anc chains, Glottocode/ISO-639-3, WCAG/CVD swatches, concordance cases) ([--mode summary|nodes|node|lineage|concordance|year] [--tier 1..4] [--epoch S1..modern_2026|early_modern] [--node-id <id>] [--glottocode <code>] [--iso <iso3>] [--query <text>] [--year-ce <yr>])',
     '',
     'Global flags:',
     '  --json                            Emit structured JSON output',
@@ -3953,6 +3968,142 @@ async function cmdAdnaTaphonomy(flags) {
   };
 }
 
+async function cmdLanguageAtlas(flags) {
+  const la = await loadLanguageAtlasModule();
+  const VALID_LA_MODES = new Set(['summary', 'nodes', 'node', 'lineage', 'concordance', 'year']);
+  const mode = validateEnum(
+    flags.mode ??
+      (flags['node-id'] !== undefined
+        ? 'node'
+        : flags.glottocode !== undefined ||
+            flags.iso !== undefined ||
+            flags.query !== undefined ||
+            flags.epoch !== undefined ||
+            flags.tier !== undefined ||
+            flags.scope !== undefined ||
+            flags.attestation !== undefined
+          ? 'nodes'
+          : flags['year-ce'] !== undefined
+            ? 'year'
+            : 'summary'),
+    VALID_LA_MODES,
+    '--mode',
+  );
+  const limit = parsePositiveInt(flags.limit, 40, 1, 500, '--limit');
+
+  if (mode === 'summary') {
+    const summary = la.getLanguageAtlasSummary();
+    const ds = la.loadLanguageAtlas();
+    return {
+      data: {
+        mode,
+        summary,
+        epochCheckpoints: ds.epochCheckpoints,
+        citations: Object.values(la.LANGUAGE_ATLAS_CITATIONS),
+      },
+      text: `Language Atlas (Glottolog ${summary.glottologVersion}, ${summary.spdx}): ${summary.totalNodes} nodes (${summary.familiesCount} families, ${summary.subfamiliesCount} subfamilies, ${summary.parentLanguagesCount} parent languages, ${summary.dialectsCount} dialects), ${summary.extendedEpochCount} epochs, ${summary.concordanceCaseCount} concordance cases.`,
+    };
+  }
+
+  if (mode === 'concordance') {
+    const familyId = typeof flags['node-id'] === 'string' && flags['node-id'].trim() ? flags['node-id'].trim() : undefined;
+    const cases = la.listLanguageConcordanceCases(familyId);
+    return {
+      data: { mode, count: cases.length, cases },
+      text: `Language Atlas Concordance Cases (${cases.length}): ${cases.map(c => c.id).join(', ')}`,
+    };
+  }
+
+  if (mode === 'year') {
+    const yearCe = parseOptionalFiniteNum(flags['year-ce'], '--year-ce');
+    if (yearCe === undefined) {
+      throw new CliError('mode="year" requires --year-ce <year> (e.g. -2400 or 1675).', 'MISSING_REQUIRED_FLAG');
+    }
+    const resolution = la.resolveLinguisticYear(yearCe);
+    const activeNodes = la.getLanguageNodesByEpoch(resolution.effectiveEpoch);
+    return {
+      data: { mode, resolution, activeNodeCount: activeNodes.length },
+      text: `Linguistic Year ${yearCe} CE -> effectiveEpoch=${resolution.effectiveEpoch} (nearest=${resolution.nearestCheckpoint}, activeNodes=${activeNodes.length}).`,
+    };
+  }
+
+  if (mode === 'node' || mode === 'lineage') {
+    const nodeId = typeof flags['node-id'] === 'string' ? flags['node-id'].trim() : '';
+    if (!nodeId) {
+      throw new CliError(`mode="${mode}" requires --node-id <id>.`, 'MISSING_REQUIRED_FLAG');
+    }
+    const node = la.getLanguageNodeById(nodeId);
+    if (!node) {
+      throw new CliError(`Unknown language atlas node ID "${nodeId}".`, 'UNKNOWN_NODE');
+    }
+    const breadcrumb = la.getLanguageHierarchyBreadcrumb(nodeId);
+    const swatch = la.getLanguageSwatch(nodeId);
+    const children = la.getLanguageChildren(nodeId);
+    const lineage = la.getDiachronicAncestryChain(nodeId) ?? null;
+    const yearCe = parseOptionalFiniteNum(flags['year-ce'], '--year-ce');
+    const resolvedAttestation = yearCe !== undefined ? la.resolveEpochAttestation(node, yearCe) : null;
+    return {
+      data: {
+        mode,
+        node,
+        breadcrumb,
+        swatch,
+        childrenCount: children.length,
+        children,
+        lineage,
+        ...(resolvedAttestation !== null ? { yearCe, resolvedAttestation } : {}),
+      },
+      text: `Language Node ${node.id} (Tier ${node.tier}, ${node.glottocode}): ${node.name}, children=${children.length}${lineage ? `, ancChain=${lineage.ancestorsRootToNode.map(n => n.id).join(' -> ')}` : ''}.`,
+    };
+  }
+
+  // mode === 'nodes'
+  const requireNonEmptyFlag = (val, name) => {
+    if (val === undefined) return undefined;
+    const trimmed = typeof val === 'string' ? val.trim() : '';
+    if (!trimmed) throw new CliError(`${name} must be a non-empty string.`, 'INVALID_ARG');
+    return trimmed;
+  };
+  const tier = flags.tier !== undefined ? parsePositiveInt(flags.tier, 1, 1, 4, '--tier') : undefined;
+  const epoch = requireNonEmptyFlag(flags.epoch, '--epoch');
+  const scope = requireNonEmptyFlag(flags.scope, '--scope');
+  const attestation = requireNonEmptyFlag(flags.attestation, '--attestation');
+  const gc = requireNonEmptyFlag(flags.glottocode, '--glottocode');
+  const iso = requireNonEmptyFlag(flags.iso, '--iso');
+  const query = typeof flags.query === 'string' ? flags.query.trim() : '';
+
+  let matches = la.searchLanguageAtlas(query, {
+    ...(tier !== undefined ? { tier } : {}),
+    ...(epoch !== undefined ? { epoch } : {}),
+    ...(scope !== undefined ? { scope } : {}),
+    ...(attestation !== undefined ? { attestation } : {}),
+  });
+
+  if (gc !== undefined) {
+    const gcIds = new Set(la.lookupLanguageByGlottocode(gc).map(n => n.id));
+    matches = matches.filter(n => gcIds.has(n.id));
+  }
+  if (iso !== undefined) {
+    const isoIds = new Set(la.lookupLanguageByIso6393(iso).map(n => n.id));
+    matches = matches.filter(n => isoIds.has(n.id));
+  }
+
+  const sliced = matches.slice(0, limit);
+  return {
+    data: {
+      mode,
+      ...(gc !== undefined ? { glottocode: gc } : {}),
+      ...(iso !== undefined ? { iso } : {}),
+      filters: { tier: tier ?? null, epoch: epoch ?? null, scope: scope ?? null, attestation: attestation ?? null, query },
+      count: matches.length,
+      totalMatched: matches.length,
+      returned: sliced.length,
+      nodes: sliced,
+    },
+    text: `Language Atlas nodes matched=${matches.length} (showing ${sliced.length}).`,
+  };
+}
+
 /**
  * Pure reusable CLI runner. Never calls process.exit or writes directly to process.stdout/stderr,
  * returning { exitCode, stdout, stderr, data } so tests can invoke it directly.
@@ -4019,6 +4170,7 @@ export async function runCli(argv = []) {
           'pangenome-bias',
           'domesticate-comigration',
           'adna-taphonomy',
+          'language-atlas',
         ],
       };
       return {
@@ -4149,6 +4301,9 @@ export async function runCli(argv = []) {
         break;
       case 'adna-taphonomy':
         result = await cmdAdnaTaphonomy(flags);
+        break;
+      case 'language-atlas':
+        result = await cmdLanguageAtlas(flags);
         break;
       default:
         throw new CliError(

@@ -467,7 +467,7 @@ describe('m20-9: Permanent Every-Map Matrix Audit (8 scopes x 4 ancient epochs x
     const trieste = pop1900.find(p => p.id === 'm1900_eu_istria_trieste');
     assert.ok(trieste && trieste.primarySourceName.includes('Austro-Hungarian'));
     assert.equal(Object.hasOwn(altEras.PRIMARY_STATISTICAL_SOURCES, 'it_1901'), false);
-    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.primarySources, 62);
+    assert.equal(altEras.ALTERNATIVE_MODERN_ERA_COUNTS.primarySources, 77);
   });
 
   it('audits Hybrid Territories across all 8 scopes x 4 ancient epochs x 2 granularities x 3 modern eras (192 cells) with zero cross-epoch leakage, zero NaN, and zero empty land cells', () => {
