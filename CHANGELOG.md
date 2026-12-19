@@ -2,6 +2,22 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [2.6.0] - 2026-12-19
+
+### Added
+
+- **Strictly Lazy All-Epoch 4-Tier Glottolog 5.4 Language Atlas (`m55-2`, `src/languageAtlas.ts`, `src/languageAtlasShard.ts`, `scripts/build-language-atlas-shard.mjs`, `./language-atlas`, `./languageAtlas`, `./language-atlas-shard`, `./languageAtlasShard`, `110 -> 114` exports, `0 B` eager root FLJS):**
+  - Compiled all `496` verified linguistic nodes (`40` Tier 1 families [`31` living + `9` ancient isolates/substrates], `89` Tier 2 subfamilies, `209` Tier 3 parent languages, `158` Tier 4 dialects), `11` canonical linguistic checkpoints (`S1` `5500 BCE` through `modern_2026`) plus continuous `early_modern` (`1500 to 1850 CE`) bridge, and `8` curated Genes-vs-Languages concordance case studies into a fail-closed `"G25L"` RFC-1951 raw-DEFLATE binary shard (`28,518 B` compressed, `41,652 B` compiled shard JS + `37,933 B` query module = `79,585 B <= 85 KB` combined lazy JS, `77,824 B` 4 KiB-aligned bomb ceiling, `0 B` eager root FLJS).
+  - Exposed full 4-tier query API (`loadLanguageAtlas`, `getLanguageAtlasSummary`, `getLanguageNodeById`, `getLanguageNodesByTier`, `getLanguageChildren`, `getLanguageSubtree`, `getLanguageHierarchyBreadcrumb`, `getLanguageNodesByEpoch`, `resolveEpochAttestation`, `resolveLinguisticYear`, `lookupLanguageByGlottocode`, `lookupLanguageByIso6393`, `getDiachronicAncestryChain`, `getDiachronicDescendants`, `getLanguageSwatch`, `searchLanguageAtlas`, `listLanguageConcordanceCases`, and `LANGUAGE_ATLAS_CITATIONS`).
+  - Verified `496/496` `worldGeo.isPointOnLand` interior coordinates, `0` cycles, `0` orphan parents, `0` cross-branch Glottocode collisions across attested/reconstructed clades (`dial_hy_western_1900` = `homs1234`), `0` parent-child epoch violations, `0` `anc` chronology inversions, `0` M60 terminology hits, `496/496` WCAG `>= 4.55:1` + SC 1.4.11 Light/Dark rims `>= 4.56:1`, and `40`-family `CIEDE2000 >= 20.13` + `183` co-occurring adjacent Machado-2009 CVD separation.
+  - Registered `languageAtlas` (`CC-BY-4.0`, Glottolog `5.4`, CLDF, WALS Online, ISO `639-3`; zero Ethnologue or non-commercial data) in `src/licenseMeta.ts` (`LANGUAGE_ATLAS_LICENSE_ENTRIES`, `29` total entries, `v2.2` lazy JS `80,332 B <= 85 KB`) and `NOTICE`.
+  - Wired read-only CLI command `language-atlas` (`40 -> 41` commands) and read-only MCP tool `ohge_language_atlas` + `g25_language_atlas` alias (`34 -> 35` tools).
+- **Dedicated National `modern_2026` Total-Resident Composites for All `15` Unmapped/Shared Top-30 UN WPP Countries (`m38-3`, `U186`, `src/alternativeModernEras.ts`):**
+  - Added peer-reviewed and national-census/UNHCR-backed total-resident `modern_2026` demographic composites for all `10` previously unmapped Top-30 UN WPP countries (`Indonesia`, `Pakistan`, `Nigeria`, `Bangladesh`, `Philippines`, `DR Congo`, `Vietnam`, `Iran`, `Tanzania`, `Myanmar`) plus dedicated national composites for all `5` Top-30 countries previously covered only by shared regional composites (`Ethiopia`, `Kenya`, `Colombia`, `Sudan`, `Uganda`), bringing Top-30 UN WPP direct coverage to **`30/30` (`100%`)** (`121 -> 136` `modern_2026` composites, `52 -> 54` cosmopolitan multi-origin hubs, `802 -> 876` verbatim `MODERN_POPULATIONS` `sourceId` references summing to `1.0000`, `62 -> 77` zero-orphan `PRIMARY_STATISTICAL_SOURCES`, and `64 -> 79` maintenance manifest entries).
+  - Introduced collision-free `"A26\n"` compact table packing inside `ALTERNATIVE_MODERN_ERAS_Z64` (`74,435 B` inflated / `32,608` Base64 chars, keeping `prior59` strictly at `2,875,301 B <= 2,875,391 B` with `0 B` eager root FLJS regression) while preserving `0` regressions across all `121` prior `modern_2026` composites and all `9/9` `G1..G9` territory plausibility gates.
+- **Verification Suite (`tests/languageAtlasAndM383.test.mjs`):**
+  - Added end-to-end `m55-2` and `m38-3` verification covering all `496` nodes, color/CVD/WCAG checks, DEFLATE-bomb fail-closed guards, `30/30` Top-30 UN WPP coverage, `G1..G9` preservation, and CLI/MCP parity (`226/226` total tests passing).
+
 ## [2.5.0] - 2026-12-19
 
 ### Added

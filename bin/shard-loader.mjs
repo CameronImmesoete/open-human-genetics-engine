@@ -43,6 +43,7 @@ let cachedRecombinationAtlasModule = null;
 let cachedPangenomeBiasModule = null;
 let cachedDomesticateComigrationModule = null;
 let cachedAdnaTaphonomyModule = null;
+let cachedLanguageAtlasModule = null;
 let cachedPrehistoricShard = null;
 let cachedMtDnaLoaded = false;
 const cachedExtendedByKey = new Map();
@@ -229,6 +230,13 @@ export async function loadAdnaTaphonomyModule() {
     cachedAdnaTaphonomyModule = await import('../dist/adnaTaphonomy.js');
   }
   return cachedAdnaTaphonomyModule;
+}
+
+export async function loadLanguageAtlasModule() {
+  if (!cachedLanguageAtlasModule) {
+    cachedLanguageAtlasModule = await import('../dist/languageAtlas.js');
+  }
+  return cachedLanguageAtlasModule;
 }
 
 export async function loadM64ShardFromDisk(track, epoch, worldScope) {
