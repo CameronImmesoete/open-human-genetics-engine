@@ -14,6 +14,12 @@ import * as g25 from '../dist/index.js';
 import { CORPUS_SHARD_MANIFEST, SHARD_COMBINED_STATS } from '../dist/corpusShards.js';
 import { PathJailError, readLocalFileJailed } from './path-jail.mjs';
 import {
+  GENUI_FORMAT_LIST,
+  GENUI_SOURCE_LIST,
+  GENUI_THEME_LIST,
+  renderGenUiForSource,
+} from './genui-runner.mjs';
+import {
   ensureMtDnaBaselinesLoaded,
   foldOpenBasisSourcesByGroup,
   loadExtendedCorpus,
@@ -1550,6 +1556,41 @@ export const MCP_TOOLS = Object.freeze([
       },
     },
   },
+  {
+    name: 'ohge_render_genui',
+    description:
+      'Compile a validated, CSP-strict, zero-HTML GenUiSceneV1 declarative brief, standalone accessible SVG, Print-Out Markdown/HTML, citation audit, and #genui= share hash from live engine computations (10 sources: admixture, mtdna, ydna, prehistoric-atlas, demographics, m64-shards, rsid-explorer, pane, frame-lite, phylotree). Redacts private 25D coordinates and raw SNPs by default (includePrivateCoords: false).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['source'],
+      properties: {
+        source: {
+          type: 'string',
+          enum: [...GENUI_SOURCE_LIST],
+          description: 'Engine source domain to compile into a declarative GenUiSceneV1.',
+        },
+        params: {
+          type: 'object',
+          description: 'Optional source-specific parameters (target, preset, adc, epoch, slice, region, scope, era, granularity, clade, focusCompositeId, track, nonClinical, variants, sampleId, file).',
+        },
+        formats: {
+          type: 'array',
+          items: { type: 'string', enum: [...GENUI_FORMAT_LIST] },
+          description: 'Output formats to render (default: ["json", "svg", "markdown"]).',
+        },
+        includePrivateCoords: {
+          type: 'boolean',
+          description: 'Explicit opt-in for private 25D coordinates or custom sample details (default: false; strictly redacted when false).',
+        },
+        theme: {
+          type: 'string',
+          enum: [...GENUI_THEME_LIST],
+          description: 'Accessible semantic palette for SVG and Print-Out HTML (default: "navy-gold-light").',
+        },
+      },
+    },
+  },
 ]);
 
 const TOOL_BY_NAME = new Map(MCP_TOOLS.map(t => [t.name, t]));
@@ -1572,6 +1613,7 @@ const TOOL_ALIASES = new Map([
   ['g25_domesticate_comigration', 'ohge_domesticate_comigration'],
   ['g25_adna_taphonomy', 'ohge_adna_taphonomy'],
   ['g25_language_atlas', 'ohge_language_atlas'],
+  ['g25_render_genui', 'ohge_render_genui'],
   ...MCP_TOOLS.filter(t => t.name.startsWith('g25_')).map(t => [`ohge_${t.name.slice(4)}`, t.name]),
 ]);
 
@@ -4560,6 +4602,23 @@ async function executeTool(rawName, rawArgs) {
         returned: Math.min(matches.length, limit),
         nodes: matches.slice(0, limit),
       };
+    }
+
+    case 'ohge_render_genui': {
+      for (const k of ['source', 'params', 'formats', 'includePrivateCoords', 'theme']) {
+        if (args[k] === null) {
+          throw new Error(`Invalid null value for argument "${k}" in tool "ohge_render_genui".`);
+        }
+      }
+      return renderGenUiForSource({
+        source: args.source,
+        params: args.params,
+        formats: args.formats,
+        theme: args.theme,
+        includePrivateCoords: args.includePrivateCoords,
+        resolveTargetFn: rawTarget => resolveTarget(rawTarget),
+        readFileFn: filePath => readLocalFileJailed(filePath, MAX_INLINE_TEXT_BYTES, 'target file', { requireAllowedRoot: true }).text,
+      });
     }
 
     default:

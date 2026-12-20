@@ -13,6 +13,15 @@ import * as g25 from '../dist/index.js';
 import { CORPUS_SHARD_MANIFEST } from '../dist/corpusShards.js';
 import { PathJailError, readLocalFileJailed } from './path-jail.mjs';
 import {
+  GENUI_FORMAT_LIST,
+  GENUI_SOURCE_LIST,
+  GENUI_THEME_LIST,
+  VALID_GENUI_FORMATS,
+  VALID_GENUI_SOURCES,
+  VALID_GENUI_THEMES,
+  renderGenUiForSource,
+} from './genui-runner.mjs';
+import {
   ensureMtDnaBaselinesLoaded,
   foldOpenBasisSourcesByGroup,
   loadExtendedCorpus,
@@ -193,6 +202,7 @@ const BOOLEAN_FLAGS = new Set([
   'ancient-map-only',
   'extended',
   'enforce-chronology',
+  'include-private-coords',
 ]);
 
 const GLOBAL_FLAGS = new Set(['json', 'help', 'h', 'version', 'v', 'allowed-root']);
@@ -450,6 +460,25 @@ const COMMAND_ALLOWED_FLAGS = Object.freeze({
     'query',
     'year-ce',
     'limit',
+  ]),
+  'genui': new Set([
+    'source',
+    'format',
+    'theme',
+    'include-private-coords',
+    'target',
+    'preset',
+    'adc',
+    'epoch',
+    'slice',
+    'region',
+    'scope',
+    'era',
+    'granularity',
+    'track',
+    'non-clinical',
+    'variants',
+    'file',
   ]),
 });
 
@@ -936,6 +965,7 @@ function buildUsageText() {
     '  domesticate-comigration           Query lazy Studio 13 ancient sheep & dog human-domesticate co-migration concordance C_HD ([--species all|ovis_aries|canis_familiaris] [--delta-h <0..1> --delta-d <0..1>])',
     '  adna-taphonomy                    Compute lazy Studio 13 Arrhenius aDNA thermal-age kinetics, sedaDNA enrichment, & M64 regional crosswalk ([--region europe|...] [--temp-c 26] [--burial-age 2000] [--adsorption 0])',
     '  language-atlas                    Query lazy 4-Tier Glottolog 5.4 Language Atlas (496 nodes, 11 checkpoints + early_modern bridge, diachronic anc chains, Glottocode/ISO-639-3, WCAG/CVD swatches, concordance cases) ([--mode summary|nodes|node|lineage|concordance|year] [--tier 1..4] [--epoch S1..modern_2026|early_modern] [--node-id <id>] [--glottocode <code>] [--iso <iso3>] [--query <text>] [--year-ce <yr>])',
+    '  genui                             Compile lazy CSP-strict GenUiSceneV1 declarative brief, standalone SVG, Markdown, Print-Out HTML, & #genui= share hash (--source admixture|mtdna|ydna|prehistoric-atlas|demographics|m64-shards|rsid-explorer|pane|frame-lite|phylotree [--format json|svg|markdown|html] [--theme navy-gold-light|navy-gold-dark|chartreuse-light|chartreuse-dark] [--include-private-coords])',
     '',
     'Global flags:',
     '  --json                            Emit structured JSON output',
@@ -4137,6 +4167,86 @@ async function cmdLanguageAtlas(flags) {
   };
 }
 
+async function cmdGenUi(flags = {}) {
+  const source = typeof flags.source === 'string' ? flags.source.trim() : '';
+  if (!source) {
+    throw new CliError(
+      `Missing required --source <${GENUI_SOURCE_LIST.join('|')}>.`,
+      'MISSING_REQUIRED_FLAG',
+    );
+  }
+  if (!VALID_GENUI_SOURCES.has(source)) {
+    throw new CliError(
+      `Invalid --source "${source}". Expected one of: ${GENUI_SOURCE_LIST.join(', ')}.`,
+      'INVALID_ARGUMENT',
+    );
+  }
+
+  const format = flags.format !== undefined ? String(flags.format).trim() : 'markdown';
+  if (!VALID_GENUI_FORMATS.has(format)) {
+    throw new CliError(
+      `Invalid --format "${format}". Expected one of: ${GENUI_FORMAT_LIST.join(', ')}.`,
+      'INVALID_ARGUMENT',
+    );
+  }
+
+  const theme = flags.theme !== undefined ? String(flags.theme).trim() : 'navy-gold-light';
+  if (!VALID_GENUI_THEMES.has(theme)) {
+    throw new CliError(
+      `Invalid --theme "${theme}". Expected one of: ${GENUI_THEME_LIST.join(', ')}.`,
+      'INVALID_ARGUMENT',
+    );
+  }
+
+  const includePrivateCoords = Boolean(flags['include-private-coords']);
+  const params = {};
+  if (flags.target !== undefined) params.target = String(flags.target);
+  if (flags.preset !== undefined) params.preset = String(flags.preset);
+  if (flags.adc !== undefined) params.adc = String(flags.adc);
+  if (flags.epoch !== undefined) params.epoch = String(flags.epoch);
+  if (flags.slice !== undefined) params.slice = String(flags.slice);
+  if (flags.region !== undefined) params.region = String(flags.region);
+  if (flags.scope !== undefined) params.scope = String(flags.scope);
+  if (flags.era !== undefined) params.era = String(flags.era);
+  if (flags.granularity !== undefined) params.granularity = String(flags.granularity);
+  if (flags.track !== undefined) params.track = String(flags.track);
+  if (flags['non-clinical'] !== undefined) params.nonClinical = Boolean(flags['non-clinical']);
+  if (flags.variants !== undefined) params.variants = String(flags.variants);
+  if (flags.file !== undefined) params.file = String(flags.file);
+
+  const requestedFormats = flags.json
+    ? [...new Set(['json', 'svg', 'markdown', format])]
+    : [...new Set(['json', format])];
+
+  let envelope;
+  try {
+    envelope = await renderGenUiForSource({
+      source,
+      params,
+      formats: requestedFormats,
+      theme,
+      includePrivateCoords,
+      resolveTargetFn: rawTarget => resolveTarget(rawTarget),
+      readFileFn: filePath =>
+        readLocalFileSafe(filePath, MAX_TEXT_FILE_BYTES, 'target file', flags).text,
+    });
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError(err instanceof Error ? err.message : String(err), 'INVALID_ARGUMENT');
+  }
+
+  const text =
+    format === 'svg'
+      ? envelope.svg
+      : format === 'html'
+        ? envelope.html
+        : format === 'json'
+          ? JSON.stringify(envelope.scene, null, 2)
+          : envelope.markdown;
+
+  return { data: envelope, text };
+}
+
 /**
  * Pure reusable CLI runner. Never calls process.exit or writes directly to process.stdout/stderr,
  * returning { exitCode, stdout, stderr, data } so tests can invoke it directly.
@@ -4210,6 +4320,7 @@ export async function runCli(argv = []) {
           'domesticate-comigration',
           'adna-taphonomy',
           'language-atlas',
+          'genui',
         ],
       };
       return {
@@ -4343,6 +4454,9 @@ export async function runCli(argv = []) {
         break;
       case 'language-atlas':
         result = await cmdLanguageAtlas(flags);
+        break;
+      case 'genui':
+        result = await cmdGenUi(flags);
         break;
       default:
         throw new CliError(
