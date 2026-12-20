@@ -45,6 +45,9 @@ let cachedDomesticateComigrationModule = null;
 let cachedAdnaTaphonomyModule = null;
 let cachedLanguageAtlasModule = null;
 let cachedGenUiModule = null;
+let cachedArgTreeExplorerModule = null;
+let cachedArchaicDesertsModule = null;
+let cachedSelectionSvLabModule = null;
 let cachedPrehistoricShard = null;
 let cachedMtDnaLoaded = false;
 const cachedExtendedByKey = new Map();
@@ -245,6 +248,27 @@ export async function loadGenUiModule() {
     cachedGenUiModule = await import('../dist/genui/index.js');
   }
   return cachedGenUiModule;
+}
+
+export async function loadArgTreeExplorerModule() {
+  if (!cachedArgTreeExplorerModule) {
+    cachedArgTreeExplorerModule = await import('../dist/argTreeExplorer.js');
+  }
+  return cachedArgTreeExplorerModule;
+}
+
+export async function loadArchaicDesertsModule() {
+  if (!cachedArchaicDesertsModule) {
+    cachedArchaicDesertsModule = await import('../dist/archaicDeserts.js');
+  }
+  return cachedArchaicDesertsModule;
+}
+
+export async function loadSelectionSvLabModule() {
+  if (!cachedSelectionSvLabModule) {
+    cachedSelectionSvLabModule = await import('../dist/selectionSvLab.js');
+  }
+  return cachedSelectionSvLabModule;
 }
 
 export async function loadM64ShardFromDisk(track, epoch, worldScope) {

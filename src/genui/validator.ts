@@ -7,6 +7,7 @@
  * Pure ES2022 TypeScript: zero runtime dependencies, zero DOM/Node/network imports.
  */
 
+import { G25_ENGINE_MANIFEST } from '../manifest.js';
 import { bytesToHex, sha256BytesSync } from '../ohgeCrypto.js';
 import { EMBARGOED_DOI_SET } from '../ohgeDecode.js';
 import {
@@ -1155,7 +1156,7 @@ function upcastV0ToV1(raw: Record<string, unknown>, diagnostics: string[]): Reco
   if (out.surface === undefined) out.surface = 'genetics';
   if (out.layout === undefined) out.layout = 'stack';
   if (out.privacyMode === undefined) out.privacyMode = 'private_redacted';
-  if (out.engineVersion === undefined) out.engineVersion = '2.7.0';
+  if (out.engineVersion === undefined) out.engineVersion = G25_ENGINE_MANIFEST.version;
   if (out.createdIso === undefined) out.createdIso = '2026-12-19T00:00:00.000Z';
   if (out.attribution === undefined) {
     out.attribution = {
@@ -1332,7 +1333,7 @@ export function createFrozenSnapshot(
     budget,
   ) as Readonly<Record<string, unknown>>;
   const capturedAtIso = options.capturedAtIso ?? '2026-12-19T00:00:00.000Z';
-  const engineVersion = options.engineVersion ?? '2.7.0';
+  const engineVersion = options.engineVersion ?? G25_ENGINE_MANIFEST.version;
   const canonical = JSON.stringify(
     canonicalizeSorted({
       schemaVersion: GENUI_SCHEMA_VERSION,
@@ -1397,7 +1398,7 @@ export function compareFrozenSnapshotToLive(
   sceneId: string,
   frozen: GenUiFrozenSnapshotV1,
   liveBlockOutputs: Readonly<Record<string, unknown>>,
-  liveEngineVersion = '2.7.0',
+  liveEngineVersion = G25_ENGINE_MANIFEST.version,
 ): GenUiSnapshotDriftReport {
   const liveSnap = createFrozenSnapshot(sceneId, liveBlockOutputs, {
     capturedAtIso: frozen.capturedAtIso,
@@ -1480,7 +1481,7 @@ const SPOOF_FENCE_RE = /<<<\s*(?:END_)?GENUI_UNTRUSTED_SPEC_[0-9a-fA-F]*\s*>>>/g
 export function buildAgentRepairPrompt(
   rawScene: unknown,
   diagnostics: readonly string[],
-  engineVersion = '2.7.0',
+  engineVersion = G25_ENGINE_MANIFEST.version,
   catalogIds: readonly string[] = [],
 ): GenUiRepairPromptResult {
   if (!Array.isArray(diagnostics)) {

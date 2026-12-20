@@ -200,7 +200,8 @@ const isLon = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const isYr = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1000 && v <= 2100;
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isSafe = (v: unknown): v is string => typeof v === 'string' && !isBadKey(v);
-const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const isStr = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const isHttpsUrl = (v: unknown): v is string => typeof v === 'string' && /^https:\/\/\S+$/.test(v);
 const badA26 = (): never => { throw new RangeError('Bad A26'); };
 
 function decodeCompactA26Payload(text: string): AlternativeModernErasPayload {
@@ -221,7 +222,7 @@ function decodeCompactA26Payload(text: string): AlternativeModernErasPayload {
   for (const row of sec[1].split('\n')) {
     if (!row) continue;
     const c = row.split('\t');
-    const yr = c.length === 4 && !isBadKey(c[0]) ? num(c[3]) : badA26();
+    const yr = c.length === 4 && !isBadKey(c[0]) && isStr(c[1]) && isHttpsUrl(c[2]) ? num(c[3]) : badA26();
     if (!isYr(yr)) badA26();
     sources[c[0]] = { id: c[0], name: c[1], url: c[2], surveyYear: yr };
     sks.push(c[0]);
@@ -242,7 +243,16 @@ function decodeCompactA26Payload(text: string): AlternativeModernErasPayload {
   const dRep = (s: string): readonly string[] | null => (s ? s.split(',').map(i => at(ids, i)) : null);
   const m1900Specs: CompactRegionSpec[] = sec[2].split('\n').filter(Boolean).map(r => {
     const c = r.split('\t');
-    const lat = c.length === 13 && !isBadKey(c[0]) && !isBadKey(c[4]) && !isBadKey(c[5]) ? num(c[7]) : badA26();
+    const lat =
+      c.length === 13 &&
+      !isBadKey(c[0]) &&
+      isStr(c[1]) &&
+      isStr(c[2]) &&
+      isStr(c[3]) &&
+      !isBadKey(c[4]) &&
+      !isBadKey(c[5])
+        ? num(c[7])
+        : badA26();
     const lon = num(c[8]);
     if (!isLat(lat) || !isLon(lon)) badA26();
     const rep = dRep(c[11]);
@@ -257,7 +267,7 @@ function decodeCompactA26Payload(text: string): AlternativeModernErasPayload {
   });
   const m2026Tuples: Compact2026Tuple[] = sec[3].split('\n').filter(Boolean).map(r => {
     const c = r.split('\t');
-    const lat = (c.length === 10 || c.length === 11) && !isBadKey(c[0]) ? num(c[4]) : badA26();
+    const lat = (c.length === 10 || c.length === 11) && !isBadKey(c[0]) && isStr(c[1]) && isStr(c[2]) ? num(c[4]) : badA26();
     const lon = num(c[5]);
     if (!isLat(lat) || !isLon(lon)) badA26();
     const base = [`m2026_${c[0]}`, c[1], c[2], at(ALT_SCOPES, c[3]), lat, lon, at(sks, c[6]), at(ALT_TIERS, c[7]), dRep(c[8]), dConst(c[9])] as const;
@@ -270,7 +280,7 @@ function decodeCompactA26Payload(text: string): AlternativeModernErasPayload {
   const m1900Manifest: AlternativeEraMaintenanceEntry[] = sec[4].split('\n').filter(Boolean).map(r => {
     const c = r.split('\t');
     const cids = c.length === 6 && c[5] ? c[5].split(',') : [];
-    if (isBadKey(c[0]) || cids.length === 0 || cids.some(isBadKey)) badA26();
+    if (isBadKey(c[0]) || !isStr(c[1]) || !isStr(c[4]) || cids.length === 0 || cids.some(isBadKey)) badA26();
     return makeMaintenanceEntry(sources, c[0], 'modern_1900', c[1], at(ALT_SCOPES, c[2]), at(sks, c[3]), c[4], cids);
   });
   return { sources, m1900Specs, m2026Tuples, m1900Manifest };
@@ -316,7 +326,7 @@ export function decodeAlternativeModernErasPayload(
     );
   const cleanSources = Object.create(null) as Record<string, PrimaryStatisticalSource>;
   for (const [k, v] of Object.entries(parsed.sources)) {
-    if (isBadKey(k) || !isRec(v) || !isSafe(v.id) || !isStr(v.name) || !isStr(v.url) || !isYr(v.surveyYear)) {
+    if (isBadKey(k) || !isRec(v) || !isSafe(v.id) || !isStr(v.name) || !isHttpsUrl(v.url) || !isYr(v.surveyYear)) {
       throw new RangeError(`Bad source ${k}`);
     }
     cleanSources[k] = v as unknown as PrimaryStatisticalSource;
@@ -343,8 +353,8 @@ export function decodeAlternativeModernErasPayload(
   for (const r of parsed.m1900Manifest) {
     if (
       !isRec(r) || !isSafe(r.regionId) || r.era !== 'modern_1900' || !isStr(r.countryOrRegion) ||
-      !sc(r.worldScope) || !isStr(r.primaryStatisticalSource) || !isStr(r.primarySourceUrl) ||
-      !isYr(r.surveyYear) || !Array.isArray(r.compositeIds) || r.compositeIds.length === 0 || !r.compositeIds.every(isSafe)
+      !sc(r.worldScope) || !isStr(r.primaryStatisticalSource) || !isHttpsUrl(r.primarySourceUrl) ||
+      !isYr(r.surveyYear) || !isStr(r.maintenanceNotes) || !Array.isArray(r.compositeIds) || r.compositeIds.length === 0 || !r.compositeIds.every(isSafe)
     ) {
       throw new RangeError('Bad m1900Manifest');
     }
@@ -573,6 +583,9 @@ export function buildAlternativeModernPopulations(
 ): readonly ModernPopulation[] {
   if (era !== 'modern_1900' && era !== 'modern_2026') {
     throw new RangeError(`Unknown alternative modern era "${String(era)}"`);
+  }
+  if (!Array.isArray(baseModern)) {
+    throw new RangeError('buildAlternativeModernPopulations baseModern must be an array');
   }
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new RangeError('buildAlternativeModernPopulations options must be an object');

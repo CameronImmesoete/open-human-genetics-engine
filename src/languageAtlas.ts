@@ -505,6 +505,7 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     throw new RangeError('Language atlas payload requires at least one epoch checkpoint');
   }
   const seenCheckpoints = new Set<string>();
+  let prevMidpoint = -Infinity;
   const epochCheckpoints: LanguageEpochCheckpoint[] = raw.e.map(entry => {
     const t = assertTuple(entry, 5, 'epochCheckpoint');
     if (typeof t[0] !== 'string' || !VALID_EPOCH_SET.has(t[0])) {
@@ -516,9 +517,10 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     seenCheckpoints.add(t[0]);
     const label = assertNonEmptyString(t[1], 'checkpoint label');
     const span = assertNonEmptyString(t[2], 'checkpoint span');
-    if (typeof t[3] !== 'number' || !Number.isFinite(t[3])) {
-      throw new RangeError(`Invalid checkpoint midpointCe on "${t[0]}"`);
+    if (typeof t[3] !== 'number' || !Number.isFinite(t[3]) || t[3] <= prevMidpoint) {
+      throw new RangeError(`Invalid or non-monotonic checkpoint midpointCe on "${t[0]}"`);
     }
+    prevMidpoint = t[3];
     let attObj:
       | {
           readonly attestedWritten: number;
@@ -532,9 +534,12 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
         typeof a[0] !== 'number' ||
         typeof a[1] !== 'number' ||
         typeof a[2] !== 'number' ||
-        !Number.isFinite(a[0]) ||
-        !Number.isFinite(a[1]) ||
-        !Number.isFinite(a[2])
+        !Number.isInteger(a[0]) ||
+        !Number.isInteger(a[1]) ||
+        !Number.isInteger(a[2]) ||
+        a[0] < 0 ||
+        a[1] < 0 ||
+        a[2] < 0
       ) {
         throw new RangeError(`Invalid tier3Attestation on "${t[0]}"`);
       }

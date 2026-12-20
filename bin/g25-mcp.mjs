@@ -38,6 +38,9 @@ import {
   loadDomesticateComigrationModule,
   loadAdnaTaphonomyModule,
   loadLanguageAtlasModule,
+  loadArgTreeExplorerModule,
+  loadArchaicDesertsModule,
+  loadSelectionSvLabModule,
   loadNonClinicalRsidModule,
   loadOpenBasisPaneModule,
   loadPhylotreeAuditorModule,
@@ -1591,6 +1594,91 @@ export const MCP_TOOLS = Object.freeze([
       },
     },
   },
+  {
+    name: 'ohge_arg_tree_explorer',
+    description:
+      'Simulate a deterministic seeded Hudson coalescent-with-recombination Ancestral Recombination Graph (ARG) and minimal succinct tskit-style edge table for n in 2..12 haplotypes, returning local Newick trees, SPR transitions, TMRCA profile, compression ratio, and expected ancestral breakpoints (Studio 14, N14-GEN-01, Apache-2.0, educational only).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['n', 'lengthBp', 'rho', 'seed'],
+      properties: {
+        n: { type: 'integer', minimum: 2, maximum: 12, description: 'Sample haplotype count (integer in 2..12).' },
+        lengthBp: { type: 'integer', minimum: 100, maximum: 10000000, description: 'Simulated locus length in base pairs (100..10000000).' },
+        rho: { type: 'number', minimum: 0, maximum: 50, description: 'Population-scaled recombination rate 4*Ne*r*L (finite in 0..50).' },
+        seed: { type: 'integer', minimum: 0, maximum: 4294967295, description: 'Unsigned 32-bit integer PRNG seed (Mulberry32).' },
+        includeEdges: { type: 'boolean', description: 'Include full succinct edge table records (default: false).' },
+      },
+    },
+  },
+  {
+    name: 'ohge_archaic_deserts',
+    description:
+      'Compute radiocarbon-anchored Pleistocene archaic admixture pulse dates (45..49 ka), exponential recombination tract-length decay, and purifying-selection ODE clearance across the 5 canonical modern human Neanderthal deserts including the Zlatý kůň chr1 caveat (Studio 14, N14-GEN-03, CC-BY-4.0 + Apache-2.0, non-clinical).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['mode'],
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['tract', 'pulse', 'ode', 'catalog'],
+          description: 'Analysis mode: tract decay, pulse date inversion, purifying-selection ODE, or canonical 5-desert catalog.',
+        },
+        m: { type: 'number', description: 'Initial archaic admixture fraction in (0, 0.5).' },
+        rMorgansPerMb: { type: 'number', description: 'Recombination rate in Morgans/Mb in [1e-6, 0.1] (default: 0.01).' },
+        generations: { type: 'number', description: 'Elapsed generations (tract: [1+1e-9, 100000]; ode: [0, 100000]).' },
+        thresholdMb: { type: 'number', description: 'Tract length threshold in Mb in [0, 1000] (default: 1.0).' },
+        sampleAgeBp: { type: 'number', description: 'Radiocarbon sample age in years BP in [0, 150000].' },
+        meanTractMb: { type: 'number', description: 'Observed mean archaic tract length in Mb in [1e-6, 500].' },
+        genYears: { type: 'number', description: 'Generation interval in years in [26, 32] (default: 29).' },
+        p0: { type: 'number', description: 'Initial archaic ancestry proportion in [1e-9, 0.5).' },
+        s: { type: 'number', description: 'Effective purifying selection coefficient in [1e-12, 2].' },
+        pTarget: { type: 'number', description: 'Desert clearance threshold in [1e-12, p0) (default: 0.001).' },
+      },
+    },
+  },
+  {
+    name: 'ohge_selection_sv_lab',
+    description:
+      'Integrate deterministic diploid Wright-Fisher time-variant directional selection s(t) and dominance h trajectories (LCT, FADS1, SLC45A2, HFE/MHC reversal; strictly unembargoed DOIs) and compare Long-Read SV/VNTR blind spots grounded in Schloissnig et al. (2025, 10.1038/s41586-025-09290-7) (Studio 14, N14-GEN-04, CC-BY-4.0 + Apache-2.0, non-clinical).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['mode'],
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['selection', 'sv_blindspot', 'sv_classes', 'presets'],
+          description: 'Analysis mode: selection trajectory, SV blind-spot comparator, 5-class SV recall summary, or canonical presets.',
+        },
+        p0: { type: 'number', minimum: 0, maximum: 1, description: 'Initial derived allele frequency in [0, 1].' },
+        h: { type: 'number', minimum: 0, maximum: 1, description: 'Dominance coefficient in [0, 1] (default: 0.5).' },
+        epochs: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['generations', 's'],
+            properties: {
+              label: { type: 'string' },
+              generations: { type: 'integer', minimum: 1, maximum: 5000 },
+              s: { type: 'number', minimum: -0.95, maximum: 5 },
+            },
+          },
+          description: 'Piecewise selection epochs (1..32 entries, total generations <= 10000).',
+        },
+        longReadCount: { type: 'number', description: 'Long-read SV baseline count in [1e-6, 1e9].' },
+        shortReadCount: { type: 'number', description: 'Short-read SV count in [1e-6, longReadCount].' },
+        snpArrayCount: { type: 'number', description: 'SNP-array directly tagged SV count in [0, shortReadCount].' },
+        ancestryGroup: {
+          type: 'string',
+          enum: ['african', 'non_african'],
+          description: 'Optional Schloissnig et al. (2025) matched short-read benchmark preset ("african" or "non_african").',
+        },
+      },
+    },
+  },
 ]);
 
 const TOOL_BY_NAME = new Map(MCP_TOOLS.map(t => [t.name, t]));
@@ -1614,6 +1702,9 @@ const TOOL_ALIASES = new Map([
   ['g25_adna_taphonomy', 'ohge_adna_taphonomy'],
   ['g25_language_atlas', 'ohge_language_atlas'],
   ['g25_render_genui', 'ohge_render_genui'],
+  ['g25_arg_tree_explorer', 'ohge_arg_tree_explorer'],
+  ['g25_archaic_deserts', 'ohge_archaic_deserts'],
+  ['g25_selection_sv_lab', 'ohge_selection_sv_lab'],
   ...MCP_TOOLS.filter(t => t.name.startsWith('g25_')).map(t => [`ohge_${t.name.slice(4)}`, t.name]),
 ]);
 
@@ -1979,7 +2070,7 @@ async function executeTool(rawName, rawArgs) {
   if (!toolDef) {
     throw new Error(`Unknown tool: "${rawName}". Call "tools/list" to inspect available tools.`);
   }
-  const args = rawArgs === undefined || rawArgs === null ? {} : assertObject(rawArgs, 'arguments');
+  const args = rawArgs === undefined ? {} : assertObject(rawArgs, 'arguments');
   const allowedProps = toolDef.inputSchema?.properties ?? {};
   for (const key of Object.keys(args)) {
     if (!Object.hasOwn(allowedProps, key)) {
@@ -4551,8 +4642,20 @@ async function executeTool(rawName, rawArgs) {
           throw new Error('mode="year" requires finite numeric "yearCe".');
         }
         const resolution = la.resolveLinguisticYear(yearCe);
-        const activeNodes = la.getLanguageNodesByEpoch(resolution.effectiveEpoch);
-        return { mode, resolution, activeNodeCount: activeNodes.length };
+        const yearFilterOpts = {
+          ...(tier !== undefined ? { tier } : {}),
+          ...(scope !== undefined ? { scope } : {}),
+          ...(attestation !== undefined ? { attestation } : {}),
+        };
+        const activeNodes = la.getLanguageNodesByEpoch(resolution.effectiveEpoch, yearFilterOpts);
+        return {
+          mode,
+          resolution,
+          ...(tier !== undefined || scope !== undefined || attestation !== undefined
+            ? { filters: { tier: tier ?? null, scope: scope ?? null, attestation: attestation ?? null } }
+            : {}),
+          activeNodeCount: activeNodes.length,
+        };
       }
 
       if (mode === 'node' || mode === 'lineage') {
@@ -4619,6 +4722,187 @@ async function executeTool(rawName, rawArgs) {
         resolveTargetFn: rawTarget => resolveTarget(rawTarget),
         readFileFn: filePath => readLocalFileJailed(filePath, MAX_INLINE_TEXT_BYTES, 'target file', { requireAllowedRoot: true }).text,
       });
+    }
+
+    case 'ohge_arg_tree_explorer': {
+      const mod = await loadArgTreeExplorerModule();
+      const includeEdges = validateOptionalBoolean(args.includeEdges, 'includeEdges');
+      const sim = mod.simulateArgTreeSequence({
+        n: args.n,
+        lengthBp: args.lengthBp,
+        rho: args.rho,
+        seed: args.seed,
+      });
+      const { edges, ...summary } = sim;
+      return {
+        guard: mod.ARG_TREE_EXPLORER_GUARD,
+        ...summary,
+        ...(includeEdges ? { edges } : {}),
+        citations: Object.values(mod.ARG_TREE_EXPLORER_CITATIONS),
+      };
+    }
+
+    case 'ohge_archaic_deserts': {
+      const mod = await loadArchaicDesertsModule();
+      const mode = validateEnum(args.mode, new Set(['tract', 'pulse', 'ode', 'catalog']), 'mode');
+      const allowedByMode = {
+        catalog: new Set(['mode']),
+        tract: new Set(['mode', 'm', 'rMorgansPerMb', 'generations', 'thresholdMb']),
+        pulse: new Set(['mode', 'sampleAgeBp', 'meanTractMb', 'm', 'rMorgansPerMb', 'genYears']),
+        ode: new Set(['mode', 'p0', 's', 'generations', 'pTarget']),
+      }[mode];
+      for (const key of Object.keys(args)) {
+        if (!allowedByMode.has(key)) {
+          throw new Error(`Argument "${key}" is not valid for mode "${mode}" in tool "ohge_archaic_deserts".`);
+        }
+      }
+      if (mode === 'catalog') {
+        return {
+          mode,
+          guard: mod.ARCHAIC_DESERT_GUARD,
+          deserts: mod.CANONICAL_ARCHAIC_DESERTS,
+          citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS),
+        };
+      }
+      if (mode === 'tract') {
+        const result = mod.computeArchaicTractDecay({
+          m: args.m,
+          generations: args.generations,
+          ...(args.rMorgansPerMb !== undefined ? { rMorgansPerMb: args.rMorgansPerMb } : {}),
+          ...(args.thresholdMb !== undefined ? { thresholdMb: args.thresholdMb } : {}),
+        });
+        return {
+          mode,
+          guard: mod.ARCHAIC_DESERT_GUARD,
+          result,
+          citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS),
+        };
+      }
+      if (mode === 'pulse') {
+        const result = mod.estimateAdmixturePulseDate({
+          sampleAgeBp: args.sampleAgeBp,
+          meanTractMb: args.meanTractMb,
+          m: args.m,
+          ...(args.rMorgansPerMb !== undefined ? { rMorgansPerMb: args.rMorgansPerMb } : {}),
+          ...(args.genYears !== undefined ? { genYears: args.genYears } : {}),
+        });
+        return {
+          mode,
+          guard: mod.ARCHAIC_DESERT_GUARD,
+          result,
+          citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS),
+        };
+      }
+      const result = mod.evaluateDesertPurgingOde({
+        p0: args.p0,
+        s: args.s,
+        generations: args.generations,
+        ...(args.pTarget !== undefined ? { pTarget: args.pTarget } : {}),
+      });
+      return {
+        mode,
+        guard: mod.ARCHAIC_DESERT_GUARD,
+        result,
+        citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS),
+      };
+    }
+
+    case 'ohge_selection_sv_lab': {
+      const mod = await loadSelectionSvLabModule();
+      const mode = validateEnum(args.mode, new Set(['selection', 'sv_blindspot', 'sv_classes', 'presets']), 'mode');
+      const allowedByMode = {
+        presets: new Set(['mode']),
+        sv_classes: new Set(['mode']),
+        sv_blindspot: new Set(['mode', 'longReadCount', 'shortReadCount', 'snpArrayCount', 'ancestryGroup']),
+        selection: new Set(['mode', 'p0', 'h', 'epochs']),
+      }[mode];
+      for (const key of Object.keys(args)) {
+        if (!allowedByMode.has(key)) {
+          throw new Error(`Argument "${key}" is not valid for mode "${mode}" in tool "ohge_selection_sv_lab".`);
+        }
+      }
+      if (mode === 'presets') {
+        return {
+          mode,
+          guard: mod.SELECTION_SV_GUARD,
+          presets: mod.CANONICAL_SELECTION_PRESETS,
+          benchmarks: mod.SCHLOISSNIG_2025_BENCHMARKS,
+          svClassBenchmarks: mod.SV_CLASS_RECALL_BENCHMARKS,
+          citations: Object.values(mod.SELECTION_SV_CITATIONS),
+        };
+      }
+      if (mode === 'sv_classes') {
+        return {
+          mode,
+          guard: mod.SELECTION_SV_GUARD,
+          summaries: mod.summarizeSvClassBlindSpots(),
+          citations: Object.values(mod.SELECTION_SV_CITATIONS),
+        };
+      }
+      if (mode === 'sv_blindspot') {
+        let lr = args.longReadCount;
+        let sr = args.shortReadCount;
+        let arr = args.snpArrayCount;
+        if (args.ancestryGroup !== undefined) {
+          const grp = validateEnum(args.ancestryGroup, new Set(['african', 'non_african']), 'ancestryGroup');
+          if (lr === undefined) {
+            lr = grp === 'african'
+              ? mod.SCHLOISSNIG_2025_BENCHMARKS.africanMedianSvs
+              : mod.SCHLOISSNIG_2025_BENCHMARKS.nonAfricanMedianSvs;
+          }
+          if (sr === undefined) {
+            sr = grp === 'african'
+              ? mod.SCHLOISSNIG_2025_BENCHMARKS.africanShortReadMedianSvs
+              : mod.SCHLOISSNIG_2025_BENCHMARKS.nonAfricanShortReadMedianSvs;
+          }
+          if (arr === undefined) {
+            arr = mod.SCHLOISSNIG_2025_BENCHMARKS.snpArrayDirectTagSvs;
+          }
+        }
+        const result = mod.computeSvBlindSpotMetrics({
+          longReadCount: lr,
+          shortReadCount: sr,
+          snpArrayCount: arr,
+        });
+        return {
+          mode,
+          guard: mod.SELECTION_SV_GUARD,
+          ...(args.ancestryGroup !== undefined ? { ancestryGroup: args.ancestryGroup } : {}),
+          result,
+          africanVsNonAfricanExcessRatio: mod.SCHLOISSNIG_2025_BENCHMARKS.africanVsNonAfricanExcessRatio,
+          citations: Object.values(mod.SELECTION_SV_CITATIONS),
+        };
+      }
+      if (Array.isArray(args.epochs)) {
+        for (let i = 0; i < args.epochs.length; i++) {
+          const ep = args.epochs[i];
+          if (!ep || typeof ep !== 'object' || Array.isArray(ep)) {
+            throw new Error(`epochs[${i}] must be a JSON object.`);
+          }
+          for (const k of Object.keys(ep)) {
+            if (k !== 'label' && k !== 'generations' && k !== 's') {
+              throw new Error(`Unknown property "${k}" in epochs[${i}].`);
+            }
+            if (ep[k] === null) {
+              throw new Error(`Invalid null value for epochs[${i}].${k}.`);
+            }
+          }
+          if (ep.label !== undefined && typeof ep.label !== 'string') {
+            throw new Error(`Invalid type for epochs[${i}].label: expected string.`);
+          }
+        }
+      }
+      const result = mod.simulateTimeVariantSelection({
+        p0: args.p0,
+        ...(args.h !== undefined ? { h: args.h } : {}),
+        epochs: args.epochs,
+      });
+      return {
+        mode,
+        guard: mod.SELECTION_SV_GUARD,
+        result,
+        citations: Object.values(mod.SELECTION_SV_CITATIONS),
+      };
     }
 
     default:
