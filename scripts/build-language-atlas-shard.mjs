@@ -50,15 +50,18 @@ const ISO6393_RE = /^[a-z]{3}$/;
 const HEX_RE = /^#[0-9a-f]{6}$/;
 const M60_FORBIDDEN_RE = new RegExp(
   [
-    '\\b(?:',
-    'sub[-\\s]?sah(?:ar[a-z\\u00c0-\\u017f]*|\\.)',
-    '|SSA-Mi', 'xed',
-    '|cau', 'casoid|mong', 'oloid|neg', 'roid|aust', 'raloid|cap', 'oid|cong', 'oloid',
-    '|hamito[-\\s]?sem', 'itic|nilo[-\\s]?ham', 'itic',
-    '|pyg', 'm(?:y|ies)|bush', 'm[ae]n|hot', 'tentot|kaf', 'fir|gyp', 's(?:y|ies)',
-    '|esk', 'imo|lap', 'ps?|negr', 'it[oa]s?|ved', 'doid',
-    '|pure[-\\s]?bl', 'ood|master\\s+ra', 'ce|racial\\s+pur', 'ity',
-    ')\\b',
+    '(?:sub[-\\s_]?s', 'ah|SSA-Mix',
+    'ed|cauca', 'soid|mongo', 'loid|neg', 'roid|austra', 'loid|cap', 'oid|congo', 'loid|vedd', 'oid',
+    '|hamito[-\\s_]?sem', 'itic|nilo[-\\s_]?ham', 'itic',
+    '|pyg', 'm(?:y|ies|\\u00e4e[a-z]*|\\u00e9e?s?)|pigme', '[oa]s?',
+    '|bush', 'm[ae]n|buschm', '[\\u00e4a]nn[a-z]*|boes', 'man[a-z]*|bosqui', 'man[oa]s?|bochi', 'man[a-z]*',
+    '|hotten', 'tot[a-z]*|kaf', 'fir[a-z]*',
+    '|gyp', 's(?:y|ies)|zigeu', 'ner[a-z]*|tsig', 'an[a-z]*|(?:^|[^a-z])git', 'an[oa]?s?|sigeu', 'ner[a-z]*',
+    '|eski', 'mo[a-z]*|esqui', 'mau[a-z]*|esqui', 'mal[a-z]*',
+    '|lap', 'pish|(?:^|[^a-z])lap', '(?:p(?:s|en?)?|[o\\u00f3]n[a-z]*)(?![a-z])',
+    '|negri', 't[oa]s?|red', 'skin[a-z]*|(?:^|[^a-z])sq', 'uaw(?![a-z])',
+    '|half[-\\s_]?br', 'eed|half[-\\s_]?ca', 'ste|pure[-\\s_]?bl', 'ood(?:ed)?',
+    '|master\\s+ra', 'ce|racial\\s+pur', 'ity|subhu', 'man)',
   ].join(''),
   'i',
 );
@@ -144,9 +147,9 @@ function assertNodeBase(node, label) {
   if (!Number.isFinite(node.borderContrastDark) || node.borderContrastDark < 4.5) {
     throw new Error(`${node.id} borderContrastDark ${String(node.borderContrastDark)} < 4.5`);
   }
-  const prose = `${node.name} ${node.note ?? ''} ${node.script ?? ''}`;
+  const prose = `${node.id} ${node.name} ${node.note ?? ''} ${node.script ?? ''}`;
   if (M60_FORBIDDEN_RE.test(prose)) {
-    throw new Error(`${node.id} contains M60-prohibited prose: "${prose}"`);
+    throw new Error(`${node.id} contains M60-prohibited id or prose: "${prose}"`);
   }
 }
 
@@ -378,24 +381,17 @@ async function main() {
     ]);
   }
 
-  // Verify zero cross-branch Glottocode collisions across all attested and reconstructed clades
-  // (shared Glottocodes are valid within a parent-descendant chain, sibling dialects of one parent,
-  // or diachronic predecessor-successor pair; hypothesized pre-literate substrates may reference
-  // their debated family Glottocode).
+  // Verify zero cross-branch or cross-family Glottocode collisions across all 496 nodes
+  // (shared Glottocodes are valid strictly within a parent-descendant chain or same Tier 2 subfamily).
   const parentOf = new Map();
-  const attOf = new Map();
-  for (const f of families) attOf.set(f.id, f.att);
   for (const s of subfamilies) {
     parentOf.set(s.id, s.parentId);
-    attOf.set(s.id, s.att);
   }
   for (const l of parentLanguages) {
     parentOf.set(l.id, l.parentId);
-    attOf.set(l.id, l.att);
   }
   for (const d of dialects) {
     parentOf.set(d.id, d.parentId);
-    attOf.set(d.id, d.att);
   }
   const isAncestor = (a, b) => {
     let cur = parentOf.get(b);
@@ -424,7 +420,6 @@ async function main() {
       for (let j = i + 1; j < ids.length; j++) {
         const a = ids[i];
         const b = ids[j];
-        if (attOf.get(a) === 'hypothesized_substrate' || attOf.get(b) === 'hypothesized_substrate') continue;
         const subA = subfamilyOf(a);
         const subB = subfamilyOf(b);
         const sameBranch = (subA !== undefined && subA === subB) || isAncestor(a, b) || isAncestor(b, a);
@@ -442,7 +437,7 @@ async function main() {
   // Validate concordance case studies
   const cTuples = [];
   for (const cs of caseStudies) {
-    if (M60_FORBIDDEN_RE.test(`${cs.region} ${cs.headline} ${cs.mechanismNote}`)) {
+    if (M60_FORBIDDEN_RE.test(`${cs.id} ${cs.region} ${cs.headline} ${cs.mechanismNote}`)) {
       throw new Error(`Concordance case ${cs.id} failed M60 terminology check`);
     }
     for (const fid of cs.familyIds) {
@@ -649,6 +644,9 @@ export function decodeLanguageAtlasShardPayload(
   payloadZ64: string = LANGUAGE_ATLAS_SHARD_Z64,
   maxOutputBytes: number = LANGUAGE_ATLAS_MAX_INFLATED_BYTES,
 ): RawLanguageAtlasPayload {
+  if (typeof payloadZ64 !== 'string') {
+    throw new RangeError('Language atlas payloadZ64 must be a Base64 string');
+  }
   if (
     !Number.isInteger(maxOutputBytes) ||
     maxOutputBytes < 0 ||
@@ -678,7 +676,12 @@ export function decodeLanguageAtlasShardPayload(
   if (12 + jsonLen !== raw.length) {
     throw new RangeError(\`Language atlas length mismatch: declared \${jsonLen}, actual \${raw.length - 12}\`);
   }
-  const parsed: unknown = JSON.parse(decodeUtf8Bytes(raw.subarray(12)));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decodeUtf8Bytes(raw.subarray(12)));
+  } catch {
+    throw new RangeError('Invalid language atlas JSON payload');
+  }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new RangeError('Invalid language atlas JSON payload');
   }

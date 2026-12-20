@@ -3985,9 +3985,18 @@ async function cmdAdnaTaphonomy(flags) {
 async function cmdLanguageAtlas(flags) {
   const la = await loadLanguageAtlasModule();
   const VALID_LA_MODES = new Set(['summary', 'nodes', 'node', 'lineage', 'concordance', 'year']);
+  const VALID_LA_EPOCHS = new Set(la.LANGUAGE_EXTENDED_EPOCH_IDS);
+  const VALID_LA_ATTESTATIONS = new Set(['attested_written', 'reconstructed_consensus', 'hypothesized_substrate']);
+  const requireNonEmptyFlag = (val, name) => {
+    if (val === undefined) return undefined;
+    const trimmed = typeof val === 'string' ? val.trim() : '';
+    if (!trimmed) throw new CliError(`${name} must be a non-empty string.`, 'INVALID_ARG');
+    return trimmed;
+  };
   const mode = validateEnum(
-    flags.mode ??
-      (flags['node-id'] !== undefined
+    flags.mode !== undefined
+      ? flags.mode
+      : flags['node-id'] !== undefined
         ? 'node'
         : flags.glottocode !== undefined ||
             flags.iso !== undefined ||
@@ -3999,11 +4008,39 @@ async function cmdLanguageAtlas(flags) {
           ? 'nodes'
           : flags['year-ce'] !== undefined
             ? 'year'
-            : 'summary'),
+            : 'summary',
     VALID_LA_MODES,
     '--mode',
   );
   const limit = parsePositiveInt(flags.limit, 40, 1, 500, '--limit');
+  const tier = flags.tier !== undefined ? parsePositiveInt(flags.tier, 1, 1, 4, '--tier') : undefined;
+  const epoch = requireNonEmptyFlag(flags.epoch, '--epoch');
+  if (epoch !== undefined && !VALID_LA_EPOCHS.has(epoch)) {
+    throw new CliError(`Invalid value "${epoch}" for --epoch.`, 'INVALID_ENUM');
+  }
+  const scope = requireNonEmptyFlag(flags.scope, '--scope');
+  if (
+    scope !== undefined &&
+    !Object.hasOwn(la.LANGUAGE_SCOPE_TO_WORLD_SCOPE, scope) &&
+    !Object.hasOwn(la.WORLD_SCOPE_TO_LANGUAGE_SCOPE, scope)
+  ) {
+    throw new CliError(`Invalid value "${scope}" for --scope.`, 'INVALID_ENUM');
+  }
+  const attestation = requireNonEmptyFlag(flags.attestation, '--attestation');
+  if (attestation !== undefined && !VALID_LA_ATTESTATIONS.has(attestation)) {
+    throw new CliError(`Invalid value "${attestation}" for --attestation.`, 'INVALID_ENUM');
+  }
+  const gc = requireNonEmptyFlag(flags.glottocode, '--glottocode');
+  const iso = requireNonEmptyFlag(flags.iso, '--iso');
+  const nodeId = requireNonEmptyFlag(flags['node-id'], '--node-id');
+  if (flags.query !== undefined && typeof flags.query !== 'string') {
+    throw new CliError('--query must be a string.', 'INVALID_ARG');
+  }
+  const query = typeof flags.query === 'string' ? flags.query.trim() : '';
+  const yearCe = parseOptionalFiniteNum(flags['year-ce'], '--year-ce');
+  if (yearCe !== undefined && (yearCe < -10000 || yearCe > 2500)) {
+    throw new CliError(`--year-ce "${yearCe}" is outside supported bounds [-10000, 2500].`, 'INVALID_NUMBER');
+  }
 
   if (mode === 'summary') {
     const summary = la.getLanguageAtlasSummary();
@@ -4020,8 +4057,7 @@ async function cmdLanguageAtlas(flags) {
   }
 
   if (mode === 'concordance') {
-    const familyId = typeof flags['node-id'] === 'string' && flags['node-id'].trim() ? flags['node-id'].trim() : undefined;
-    const cases = la.listLanguageConcordanceCases(familyId);
+    const cases = la.listLanguageConcordanceCases(nodeId);
     return {
       data: { mode, count: cases.length, cases },
       text: `Language Atlas Concordance Cases (${cases.length}): ${cases.map(c => c.id).join(', ')}`,
@@ -4029,7 +4065,6 @@ async function cmdLanguageAtlas(flags) {
   }
 
   if (mode === 'year') {
-    const yearCe = parseOptionalFiniteNum(flags['year-ce'], '--year-ce');
     if (yearCe === undefined) {
       throw new CliError('mode="year" requires --year-ce <year> (e.g. -2400 or 1675).', 'MISSING_REQUIRED_FLAG');
     }
@@ -4042,7 +4077,6 @@ async function cmdLanguageAtlas(flags) {
   }
 
   if (mode === 'node' || mode === 'lineage') {
-    const nodeId = typeof flags['node-id'] === 'string' ? flags['node-id'].trim() : '';
     if (!nodeId) {
       throw new CliError(`mode="${mode}" requires --node-id <id>.`, 'MISSING_REQUIRED_FLAG');
     }
@@ -4054,7 +4088,6 @@ async function cmdLanguageAtlas(flags) {
     const swatch = la.getLanguageSwatch(nodeId);
     const children = la.getLanguageChildren(nodeId);
     const lineage = la.getDiachronicAncestryChain(nodeId) ?? null;
-    const yearCe = parseOptionalFiniteNum(flags['year-ce'], '--year-ce');
     const resolvedAttestation = yearCe !== undefined ? la.resolveEpochAttestation(node, yearCe) : null;
     return {
       data: {
@@ -4072,20 +4105,6 @@ async function cmdLanguageAtlas(flags) {
   }
 
   // mode === 'nodes'
-  const requireNonEmptyFlag = (val, name) => {
-    if (val === undefined) return undefined;
-    const trimmed = typeof val === 'string' ? val.trim() : '';
-    if (!trimmed) throw new CliError(`${name} must be a non-empty string.`, 'INVALID_ARG');
-    return trimmed;
-  };
-  const tier = flags.tier !== undefined ? parsePositiveInt(flags.tier, 1, 1, 4, '--tier') : undefined;
-  const epoch = requireNonEmptyFlag(flags.epoch, '--epoch');
-  const scope = requireNonEmptyFlag(flags.scope, '--scope');
-  const attestation = requireNonEmptyFlag(flags.attestation, '--attestation');
-  const gc = requireNonEmptyFlag(flags.glottocode, '--glottocode');
-  const iso = requireNonEmptyFlag(flags.iso, '--iso');
-  const query = typeof flags.query === 'string' ? flags.query.trim() : '';
-
   let matches = la.searchLanguageAtlas(query, {
     ...(tier !== undefined ? { tier } : {}),
     ...(epoch !== undefined ? { epoch } : {}),

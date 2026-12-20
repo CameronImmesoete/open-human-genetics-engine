@@ -1517,6 +1517,100 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
     const quechuaSite = pg2026.groups.flatMap(gr => gr.sites).find(s => s.id === 'mod_quechua');
     assert.ok(quechuaSite, 'mod_quechua must remain preserved under multi-country Peru/Ecuador 2026 composite');
 
+    // H9-A-01 & H9-A-02 (v2.6.2): modern_2026 G3 checkpoints for Iran, Pakistan, Myanmar, and Sudan (PG & Hybrid)
+    const menaB = bundleFor('mena', false);
+    const menaPB = bundleFor('mena', true);
+    const saB = bundleFor('south_asia', false);
+    const saPB = bundleFor('south_asia', true);
+    const seaB = bundleFor('southeast_asia', false);
+    const afB = bundleFor('sub_saharan_africa', false);
+
+    const pg26Mena = g25.computePeopleGroupTerritories('modern', 'subgroup', 'mena', {
+      worldScope: 'mena', includePeriphery: false, populations: mod2026Pops, extraModern: menaB.extraModern,
+    });
+    const pg26MenaP = g25.computePeopleGroupTerritories('modern', 'subgroup', 'mena', {
+      worldScope: 'mena', includePeriphery: true, populations: mod2026Pops, extraModern: menaPB.extraModern,
+    });
+    const pg26MenaBaseOnly = g25.computePeopleGroupTerritories('modern', 'subgroup', 'mena', {
+      worldScope: 'mena', includePeriphery: false, populations: mod2026Pops,
+    });
+    const pg26Sa = g25.computePeopleGroupTerritories('modern', 'subgroup', 'south_asia', {
+      worldScope: 'south_asia', includePeriphery: false, populations: mod2026Pops, extraModern: saB.extraModern,
+    });
+    const pg26SaP = g25.computePeopleGroupTerritories('modern', 'subgroup', 'south_asia', {
+      worldScope: 'south_asia', includePeriphery: true, populations: mod2026Pops, extraModern: saPB.extraModern,
+    });
+    const pg26Sea = g25.computePeopleGroupTerritories('modern', 'subgroup', 'southeast_asia', {
+      worldScope: 'southeast_asia', includePeriphery: false, populations: mod2026Pops, extraModern: seaB.extraModern,
+    });
+    const pg26Af = g25.computePeopleGroupTerritories('modern', 'subgroup', 'sub_saharan_africa', {
+      worldScope: 'sub_saharan_africa', includePeriphery: false, populations: mod2026Pops, extraModern: afB.extraModern,
+    });
+    const pg26GlobFull = g25.computePeopleGroupTerritories('modern', 'subgroup', 'world', {
+      worldScope: 'global', includePeriphery: false, populations: mod2026Pops, extraModern: globB.extraModern,
+    });
+
+    // H9-A-01: Iran (Shiraz, Kerman, Bandar Abbas, Mashhad) & Pakistan (Karachi, Hyderabad, Quetta) stay authentic
+    for (const [grid, label] of [
+      [pg26Mena, 'mena'],
+      [pg26MenaP, 'mena periph'],
+      [pg26MenaBaseOnly, 'mena base-only'],
+      [pg26GlobFull, 'global'],
+    ]) {
+      assert.equal(sampleCell(grid, 52.58, 29.59, false)?.primary, 'Western Iranic & Kurdish', `modern_2026 Shiraz (${label}) must stay Western Iranic & Kurdish`);
+      assert.equal(sampleCell(grid, 57.08, 30.28, false)?.primary, 'Western Iranic & Kurdish', `modern_2026 Kerman (${label}) must stay Western Iranic & Kurdish`);
+    }
+    assert.equal(sampleCell(pg26Mena, 56.28, 27.19, false)?.primary, 'Western Iranic & Kurdish', 'modern_2026 Bandar Abbas must stay Western Iranic & Kurdish');
+    assert.equal(sampleCell(pg26MenaP, 59.6, 36.3, false)?.primary, 'Western Iranic & Kurdish', 'modern_2026 Mashhad must stay Western Iranic & Kurdish');
+    assert.equal(sampleCell(pg26SaP, 60.86, 29.5, false)?.primary, 'Eastern Iranic & Pamir', 'modern_2026 Zahedan must stay Eastern Iranic & Pamir');
+
+    for (const [lon, lat, city] of [
+      [67.01, 24.86, 'Karachi'],
+      [68.37, 25.39, 'Hyderabad Sindh'],
+      [67.0, 30.18, 'Quetta'],
+    ]) {
+      assert.equal(sampleCell(pg26Sa, lon, lat, false)?.primary, 'Northwest Indo-Aryan & Dardic', `modern_2026 ${city} (south_asia) must stay Northwest Indo-Aryan & Dardic`);
+      const pCell = sampleCell(pg26SaP, lon, lat, false)?.primary;
+      assert.ok(
+        pCell === 'Northwest Indo-Aryan & Dardic' || pCell === 'Eastern Iranic & Pamir',
+        `modern_2026 ${city} (south_asia periph) flipped to ${pCell}`,
+      );
+    }
+    assert.equal(sampleCell(pg26GlobFull, 67.01, 24.86, false)?.primary, 'Northwest Indo-Aryan & Dardic', 'modern_2026 Karachi (global) must stay Northwest Indo-Aryan & Dardic');
+
+    // Mirror H9-A-01 on HybridTerritoryMap (src/advancedMaps.ts)
+    const hyb26Mena = g25.computeHybridTerritoryMap('modern', 'modern', 'mena', {
+      granularity: 'subgroup', worldScope: 'mena', includePeriphery: false,
+      populations: mod2026Pops, extraModern: menaB.extraModern, gridSize: { cols: 96, rows: 64 },
+    });
+    assert.equal(sampleCell(hyb26Mena, 52.58, 29.59, true)?.primary, 'Western Iranic & Kurdish', 'modern_2026 Hybrid Shiraz must stay Western Iranic & Kurdish');
+    assert.equal(sampleCell(hyb26Mena, 57.08, 30.28, true)?.primary, 'Western Iranic & Kurdish', 'modern_2026 Hybrid Kerman must stay Western Iranic & Kurdish');
+    const hyb26Sa = g25.computeHybridTerritoryMap('modern', 'modern', 'south_asia', {
+      granularity: 'subgroup', worldScope: 'south_asia', includePeriphery: false,
+      populations: mod2026Pops, extraModern: saB.extraModern, gridSize: { cols: 96, rows: 64 },
+    });
+    assert.equal(sampleCell(hyb26Sa, 67.01, 24.86, true)?.primary, 'Northwest Indo-Aryan & Dardic', 'modern_2026 Hybrid Karachi must stay Northwest Indo-Aryan & Dardic');
+    assert.equal(sampleCell(hyb26Sa, 67.0, 30.18, true)?.primary, 'Northwest Indo-Aryan & Dardic', 'modern_2026 Hybrid Quetta must stay Northwest Indo-Aryan & Dardic');
+
+    // H9-A-02: Myanmar (Mandalay & Naypyidaw) stays Tibeto-Burman; Sudan (Dongola, El-Obeid, Khartoum) stays Sahelian/Nubian
+    for (const [grid, label] of [
+      [pg26Sea, 'southeast_asia'],
+      [pg26SaP, 'south_asia periph'],
+      [pg26GlobFull, 'global'],
+    ]) {
+      assert.equal(sampleCell(grid, 96.08, 21.97, false)?.primary, 'Tibeto-Burman (Mainland SEA)', `modern_2026 Mandalay (${label}) must stay Tibeto-Burman`);
+      assert.equal(sampleCell(grid, 96.07, 19.76, false)?.primary, 'Tibeto-Burman (Mainland SEA)', `modern_2026 Naypyidaw (${label}) must stay Tibeto-Burman`);
+    }
+    for (const [grid, label] of [
+      [pg26Af, 'africa'],
+      [pg26GlobFull, 'global'],
+    ]) {
+      assert.equal(sampleCell(grid, 30.47, 19.17, false)?.primary, 'Sahelian, Nubian & Sudanese Arab', `modern_2026 Dongola (${label}) must stay Sahelian, Nubian & Sudanese Arab`);
+      assert.equal(sampleCell(grid, 30.22, 13.18, false)?.primary, 'Sahelian, Nubian & Sudanese Arab', `modern_2026 El-Obeid (${label}) must stay Sahelian, Nubian & Sudanese Arab`);
+      assert.equal(sampleCell(grid, 32.56, 15.5, false)?.primary, 'Sahelian, Nubian & Sudanese Arab', `modern_2026 Khartoum (${label}) must stay Sahelian, Nubian & Sudanese Arab`);
+    }
+    assert.equal(sampleCell(pg26MenaP, 30.47, 19.17, false)?.primary, 'Sahelian, Nubian & Sudanese Arab', 'modern_2026 Dongola (mena periph) must stay Sahelian, Nubian & Sudanese Arab');
+
     // CODE-L1: hybridMaxLeadGap: 0 cleanly disables parent-coherence hybrid promotion
     const noHyb = g25.computeHybridTerritoryMap('modern', 'migration', 'europe', {
       granularity: 'subgroup',

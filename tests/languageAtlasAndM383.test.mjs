@@ -24,8 +24,23 @@ const geneLang = await importDist('geneLanguageEntropy.js');
 const { runCli } = await import(pathToFileURL(path.join(REPO_ROOT, 'bin', 'g25-cli.mjs')).href);
 const { handleMcpMessage, MCP_TOOLS } = await import(pathToFileURL(path.join(REPO_ROOT, 'bin', 'g25-mcp.mjs')).href);
 
-const FORBIDDEN_DISPLAY_RE =
-  /\b(?:sub[-\s]?sah(?:ar[a-z\u00c0-\u017f]*|\.)|SSA-Mixed|caucasoid|mongoloid|negroid|australoid|capoid|congoloid|hamito[-\s]?semitic|nilo[-\s]?hamitic|pygm(?:y|ies)|bushm[ae]n|hottentot|kaffir|gyps(?:y|ies)|eskimo|pala?eo[-\s]?eskimo|lapps?|negrit[oa]s?|veddoid|pure[-\s]?blood(?:ed)?|master\s+race|racial\s+purity)\b/i;
+const FORBIDDEN_DISPLAY_RE = new RegExp(
+  [
+    '(?:sub[-\\s_]?s', 'ah|SSA-Mix',
+    'ed|cauca', 'soid|mongo', 'loid|neg', 'roid|austra', 'loid|cap', 'oid|congo', 'loid|vedd', 'oid',
+    '|hamito[-\\s_]?sem', 'itic|nilo[-\\s_]?ham', 'itic',
+    '|pyg', 'm(?:y|ies|\\u00e4e[a-z]*|\\u00e9e?s?)|pigme', '[oa]s?',
+    '|bush', 'm[ae]n|buschm', '[\\u00e4a]nn[a-z]*|boes', 'man[a-z]*|bosqui', 'man[oa]s?|bochi', 'man[a-z]*',
+    '|hotten', 'tot[a-z]*|kaf', 'fir[a-z]*',
+    '|gyp', 's(?:y|ies)|zigeu', 'ner[a-z]*|tsig', 'an[a-z]*|(?:^|[^a-z])git', 'an[oa]?s?|sigeu', 'ner[a-z]*',
+    '|eski', 'mo[a-z]*|esqui', 'mau[a-z]*|esqui', 'mal[a-z]*',
+    '|lap', 'pish|(?:^|[^a-z])lap', '(?:p(?:s|en?)?|[o\\u00f3]n[a-z]*)(?![a-z])',
+    '|negri', 't[oa]s?|red', 'skin[a-z]*|(?:^|[^a-z])sq', 'uaw(?![a-z])',
+    '|half[-\\s_]?br', 'eed|half[-\\s_]?ca', 'ste|pure[-\\s_]?bl', 'ood(?:ed)?',
+    '|master\\s+ra', 'ce|racial\\s+pur', 'ity|subhu', 'man)',
+  ].join(''),
+  'i',
+);
 
 function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -183,7 +198,7 @@ describe('v2.6.0 m55-2 Lazy Architecture, 0 B Eager Root FLJS, Subpaths, Attribu
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B cap`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.6.1');
+    assert.equal(pkg.version, '2.6.2');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(Object.keys(pkg.exports).length, 114);
     for (const sp of ['./language-atlas', './languageAtlas', './language-atlas-shard', './languageAtlasShard']) {
@@ -268,12 +283,12 @@ describe('v2.6.0 m55-2 496-Node Graph, Epoch, Glottocode, Land-Mask, M60, & Colo
         true,
         `Node ${n.id} (${n.c[0]}, ${n.c[1]}) failed worldGeo.isPointOnLand`,
       );
-      const prose = `${n.name} ${'note' in n ? n.note : ''} ${'script' in n && n.script ? n.script : ''}`;
+      const prose = `${n.id} ${n.name} ${'note' in n ? n.note : ''} ${'script' in n && n.script ? n.script : ''}`;
       assert.equal(FORBIDDEN_DISPLAY_RE.test(prose), false, `M60 violation on ${n.id}: ${prose}`);
     }
     for (const c of ds.concordanceCaseStudies) {
       assert.equal(
-        FORBIDDEN_DISPLAY_RE.test(`${c.region} ${c.headline} ${c.mechanismNote}`),
+        FORBIDDEN_DISPLAY_RE.test(`${c.id} ${c.region} ${c.headline} ${c.mechanismNote}`),
         false,
         `M60 violation on case ${c.id}`,
       );
@@ -349,12 +364,38 @@ describe('v2.6.0 m55-2 496-Node Graph, Epoch, Glottocode, Land-Mask, M60, & Colo
         for (let j = i + 1; j < arr.length; j++) {
           const a = arr[i];
           const b = arr[j];
-          if (a.att === 'hypothesized_substrate' || b.att === 'hypothesized_substrate') continue;
           const sameBranch = (subOf(a) !== undefined && subOf(a) === subOf(b)) || isAncNode(a, b) || isAncNode(b, a);
           assert.equal(sameBranch, true, `Cross-branch Glottocode collision "${gc}": ${a.id} vs ${b.id}`);
         }
       }
     }
+
+    // H9-A-04 & H9-A-07: fam_eskaleut rename, neutral substrate umbrella, zero drav1251/mino1236 collisions, Old Prussian early_modern bridge
+    assert.equal(langAtlas.getLanguageNodeById('fam_eskimo_aleut'), undefined);
+    const eskaleut = langAtlas.getLanguageNodeById('fam_eskaleut');
+    assert.ok(eskaleut && eskaleut.name === 'Inuit-Yupik-Unangan (Eskaleut)');
+    assert.equal(langAtlas.getLanguageNodeById('sub_ea_inuit_yupik')?.parentId, 'fam_eskaleut');
+
+    assert.equal(langAtlas.getLanguageNodeById('fam_pictish_substrate'), undefined);
+    const indusCrumb = langAtlas.getLanguageHierarchyBreadcrumb('lang_indus_harappan');
+    assert.ok(indusCrumb);
+    assert.equal(indusCrumb.family.id, 'fam_prehistoric_substrates');
+    assert.equal(indusCrumb.family.name, 'Unclassified Prehistoric and Ancient Substrates');
+    assert.equal(/pictish/i.test(indusCrumb.family.name), false, 'Indus Harappan must never be parented under Pictish');
+    const preGreekCrumb = langAtlas.getLanguageHierarchyBreadcrumb('lang_pre_greek_aegean');
+    assert.equal(preGreekCrumb?.family.id, 'fam_prehistoric_substrates');
+    assert.equal(
+      langAtlas.lookupLanguageByGlottocode('drav1251').every(n => langAtlas.getLanguageHierarchyBreadcrumb(n.id)?.family.id === 'fam_dravidian'),
+      true,
+      'drav1251 must stay exclusively inside fam_dravidian',
+    );
+    assert.equal(
+      langAtlas.lookupLanguageByGlottocode('mino1236').every(n => langAtlas.getLanguageHierarchyBreadcrumb(n.id)?.family.id === 'fam_minoan'),
+      true,
+      'mino1236 must stay exclusively inside fam_minoan',
+    );
+    assert.equal(emIdSet.has('lang_old_prussian'), true, 'Old Prussian (1545-1561 catechisms, ~1700 CE extinction) must be active in early_modern');
+    assert.equal(langAtlas.resolveEpochAttestation(langAtlas.getLanguageNodeById('lang_old_prussian'), 1561), 'attested_written');
 
     // Cross-module alignment with Studio 12 geneLanguageEntropy cases
     for (const row of geneLang.GENE_LANGUAGE_CASES) {
@@ -666,6 +707,171 @@ describe('v2.6.0 m55-2 496-Node Graph, Epoch, Glottocode, Land-Mask, M60, & Colo
         ),
       RangeError,
     );
+
+    // H9-A-05 regressions: non-string payload, corrupt JSON, glottocode/iso/hex/wcag/duplicate checkpoint/anc inversion, null options
+    assert.throws(() => langShard.decodeLanguageAtlasShardPayload(null), RangeError);
+    assert.throws(() => langShard.decodeLanguageAtlasShardPayload(123), RangeError);
+    const corruptJsonHdr = Buffer.alloc(12);
+    corruptJsonHdr.writeUInt32LE(langShard.LANGUAGE_ATLAS_MAGIC, 0);
+    corruptJsonHdr.writeUInt8(1, 4);
+    corruptJsonHdr.writeUInt32LE(3, 8);
+    const corruptJsonZ64 = deflateRawSync(Buffer.concat([corruptJsonHdr, Buffer.from('{[{', 'utf8')]), { level: 9 }).toString('base64');
+    assert.throws(() => langShard.decodeLanguageAtlasShardPayload(corruptJsonZ64), RangeError);
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', '__proto__', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [], l: [], d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '__proto__']],
+            s: [], l: [], d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, 'nothex', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [], l: [], d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, -999, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [], l: [], d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null], ['S1', 'Dup', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [], l: [], d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null], ['S1b', 'Mid', '4500', -4500, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 3, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [['sub_a', 'SA', 0, 'abcd1234', 0, 3, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10]],
+            l: [
+              ['lang_early', 'Early', 0, 'abcd1234', 0, 1, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', null, '', 1],
+              ['lang_late', 'Late', 0, 'abcd1235', 0, 2, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', null, '', -1],
+            ],
+            d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(() => langAtlas.getLanguageNodesByEpoch('S1', null), RangeError);
+    assert.throws(() => langAtlas.getLanguageNodesByEpoch('S1', []), RangeError);
+    assert.throws(() => langAtlas.searchLanguageAtlas('eng', null), RangeError);
+    assert.throws(() => langAtlas.searchLanguageAtlas('eng', []), RangeError);
+    // Review R1 F-02: non-string note/script, malformed/out-of-range firstCe, duplicate family slot, duplicate case id
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, 123, '']],
+            s: [], l: [], d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [
+              ['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', ''],
+              ['fam_b', 'B', 'abcd1235', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', ''],
+            ],
+            s: [], l: [], d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [['sub_a', 'SA', 0, 'abcd1234', 0, 1, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10]],
+            l: [['lang_a', 'LA', 0, 'abcd1234', 0, 1, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', 'bad', '', -1]],
+            d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [['sub_a', 'SA', 0, 'abcd1234', 0, 1, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10]],
+            l: [['lang_a', 'LA', 0, 'abcd1234', 0, 1, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', 999999, '', -1]],
+            d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [['sub_a', 'SA', 0, 'abcd1234', 0, 1, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10]],
+            l: [['lang_a', 'LA', 0, 'abcd1234', 0, 1, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', null, 123, -1]],
+            d: [], c: [],
+          }),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        langAtlas.decodeLanguageAtlasFromShard(
+          buildEnvelope({
+            e: [['S1', 'Early', '5500', -5000, null]],
+            f: [['fam_a', 'A', 'abcd1234', 0, 0, 1, 0, 0, 0, 0, '#000000', 1, 10, '#000000', '#ffffff', 10, 10, '', '']],
+            s: [], l: [], d: [],
+            c: [
+              ['case_dup', 'R', 'high_concordance', '#000000', 1, 'H', 'N', [0]],
+              ['case_dup', 'R', 'high_concordance', '#000000', 1, 'H', 'N', [0]],
+            ],
+          }),
+        ),
+      RangeError,
+    );
   });
 });
 
@@ -772,6 +978,19 @@ describe('v2.6.0 m38-3 Top-30 UN WPP Countries 30/30 (100%) Dedicated modern_202
     assert.equal(byId.get('m2026_colombia').isCosmopolitanMultiOrigin, true);
     assert.equal(byId.get('m2026_sudan').isCosmopolitanMultiOrigin, true);
 
+    // H9-A-02: Myanmar and Sudan composites resolve to native Tibeto-Burman and Sahelian/Nubian subgroups
+    const myanmar = byId.get('m2026_myanmar');
+    assert.equal(myanmar.subgroup, 'Tibeto-Burman (Mainland SEA)');
+    assert.equal(myanmar.subgroupShares['Tibeto-Burman (Mainland SEA)'], 0.56);
+    assert.equal(myanmar.subgroupShares['Tai-Kadai (Mainland SEA)'], undefined);
+    const sudan = byId.get('m2026_sudan');
+    assert.equal(sudan.subgroup, 'Sahelian, Nubian & Sudanese Arab');
+    assert.equal(sudan.subgroupShares['Sahelian, Nubian & Sudanese Arab'], 0.42);
+    assert.equal(sudan.subgroupShares['Horn of Africa (Cushitic & Ethiosemitic)'], undefined);
+    const sudanSahel = byId.get('m2026_sudan_sahel');
+    assert.equal(sudanSahel.subgroup, 'Sahelian, Nubian & Sudanese Arab');
+    assert.equal(sudanSahel.subgroupShares['Horn of Africa (Cushitic & Ethiosemitic)'], undefined);
+
     // Prior 3 shared regional hubs preserved with 0 regressions
     for (const kept of ['m2026_ea_urban_refugee', 'm2026_co_ve', 'm2026_sudan_sahel']) {
       assert.ok(byId.has(kept), `Existing shared composite ${kept} must remain preserved`);
@@ -821,6 +1040,67 @@ describe('v2.6.0 m38-3 Top-30 UN WPP Countries 30/30 (100%) Dedicated modern_202
       () => altEras.decodeAlternativeModernErasPayload(badA26('A26\nid0\x1ds0\tN\thttps://a.test\t2025\x1d\x1d\x1dr0\tC\t0\t0\tnote\tid0,')),
       RangeError,
     );
+    // H9-A-05: tightened 81920 cap, non-string/corrupt JSON, unknown era, null options, bad coords/weights/__proto__ IDs
+    assert.equal(altEras.ALTERNATIVE_MODERN_ERAS_MAX_INFLATED_BYTES, 81_920);
+    assert.throws(() => altEras.decodeAlternativeModernErasPayload(null), RangeError);
+    assert.throws(() => altEras.decodeAlternativeModernErasPayload(badA26('{bad_json')), RangeError);
+    assert.throws(() => altEras.buildAlternativeModernPopulations('bogus_era', g25.MODERN_POPULATIONS), RangeError);
+    assert.throws(() => altEras.buildAlternativeModernPopulations('modern_2026', g25.MODERN_POPULATIONS, null), RangeError);
+    assert.throws(
+      () => altEras.decodeAlternativeModernErasPayload(badA26('A26\nid0\x1ds0\tN\thttps://a.test\t2025\x1d\x1dx\tD\tC\t0\t999\t0\t0\t0\t\t0\x1fL\x1f10000\x1d')),
+      RangeError,
+    );
+    assert.throws(
+      () => altEras.decodeAlternativeModernErasPayload(badA26('A26\nid0\x1ds0\tN\thttps://a.test\t2025\x1d\x1dx\tD\tC\t0\t10\t0\t0\t0\t\t0\x1fL\x1f-5000\x1d')),
+      RangeError,
+    );
+    assert.throws(
+      () => altEras.decodeAlternativeModernErasPayload(badA26('A26\n__proto__\x1ds0\tN\thttps://a.test\t2025\x1d\x1d\x1d')),
+      RangeError,
+    );
+    assert.throws(
+      () => altEras.decodeAlternativeModernErasPayload(badA26('A26\nid0\x1ds0\tN\thttps://a.test\t2025\x1d\x1d__proto__\tD\tC\t0\t10\t0\t0\t0\t\t0\x1fL\x1f10000\x1d')),
+      RangeError,
+    );
+    // Review R1 F-01 & F-03: JSON fallback strict bounds/prototype checks, A26 m1900Specs macro/subgroup keys, and partial baseModern declaredSubgroup guard
+    assert.throws(
+      () => altEras.decodeAlternativeModernErasPayload(badA26('A26\nid0\x1ds0\tN\thttps://a.test\t2025\x1dspec0\trk\tD\tC\t__proto__\t__proto__\t0\t10\t10\t0\t\t\t0\x1fL\x1f10000\x1d\x1d')),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        altEras.decodeAlternativeModernErasPayload(
+          badA26(
+            JSON.stringify({
+              sources: { s0: { id: 's0', name: 'N', url: 'https://a.test', surveyYear: 2025 } },
+              m1900Specs: [],
+              m2026Tuples: [['__proto__', 'D', 'C', 'europe', 999, 999, 's0', 'national', null, [['mod_french', 'L', -5]]]],
+              m1900Manifest: [],
+            }),
+          ),
+        ),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        altEras.decodeAlternativeModernErasPayload(
+          badA26(
+            JSON.stringify({
+              sources: { s0: { id: 's0', name: 123, url: null, surveyYear: -999 } },
+              m1900Specs: [],
+              m2026Tuples: [],
+              m1900Manifest: [],
+            }),
+          ),
+        ),
+      RangeError,
+    );
+    const partialBase = g25.MODERN_POPULATIONS.filter(p => p.id !== 'mod_thai' && p.id !== 'mod_amhara');
+    const partialBuilt = altEras.buildAlternativeModernPopulations('modern_2026', partialBase);
+    for (const id of ['m2026_myanmar', 'm2026_sudan', 'm2026_sudan_sahel']) {
+      const comp = partialBuilt.find(p => p.id === id);
+      assert.ok(comp && Object.hasOwn(comp.subgroupShares, comp.subgroup), `${id} partial base subgroup ${comp?.subgroup} must exist in subgroupShares`);
+    }
   });
 });
 
@@ -970,5 +1250,44 @@ describe('v2.6.0 Read-Only CLI (41 commands) & MCP (35 tools + g25_language_atla
     assert.equal((await callMcp('ohge_language_atlas', { attestation: '' })).isError, true);
     assert.equal((await callMcp('ohge_language_atlas', { nodeId: '' })).isError, true);
     assert.equal((await callMcp('ohge_language_atlas', { mode: 'node', nodeId: 'lang_english', yearCe: null })).isError, true);
+
+    // H9-A-03: fail-closed null rejection on every typed MCP arg, empty nodeId in concordance, and cross-mode filter validation on MCP & CLI
+    for (const badMcpArgs of [
+      { tier: null },
+      { mode: 'nodes', tier: null },
+      { mode: null },
+      { query: null },
+      { mode: 'nodes', limit: null },
+      { mode: 'concordance', nodeId: '' },
+      { mode: 'concordance', nodeId: '   ' },
+      { mode: 'concordance', nodeId: null },
+      { mode: 'summary', tier: 99 },
+      { mode: 'summary', epoch: 'bogus' },
+      { mode: 'summary', yearCe: 99999 },
+      { mode: 'year', yearCe: 1675, tier: 99 },
+      { mode: 'concordance', tier: 99 },
+    ]) {
+      assert.equal(
+        (await callMcp('ohge_language_atlas', badMcpArgs)).isError,
+        true,
+        `MCP ohge_language_atlas must reject ${JSON.stringify(badMcpArgs)}`,
+      );
+    }
+    for (const badCliArgv of [
+      ['language-atlas', '--mode', 'concordance', '--node-id', '', '--json'],
+      ['language-atlas', '--mode', 'concordance', '--node-id', '   ', '--json'],
+      ['language-atlas', '--mode', 'summary', '--tier', '99', '--json'],
+      ['language-atlas', '--mode', 'summary', '--epoch', 'bogus', '--json'],
+      ['language-atlas', '--mode', 'summary', '--year-ce', 'NaN', '--json'],
+      ['language-atlas', '--mode', 'summary', '--year-ce', '99999', '--json'],
+      ['language-atlas', '--mode', 'year', '--year-ce', '1675', '--tier', '99', '--json'],
+      ['language-atlas', '--mode', 'concordance', '--scope', 'mars', '--json'],
+    ]) {
+      assert.equal(
+        (await runCli(badCliArgv)).exitCode,
+        1,
+        `CLI ${badCliArgv.join(' ')} must exit 1`,
+      );
+    }
   });
 });

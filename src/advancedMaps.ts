@@ -1865,7 +1865,6 @@ export function computeHybridTerritoryMap(
         isAlternativeModernComposite(m) &&
         (m as { readonly alternativeEra?: string }).alternativeEra === 'modern_2026',
     );
-    const coveredCountries2026 = new Set(comps2026.map(c => c.country.toLowerCase()));
     const countryCompCount2026 = new Map<string, number>();
     for (let j = 0; j < comps2026.length; j++) {
       const ck = comps2026[j].country.toLowerCase();
@@ -1884,7 +1883,8 @@ export function computeHybridTerritoryMap(
         mCountry === 'uk'
           ? 'united kingdom'
           : mCountry;
-      if (isExtra && normCountry.length > 0 && coveredCountries2026.has(normCountry)) {
+      // Only purge shard cohorts country-wide when multiple sub-national 2026 composites blanket that country.
+      if (isExtra && normCountry.length > 0 && (countryCompCount2026.get(normCountry) ?? 0) > 1) {
         return true;
       }
       for (let j = 0; j < comps2026.length; j++) {
@@ -1896,9 +1896,9 @@ export function computeHybridTerritoryMap(
         if (isExtra && dSq <= 2.2 * 2.2) return true;
         const cCountry = comp.country.toLowerCase();
         const singleCountryRadiusSq =
-          normCountry === cCountry && (countryCompCount2026.get(cCountry) ?? 0) === 1
-            ? 6.0 * 6.0
-            : 2.2 * 2.2;
+          !isExtra && normCountry === cCountry && (countryCompCount2026.get(cCountry) ?? 0) === 1
+            ? 5.0 * 5.0
+            : 2.5 * 2.5;
         if (
           normCountry.length > 0 &&
           (normCountry === cCountry || cCountry.includes(normCountry)) &&
