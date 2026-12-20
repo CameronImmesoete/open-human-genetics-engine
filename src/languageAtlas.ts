@@ -351,6 +351,9 @@ export const LANGUAGE_ATLAS_CITATIONS: Readonly<Record<string, CitationRecord>> 
 })();
 
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'prototype', 'constructor']);
+const GLOTTOCODE_RE = /^[a-z]{4}[0-9]{4}$/;
+const ISO6393_RE = /^[a-z]{3}$/;
+const HEX_RE = /^#[0-9a-f]{6}$/;
 
 function assertSafeKey(key: unknown, label: string): string {
   if (typeof key !== 'string' || key.length === 0 || FORBIDDEN_KEYS.has(key)) {
@@ -364,6 +367,43 @@ function assertFiniteNum(val: unknown, label: string): number {
     throw new RangeError(`Invalid numeric ${label} "${String(val)}"`);
   }
   return val;
+}
+
+function assertGlottocode(val: unknown, nodeId: string): string {
+  if (typeof val !== 'string' || !GLOTTOCODE_RE.test(val)) {
+    throw new RangeError(`Invalid Glottocode "${String(val)}" on node "${nodeId}"`);
+  }
+  return val;
+}
+
+function assertOptionalIso(val: unknown, nodeId: string): string | undefined {
+  if (val === '' || val === undefined) return undefined;
+  if (typeof val !== 'string' || !ISO6393_RE.test(val)) {
+    throw new RangeError(`Invalid ISO 639-3 "${String(val)}" on node "${nodeId}"`);
+  }
+  return val;
+}
+
+function assertHexColor(val: unknown, label: string): string {
+  if (typeof val !== 'string' || !HEX_RE.test(val)) {
+    throw new RangeError(`Invalid hex color ${label} "${String(val)}"`);
+  }
+  return val;
+}
+
+function assertContrast(val: unknown, label: string): number {
+  const n = assertFiniteNum(val, label);
+  if (n < 4.5 || n > 21) {
+    throw new RangeError(`Contrast ${label} (${n}) outside [4.5, 21]`);
+  }
+  return n;
+}
+
+function earliestEpochBit(mask: number): number {
+  for (let b = 0; b < LANGUAGE_EPOCH_CHECKPOINT_IDS.length; b++) {
+    if ((mask & (1 << b)) !== 0) return b;
+  }
+  return LANGUAGE_EPOCH_CHECKPOINT_IDS.length;
 }
 
 function decodeEpochMask(mask: unknown, nodeId: string): readonly LanguageEpochCheckpointId[] {
@@ -464,11 +504,16 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
   if (raw.e.length === 0) {
     throw new RangeError('Language atlas payload requires at least one epoch checkpoint');
   }
+  const seenCheckpoints = new Set<string>();
   const epochCheckpoints: LanguageEpochCheckpoint[] = raw.e.map(entry => {
     const t = assertTuple(entry, 5, 'epochCheckpoint');
     if (typeof t[0] !== 'string' || !VALID_EPOCH_SET.has(t[0])) {
       throw new RangeError(`Invalid checkpoint ID "${String(t[0])}"`);
     }
+    if (seenCheckpoints.has(t[0])) {
+      throw new RangeError(`Duplicate checkpoint ID "${t[0]}"`);
+    }
+    seenCheckpoints.add(t[0]);
     const label = assertNonEmptyString(t[1], 'checkpoint label');
     const span = assertNonEmptyString(t[2], 'checkpoint span');
     if (typeof t[3] !== 'number' || !Number.isFinite(t[3])) {
@@ -509,12 +554,13 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
   });
 
   const famMasks: number[] = [];
+  const seenSlots = new Set<number>();
   const families: LanguageFamilyNode[] = [];
   for (let i = 0; i < raw.f.length; i++) {
     const t = assertTuple(raw.f[i], 19, 'family');
     const id = assertSafeKey(t[0], 'family id');
     const name = assertNonEmptyString(t[1], 'family name');
-    const glottocode = assertNonEmptyString(t[2], 'family glottocode');
+    const glottocode = assertGlottocode(t[2], id);
     const sc = decodeScope(t[8], id);
     const kind: LanguageFamilyKind = t[3] === 0 ? 'living' : t[3] === 1 ? 'ancient_isolate' : (() => {
       throw new RangeError(`Invalid family kindCode ${String(t[3])} on "${id}"`);
@@ -523,9 +569,14 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     const mask = t[5] as number;
     const coords = assertCoords(t[6], t[7], id);
     const slot = assertFiniteNum(t[9], 'family slot');
-    if (!Number.isInteger(slot) || slot < 0) {
-      throw new RangeError(`Invalid family slot ${String(t[9])} on "${id}"`);
+    if (!Number.isInteger(slot) || slot < 0 || seenSlots.has(slot)) {
+      throw new RangeError(`Invalid or duplicate family slot ${String(t[9])} on "${id}"`);
     }
+    seenSlots.add(slot);
+    if (typeof t[17] !== 'string') {
+      throw new RangeError(`Invalid family note on "${id}"`);
+    }
+    const iso = assertOptionalIso(t[18], id);
     famMasks.push(mask);
     families.push(
       Object.freeze({
@@ -540,15 +591,15 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
         sc,
         worldScope: LANGUAGE_SCOPE_TO_WORLD_SCOPE[sc],
         slot,
-        bg: assertNonEmptyString(t[10], 'family bg'),
+        bg: assertHexColor(t[10], 'family bg'),
         ink: decodeInk(t[11], id),
-        wcag: assertFiniteNum(t[12], 'family wcag'),
-        borderLight: assertNonEmptyString(t[13], 'family borderLight'),
-        borderDark: assertNonEmptyString(t[14], 'family borderDark'),
-        borderContrastLight: assertFiniteNum(t[15], 'family borderContrastLight'),
-        borderContrastDark: assertFiniteNum(t[16], 'family borderContrastDark'),
-        note: typeof t[17] === 'string' ? t[17] : '',
-        ...(typeof t[18] === 'string' && t[18].length > 0 ? { iso: t[18] } : {}),
+        wcag: assertContrast(t[12], 'family wcag'),
+        borderLight: assertHexColor(t[13], 'family borderLight'),
+        borderDark: assertHexColor(t[14], 'family borderDark'),
+        borderContrastLight: assertContrast(t[15], 'family borderContrastLight'),
+        borderContrastDark: assertContrast(t[16], 'family borderContrastDark'),
+        note: t[17],
+        ...(iso !== undefined ? { iso } : {}),
       }),
     );
   }
@@ -562,7 +613,7 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     const pIdx = t[2] as number;
     const parent = typeof pIdx === 'number' && Number.isInteger(pIdx) ? families[pIdx] : undefined;
     if (!parent) throw new RangeError(`Subfamily "${id}" invalid parentIdx ${String(t[2])}`);
-    const glottocode = assertNonEmptyString(t[3], 'subfamily glottocode');
+    const glottocode = assertGlottocode(t[3], id);
     const epochs = decodeEpochMask(t[5], id);
     const mask = t[5] as number;
     if ((mask & ~famMasks[pIdx]) !== 0) {
@@ -583,13 +634,13 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
         c: coords,
         sc,
         worldScope: LANGUAGE_SCOPE_TO_WORLD_SCOPE[sc],
-        bg: assertNonEmptyString(t[9], 'subfamily bg'),
+        bg: assertHexColor(t[9], 'subfamily bg'),
         ink: decodeInk(t[10], id),
-        wcag: assertFiniteNum(t[11], 'subfamily wcag'),
-        borderLight: assertNonEmptyString(t[12], 'subfamily borderLight'),
-        borderDark: assertNonEmptyString(t[13], 'subfamily borderDark'),
-        borderContrastLight: assertFiniteNum(t[14], 'subfamily borderContrastLight'),
-        borderContrastDark: assertFiniteNum(t[15], 'subfamily borderContrastDark'),
+        wcag: assertContrast(t[11], 'subfamily wcag'),
+        borderLight: assertHexColor(t[12], 'subfamily borderLight'),
+        borderDark: assertHexColor(t[13], 'subfamily borderDark'),
+        borderContrastLight: assertContrast(t[14], 'subfamily borderContrastLight'),
+        borderContrastDark: assertContrast(t[15], 'subfamily borderContrastDark'),
       }),
     );
   }
@@ -600,6 +651,7 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
   });
 
   const langMasks: number[] = [];
+  const ancIndices: number[] = [];
   const parentLanguages: ParentLanguageNode[] = [];
   for (let i = 0; i < raw.l.length; i++) {
     const t = assertTuple(raw.l[i], 20, 'parentLanguage');
@@ -608,7 +660,7 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     const pIdx = t[2] as number;
     const parent = typeof pIdx === 'number' && Number.isInteger(pIdx) ? subfamilies[pIdx] : undefined;
     if (!parent) throw new RangeError(`ParentLanguage "${id}" invalid parentIdx ${String(t[2])}`);
-    const glottocode = assertNonEmptyString(t[3], 'parentLanguage glottocode');
+    const glottocode = assertGlottocode(t[3], id);
     const epochs = decodeEpochMask(t[5], id);
     const mask = t[5] as number;
     if ((mask & ~subMasks[pIdx]) !== 0) {
@@ -617,14 +669,28 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     const sc = decodeScope(t[8], id);
     const coords = assertCoords(t[6], t[7], id);
     let ancId: string | undefined;
+    let ancIdx = -1;
     if (t[19] !== -1) {
       const aIdx = t[19] as number;
       if (typeof aIdx !== 'number' || !Number.isInteger(aIdx) || aIdx < 0 || aIdx >= parentLangIds.length || aIdx === i) {
         throw new RangeError(`ParentLanguage "${id}" invalid ancIdx ${String(t[19])}`);
       }
+      ancIdx = aIdx;
       ancId = parentLangIds[aIdx];
     }
+    const iso = assertOptionalIso(t[16], id);
+    let firstCe: number | undefined;
+    if (t[17] !== null) {
+      if (typeof t[17] !== 'number' || !Number.isInteger(t[17]) || t[17] < -10000 || t[17] > 2500) {
+        throw new RangeError(`ParentLanguage "${id}" invalid firstCe ${String(t[17])}`);
+      }
+      firstCe = t[17];
+    }
+    if (typeof t[18] !== 'string') {
+      throw new RangeError(`ParentLanguage "${id}" invalid script`);
+    }
     langMasks.push(mask);
+    ancIndices.push(ancIdx);
     parentLanguages.push(
       Object.freeze({
         id,
@@ -637,19 +703,27 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
         c: coords,
         sc,
         worldScope: LANGUAGE_SCOPE_TO_WORLD_SCOPE[sc],
-        bg: assertNonEmptyString(t[9], 'parentLanguage bg'),
+        bg: assertHexColor(t[9], 'parentLanguage bg'),
         ink: decodeInk(t[10], id),
-        wcag: assertFiniteNum(t[11], 'parentLanguage wcag'),
-        borderLight: assertNonEmptyString(t[12], 'parentLanguage borderLight'),
-        borderDark: assertNonEmptyString(t[13], 'parentLanguage borderDark'),
-        borderContrastLight: assertFiniteNum(t[14], 'parentLanguage borderContrastLight'),
-        borderContrastDark: assertFiniteNum(t[15], 'parentLanguage borderContrastDark'),
-        ...(typeof t[16] === 'string' && t[16].length > 0 ? { iso: t[16] } : {}),
-        ...(typeof t[17] === 'number' && Number.isFinite(t[17]) ? { firstCe: t[17] } : {}),
-        ...(typeof t[18] === 'string' && t[18].length > 0 ? { script: t[18] } : {}),
+        wcag: assertContrast(t[11], 'parentLanguage wcag'),
+        borderLight: assertHexColor(t[12], 'parentLanguage borderLight'),
+        borderDark: assertHexColor(t[13], 'parentLanguage borderDark'),
+        borderContrastLight: assertContrast(t[14], 'parentLanguage borderContrastLight'),
+        borderContrastDark: assertContrast(t[15], 'parentLanguage borderContrastDark'),
+        ...(iso !== undefined ? { iso } : {}),
+        ...(firstCe !== undefined ? { firstCe } : {}),
+        ...(t[18].length > 0 ? { script: t[18] } : {}),
         ...(ancId !== undefined ? { anc: ancId } : {}),
       }),
     );
+  }
+  for (let i = 0; i < ancIndices.length; i++) {
+    const aIdx = ancIndices[i];
+    if (aIdx >= 0 && earliestEpochBit(langMasks[aIdx]) > earliestEpochBit(langMasks[i])) {
+      throw new RangeError(
+        `Diachronic anc chronology inversion: "${parentLangIds[i]}" predates ancestor "${parentLangIds[aIdx]}"`,
+      );
+    }
   }
 
   const dialects: DialectNode[] = [];
@@ -660,7 +734,7 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     const pIdx = t[2] as number;
     const parent = typeof pIdx === 'number' && Number.isInteger(pIdx) ? parentLanguages[pIdx] : undefined;
     if (!parent) throw new RangeError(`Dialect "${id}" invalid parentIdx ${String(t[2])}`);
-    const glottocode = assertNonEmptyString(t[3], 'dialect glottocode');
+    const glottocode = assertGlottocode(t[3], id);
     const epochs = decodeEpochMask(t[5], id);
     const mask = t[5] as number;
     if ((mask & ~langMasks[pIdx]) !== 0) {
@@ -680,20 +754,25 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
         c: coords,
         sc,
         worldScope: LANGUAGE_SCOPE_TO_WORLD_SCOPE[sc],
-        bg: assertNonEmptyString(t[9], 'dialect bg'),
+        bg: assertHexColor(t[9], 'dialect bg'),
         ink: decodeInk(t[10], id),
-        wcag: assertFiniteNum(t[11], 'dialect wcag'),
-        borderLight: assertNonEmptyString(t[12], 'dialect borderLight'),
-        borderDark: assertNonEmptyString(t[13], 'dialect borderDark'),
-        borderContrastLight: assertFiniteNum(t[14], 'dialect borderContrastLight'),
-        borderContrastDark: assertFiniteNum(t[15], 'dialect borderContrastDark'),
+        wcag: assertContrast(t[11], 'dialect wcag'),
+        borderLight: assertHexColor(t[12], 'dialect borderLight'),
+        borderDark: assertHexColor(t[13], 'dialect borderDark'),
+        borderContrastLight: assertContrast(t[14], 'dialect borderContrastLight'),
+        borderContrastDark: assertContrast(t[15], 'dialect borderContrastDark'),
       }),
     );
   }
 
+  const seenCaseIds = new Set<string>();
   const concordanceCaseStudies: LanguageConcordanceCaseStudy[] = raw.c.map(entry => {
     const t = assertTuple(entry, 8, 'concordanceCase');
     const id = assertSafeKey(t[0], 'concordance case id');
+    if (seenCaseIds.has(id)) {
+      throw new RangeError(`Duplicate concordance case id "${id}"`);
+    }
+    seenCaseIds.add(id);
     if (typeof t[2] !== 'string' || !VALID_CONCORDANCE_CLASSES.has(t[2])) {
       throw new RangeError(`Invalid concordance classification "${String(t[2])}" on "${id}"`);
     }
@@ -709,7 +788,7 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
       id,
       region: assertNonEmptyString(t[1], 'concordance region'),
       classification: t[2] as LanguageConcordanceClass,
-      badgeBg: assertNonEmptyString(t[3], 'concordance badgeBg'),
+      badgeBg: assertHexColor(t[3], 'concordance badgeBg'),
       badgeInk: decodeInk(t[4], id),
       headline: assertNonEmptyString(t[5], 'concordance headline'),
       mechanismNote: assertNonEmptyString(t[6], 'concordance mechanismNote'),
@@ -803,7 +882,14 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
       has1900 &&
       typeof node.firstCe === 'number' &&
       node.firstCe <= 1850;
-    if ((hasMed && has1900) || earlyAttested) {
+    const lateMedievalEarlyModernSurvival =
+      node.tier === 3 &&
+      hasMed &&
+      !has1900 &&
+      typeof node.firstCe === 'number' &&
+      node.firstCe >= 1300 &&
+      node.firstCe <= 1850;
+    if ((hasMed && has1900) || earlyAttested || lateMedievalEarlyModernSurvival) {
       addWithParents(node);
     }
   }
@@ -984,6 +1070,9 @@ export function getLanguageNodesByEpoch(
 ): readonly LanguageAtlasNode[] {
   if (!VALID_EXTENDED_EPOCH_SET.has(String(epoch))) {
     throw new RangeError(`Unknown language atlas epoch "${String(epoch)}"`);
+  }
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new RangeError('Language atlas epoch query options must be an object');
   }
   if (
     options.tier !== undefined &&
@@ -1221,6 +1310,9 @@ export function searchLanguageAtlas(
 ): readonly LanguageAtlasNode[] {
   if (typeof query !== 'string') {
     throw new RangeError('Search query must be a string');
+  }
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new RangeError('Language atlas search options must be an object');
   }
   const pool =
     options.epoch !== undefined

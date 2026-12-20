@@ -847,7 +847,7 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
           includeIndividualStrata: true,
         }),
       }),
-      '7031696f938840ddee1e5e8e66d0a431e01b5c9d4732ebc584564a259d5fbf9f',
+      'e4e46743cf92648b265dc657ceeb165798eab352d0ae7e9926c8d879d671523b',
     );
     assert.equal(
       sha256({

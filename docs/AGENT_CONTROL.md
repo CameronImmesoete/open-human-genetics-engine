@@ -88,7 +88,7 @@ Every command accepts `--json` for structured JSON output and returns exit code 
 | `pangenome-bias` | Inspect lazy Studio 13 `HPRC2` pangenome linear-reference blind spots and superpopulation ascertainment (`OD-N13-02` `GRCh37`-safe) | `--superpop`, `--linear-pct`, `--pangenome-pct`, `--baseline-unreliable`, `--improved-unreliable` |
 | `domesticate-comigration` | Query lazy Studio 13 Eurasian ancient sheep and dog co-migration corridors and concordance `C_HD` (`OD-N13-03` annual snapshot) | `--species`, `--delta-h`, `--delta-d` |
 | `adna-taphonomy` | Compute lazy Studio 13 Arrhenius aDNA thermal-age kinetics, `sedaDNA` enrichment, and `7`-region `M64` deficit crosswalk | `--region`, `--temp-c`, `--burial-age`, `--adsorption` |
-| `language-atlas` | Query lazy 4-Tier Glottolog 5.4 Language Atlas (`496` nodes, `11` checkpoints + `early_modern` bridge, diachronic `anc` chains, Glottocode/ISO `639-3`, WCAG/CVD swatches, `8` concordance cases) | `--mode`, `--tier`, `--epoch`, `--scope`, `--attestation`, `--node-id`, `--glottocode`, `--iso`, `--query`, `--year-ce`, `--limit` |
+| `language-atlas` | Query lazy 4-Tier Glottolog 5.4 Language Atlas (`496` nodes, `11` checkpoints + `early_modern` bridge incl. Old Prussian, diachronic `anc` chains, Glottocode/ISO `639-3`, WCAG/CVD swatches, `8` concordance cases; upfront filter validation and fail-closed empty `--node-id` handling across all modes) | `--mode`, `--tier`, `--epoch`, `--scope`, `--attestation`, `--node-id`, `--glottocode`, `--iso`, `--query`, `--year-ce`, `--limit` |
 
 ### Admixture Modeling and Ghost Subtraction
 
@@ -239,7 +239,7 @@ All `35` tools support transparent `ohge_*` and `g25_*` alias resolution so lega
 | `ohge_pangenome_bias` | Read-only lazy Studio 13 `HPRC2` pangenome linear-reference blind spots and superpopulation ascertainment (`OD-N13-02` `GRCh37`-safe; `g25_pangenome_bias` alias supported) |
 | `ohge_domesticate_comigration` | Read-only lazy Studio 13 Eurasian ancient sheep and dog co-migration corridors and `C_HD` concordance (`OD-N13-03` annual snapshot; `g25_domesticate_comigration` alias supported) |
 | `ohge_adna_taphonomy` | Read-only lazy Studio 13 Arrhenius aDNA thermal-age kinetics, `sedaDNA` depositional enrichment, and `M64` regional crosswalk (`g25_adna_taphonomy` alias supported) |
-| `ohge_language_atlas` | Read-only lazy 4-Tier Glottolog 5.4 Language Atlas (`496` nodes, `11` checkpoints + `early_modern` bridge, diachronic `anc` chains, Glottocode/ISO `639-3`, WCAG/CVD swatches, and `8` concordance cases; `g25_language_atlas` alias supported) |
+| `ohge_language_atlas` | Read-only lazy 4-Tier Glottolog 5.4 Language Atlas (`496` nodes, `11` checkpoints + `early_modern` bridge incl. Old Prussian, diachronic `anc` chains, Glottocode/ISO `639-3`, WCAG/CVD swatches, and `8` concordance cases; explicit `null` rejection, upfront cross-mode filter validation, fail-closed empty `nodeId` in `concordance`, and `g25_language_atlas` alias supported) |
 
 Replace `/path/to/open-human-genetics-engine/bin/g25-mcp.mjs` below with the absolute path to your local clone after running `npm run build`. To enable local file reads in `g25_analyze_raw_genome`, `g25_duo_phase`, `ohge_rsid_explorer`, `ohge_open_basis_pane` (`evecFilePath`/`evalFilePath`), and `ohge_phylotree_audit` (`filePath`), set `OHGE_ALLOWED_ROOT` (or legacy `G25_ALLOWED_ROOT`) to your local directory (`g25-mcp.mjs` fails closed with `PATH_OUTSIDE_ALLOWED_ROOT` when neither variable is set; synthetic demo profiles, inline texts, and catalog browse work without setting it).
 

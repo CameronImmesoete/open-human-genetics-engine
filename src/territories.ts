@@ -288,7 +288,6 @@ export function computePeopleGroupTerritories(
     options.extraModern && options.extraModern.length > 0
       ? new Set(options.extraModern.map(m => m.id))
       : null;
-  const coveredCountries2026 = new Set(modern2026Anchors.map(c => c.country.toLowerCase()));
   const countryCompCount2026 = new Map<string, number>();
   for (let i = 0; i < modern2026Anchors.length; i++) {
     const cc = modern2026Anchors[i].country.toLowerCase();
@@ -310,7 +309,8 @@ export function computePeopleGroupTerritories(
             mCountry === 'uk'
               ? 'united kingdom'
               : mCountry;
-          if (isExtra && normCountry.length > 0 && coveredCountries2026.has(normCountry)) {
+          // Only purge shard cohorts country-wide when multiple sub-national 2026 composites blanket that country.
+          if (isExtra && normCountry.length > 0 && (countryCompCount2026.get(normCountry) ?? 0) > 1) {
             return false;
           }
           for (let j = 0; j < modern2026Anchors.length; j++) {
@@ -323,9 +323,9 @@ export function computePeopleGroupTerritories(
             const cCountry = comp.country.toLowerCase();
             if (normCountry.length > 0 && (normCountry === cCountry || cCountry.includes(normCountry))) {
               const suppressRadSq =
-                normCountry === cCountry && (countryCompCount2026.get(cCountry) ?? 0) === 1
-                  ? 6.0 * 6.0
-                  : 2.2 * 2.2;
+                !isExtra && normCountry === cCountry && (countryCompCount2026.get(cCountry) ?? 0) === 1
+                  ? 5.0 * 5.0
+                  : 2.5 * 2.5;
               if (dSq <= suppressRadSq) return false;
             }
           }

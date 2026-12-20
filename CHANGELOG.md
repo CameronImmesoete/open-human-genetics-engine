@@ -2,6 +2,31 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [2.6.2] - 2026-12-19
+
+### Fixed
+
+- **Localized Single-Composite `modern_2026` Suppression (`src/territories.ts`, `src/advancedMaps.ts`, `tests/territoryPlausibilityAudit.test.mjs`, `H9-A-01`):**
+  - Restricted whole-country `extraModern` shard purging to countries covered by multiple sub-national `modern_2026` composites (`countryCompCount2026 > 1`), bounding single-composite `extraModern` suppression to a localized `2.5 deg` radius (`5.0 deg` for base cohorts, preserving `CODE-M3` `mod_uzbek` suppression while keeping `mod_persian` active in southern Iran).
+  - Restored `modern_2026` territory fidelity for Iran (`Shiraz`, `Kerman`, `Bandar Abbas`, `Mashhad` -> `Western Iranic & Kurdish`; `Zahedan` -> `Eastern Iranic & Pamir`) and Pakistan (`Karachi`, `Hyderabad Sindh`, `Quetta` -> `Northwest Indo-Aryan & Dardic`, or `Eastern Iranic & Pamir` on periphery) across People Group Territories and Hybrid Territories, locked with permanent `G9` regression checkpoints.
+- **Native Subgroup Overrides for `m2026_myanmar`, `m2026_sudan`, & `m2026_sudan_sahel` (`src/alternativeModernEras.ts`, `tests/territoryPlausibilityAudit.test.mjs`, `tests/languageAtlasAndM383.test.mjs`, `H9-A-02`):**
+  - Added optional per-constituent `subgroupOverride` and `Compact2026Tuple` `declaredSubgroup` support to the `"A26\n"` compact codec and `buildAlternativeModernPopulations`.
+  - Classified `m2026_myanmar` as `Tibeto-Burman (Mainland SEA)` (`56%`, `0%` `Tai-Kadai`) keeping Mandalay and Naypyidaw `Tibeto-Burman (Mainland SEA)`, and `m2026_sudan` (`42%`) plus `m2026_sudan_sahel` (`43%`) as `Sahelian, Nubian & Sudanese Arab` (`0%` `Horn of Africa`) keeping Dongola, El-Obeid, and Khartoum authentic across all scopes.
+- **Fail-Closed `ohge_language_atlas` MCP & `language-atlas` CLI Argument Validation (`bin/g25-mcp.mjs`, `bin/g25-cli.mjs`, `H9-A-03`):**
+  - Rejected `null` explicitly on every typed argument of `ohge_language_atlas` (`mode`, `tier`, `limit`, `query`, `nodeId`, `yearCe`, `epoch`, `scope`, `attestation`, `glottocode`, `iso`) and inside `validateOptionalString` / `validateIntRange`.
+  - Failed closed when `nodeId` / `--node-id` is empty in `mode="concordance"` and validated all supplied filter arguments upfront before early-returning in `summary`, `year`, and `concordance` modes on both MCP and CLI.
+- **Arctic Family ID Rename & Substring-Aware M60 Gate (`src/languageAtlasShard.ts`, `scripts/build-language-atlas-shard.mjs`, `tests/languageAtlasAndM383.test.mjs`, `H9-A-04`):**
+  - Renamed the Arctic Tier 1 family ID to `fam_eskaleut`, recompiled `src/languageAtlasShard.ts` deterministically (`rawEnvelopeBytes: 72,355 B`, `compressedBytes: 28,549 B`), and aligned `M60_FORBIDDEN_RE` in `scripts/build-language-atlas-shard.mjs` and `tests/languageAtlasAndM383.test.mjs` with `src/ohgeDecode.ts` to scan `node.id` and `cs.id` with substring and CamelCase awareness (`0` M60 violations).
+- **Shard Decoder, Atlas Index, & Alternative Era Hardening (`src/languageAtlasShard.ts`, `src/languageAtlas.ts`, `src/alternativeModernEras.ts`, `H9-A-05`):**
+  - Validated `typeof payloadZ64 === 'string'` and wrapped `JSON.parse` to throw `RangeError` in `decodeLanguageAtlasShardPayload` and `decodeAlternativeModernErasPayload`.
+  - Enforced `GLOTTOCODE_RE`, `ISO6393_RE`, `HEX_RE`, contrast bounds `[4.5, 21]`, unique checkpoint IDs, and `anc` chronology order in `buildInternalIndex`, and rejected `null`/non-object/array `options` with `RangeError` in `getLanguageNodesByEpoch` and `searchLanguageAtlas`.
+  - Rejected unknown `era` and `null`/non-object `options` in `buildAlternativeModernPopulations`, bounded A26 `lat`/`lon`, weights `(0, 1]`, `surveyYear`, and forbidden prototype keys, and tightened `ALTERNATIVE_MODERN_ERAS_MAX_INFLATED_BYTES` from `155,648` to `81,920`.
+- **Byte-Budget & Export Stability (`package.json`, `dist/`, `H9-A-06`):**
+  - Maintained `0 B` eager root FLJS regression (`dist/index.js` at `1,176 B`), kept all `114` `package.json` subpath exports intact, and held `prior59` at `2,873,387 B <= 2,875,391 B` (`2,004 B` headroom) with Language Atlas lazy JS at `82,946 B <= 85,000 B`.
+- **Neutral Substrate Umbrella, Zero Cross-Family Glottocode Collisions, & Old Prussian `early_modern` Bridge (`src/languageAtlasShard.ts`, `src/languageAtlas.ts`, `scripts/build-language-atlas-shard.mjs`, `H9-A-07`):**
+  - Renamed the prehistoric substrate Tier 1 umbrella to `fam_prehistoric_substrates` (`"Unclassified Prehistoric and Ancient Substrates"`, Glottolog 5.4 `uncl1493`), assigned `uncl1493` to `sub_iso_neolithic_substrates` and its four pre-literate substrate nodes (`lang_old_europe_neolithic`, `lang_pre_greek_aegean`, `lang_indus_harappan`, `lang_north_euro_substrate`) while isolating `pict1238` to `sub_iso_pictish` and `lang_pictish`, eliminating both `drav1251` and `mino1236` cross-family collisions across all `496/496` nodes with zero exemptions.
+  - Extended the `early_modern` (`1500 to 1850 CE`) continuous bridge to include late-medieval-to-early-modern extinctions (`firstCe` in `[1300, 1850]`), bringing `lang_old_prussian` (1545 to 1561 CE catechisms, surviving to ~1700 CE) cleanly into `early_modern` (`315` active nodes).
+
 ## [2.6.1] - 2026-12-19
 
 ### Fixed

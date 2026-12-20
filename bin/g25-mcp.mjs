@@ -1660,7 +1660,7 @@ function validateOptionalBoolean(value, fieldName) {
 }
 
 function validateOptionalString(value, fieldName) {
-  if (value === undefined || value === null) return undefined;
+  if (value === undefined) return undefined;
   if (typeof value !== 'string') {
     throw new Error(`Invalid "${fieldName}": expected a string.`);
   }
@@ -1671,7 +1671,7 @@ function validateOptionalString(value, fieldName) {
 }
 
 function validateIntRange(value, fallback, min, max, fieldName) {
-  if (value === undefined || value === null) return fallback;
+  if (value === undefined) return fallback;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
     throw new Error(`Invalid "${fieldName}": expected an integer between ${min} and ${max}.`);
   }
@@ -4415,10 +4415,28 @@ async function executeTool(rawName, rawArgs) {
 
     case 'ohge_language_atlas': {
       const la = await loadLanguageAtlasModule();
+      const TYPED_LA_KEYS = ['mode', 'tier', 'epoch', 'scope', 'attestation', 'query', 'glottocode', 'iso', 'nodeId', 'yearCe', 'limit'];
+      for (const k of TYPED_LA_KEYS) {
+        if (args[k] === null) {
+          throw new Error(`Invalid null value for argument "${k}" in tool "ohge_language_atlas".`);
+        }
+      }
       const VALID_LA_MODES = new Set(['summary', 'nodes', 'node', 'lineage', 'concordance', 'year']);
+      const VALID_LA_EPOCHS = new Set(la.LANGUAGE_EXTENDED_EPOCH_IDS);
+      const VALID_LA_ATTESTATIONS = new Set(['attested_written', 'reconstructed_consensus', 'hypothesized_substrate']);
+      const requireNonEmptyArg = (val, field) => {
+        if (val === undefined) return undefined;
+        if (typeof val !== 'string') {
+          throw new Error(`Invalid "${field}": expected a non-empty string.`);
+        }
+        const s = validateOptionalString(val, field)?.trim() ?? '';
+        if (!s) throw new Error(`"${field}" must be a non-empty string.`);
+        return s;
+      };
       const mode = validateEnum(
-        args.mode ??
-          (args.nodeId !== undefined
+        args.mode !== undefined
+          ? args.mode
+          : args.nodeId !== undefined
             ? 'node'
             : args.glottocode !== undefined ||
                 args.iso !== undefined ||
@@ -4430,11 +4448,45 @@ async function executeTool(rawName, rawArgs) {
               ? 'nodes'
               : args.yearCe !== undefined
                 ? 'year'
-                : 'summary'),
+                : 'summary',
         VALID_LA_MODES,
         'mode',
       );
-      const limit = validateIntRange(args.limit, 40, 1, 500, 'limit');
+      const limit = args.limit !== undefined ? validateIntRange(args.limit, 40, 1, 500, 'limit') : 40;
+      const tier = args.tier !== undefined ? validateIntRange(args.tier, 1, 1, 4, 'tier') : undefined;
+      const epoch = requireNonEmptyArg(args.epoch, 'epoch');
+      if (epoch !== undefined && !VALID_LA_EPOCHS.has(epoch)) {
+        throw new Error(`Invalid "epoch": "${epoch}". Expected one of ${Array.from(VALID_LA_EPOCHS).join(', ')}.`);
+      }
+      const scope = requireNonEmptyArg(args.scope, 'scope');
+      if (
+        scope !== undefined &&
+        !Object.hasOwn(la.LANGUAGE_SCOPE_TO_WORLD_SCOPE, scope) &&
+        !Object.hasOwn(la.WORLD_SCOPE_TO_LANGUAGE_SCOPE, scope)
+      ) {
+        throw new Error(`Invalid "scope": "${scope}".`);
+      }
+      const attestation = requireNonEmptyArg(args.attestation, 'attestation');
+      if (attestation !== undefined && !VALID_LA_ATTESTATIONS.has(attestation)) {
+        throw new Error(`Invalid "attestation": "${attestation}".`);
+      }
+      const gc = requireNonEmptyArg(args.glottocode, 'glottocode');
+      const iso = requireNonEmptyArg(args.iso, 'iso');
+      const nodeId = requireNonEmptyArg(args.nodeId, 'nodeId');
+      let query = '';
+      if (args.query !== undefined) {
+        if (typeof args.query !== 'string') {
+          throw new Error('Invalid "query": expected a string.');
+        }
+        query = (validateOptionalString(args.query, 'query') ?? '').trim();
+      }
+      let yearCe;
+      if (args.yearCe !== undefined) {
+        if (typeof args.yearCe !== 'number' || !Number.isFinite(args.yearCe) || args.yearCe < -10000 || args.yearCe > 2500) {
+          throw new Error('"yearCe" must be a finite number in [-10000, 2500].');
+        }
+        yearCe = args.yearCe;
+      }
 
       if (mode === 'summary') {
         const summary = la.getLanguageAtlasSummary();
@@ -4448,22 +4500,20 @@ async function executeTool(rawName, rawArgs) {
       }
 
       if (mode === 'concordance') {
-        const familyId = validateOptionalString(args.nodeId, 'nodeId')?.trim() || undefined;
-        const cases = la.listLanguageConcordanceCases(familyId);
+        const cases = la.listLanguageConcordanceCases(nodeId);
         return { mode, count: cases.length, cases };
       }
 
       if (mode === 'year') {
-        if (typeof args.yearCe !== 'number' || !Number.isFinite(args.yearCe)) {
+        if (yearCe === undefined) {
           throw new Error('mode="year" requires finite numeric "yearCe".');
         }
-        const resolution = la.resolveLinguisticYear(args.yearCe);
+        const resolution = la.resolveLinguisticYear(yearCe);
         const activeNodes = la.getLanguageNodesByEpoch(resolution.effectiveEpoch);
         return { mode, resolution, activeNodeCount: activeNodes.length };
       }
 
       if (mode === 'node' || mode === 'lineage') {
-        const nodeId = validateOptionalString(args.nodeId, 'nodeId')?.trim() ?? '';
         if (!nodeId) throw new Error(`mode="${mode}" requires non-empty "nodeId".`);
         const node = la.getLanguageNodeById(nodeId);
         if (!node) throw new Error(`Unknown language atlas nodeId "${nodeId}".`);
@@ -4471,13 +4521,7 @@ async function executeTool(rawName, rawArgs) {
         const swatch = la.getLanguageSwatch(nodeId);
         const children = la.getLanguageChildren(nodeId);
         const lineage = la.getDiachronicAncestryChain(nodeId) ?? null;
-        let resolvedAttestation = null;
-        if (args.yearCe !== undefined) {
-          if (typeof args.yearCe !== 'number' || !Number.isFinite(args.yearCe) || args.yearCe < -10000 || args.yearCe > 2500) {
-            throw new Error('"yearCe" must be a finite number in [-10000, 2500].');
-          }
-          resolvedAttestation = la.resolveEpochAttestation(node, args.yearCe);
-        }
+        const resolvedAttestation = yearCe !== undefined ? la.resolveEpochAttestation(node, yearCe) : null;
         return {
           mode,
           node,
@@ -4486,23 +4530,9 @@ async function executeTool(rawName, rawArgs) {
           childrenCount: children.length,
           children,
           lineage,
-          ...(resolvedAttestation !== null ? { yearCe: args.yearCe, resolvedAttestation } : {}),
+          ...(resolvedAttestation !== null ? { yearCe, resolvedAttestation } : {}),
         };
       }
-
-      const requireNonEmptyArg = (val, field) => {
-        if (val === undefined) return undefined;
-        const s = validateOptionalString(val, field)?.trim() ?? '';
-        if (!s) throw new Error(`"${field}" must be a non-empty string.`);
-        return s;
-      };
-      const tier = args.tier !== undefined ? validateIntRange(args.tier, 1, 1, 4, 'tier') : undefined;
-      const epoch = requireNonEmptyArg(args.epoch, 'epoch');
-      const scope = requireNonEmptyArg(args.scope, 'scope');
-      const attestation = requireNonEmptyArg(args.attestation, 'attestation');
-      const gc = requireNonEmptyArg(args.glottocode, 'glottocode');
-      const iso = requireNonEmptyArg(args.iso, 'iso');
-      const query = validateOptionalString(args.query, 'query')?.trim() ?? '';
 
       let matches = la.searchLanguageAtlas(query, {
         ...(tier !== undefined ? { tier } : {}),
