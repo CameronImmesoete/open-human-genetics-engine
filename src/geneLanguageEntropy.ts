@@ -370,7 +370,9 @@ export function computeGeneLanguageDiscordance(
       `linguisticTurnoverDl must be a finite number in [0, 1] (got ${String(linguisticTurnoverDl)})`,
     );
   }
-  const dGl = linguisticTurnoverDl - geneticTurnoverDg;
+  const dG = geneticTurnoverDg === 0 ? 0 : geneticTurnoverDg;
+  const dL = linguisticTurnoverDl === 0 ? 0 : linguisticTurnoverDl;
+  const dGl = (dL - dG) || 0;
   let classification: GeneLanguageDiscordanceClass = 'demic_codispersal_concordant';
   if (dGl >= GENE_LANGUAGE_CONSTANTS.discordanceShiftThreshold - BOUNDARY_EPS) {
     classification = 'elite_dominance_language_shift';
@@ -378,10 +380,10 @@ export function computeGeneLanguageDiscordance(
     classification = 'linguistic_continuity_through_admixture';
   }
   return Object.freeze({
-    dG: geneticTurnoverDg,
-    dL: linguisticTurnoverDl,
+    dG,
+    dL,
     dGl,
-    absDiscordance: Math.abs(dGl),
+    absDiscordance: Math.abs(dGl) || 0,
     classification,
   });
 }

@@ -825,7 +825,7 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
 
     assert.equal(
       sha256(g25.G25_CITATIONS),
-      '684becfa014dd334abc0646deb0a6b6763cea57f22603336206f974c8e0d798d',
+      'dab2b1fa769f8a91dcf513088c7249a972aa1f0cf7f37280aa11957efc275c7c',
     );
     assert.equal(
       sha256({

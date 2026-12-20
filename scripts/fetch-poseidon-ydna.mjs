@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Build-time helper to fetch and cache open-access 2024-2026 Poseidon Community Archive
- * .janno + .bib metadata files (for Y-DNA, coordinates, and BibTeX DOIs) and the strictly
- * published Akbari2026Published_* G25 subset into --input-dir (never committed to repo).
+ * .janno + .bib metadata files (for Y-DNA, coordinates, and BibTeX DOIs) into --input-dir
+ * (never committed to repo).
  *
  * Usage:
  *   node scripts/fetch-poseidon-ydna.mjs --input-dir <dir>
@@ -15,8 +15,6 @@ const POSEIDON_API_ROOT =
   'https://api.github.com/repos/poseidon-framework/community-archive/contents';
 const POSEIDON_RAW_ROOT =
   'https://raw.githubusercontent.com/poseidon-framework/community-archive/master';
-const AKBARI_LIST_URL =
-  'https://www.exploreyourdna.com/liste/222/g25-ancient-samples-undated';
 
 const HEADERS = { 'User-Agent': 'open-human-genetics-engine-etl/2.0.0 (https://immesoete.cam/tools/g25/)' };
 
@@ -98,32 +96,6 @@ async function main() {
   console.log(
     `Poseidon sync complete: ${downloadedJanno} .janno downloaded, ${downloadedBib} .bib downloaded, ${cachedCount} cached.`,
   );
-
-  // Fetch strictly published Akbari2026Published_* G25 subset (ZERO Akbari2026Unpublished_* rows)
-  const akbariOut = path.join(inputDir, 'Akbari2026Published_G25.txt');
-  if (refresh || !existsSync(akbariOut)) {
-    try {
-      const html = await fetchText(AKBARI_LIST_URL);
-      if (html) {
-        const lines = html
-          .replace(/<[^>]+>/g, '\n')
-          .split(/\r?\n/)
-          .map(l => l.trim())
-          .filter(
-            l =>
-              /^Akbari2026Published_[^,]+(?:,-?\d+(?:\.\d+)?){25}$/.test(l) &&
-              !/Unpublished/i.test(l),
-          );
-        const unique = [...new Set(lines)].sort();
-        writeFileSync(akbariOut, unique.join('\n') + (unique.length ? '\n' : ''), 'utf8');
-        console.log(`Cached ${unique.length} Akbari2026Published_* G25 rows.`);
-      }
-    } catch (err) {
-      console.warn('Akbari2026Published fetch skipped:', err instanceof Error ? err.message : String(err));
-    }
-  } else {
-    console.log('Akbari2026Published_G25.txt already cached.');
-  }
 }
 
 main().catch(err => {

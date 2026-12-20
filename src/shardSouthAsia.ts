@@ -26,7 +26,7 @@ export const SHARD_STATS: RegionShardStats = {
   "totalIndividuals": 5990,
   "yDnaEnrichedAncientCount": 64,
   "yDnaEnrichedModernCount": 10,
-  "uniqueCitationCount": 24,
+  "uniqueCitationCount": 23,
   "byEpoch": {
     "copper_bronze": 85,
     "iron_age": 67,

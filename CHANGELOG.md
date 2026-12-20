@@ -2,6 +2,25 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [2.6.1] - 2026-12-19
+
+### Fixed
+
+- **Root & Shard Embargoed DOI Removal (`src/citations.ts`, `src/datasets.ts`, `src/prehistoricAtlasShard.ts`, `src/prehistoricAtlas.ts`, `src/shard*.ts`, `src/corpusShards.ts`, `src/manifest.ts`, `scripts/build-aadr-v17-corpus.mjs`, `scripts/build-prehistoric-atlas.mjs`, `scripts/fetch-poseidon-ydna.mjs`, `tests/engine.test.mjs`, `H8-B-01`):**
+  - Removed embargoed DOI `10.1038/s41586-026-10358-1` (`G25_CITATIONS.akbari2026`) from `src/citations.ts`, removed `AkbariReichNature2026` DOI overrides and `Akbari2026Published_G25.txt` ingestion from `scripts/build-aadr-v17-corpus.mjs`, `scripts/build-prehistoric-atlas.mjs`, and `scripts/fetch-poseidon-ydna.mjs`, and added fail-closed `EMBARGOED_DOIS` guards inside both corpus ETL scripts.
+  - Re-attributed `251` of the `312` previously referencing cohorts (`74` prehistoric atlas cohorts, `133` Europe, `25` MENA, `8` South Asia, and `11` East Asia regional shard cohorts) directly to their Harvard Dataverse AADR `v66.p1` `First publication` peer-reviewed DOIs (adding Crossref-verified `aadr_vandenbrink2017` `10.1080/00758914.2017.1368204` for `Israel_MLBA_I2062` while keeping `G25_CITATIONS` at `380` zero-orphan entries).
+  - Excluded all `61` embargo-only rows lacking an unembargoed primary DOI (`3` core `ANCIENT_COHORTS` replaced 1-for-1 with zero overlap by promoting verified non-embargoed Migration-Period cohorts from `shardEuropeMigration.ts` + `58` Europe shard cohorts) plus `5` newly exposed `n=1` shard outliers (`m35-2` modeled bullseye and Wave 5 `K=6` MAD gates), bringing the clean combined core-epoch corpus to `11,912` cohorts (`70,139` individuals, `2,971` Y-DNA-enriched shard cohorts; `1,326` prehistoric cohorts / `4,199` individuals intact; `prior59` reduced to `2,869,941 B <= 2,875,391 B` at `0 B` eager root FLJS), keeping all `G1..G9` territory plausibility gates green, and locking a permanent `EMBARGOED_DOI_SET` assertion across all `6` core exported citation tables (`G25_CITATIONS`, `TRAIT_CITATIONS`, `MTDNA_CITATIONS`, `HAPLOGROUP_CITATIONS`, `TRAIT_MAP_CITATIONS`, and `HISTORICAL_FIGURE_CITATIONS`) in `tests/engine.test.mjs`.
+- **Ghost Ancestors 53-Bit Precision & `g = 1..50` Ceiling (`src/ghostAncestors.ts`, `bin/g25-cli.mjs`, `bin/g25-mcp.mjs`, `H8-B-02`):**
+  - Replaced `genealogicalSlots * (1 - ghostProbability)` with `g === 1 ? 2 : genealogicalSlots * (-Math.expm1(-expectedAutosomalBlocks / genealogicalSlots))` so `expectedGeneticAncestors <= expectedAutosomalBlocks` holds to full float64 precision without cancellation at `g = 38..50`, and raised the `maxGeneration` / `--max-gen` ceiling from `40` to `50` across library, CLI, and MCP.
+- **Paleodiet Endmember Bounds & Overflow Guard (`src/paleodietCnv.ts`, `H8-B-03`):**
+  - Constrained `c3Endmember` and `c4Endmember` in `computeC4DietFraction` to physically valid permil range `[-40, 5]` (matching `delta13C`) and rejected non-finite `span = c4Endmember - c3Endmember` with `RangeError`.
+- **Fail-Closed CLI Argument Parsing (`bin/g25-cli.mjs`, `H8-B-04`):**
+  - Rejected unknown single-dash tokens (`UNKNOWN_FLAG`) and unexpected positional arguments (`UNKNOWN_ARGUMENT`) in `parseArgv` / `runCli`, and threw `MISSING_FLAG_VALUE` when a value-taking `--flag` is followed immediately by `-h`, `-v`, or a known `--flag` such as `--json` or `--json=1` so `--temp-c --json` preserves structured JSON stderr while still accepting negative numeric values like `-5` and `-18.8`.
+- **Uniform Fail-Closed MCP `null` Validation (`bin/g25-mcp.mjs`, `H8-B-05`):**
+  - Enforced schema-driven top-level and array-element `null` rejection in `executeTool` for every property whose JSON Schema `type` does not permit `null` (preserving `ohge_frame_migration`'s explicitly nullable `enforceChronology: ['boolean', 'null']` contract from `H4-A-17`), delivering consistent `isError: true` across all `8` Studio 12 and 13 tools.
+- **Signed Zero Normalization (`src/geneLanguageEntropy.ts`, `src/domesticateComigration.ts`, `src/adnaTaphonomy.ts`, `src/recombinationAtlas.ts`, `src/ancientPathogens.ts`, `H8-B-06`):**
+  - Normalized `-0` inputs and signed differences (`val === 0 ? 0 : val` and `(a - b) || 0`) before freezing returned objects across Studio 12 and 13 (`computeGeneLanguageDiscordance`, `computeHumanDomesticateConcordance`, `computeArrheniusPreservation`, `computeAncestryTractPersistence`, and `computeWilsonCi95`) so `Object.is(..., -0)` is always `false`.
+
 ## [2.6.0] - 2026-12-19
 
 ### Added

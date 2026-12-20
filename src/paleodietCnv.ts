@@ -333,13 +333,30 @@ export function computeC4DietFraction(
   if (typeof delta13C !== 'number' || !Number.isFinite(delta13C) || delta13C < -40 || delta13C > 5) {
     throw new RangeError(`delta13C must be a finite permil value in [-40, 5] (got ${String(delta13C)})`);
   }
-  if (typeof c3Endmember !== 'number' || !Number.isFinite(c3Endmember)) {
-    throw new RangeError(`c3Endmember must be finite (got ${String(c3Endmember)})`);
+  if (
+    typeof c3Endmember !== 'number' ||
+    !Number.isFinite(c3Endmember) ||
+    c3Endmember < -40 ||
+    c3Endmember > 5
+  ) {
+    throw new RangeError(`c3Endmember must be a finite permil value in [-40, 5] (got ${String(c3Endmember)})`);
   }
-  if (typeof c4Endmember !== 'number' || !Number.isFinite(c4Endmember) || c4Endmember <= c3Endmember) {
-    throw new RangeError(`c4Endmember (${String(c4Endmember)}) must be finite and greater than c3Endmember (${c3Endmember})`);
+  if (
+    typeof c4Endmember !== 'number' ||
+    !Number.isFinite(c4Endmember) ||
+    c4Endmember < -40 ||
+    c4Endmember > 5 ||
+    c4Endmember <= c3Endmember
+  ) {
+    throw new RangeError(
+      `c4Endmember (${String(c4Endmember)}) must be a finite permil value in [-40, 5] greater than c3Endmember (${c3Endmember})`,
+    );
   }
-  const raw = (delta13C - c3Endmember) / (c4Endmember - c3Endmember);
+  const span = c4Endmember - c3Endmember;
+  if (!Number.isFinite(span) || span <= 0) {
+    throw new RangeError(`Endmember span c4Endmember - c3Endmember must be finite and positive (got ${String(span)})`);
+  }
+  const raw = (delta13C - c3Endmember) / span;
   return Math.max(0, Math.min(1, raw));
 }
 

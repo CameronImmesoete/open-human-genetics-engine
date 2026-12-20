@@ -34,7 +34,7 @@ export type OhgeEngineManifest = G25EngineManifest;
 
 export const G25_ENGINE_MANIFEST: G25EngineManifest = {
   packageName: 'open-human-genetics-engine',
-  version: '2.6.0',
+  version: '2.6.1',
   mode: 'external-package',
   targetRepositorySlug: 'CameronImmesoete/open-human-genetics-engine',
   targetRepositoryUrl: 'https://github.com/CameronImmesoete/open-human-genetics-engine',
@@ -59,7 +59,6 @@ export const G25_ENGINE_MANIFEST: G25EngineManifest = {
       'v66.p1_HO.aadr.PUB.anno (Harvard Reich Lab AADR v66.p1 metadata, dates, QC, Y-DNA, DOIs)',
       'Global25_PCA_ancient_scaled.txt (Davidski Official G25 scaled ancients joined to AADR v66.p1 or audited Track 2 primary study DOIs)',
       'G25-Ancients-Ajeje.txt (Ajeje/ilabv G25 scaled ancients joined to AADR v66.p1, Poseidon 2023-2026 archives, and audited peer-reviewed 2020-2026 studies)',
-      'Akbari2026Published_G25.txt (strictly published peer-reviewed rows joined to AADR v66.p1 and verified DOIs; unpublished rows excluded)',
       'Global25_PCA_modern_scaled.txt (Davidski Official G25 scaled moderns joined to AADR v66.p1 HO, plus Track 2 academic moderns citing their respective primary population-genomics reference panels including HGDP, SGDP, Human Origins, and Estonian Biocentre alongside AADR v66.p1 HO)',
       'Moriopoulos 2026 No-Sims Collections (strictly peer-reviewed DOI-verified non-simulated ancient and modern regional panels with zero simulated or unpublished rows)',
     ],

@@ -117,8 +117,8 @@ export function computeGhostAncestorCurve(
     readonly generationYears?: number;
   }>,
 ): readonly GhostAncestorGenerationPoint[] {
-  if (!Number.isInteger(maxGeneration) || maxGeneration < 1 || maxGeneration > 40) {
-    throw new RangeError(`maxGeneration must be an integer in [1, 40] (got ${String(maxGeneration)})`);
+  if (!Number.isInteger(maxGeneration) || maxGeneration < 1 || maxGeneration > 50) {
+    throw new RangeError(`maxGeneration must be an integer in [1, 50] (got ${String(maxGeneration)})`);
   }
   const autosomesC = options?.autosomesC ?? GHOST_ANCESTORS_CONSTANTS.humanAutosomes;
   const mapLengthMorgans = options?.mapLengthMorgans ?? GHOST_ANCESTORS_CONSTANTS.autosomalMapLengthMorgans;
@@ -154,7 +154,7 @@ export function computeGhostAncestorCurve(
     const expectedAutosomalBlocks = 2 * (autosomesC + (g - 1) * mapLengthMorgans);
     const ghostProbability = g === 1 ? 0 : Math.exp(-expectedAutosomalBlocks / genealogicalSlots);
     const expectedGeneticAncestors =
-      g === 1 ? 2 : genealogicalSlots * (1 - ghostProbability);
+      g === 1 ? 2 : genealogicalSlots * (-Math.expm1(-expectedAutosomalBlocks / genealogicalSlots));
     const meanSegmentCm = (2 * mapLengthMorgans * 100) / expectedAutosomalBlocks;
 
     out.push(

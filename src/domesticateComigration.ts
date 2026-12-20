@@ -289,16 +289,18 @@ export function computeHumanDomesticateConcordance(
       `domesticateTurnoverDeltaD must be a finite number in [0, 1] (got ${String(domesticateTurnoverDeltaD)})`,
     );
   }
-  const deltaHd = domesticateTurnoverDeltaD - humanTurnoverDeltaH;
-  const cHd = 1 - Math.abs(deltaHd);
+  const dH = humanTurnoverDeltaH === 0 ? 0 : humanTurnoverDeltaH;
+  const dD = domesticateTurnoverDeltaD === 0 ? 0 : domesticateTurnoverDeltaD;
+  const deltaHd = (dD - dH) || 0;
+  const cHd = (1 - Math.abs(deltaHd)) || 0;
   let classification: ComigrationClass;
   if (deltaHd >= DECOUPLING_THRESHOLD - BOUNDARY_EPS) {
     classification = 'domesticate_trade_diffusion';
   } else if (deltaHd <= -DECOUPLING_THRESHOLD + BOUNDARY_EPS) {
     classification = 'human_migration_local_herd_adoption';
   } else if (
-    humanTurnoverDeltaH >= DEMIC_MIN_TURNOVER - BOUNDARY_EPS &&
-    domesticateTurnoverDeltaD >= DEMIC_MIN_TURNOVER - BOUNDARY_EPS
+    dH >= DEMIC_MIN_TURNOVER - BOUNDARY_EPS &&
+    dD >= DEMIC_MIN_TURNOVER - BOUNDARY_EPS
   ) {
     classification = 'demic_comigration';
   } else {
