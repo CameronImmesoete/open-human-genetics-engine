@@ -40,6 +40,9 @@ import {
   loadDomesticateComigrationModule,
   loadAdnaTaphonomyModule,
   loadLanguageAtlasModule,
+  loadArgTreeExplorerModule,
+  loadArchaicDesertsModule,
+  loadSelectionSvLabModule,
   loadNonClinicalRsidModule,
   loadOpenBasisPaneModule,
   loadPhylotreeAuditorModule,
@@ -185,7 +188,6 @@ const VALID_M64_SCOPES = new Set([
 const BOOLEAN_FLAGS = new Set([
   'json',
   'help',
-  'h',
   'version',
   'v',
   'include-grid',
@@ -203,9 +205,10 @@ const BOOLEAN_FLAGS = new Set([
   'extended',
   'enforce-chronology',
   'include-private-coords',
+  'include-edges',
 ]);
 
-const GLOBAL_FLAGS = new Set(['json', 'help', 'h', 'version', 'v', 'allowed-root']);
+const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'v', 'allowed-root']);
 
 const COMMAND_ALLOWED_FLAGS = Object.freeze({
   'help': new Set([]),
@@ -479,6 +482,30 @@ const COMMAND_ALLOWED_FLAGS = Object.freeze({
     'non-clinical',
     'variants',
     'file',
+  ]),
+  'arg-tree-explorer': new Set(['n', 'length-bp', 'rho', 'seed', 'include-edges']),
+  'archaic-deserts': new Set([
+    'mode',
+    'm',
+    'r',
+    'generations',
+    'threshold-mb',
+    'sample-age-bp',
+    'mean-tract-mb',
+    'gen-years',
+    'p0',
+    's',
+    'p-target',
+  ]),
+  'selection-sv-lab': new Set([
+    'mode',
+    'p0',
+    'h',
+    'epochs-json',
+    'long-read',
+    'short-read',
+    'snp-array',
+    'preset',
   ]),
 });
 
@@ -966,6 +993,9 @@ function buildUsageText() {
     '  adna-taphonomy                    Compute lazy Studio 13 Arrhenius aDNA thermal-age kinetics, sedaDNA enrichment, & M64 regional crosswalk ([--region europe|...] [--temp-c 26] [--burial-age 2000] [--adsorption 0])',
     '  language-atlas                    Query lazy 4-Tier Glottolog 5.4 Language Atlas (496 nodes, 11 checkpoints + early_modern bridge, diachronic anc chains, Glottocode/ISO-639-3, WCAG/CVD swatches, concordance cases) ([--mode summary|nodes|node|lineage|concordance|year] [--tier 1..4] [--epoch S1..modern_2026|early_modern] [--node-id <id>] [--glottocode <code>] [--iso <iso3>] [--query <text>] [--year-ce <yr>])',
     '  genui                             Compile lazy CSP-strict GenUiSceneV1 declarative brief, standalone SVG, Markdown, Print-Out HTML, & #genui= share hash (--source admixture|mtdna|ydna|prehistoric-atlas|demographics|m64-shards|rsid-explorer|pane|frame-lite|phylotree [--format json|svg|markdown|html] [--theme navy-gold-light|navy-gold-dark|chartreuse-light|chartreuse-dark] [--include-private-coords])',
+    '  arg-tree-explorer                 Simulate lazy Studio 14 deterministic Hudson coalescent-with-recombination ARG & succinct edge table (--n <2..12> --length-bp <100..10000000> --rho <0..50> --seed <uint32> [--include-edges])',
+    '  archaic-deserts                   Compute lazy Studio 14 Pleistocene archaic tract decay, 45..49 ka pulse dating, purifying-selection ODE, & 5-desert catalog (--mode tract|pulse|ode|catalog ...)',
+    '  selection-sv-lab                  Integrate lazy Studio 14 diploid time-variant selection s(t) trajectories & Schloissnig 2025 SV/VNTR blind spots (--mode selection|sv-blindspot|sv-classes|presets ...)',
     '',
     'Global flags:',
     '  --json                            Emit structured JSON output',
@@ -4099,9 +4129,21 @@ async function cmdLanguageAtlas(flags) {
       throw new CliError('mode="year" requires --year-ce <year> (e.g. -2400 or 1675).', 'MISSING_REQUIRED_FLAG');
     }
     const resolution = la.resolveLinguisticYear(yearCe);
-    const activeNodes = la.getLanguageNodesByEpoch(resolution.effectiveEpoch);
+    const yearFilterOpts = {
+      ...(tier !== undefined ? { tier } : {}),
+      ...(scope !== undefined ? { scope } : {}),
+      ...(attestation !== undefined ? { attestation } : {}),
+    };
+    const activeNodes = la.getLanguageNodesByEpoch(resolution.effectiveEpoch, yearFilterOpts);
     return {
-      data: { mode, resolution, activeNodeCount: activeNodes.length },
+      data: {
+        mode,
+        resolution,
+        ...(tier !== undefined || scope !== undefined || attestation !== undefined
+          ? { filters: { tier: tier ?? null, scope: scope ?? null, attestation: attestation ?? null } }
+          : {}),
+        activeNodeCount: activeNodes.length,
+      },
       text: `Linguistic Year ${yearCe} CE -> effectiveEpoch=${resolution.effectiveEpoch} (nearest=${resolution.nearestCheckpoint}, activeNodes=${activeNodes.length}).`,
     };
   }
@@ -4247,6 +4289,226 @@ async function cmdGenUi(flags = {}) {
   return { data: envelope, text };
 }
 
+async function cmdArgTreeExplorer(flags = {}) {
+  const mod = await loadArgTreeExplorerModule();
+  const n = parseOptionalFiniteNum(flags.n, '--n');
+  const lengthBp = parseOptionalFiniteNum(flags['length-bp'], '--length-bp');
+  const rho = parseOptionalFiniteNum(flags.rho, '--rho');
+  const seed = parseOptionalFiniteNum(flags.seed, '--seed');
+  if (n === undefined) throw new CliError('Missing required --n <2..12>.', 'MISSING_REQUIRED_FLAG');
+  if (lengthBp === undefined) throw new CliError('Missing required --length-bp <100..10000000>.', 'MISSING_REQUIRED_FLAG');
+  if (rho === undefined) throw new CliError('Missing required --rho <0..50>.', 'MISSING_REQUIRED_FLAG');
+  if (seed === undefined) throw new CliError('Missing required --seed <0..4294967295>.', 'MISSING_REQUIRED_FLAG');
+  const includeEdges = Boolean(flags['include-edges']);
+  let sim;
+  try {
+    sim = mod.simulateArgTreeSequence({ n, lengthBp, rho, seed });
+  } catch (err) {
+    throw new CliError(err instanceof Error ? err.message : String(err), 'INVALID_ARGUMENT');
+  }
+  const { edges, ...summary } = sim;
+  const data = {
+    guard: mod.ARG_TREE_EXPLORER_GUARD,
+    ...summary,
+    ...(includeEdges ? { edges } : {}),
+    citations: Object.values(mod.ARG_TREE_EXPLORER_CITATIONS),
+  };
+  return {
+    data,
+    text: `ARG Tree Explorer (n=${sim.n}, L=${sim.lengthBp} bp, rho=${sim.rho}, seed=${sim.seed}): trees=${sim.numLocalTrees}, SPR=${sim.sprTransitionCount}, edges=${sim.succinctEdgeCount}/${sim.explicitEdgeCount} (${sim.edgeCompressionRatio.toFixed(2)}x), meanTMRCA=${sim.meanTmrca.toFixed(4)}.`,
+  };
+}
+
+async function cmdArchaicDeserts(flags = {}) {
+  const mod = await loadArchaicDesertsModule();
+  if (flags.mode === undefined) {
+    throw new CliError('Missing required --mode <tract|pulse|ode|catalog>.', 'MISSING_REQUIRED_FLAG');
+  }
+  const mode = validateEnum(flags.mode, new Set(['tract', 'pulse', 'ode', 'catalog']), '--mode');
+  const allowedByMode = {
+    catalog: new Set(['mode']),
+    tract: new Set(['mode', 'm', 'r', 'generations', 'threshold-mb']),
+    pulse: new Set(['mode', 'sample-age-bp', 'mean-tract-mb', 'm', 'r', 'gen-years']),
+    ode: new Set(['mode', 'p0', 's', 'generations', 'p-target']),
+  }[mode];
+  for (const key of Object.keys(flags)) {
+    if (!GLOBAL_FLAGS.has(key) && !allowedByMode.has(key)) {
+      throw new CliError(`Flag "--${key}" is not valid for archaic-deserts --mode ${mode}.`, 'UNKNOWN_FLAG');
+    }
+  }
+  if (mode === 'catalog') {
+    return {
+      data: {
+        mode,
+        guard: mod.ARCHAIC_DESERT_GUARD,
+        deserts: mod.CANONICAL_ARCHAIC_DESERTS,
+        citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS),
+      },
+      text: `Archaic Deserts Catalog (${mod.CANONICAL_ARCHAIC_DESERTS.length} canonical modern deserts, Zlatý kůň chr1 caveat documented).`,
+    };
+  }
+  try {
+    if (mode === 'tract') {
+      const m = parseOptionalFiniteNum(flags.m, '--m');
+      const generations = parseOptionalFiniteNum(flags.generations, '--generations');
+      if (m === undefined) throw new CliError('mode="tract" requires --m <0..0.5>.', 'MISSING_REQUIRED_FLAG');
+      if (generations === undefined) throw new CliError('mode="tract" requires --generations <1+1e-9..100000>.', 'MISSING_REQUIRED_FLAG');
+      const rMorgansPerMb = parseOptionalFiniteNum(flags.r, '--r');
+      const thresholdMb = parseOptionalFiniteNum(flags['threshold-mb'], '--threshold-mb');
+      const result = mod.computeArchaicTractDecay({
+        m,
+        generations,
+        ...(rMorgansPerMb !== undefined ? { rMorgansPerMb } : {}),
+        ...(thresholdMb !== undefined ? { thresholdMb } : {}),
+      });
+      return {
+        data: { mode, guard: mod.ARCHAIC_DESERT_GUARD, result, citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS) },
+        text: `Archaic Tract Decay (m=${m}, t=${generations} gen): expectedTract=${result.expectedTractMb.toFixed(4)} Mb, survival=${result.survivalProbAtThreshold.toFixed(4)}.`,
+      };
+    }
+    if (mode === 'pulse') {
+      const sampleAgeBp = parseOptionalFiniteNum(flags['sample-age-bp'], '--sample-age-bp');
+      const meanTractMb = parseOptionalFiniteNum(flags['mean-tract-mb'], '--mean-tract-mb');
+      const m = parseOptionalFiniteNum(flags.m, '--m');
+      if (sampleAgeBp === undefined) throw new CliError('mode="pulse" requires --sample-age-bp <0..150000>.', 'MISSING_REQUIRED_FLAG');
+      if (meanTractMb === undefined) throw new CliError('mode="pulse" requires --mean-tract-mb <1e-6..500>.', 'MISSING_REQUIRED_FLAG');
+      if (m === undefined) throw new CliError('mode="pulse" requires --m <0..0.5>.', 'MISSING_REQUIRED_FLAG');
+      const rMorgansPerMb = parseOptionalFiniteNum(flags.r, '--r');
+      const genYears = parseOptionalFiniteNum(flags['gen-years'], '--gen-years');
+      const result = mod.estimateAdmixturePulseDate({
+        sampleAgeBp,
+        meanTractMb,
+        m,
+        ...(rMorgansPerMb !== undefined ? { rMorgansPerMb } : {}),
+        ...(genYears !== undefined ? { genYears } : {}),
+      });
+      return {
+        data: { mode, guard: mod.ARCHAIC_DESERT_GUARD, result, citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS) },
+        text: `Archaic Pulse Date: ${result.pulseAgeBaselineBp.toFixed(1)} BP (${result.pulseAgeMinBp.toFixed(1)}..${result.pulseAgeMaxBp.toFixed(1)} BP across 26..32 yr/gen, ${result.inferredGenerations.toFixed(2)} gen).`,
+      };
+    }
+    const p0 = parseOptionalFiniteNum(flags.p0, '--p0');
+    const s = parseOptionalFiniteNum(flags.s, '--s');
+    const generations = parseOptionalFiniteNum(flags.generations, '--generations');
+    if (p0 === undefined) throw new CliError('mode="ode" requires --p0 <1e-9..0.5>.', 'MISSING_REQUIRED_FLAG');
+    if (s === undefined) throw new CliError('mode="ode" requires --s <1e-12..2>.', 'MISSING_REQUIRED_FLAG');
+    if (generations === undefined) throw new CliError('mode="ode" requires --generations <0..100000>.', 'MISSING_REQUIRED_FLAG');
+    const pTarget = parseOptionalFiniteNum(flags['p-target'], '--p-target');
+    const result = mod.evaluateDesertPurgingOde({
+      p0,
+      s,
+      generations,
+      ...(pTarget !== undefined ? { pTarget } : {}),
+    });
+    return {
+      data: { mode, guard: mod.ARCHAIC_DESERT_GUARD, result, citations: Object.values(mod.ARCHAIC_DESERTS_CITATIONS) },
+      text: `Desert Purging ODE (p0=${p0}, s=${s}, t=${generations}): ancestry=${result.ancestryAtT.toFixed(6)}, purged=${(result.purgedFraction * 100).toFixed(2)}%, cleared=${result.clearedAtT}.`,
+    };
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError(err instanceof Error ? err.message : String(err), 'INVALID_ARGUMENT');
+  }
+}
+
+async function cmdSelectionSvLab(flags = {}) {
+  const mod = await loadSelectionSvLabModule();
+  if (flags.mode === undefined) {
+    throw new CliError('Missing required --mode <selection|sv-blindspot|sv-classes|presets>.', 'MISSING_REQUIRED_FLAG');
+  }
+  const mode = validateEnum(flags.mode, new Set(['selection', 'sv-blindspot', 'sv-classes', 'presets']), '--mode');
+  const allowedByMode = {
+    presets: new Set(['mode']),
+    'sv-classes': new Set(['mode']),
+    'sv-blindspot': new Set(['mode', 'long-read', 'short-read', 'snp-array', 'preset']),
+    selection: new Set(['mode', 'p0', 'h', 'epochs-json']),
+  }[mode];
+  for (const key of Object.keys(flags)) {
+    if (!GLOBAL_FLAGS.has(key) && !allowedByMode.has(key)) {
+      throw new CliError(`Flag "--${key}" is not valid for selection-sv-lab --mode ${mode}.`, 'UNKNOWN_FLAG');
+    }
+  }
+  if (mode === 'presets') {
+    return {
+      data: {
+        mode,
+        guard: mod.SELECTION_SV_GUARD,
+        presets: mod.CANONICAL_SELECTION_PRESETS,
+        benchmarks: mod.SCHLOISSNIG_2025_BENCHMARKS,
+        svClassBenchmarks: mod.SV_CLASS_RECALL_BENCHMARKS,
+        citations: Object.values(mod.SELECTION_SV_CITATIONS),
+      },
+      text: `Selection & SV Lab Presets (${mod.CANONICAL_SELECTION_PRESETS.length} unembargoed loci, Schloissnig 2025 1,019-genome benchmarks).`,
+    };
+  }
+  if (mode === 'sv-classes') {
+    const summaries = mod.summarizeSvClassBlindSpots();
+    return {
+      data: { mode, guard: mod.SELECTION_SV_GUARD, summaries, citations: Object.values(mod.SELECTION_SV_CITATIONS) },
+      text: `SV Class Blind Spots (${summaries.length} classes; VNTR short-read blind spot ${(summaries.find(x => x.svClass === 'vntr_tandem_repeat').shortReadBlindSpotFraction * 100).toFixed(1)}%).`,
+    };
+  }
+  try {
+    if (mode === 'sv-blindspot') {
+      let lr = parseOptionalFiniteNum(flags['long-read'], '--long-read');
+      let sr = parseOptionalFiniteNum(flags['short-read'], '--short-read');
+      let arr = parseOptionalFiniteNum(flags['snp-array'], '--snp-array');
+      if (flags.preset !== undefined) {
+        const preset = validateEnum(flags.preset, new Set(['african', 'non_african']), '--preset');
+        if (lr === undefined) {
+          lr = preset === 'african'
+            ? mod.SCHLOISSNIG_2025_BENCHMARKS.africanMedianSvs
+            : mod.SCHLOISSNIG_2025_BENCHMARKS.nonAfricanMedianSvs;
+        }
+        if (sr === undefined) {
+          sr = preset === 'african'
+            ? mod.SCHLOISSNIG_2025_BENCHMARKS.africanShortReadMedianSvs
+            : mod.SCHLOISSNIG_2025_BENCHMARKS.nonAfricanShortReadMedianSvs;
+        }
+        if (arr === undefined) arr = mod.SCHLOISSNIG_2025_BENCHMARKS.snpArrayDirectTagSvs;
+      }
+      if (lr === undefined) throw new CliError('mode="sv-blindspot" requires --long-read or --preset african|non_african.', 'MISSING_REQUIRED_FLAG');
+      if (sr === undefined) throw new CliError('mode="sv-blindspot" requires --short-read or --preset african|non_african.', 'MISSING_REQUIRED_FLAG');
+      if (arr === undefined) throw new CliError('mode="sv-blindspot" requires --snp-array or --preset african|non_african.', 'MISSING_REQUIRED_FLAG');
+      const result = mod.computeSvBlindSpotMetrics({ longReadCount: lr, shortReadCount: sr, snpArrayCount: arr });
+      return {
+        data: {
+          mode,
+          guard: mod.SELECTION_SV_GUARD,
+          ...(flags.preset !== undefined ? { preset: flags.preset } : {}),
+          result,
+          africanVsNonAfricanExcessRatio: mod.SCHLOISSNIG_2025_BENCHMARKS.africanVsNonAfricanExcessRatio,
+          citations: Object.values(mod.SELECTION_SV_CITATIONS),
+        },
+        text: `SV Blind-Spot Metrics: short-read recall ${(result.shortReadRecall * 100).toFixed(2)}% (blind spot ${(result.shortReadBlindSpotFraction * 100).toFixed(2)}%, gain ${result.longReadDiscoveryGainVsShortRead.toFixed(2)}x).`,
+      };
+    }
+    const p0 = parseOptionalFiniteNum(flags.p0, '--p0');
+    if (p0 === undefined) throw new CliError('mode="selection" requires --p0 <0..1>.', 'MISSING_REQUIRED_FLAG');
+    const h = parseOptionalFiniteNum(flags.h, '--h');
+    if (typeof flags['epochs-json'] !== 'string' || !flags['epochs-json'].trim()) {
+      throw new CliError('mode="selection" requires --epochs-json \'[{"label":"...","generations":100,"s":0.02}]\'.', 'MISSING_REQUIRED_FLAG');
+    }
+    let epochs;
+    try {
+      epochs = JSON.parse(flags['epochs-json']);
+    } catch {
+      throw new CliError('Invalid JSON for --epochs-json.', 'INVALID_ARGUMENT');
+    }
+    const result = mod.simulateTimeVariantSelection({
+      p0,
+      ...(h !== undefined ? { h } : {}),
+      epochs,
+    });
+    return {
+      data: { mode, guard: mod.SELECTION_SV_GUARD, result, citations: Object.values(mod.SELECTION_SV_CITATIONS) },
+      text: `Selection Trajectory (p0=${p0}, gens=${result.totalGenerations}): final=${result.finalFrequency.toFixed(6)}, peak=${result.peakFrequency.toFixed(6)} at gen ${result.peakGeneration}, reversed=${result.reversedDirection}.`,
+    };
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError(err instanceof Error ? err.message : String(err), 'INVALID_ARGUMENT');
+  }
+}
+
 /**
  * Pure reusable CLI runner. Never calls process.exit or writes directly to process.stdout/stderr,
  * returning { exitCode, stdout, stderr, data } so tests can invoke it directly.
@@ -4321,6 +4583,9 @@ export async function runCli(argv = []) {
           'adna-taphonomy',
           'language-atlas',
           'genui',
+          'arg-tree-explorer',
+          'archaic-deserts',
+          'selection-sv-lab',
         ],
       };
       return {
@@ -4457,6 +4722,15 @@ export async function runCli(argv = []) {
         break;
       case 'genui':
         result = await cmdGenUi(flags);
+        break;
+      case 'arg-tree-explorer':
+        result = await cmdArgTreeExplorer(flags);
+        break;
+      case 'archaic-deserts':
+        result = await cmdArchaicDeserts(flags);
+        break;
+      case 'selection-sv-lab':
+        result = await cmdSelectionSvLab(flags);
         break;
       default:
         throw new CliError(

@@ -198,9 +198,9 @@ describe('v2.6.0 m55-2 Lazy Architecture, 0 B Eager Root FLJS, Subpaths, Attribu
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B cap`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.7.0');
+    assert.equal(pkg.version, '2.8.0');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 122);
+    assert.equal(Object.keys(pkg.exports).length, 128);
     for (const sp of ['./language-atlas', './languageAtlas', './language-atlas-shard', './languageAtlasShard']) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing package.json export ${sp}`);
     }
@@ -208,7 +208,7 @@ describe('v2.6.0 m55-2 Lazy Architecture, 0 B Eager Root FLJS, Subpaths, Attribu
     // Strict CC-BY-4.0 Glottolog 5.4 attribution in licenseMeta & NOTICE
     assert.equal(licenseMeta.LANGUAGE_ATLAS_DATASET_IDS.length, 1);
     assert.equal(licenseMeta.LANGUAGE_ATLAS_LICENSE_ENTRIES.length, 1);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 30);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 33);
     const meta = licenseMeta.getDatasetLicenseMeta('languageAtlas');
     assert.equal(meta.spdx, 'CC-BY-4.0');
     assert.equal(meta.commercialSafe, true);
@@ -456,7 +456,7 @@ describe('v2.6.0 m55-2 496-Node Graph, Epoch, Glottocode, Land-Mask, M60, & Colo
     }
     assert.equal(slots.size, 40);
     assert.ok(minGlobalDe >= 20.13, `Global 40-family min DE00 ${minGlobalDe.toFixed(4)} < 20.13`);
-    assert.equal(adjPairs, 183, `Expected exact 183 co-occurring adjacent/same-scope pairs, got ${adjPairs}`);
+    assert.equal(adjPairs, 187, `Expected exact 187 co-occurring adjacent/same-scope pairs after H10-B-03 centroid relocation, got ${adjPairs}`);
     assert.ok(minProtan >= 11.5, `Adjacent Protan min DE00 ${minProtan.toFixed(2)} < 11.5 (hard gate >= 10.0)`);
     assert.ok(minDeutan >= 11.8, `Adjacent Deutan min DE00 ${minDeutan.toFixed(2)} < 11.8 (hard gate >= 10.0)`);
     assert.ok(minTritan >= 9.4, `Adjacent Tritan min DE00 ${minTritan.toFixed(2)} < 9.4 (hard gate >= 8.0)`);
@@ -1108,7 +1108,7 @@ describe('v2.6.0 Read-Only CLI (41 commands) & MCP (35 tools + g25_language_atla
   it('executes language-atlas CLI and ohge_language_atlas / g25_language_atlas MCP tools cleanly and fails closed', async () => {
     const helpRes = await runCli(['help', '--json']);
     assert.equal(helpRes.exitCode, 0);
-    assert.equal(helpRes.data.commands.length, 42);
+    assert.equal(helpRes.data.commands.length, 45);
     assert.ok(helpRes.data.commands.includes('language-atlas'));
 
     const cliSummary = await runCli(['language-atlas', '--mode', 'summary', '--json']);
@@ -1176,7 +1176,7 @@ describe('v2.6.0 Read-Only CLI (41 commands) & MCP (35 tools + g25_language_atla
     assert.equal((await runCli(['language-atlas', '--node-id', '', '--json'])).exitCode, 1);
 
     // MCP ohge_language_atlas & g25_language_atlas alias
-    assert.equal(MCP_TOOLS.length, 36);
+    assert.equal(MCP_TOOLS.length, 39);
     assert.ok(MCP_TOOLS.some(t => t.name === 'ohge_language_atlas'));
 
     const callMcp = async (name, args) => {

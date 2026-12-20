@@ -943,6 +943,9 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
       'adnaTaphonomy.js',
       'languageAtlas.js',
       'languageAtlasShard.js',
+      'argTreeExplorer.js',
+      'archaicDeserts.js',
+      'selectionSvLab.js',
     ]);
     let coreAndPriorJsBytes = 0;
     for (const f of jsFiles) {
