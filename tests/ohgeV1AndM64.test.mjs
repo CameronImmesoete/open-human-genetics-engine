@@ -140,7 +140,7 @@ describe('v2.4.1 Lazy .ohge v1 Architecture, 0 B Eager Root FLJS, Pure ESM, & By
     assert.ok(m64RuntimeJsBytes <= 110_000, `M64 lazy runtime JS (${m64RuntimeJsBytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.6.0');
+    assert.equal(pkg.version, '2.6.1');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(pkg.scripts.prepack, 'npm run build', 'H7-A-04: prepack must run npm run build');
     assert.ok(pkg.files.includes('dist'));
@@ -837,7 +837,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
       assert.equal(rec.url, `https://doi.org/${doi}`);
     }
 
-    // Collect all legacy v2.3.2 cohort IDs & 13,304 25D vectors for H7-A-01 coordinate deduplication gate
+    // Collect all legacy v2.6.1 cohort IDs & 13,238 25D vectors for H7-A-01 coordinate deduplication gate
     const v232All = [
       ...g25.ANCIENT_COHORTS,
       ...g25.MODERN_POPULATIONS,
@@ -847,7 +847,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
     ];
     const legacyIds = new Set(v232All.map(c => c.id));
     const v232Coords = v232All.map(c => c.coords);
-    assert.equal(v232Coords.length, 13304);
+    assert.equal(v232Coords.length, 13238);
 
     const m60CompoundRe = new RegExp(
       [

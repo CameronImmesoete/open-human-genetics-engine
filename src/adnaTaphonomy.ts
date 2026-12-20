@@ -361,7 +361,8 @@ export function computeArrheniusPreservation(
     );
   }
 
-  const tempK = tempC + KELVIN_OFFSET;
+  const normTempC = tempC === 0 ? 0 : tempC;
+  const tempK = normTempC + KELVIN_OFFSET;
   const rawRateYrInv =
     ANCHOR_RATE_YR_INV *
     Math.exp((DEPURINATION_EA_KJ_MOL / GAS_CONSTANT_KJ_MOL_K) * (1 / ANCHOR_TEMP_K - 1 / tempK));
@@ -370,7 +371,7 @@ export function computeArrheniusPreservation(
     throw new RangeError('Computed Arrhenius rate constant underflowed to non-positive or non-finite value');
   }
   const halfLifeYr = Math.LN2 / rateConstantYrInv;
-  const thermalAgeEquivalentAt10CYr = burialAgeYr * (rateConstantYrInv / REF_10C_RATE_YR_INV);
+  const thermalAgeEquivalentAt10CYr = (burialAgeYr * (rateConstantYrInv / REF_10C_RATE_YR_INV)) || 0;
   const survivingFraction = Math.exp(-rateConstantYrInv * burialAgeYr);
   if (
     !Number.isFinite(halfLifeYr) ||
@@ -381,7 +382,7 @@ export function computeArrheniusPreservation(
   }
 
   return Object.freeze({
-    tempC,
+    tempC: normTempC,
     rateConstantYrInv,
     halfLifeYr,
     thermalAgeEquivalentAt10CYr,

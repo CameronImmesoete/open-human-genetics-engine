@@ -491,6 +491,13 @@ function requireEngineExport(name) {
   return val;
 }
 
+function isKnownLongFlagToken(tok) {
+  if (typeof tok !== 'string' || !tok.startsWith('--') || tok.length <= 2) return false;
+  const eqIdx = tok.indexOf('=');
+  const key = eqIdx > 2 ? tok.slice(2, eqIdx) : tok.slice(2);
+  return ALL_KNOWN_FLAGS.has(key);
+}
+
 function parseArgv(argv) {
   const args = Array.isArray(argv) ? argv.map(String) : [];
   let command = '';
@@ -545,10 +552,17 @@ function parseArgv(argv) {
           if (i + 1 >= args.length) {
             throw new CliError(`Flag "--${key}" requires a value.`, 'MISSING_FLAG_VALUE');
           }
+          const next = args[i + 1];
+          if (next === '-h' || next === '-v' || isKnownLongFlagToken(next)) {
+            throw new CliError(`Flag "--${key}" requires a value.`, 'MISSING_FLAG_VALUE');
+          }
           flags[key] = args[++i];
         }
       }
       continue;
+    }
+    if (token.startsWith('-')) {
+      throw new CliError(`Unknown flag "${token}". Run "help" to see valid flags.`, 'UNKNOWN_FLAG');
     }
     positionals.push(token);
   }
@@ -3793,7 +3807,7 @@ async function cmdGeneLanguageEntropy(flags) {
 
 async function cmdGhostAncestors(flags) {
   const mod = await loadGhostAncestorsModule();
-  const maxGen = parsePositiveInt(flags['max-gen'], 25, 1, 40, '--max-gen');
+  const maxGen = parsePositiveInt(flags['max-gen'], 25, 1, 50, '--max-gen');
   const autosomesC = parsePositiveInt(flags.autosomes, 22, 1, 200, '--autosomes');
   const mapLengthMorgans = parseOptionalFiniteNum(flags['map-morgans'], '--map-morgans') ?? 35.37;
   const generationYears = parseOptionalFiniteNum(flags['gen-years'], '--gen-years') ?? 28;
@@ -4109,10 +4123,16 @@ async function cmdLanguageAtlas(flags) {
  * returning { exitCode, stdout, stderr, data } so tests can invoke it directly.
  */
 export async function runCli(argv = []) {
-  let wantsJson = Array.isArray(argv) && argv.some(a => a === '--json' || a === '--json=true');
+  let wantsJson = Array.isArray(argv) && argv.some(a => /^--json(?:=(?:true|1))?$/i.test(String(a)));
   try {
-    const { command, flags } = parseArgv(argv);
+    const { command, flags, positionals } = parseArgv(argv);
     wantsJson = Boolean(flags.json);
+    if (positionals.length > 0) {
+      throw new CliError(
+        `Unexpected positional argument "${positionals[0]}". Use named --flags (run "help" for usage).`,
+        'UNKNOWN_ARGUMENT',
+      );
+    }
 
     if (flags.version && !command) {
       const data = { name: PACKAGE_NAME, version: CLI_VERSION };

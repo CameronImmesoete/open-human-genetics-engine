@@ -481,8 +481,8 @@ export function computeAncestryTractPersistence(
   }
 
   return Object.freeze({
-    femaleMeioses,
-    maleMeioses,
+    femaleMeioses: femaleMeioses === 0 ? 0 : femaleMeioses,
+    maleMeioses: maleMeioses === 0 ? 0 : maleMeioses,
     cumulativeHazardPerMb,
     expectedTractLengthMb,
     survivalProbabilityAtLength,

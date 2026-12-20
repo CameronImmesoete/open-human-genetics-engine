@@ -718,14 +718,15 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
     // 1. m68-1 Migration Early Slavic 3-way split under preserved parent Slavic
     const migAll = ext.ALL_ANCIENT_COHORTS.filter(c => c.epoch === 'migration' && c.worldScope === 'europe');
     assert.equal(migAll.some(c => c.subgroup === 'Early Slavic'), false, 'Unsplit Migration Early Slavic must not remain');
-    const slavSubs = [
-      'Western Early Slavic (Venethi)',
-      'Eastern Early Slavic (Antes)',
-      'Southern Early Slavic (Sclaveni)',
+    const slavSubMins = [
+      ['Western Early Slavic (Venethi)', 9],
+      // H8-B-01 excluded 7 embargoed 10.1038/s41586-026-10358-1 Volga/Dobruja rows; pure Gretzinger 2025 Grodek Antes remain active
+      ['Eastern Early Slavic (Antes)', 2],
+      ['Southern Early Slavic (Sclaveni)', 9],
     ];
-    for (const sg of slavSubs) {
+    for (const [sg, minCount] of slavSubMins) {
       const list = migAll.filter(c => c.subgroup === sg && c.models.length > 0);
-      assert.ok(list.length >= 9, `Expected >= 9 active cohorts in ${sg}, got ${list.length}`);
+      assert.ok(list.length >= minCount, `Expected >= ${minCount} active cohorts in ${sg}, got ${list.length}`);
       assert.ok(list.every(c => c.parentGroup === 'Slavic'), `${sg} must keep parentGroup Slavic`);
     }
     assert.ok(

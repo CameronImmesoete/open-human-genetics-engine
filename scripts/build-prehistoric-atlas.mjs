@@ -3,7 +3,7 @@
  * Deterministic audited ETL generator for open-human-genetics-engine (m26-2):
  * Six Fine-Grained Prehistoric & Bronze-Age Empirical Atlas Slices (5500 to 1000 BCE).
  *
- * Reads Harvard Reich Lab AADR v66.p1 (CC0-1.0), Ajeje/Davidski/Akbari published G25
+ * Reads Harvard Reich Lab AADR v66.p1 (CC0-1.0), Ajeje/Davidski published G25
  * coordinate tables, and Poseidon community .janno archives strictly at build time from
  * --input-dir / --poseidon-dir (or G25_AADR_V66_DIR / G25_POSEIDON_DIR).
  * Raw external datasets are never committed into the repository.
@@ -66,9 +66,11 @@ const CANONICAL_DOI_ALIASES = {
   '10.1038/s41586-026-11198-9': '10.1038/s41586-025-09064-1',
 };
 
-const PUB_ABBR_DOI_OVERRIDES = {
-  AkbariReichNature2026: '10.1038/s41586-026-10358-1',
-};
+const EMBARGOED_DOIS = new Set([
+  '10.1038/s41586-026-10358-1',
+]);
+
+const PUB_ABBR_DOI_OVERRIDES = {};
 
 // Verified archaeological coordinates for published AADR rows whose lat/lon column is ".."
 const VERIFIED_MISSING_SITE_COORDS = [
@@ -283,7 +285,8 @@ function extractCggKeys(raw) {
 
 function normalizeDoi(rawDoi, pubAbbr = '') {
   if (pubAbbr && Object.hasOwn(PUB_ABBR_DOI_OVERRIDES, pubAbbr)) {
-    return PUB_ABBR_DOI_OVERRIDES[pubAbbr];
+    const overridden = PUB_ABBR_DOI_OVERRIDES[pubAbbr];
+    return EMBARGOED_DOIS.has(String(overridden).toLowerCase()) ? null : overridden;
   }
   if (!rawDoi || rawDoi === '..') return null;
   let s = String(rawDoi).trim();
@@ -291,7 +294,9 @@ function normalizeDoi(rawDoi, pubAbbr = '') {
   s = s.split(/[;\s]+/)[0] ?? '';
   s = s.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '').replace(/[.,;)\]]+$/g, '');
   if (!/^10\.\d{4,9}\/\S+$/.test(s)) return null;
-  return CANONICAL_DOI_ALIASES[s.toLowerCase()] ?? s;
+  const canonical = CANONICAL_DOI_ALIASES[s.toLowerCase()] ?? s;
+  if (EMBARGOED_DOIS.has(canonical.toLowerCase())) return null;
+  return canonical;
 }
 
 function sliceOfYearCe(yearCe) {
@@ -875,9 +880,8 @@ function countsToNormalizedShares(counts) {
 
 function parseG25Tables(inputDir) {
   const files = [
-    { file: 'Akbari2026Published_G25.txt', isAjeje: false, priority: 1 },
-    { file: 'G25-Ancients-Ajeje.txt', isAjeje: true, priority: 2 },
-    { file: 'Global25_PCA_ancient_scaled.txt', isAjeje: false, priority: 3 },
+    { file: 'G25-Ancients-Ajeje.txt', isAjeje: true, priority: 1 },
+    { file: 'Global25_PCA_ancient_scaled.txt', isAjeje: false, priority: 2 },
   ];
 
   const byExactId = new Map();

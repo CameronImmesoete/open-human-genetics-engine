@@ -134,7 +134,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     assert.ok(m64Bytes <= 110_000, `m64 (${m64Bytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.6.0');
+    assert.equal(pkg.version, '2.6.1');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(Object.keys(pkg.exports).length, 114, 'Expected exact 114 subpath exports (110 + 4)');
     for (const sp of STUDIO_12_13_SUBPATHS) {
@@ -374,9 +374,24 @@ describe('Studio 12 Golden Vectors (12/12) & Hostile Input Guards (N12-GEN-01..0
     const eqC46 = ghostAnc.computeSuperGhostEquilibrium({ effectivePopN: 10_000, autosomesC: 46 });
     assert.ok(eqC1.singleIndividualGhostFractionAtTIa > eqC46.singleIndividualGhostFractionAtTIa);
 
+    // H8-B-02: -Math.expm1 eliminates catastrophic cancellation (E[G] <= B at g=38..50) and supports g=1..50
+    const curve50 = ghostAnc.computeGhostAncestorCurve(50);
+    assert.equal(curve50.length, 50);
+    for (const pt of curve50) {
+      assert.ok(
+        pt.expectedGeneticAncestors <= pt.expectedAutosomalBlocks,
+        `g=${pt.generation}: E[G]=${pt.expectedGeneticAncestors} exceeded B=${pt.expectedAutosomalBlocks}`,
+      );
+    }
+    assertNear(curve50[39].expectedGeneticAncestors, 2802.8599964274938, 1e-10, 'H8-B-02 g=40 expm1 precision');
+    assertNear(curve50[49].expectedGeneticAncestors, 3510.25999999453, 1e-10, 'H8-B-02 g=50 expm1 precision');
+    const tinyMap = ghostAnc.computeGhostAncestorCurve(40, { autosomesC: 1, mapLengthMorgans: 1e-6 })[39];
+    assert.ok(tinyMap.expectedGeneticAncestors <= tinyMap.expectedAutosomalBlocks);
+    assertNear(tinyMap.expectedGeneticAncestors, 2.000077999998181, 1e-12, 'H8-B-02 tiny map precision');
+
     // Hostile inputs
     assert.throws(() => ghostAnc.computeGhostAncestorCurve(0), RangeError);
-    assert.throws(() => ghostAnc.computeGhostAncestorCurve(41), RangeError);
+    assert.throws(() => ghostAnc.computeGhostAncestorCurve(51), RangeError);
     assert.throws(() => ghostAnc.computeGhostAncestorCurve(10, { autosomesC: 0 }), RangeError);
     assert.throws(() => ghostAnc.computeGhostAncestorCurve(10, { mapLengthMorgans: -1 }), RangeError);
     assert.throws(() => ghostAnc.computeGhostAncestorCurve(10, { generationYears: Number.NaN }), RangeError);
@@ -413,10 +428,13 @@ describe('Studio 12 Golden Vectors (12/12) & Hostile Input Guards (N12-GEN-01..0
     for (const r of dtcRows) assert.equal(r.canCallAmy1Cnv, false);
     assert.equal(paleodiet.MICROARRAY_CNV_BLIND_SPOTS.find(r => r.vendor === 'LongRead_WGS_Benchmark')?.canCallAmy1Cnv, true);
 
-    // Hostile inputs
+    // Hostile inputs (incl. H8-B-03 endmember bounds [-40, 5] & float64 overflow guard)
     assert.throws(() => paleodiet.computeC4DietFraction(Number.NaN), RangeError);
     assert.throws(() => paleodiet.computeC4DietFraction(-15, -8.5, -20.5), RangeError);
     assert.throws(() => paleodiet.computeC4DietFraction(-15, Number.NaN, -8.5), RangeError);
+    assert.throws(() => paleodiet.computeC4DietFraction(-15, -1e308, 1e308), RangeError);
+    assert.throws(() => paleodiet.computeC4DietFraction(-15, -41, -8.5), RangeError);
+    assert.throws(() => paleodiet.computeC4DietFraction(-15, -20.5, 6), RangeError);
     assert.throws(() => paleodiet.rankPaleodietEnvelopes(-99, 10), RangeError);
     assert.throws(() => paleodiet.rankPaleodietEnvelopes(-18, Number.POSITIVE_INFINITY), RangeError);
     assert.throws(() => paleodiet.computeAmy1ExpansionRatePerGen(0, 7, 12000, 3000), RangeError);
@@ -556,10 +574,30 @@ describe('Studio 13 Golden Vectors (12/12) & Hostile Input Guards (N13-GEN-01..0
     assert.equal(domesticate.filterCorridorsBySpecies('ovis_aries').length, 5);
     assert.equal(domesticate.filterCorridorsBySpecies('canis_familiaris').length, 5);
 
-    // Decimal IEEE-754 boundary cases (0.29 - 0.04 = 0.24999999999999997)
+    // Decimal IEEE-754 boundary cases (0.29 - 0.04 = 0.24999999999999997) + H8-B-06 -0 normalization
     assert.equal(domesticate.computeHumanDomesticateConcordance(0.04, 0.29).classification, 'domesticate_trade_diffusion');
     assert.equal(domesticate.computeHumanDomesticateConcordance(0.29, 0.04).classification, 'human_migration_local_herd_adoption');
     assert.equal(domesticate.computeHumanDomesticateConcordance(0.35, 0.35).classification, 'demic_comigration');
+    const negZeroDom = domesticate.computeHumanDomesticateConcordance(0, -0);
+    assert.equal(Object.is(negZeroDom.deltaHd, -0), false);
+    assert.equal(Object.is(negZeroDom.deltaHd, 0), true);
+    const negZeroDom2 = domesticate.computeHumanDomesticateConcordance(-0, 1);
+    assert.equal(Object.is(negZeroDom2.cHd, -0), false);
+    const negZeroGl = geneLang.computeGeneLanguageDiscordance(0, -0);
+    assert.equal(Object.is(negZeroGl.dGl, -0), false);
+    assert.equal(Object.is(negZeroGl.dG, -0), false);
+    assert.equal(Object.is(negZeroGl.dL, -0), false);
+    assert.equal(Object.is(negZeroGl.absDiscordance, -0), false);
+    // Whole-class sibling -0 checks across Studio 12/13 (adnaTaphonomy, recombinationAtlas, ancientPathogens)
+    const negZeroTaph = taphonomy.computeArrheniusPreservation(-0, -0);
+    assert.equal(Object.is(negZeroTaph.tempC, -0), false);
+    assert.equal(Object.is(negZeroTaph.thermalAgeEquivalentAt10CYr, -0), false);
+    const negZeroRecF = recomb.computeAncestryTractPersistence({ femaleMeioses: -0, maleMeioses: 1, segmentLengthMb: 10 });
+    assert.equal(Object.is(negZeroRecF.femaleMeioses, -0), false);
+    const negZeroRecM = recomb.computeAncestryTractPersistence({ femaleMeioses: 1, maleMeioses: -0, segmentLengthMb: 10 });
+    assert.equal(Object.is(negZeroRecM.maleMeioses, -0), false);
+    const negZeroWilson = pathogens.computeWilsonCi95(-0, 100);
+    assert.equal(Object.is(negZeroWilson.pHat, -0), false);
 
     // Hostile inputs
     assert.throws(() => domesticate.computeHumanDomesticateConcordance(-0.01, 0.5), RangeError);
@@ -650,6 +688,33 @@ describe('v2.5.0 Read-Only CLI (40 commands) & MCP (34 tools + g25_* aliases) In
     const badCli = await runCli(['adna-taphonomy', '--temp-c', 'not-a-number', '--json']);
     assert.equal(badCli.exitCode, 1);
 
+    // H8-B-02 CLI/MCP: maxGeneration up to 50 succeeds and 51 fails closed
+    const cliG50 = await runCli(['ghost-ancestors', '--max-gen', '50', '--json']);
+    assert.equal(cliG50.exitCode, 0, cliG50.stderr);
+    assert.equal(cliG50.data.curve.length, 50);
+    assert.equal((await runCli(['ghost-ancestors', '--max-gen', '51', '--json'])).exitCode, 1);
+
+    // H8-B-04: unknown single-dash flags, stray positionals, and missing flag value before --json fail closed in JSON
+    const badShortFlag = await runCli(['ancient-pathogens', '-r', 'pontic_caspian_steppe', '--json']);
+    assert.equal(badShortFlag.exitCode, 1);
+    assert.equal(JSON.parse(badShortFlag.stderr).code, 'UNKNOWN_FLAG');
+
+    const badPositional = await runCli(['ancient-pathogens', 'stray-positional', '--json']);
+    assert.equal(badPositional.exitCode, 1);
+    assert.equal(JSON.parse(badPositional.stderr).code, 'UNKNOWN_ARGUMENT');
+
+    const missingBeforeJson = await runCli(['adna-taphonomy', '--temp-c', '--json']);
+    assert.equal(missingBeforeJson.exitCode, 1);
+    assert.equal(JSON.parse(missingBeforeJson.stderr).code, 'MISSING_FLAG_VALUE');
+
+    const missingBeforeJsonOne = await runCli(['adna-taphonomy', '--temp-c', '--json=1']);
+    assert.equal(missingBeforeJsonOne.exitCode, 1);
+    assert.equal(JSON.parse(missingBeforeJsonOne.stderr).code, 'MISSING_FLAG_VALUE');
+
+    // Negative numbers as flag values must still parse cleanly after H8-B-04
+    const negValCli = await runCli(['adna-taphonomy', '--temp-c', '-5', '--burial-age', '200', '--json']);
+    assert.equal(negValCli.exitCode, 0, negValCli.stderr);
+
     // C-1 / C-4: Unpaired CLI companion flags fail closed with MISSING_REQUIRED_FLAG
     for (const unpaired of [
       ['ancient-pathogens', '--hits', '10', '--json'],
@@ -720,6 +785,45 @@ describe('v2.5.0 Read-Only CLI (40 commands) & MCP (34 tools + g25_* aliases) In
         params: badParams,
       });
       assert.equal(badMcp.result.isError, true, `Expected MCP fail-closed on ${JSON.stringify(badParams)}`);
+    }
+
+    // H8-B-02 MCP: maxGeneration 50 succeeds, 51 fails closed
+    const mcpG50 = await handleMcpMessage({
+      jsonrpc: '2.0',
+      id: id++,
+      method: 'tools/call',
+      params: { name: 'ohge_ghost_ancestors', arguments: { maxGeneration: 50 } },
+    });
+    assert.equal(mcpG50.result.isError, false);
+    assert.equal(JSON.parse(mcpG50.result.content[0].text).curve.length, 50);
+    const mcpG51 = await handleMcpMessage({
+      jsonrpc: '2.0',
+      id: id++,
+      method: 'tools/call',
+      params: { name: 'ohge_ghost_ancestors', arguments: { maxGeneration: 51 } },
+    });
+    assert.equal(mcpG51.result.isError, true);
+
+    // H8-B-05: Uniform fail-closed null rejection across all 8 Studio 12/13 MCP tools
+    for (const nullParams of [
+      { name: 'ohge_ancient_pathogens', arguments: { region: null } },
+      { name: 'ohge_gene_language_entropy', arguments: { scope: null } },
+      { name: 'ohge_ghost_ancestors', arguments: { maxGeneration: null } },
+      { name: 'ohge_paleodiet_cnv', arguments: { delta13C: null } },
+      { name: 'ohge_recombination_atlas', arguments: { femaleMeioses: null } },
+      { name: 'ohge_recombination_atlas', arguments: { maleMeioses: null } },
+      { name: 'ohge_pangenome_bias', arguments: { superpopulation: null } },
+      { name: 'ohge_domesticate_comigration', arguments: { species: null } },
+      { name: 'ohge_adna_taphonomy', arguments: { tempC: null } },
+      { name: 'ohge_mtdna', arguments: { yCladeIds: [null] } },
+    ]) {
+      const nullResp = await handleMcpMessage({
+        jsonrpc: '2.0',
+        id: id++,
+        method: 'tools/call',
+        params: nullParams,
+      });
+      assert.equal(nullResp.result.isError, true, `Expected H8-B-05 fail-closed null rejection for ${JSON.stringify(nullParams)}`);
     }
   });
 });

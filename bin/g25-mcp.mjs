@@ -1319,7 +1319,7 @@ export const MCP_TOOLS = Object.freeze([
         maxDemes: { type: 'integer', minimum: 2, maximum: 12, description: 'Maximum demes d in [2, 12] (default: 6).' },
         bootstrapReplicates: { type: 'integer', minimum: 0, maximum: 200, description: 'Seeded bootstrap replicates (default: 12).' },
         smoothnessPenalty: { type: 'number', minimum: 0, maximum: 10, description: 'Log-rate smoothness penalty (default: 1e-4).' },
-        enforceChronology: { type: 'boolean', description: 'Penalize reverse-chronology flow from younger to older demes.' },
+        enforceChronology: { type: ['boolean', 'null'], description: 'Penalize reverse-chronology flow from younger to older demes (null retains default).' },
         extended: { type: 'boolean', description: 'When true, include regional shard extended cohorts.' },
       },
     },
@@ -1422,7 +1422,7 @@ export const MCP_TOOLS = Object.freeze([
       type: 'object',
       additionalProperties: false,
       properties: {
-        maxGeneration: { type: 'integer', minimum: 1, maximum: 40, description: 'Maximum generation g (default: 25).' },
+        maxGeneration: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum generation g (default: 25, max: 50).' },
         effectivePopN: { type: 'number', minimum: 2, maximum: 1000000000000, description: 'Effective population size N for T_MRCA / T_IA (default: 1000000).' },
         autosomesC: { type: 'integer', minimum: 1, maximum: 200, description: 'Haploid autosome count C (default: 22).' },
         mapLengthMorgans: { type: 'number', exclusiveMinimum: 0, maximum: 500, description: 'Sex-averaged autosomal map length in Morgans (default: 35.37).' },
@@ -1922,6 +1922,15 @@ function readLocalGenomeFile(filePath, label = 'raw genome') {
   });
 }
 
+function schemaAllowsNull(propSchema) {
+  if (!propSchema || typeof propSchema !== 'object') return false;
+  if (propSchema.type === 'null') return true;
+  if (Array.isArray(propSchema.type) && propSchema.type.includes('null')) return true;
+  if (Array.isArray(propSchema.anyOf) && propSchema.anyOf.some(schemaAllowsNull)) return true;
+  if (Array.isArray(propSchema.oneOf) && propSchema.oneOf.some(schemaAllowsNull)) return true;
+  return false;
+}
+
 async function executeTool(rawName, rawArgs) {
   const name = TOOL_ALIASES.get(rawName) ?? rawName;
   const toolDef = TOOL_BY_NAME.get(name);
@@ -1937,6 +1946,18 @@ async function executeTool(rawName, rawArgs) {
       );
     }
     const val = args[key];
+    const propSchema = allowedProps[key];
+    if (val === null && !schemaAllowsNull(propSchema)) {
+      throw new Error(`Invalid null value for argument "${key}" in tool "${name}".`);
+    }
+    if (
+      Array.isArray(val) &&
+      propSchema?.items &&
+      !schemaAllowsNull(propSchema.items) &&
+      val.some(item => item === null)
+    ) {
+      throw new Error(`Invalid null element in array argument "${key}" for tool "${name}".`);
+    }
     if (typeof val === 'string' && Buffer.byteLength(val, 'utf8') > MAX_INLINE_TEXT_BYTES) {
       throw new Error(`Inline ${key} exceeds 2 MB cap.`);
     }

@@ -9,7 +9,7 @@ import { decodeCompressedShardPayload } from './shardDecode.js';
 /**
  * Regional Global25 corpus shard for world scope "mena" (RFC 1951 raw-DEFLATE binary TSV + ZigZag Int16).
  * Generated deterministically for v1.14.0 (Wave 5A+5B+5C + m35-2 Gate 3C/3D) using Harvard Reich Lab AADR v66.p1 (CC0-1.0),
- * Poseidon 2023-2026 archives, Ajeje/ilabv G25-Ancients, Akbari 2026, Davidski G25, Moriopoulos 2026 No-Sims, and peer-reviewed 2021-2026 studies.
+ * Poseidon 2023-2026 archives, Ajeje/ilabv G25-Ancients, Davidski G25, Moriopoulos 2026 No-Sims, and peer-reviewed 2021-2026 studies.
  */
 
 export const SHARD_SCOPE: RegionalWorldScopeId = "mena";

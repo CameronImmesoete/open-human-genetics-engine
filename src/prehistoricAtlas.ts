@@ -202,7 +202,7 @@ export const PREHISTORIC_ATLAS_MANIFEST: PrehistoricAtlasManifest = {
   totalIndividuals: 4199,
   yCalledIndividuals: 2201,
   mtCalledIndividuals: 3790,
-  uniqueCitationCount: 156,
+  uniqueCitationCount: 155,
   bySlice: {
     S1_early_neolithic: { cohorts: 168, individuals: 710, yCalled: 360, mtCalled: 658, horizons: 13 },
     S1b_middle_neolithic: { cohorts: 186, individuals: 645, yCalled: 334, mtCalled: 612, horizons: 14 },

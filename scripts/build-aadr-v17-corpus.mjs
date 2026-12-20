@@ -763,10 +763,13 @@ const CANONICAL_DOI_ALIASES = {
   '10.1038/s41586-026-11198-9': '10.1038/s41586-025-09064-1',
 };
 
+// Embargoed DOIs strictly excluded across all ETL ingestion paths (H8-B-01).
+const EMBARGOED_DOIS = new Set([
+  '10.1038/s41586-026-10358-1',
+]);
+
 // Crossref-verified DOI overrides for published AADR v66.p1 studies whose DOI column is ".." or print-only.
-const PUB_ABBR_DOI_OVERRIDES = {
-  AkbariReichNature2026: '10.1038/s41586-026-10358-1',
-};
+const PUB_ABBR_DOI_OVERRIDES = {};
 
 const PRINT_JOURNAL_FALLBACK_PUBS = new Set([
   'AgelarakisAgelarakisJournalModernHellenism2026',
@@ -784,7 +787,9 @@ function normalizeDoi(rawDoi) {
   s = s.replace(/^doi:\s*/i, '');
   s = s.replace(/[.,;)\]]+$/g, '');
   if (!/^10\.\d{4,9}\/\S+$/.test(s)) return null;
-  return CANONICAL_DOI_ALIASES[s.toLowerCase()] ?? s;
+  const canonical = CANONICAL_DOI_ALIASES[s.toLowerCase()] ?? s;
+  if (EMBARGOED_DOIS.has(canonical.toLowerCase())) return null;
+  return canonical;
 }
 
 function sanitizeMojibakeText(str) {
@@ -912,7 +917,8 @@ function parseAadrAnno(annoPath) {
     const assessWarnings = (c[col.assessWarnings] ?? '').trim();
     const pubAbbr = (c[col.pubAbbr] ?? '').trim();
     const rawDoi = (c[col.doi] ?? '').trim();
-    const parsedDoi = normalizeDoi(rawDoi) ?? (Object.hasOwn(PUB_ABBR_DOI_OVERRIDES, pubAbbr) ? PUB_ABBR_DOI_OVERRIDES[pubAbbr] : null);
+    const overrideDoi = Object.hasOwn(PUB_ABBR_DOI_OVERRIDES, pubAbbr) ? PUB_ABBR_DOI_OVERRIDES[pubAbbr] : null;
+    const parsedDoi = normalizeDoi(rawDoi) ?? (overrideDoi ? normalizeDoi(overrideDoi) : null);
     const rec = {
       geneticId: gid,
       masterId: mid && mid !== '..' ? mid : stripDataSuffix(gid),
@@ -4189,24 +4195,6 @@ const NON_AADR_VERIFIED_STUDIES = [
   { re: /^Ukraine_Ternopil_Korolivka/i, citationId: 'gretzinger2025', country: 'Ukraine', site: 'Korolivka', lat: 48.75, lon: 26.01 },
   { re: /^Ukraine_Lviv_Pidhirtsi/i, citationId: 'gretzinger2025', country: 'Ukraine', site: 'Pidhirtsi', lat: 49.94, lon: 24.98 },
 
-  // Akbari, Perry, Barton, ..., & Reich (2026, Nature, 10.1038/s41586-026-10358-1)
-  { re: /^Croatia_Sarengrad/i, citationId: 'akbari2026', country: 'Croatia', site: 'Sarengrad', lat: 45.23, lon: 19.28 },
-  { re: /^Croatia_Vinkovci_Pik/i, citationId: 'akbari2026', country: 'Croatia', site: 'Vinkovci', lat: 45.29, lon: 18.80 },
-  { re: /^Serbia_Bulevar_Evrope/i, citationId: 'akbari2026', country: 'Serbia', site: 'BulevarEvrope', lat: 45.25, lon: 19.82 },
-  { re: /^Serbia_Backo_Petrovo_Selo/i, citationId: 'akbari2026', country: 'Serbia', site: 'BackoPetrovoSelo', lat: 45.71, lon: 20.08 },
-  { re: /^Romania_Platonesti/i, citationId: 'akbari2026', country: 'Romania', site: 'Platonesti', lat: 44.60, lon: 27.69 },
-  { re: /^Romania_Istria_Capul_Viilor/i, citationId: 'akbari2026', country: 'Romania', site: 'IstriaCapulViilor', lat: 44.55, lon: 28.77 },
-  { re: /^Czech_Republic_Prostejov/i, citationId: 'akbari2026', country: 'Czechia', site: 'Prostejov', lat: 49.47, lon: 17.11 },
-  { re: /^Czech_Republic_Hrudy_u_Sudomeric/i, citationId: 'akbari2026', country: 'Czechia', site: 'HrudySudomeric', lat: 48.87, lon: 17.27 },
-  { re: /^Czech_Republic_Zlechov/i, citationId: 'akbari2026', country: 'Czechia', site: 'Zlechov', lat: 49.08, lon: 17.39 },
-  { re: /^Russia_Gorodische-2/i, citationId: 'akbari2026', country: 'Russia', site: 'Gorodische2', lat: 54.60, lon: 39.70 },
-  { re: /^Russia_Novoslavka-2/i, citationId: 'akbari2026', country: 'Russia', site: 'Novoslavka2', lat: 54.97, lon: 49.05 },
-  { re: /^Russia_Komintern-2/i, citationId: 'akbari2026', country: 'Russia', site: 'Komintern2', lat: 55.10, lon: 49.50 },
-  { re: /^Russia_Sidel'kino-2/i, citationId: 'akbari2026', country: 'Russia', site: 'Sidelkino2', lat: 54.40, lon: 51.40 },
-  { re: /^Russia_Rostov_Hillfort/i, citationId: 'akbari2026', country: 'Russia', site: 'RostovHillfort', lat: 47.23, lon: 39.70 },
-  { re: /^Russia_Temernik_Hillfort/i, citationId: 'akbari2026', country: 'Russia', site: 'Temernik', lat: 47.23, lon: 39.72 },
-  { re: /^Russia_Tanais/i, citationId: 'akbari2026', country: 'Russia', site: 'Tanais', lat: 47.27, lon: 39.34 },
-
   // Tian, Koncz, Veeramah, Geary, Krause et al. (2026, Science, 10.1126/science.aec2634) & Vyas et al. (2023, Current Biology, 10.1016/j.cub.2023.07.063)
   { re: /^Hungary_Szeleste/i, citationId: 'tian2026', country: 'Hungary', site: 'Szeleste', lat: 47.31, lon: 16.83 },
   { re: /^Hungary_Hegyko/i, citationId: 'tian2026', country: 'Hungary', site: 'Hegyko', lat: 47.62, lon: 16.79 },
@@ -4453,11 +4441,7 @@ const NON_AADR_VERIFIED_STUDIES = [
   { re: /^England_Cambridgeshire_Melbourn/i, citationId: 'gretzinger2022', country: 'United Kingdom', site: 'MelbournAngloSaxon', lat: 52.08, lon: 0.02 },
   { re: /^England_Cambridge_StJohnsHospital/i, citationId: 'hui2024', country: 'United Kingdom', site: 'CambridgeStJohns', lat: 52.21, lon: 0.12 },
   { re: /^Germany_Schleswig-Holstein_Schleswig/i, citationId: 'margaryan2020', country: 'Germany', site: 'SchleswigMedieval', lat: 54.51, lon: 9.57 },
-  // Akbari 2026 (Nature), Olalde 2019/2023, Villalba-Mouco 2021, Antonio 2019/2024 Balkans, Iberia, Italy
-  { re: /^Bulgaria_LAntiquity_Gothic/i, citationId: 'akbari2026', country: 'Bulgaria', site: 'BulgariaGothic', lat: 43.21, lon: 25.62 },
-  { re: /^Bulgaria_AulKanOmurtag_LAntiquity/i, citationId: 'akbari2026', country: 'Bulgaria', site: 'AulKanOmurtag', lat: 43.16, lon: 26.93 },
-  { re: /^Spain_Visigoth_Mozarab/i, citationId: 'akbari2026', country: 'Spain', site: 'ZaragozaVisigoth', lat: 41.65, lon: -0.88 },
-  { re: /^Spain_Visigoth_South/i, citationId: 'akbari2026', country: 'Spain', site: 'GranadaVisigoth', lat: 37.18, lon: -3.60 },
+  // Olalde 2019/2023, Villalba-Mouco 2021, Antonio 2019/2024 Balkans, Iberia, Italy
   { re: /^Spain_Almoloya_Argar/i, citationId: 'villalbamouco2021', country: 'Spain', site: 'AlmoloyaArgar', lat: 38.01, lon: -1.49, defaultYearCe: -1750 },
   { re: /^Spain_SW_Iberia/i, citationId: 'villalbamouco2021', country: 'Spain', site: 'SWIberiaCA', lat: 37.65, lon: -6.50, defaultYearCe: -2500 },
   { re: /^Italy_SouthTyrol_EMA/i, citationId: 'antonio2024', country: 'Italy', site: 'SouthTyrolEMA', lat: 46.50, lon: 11.35 },
@@ -4492,7 +4476,7 @@ const NON_AADR_VERIFIED_STUDIES = [
   // Europe: Italy (Laffranchi 2024, Vyas 2023, Posth 2021, Monnereau 2024, Marcus 2020, Antonio 2019), Poland (Figlerowicz 2026, Stolarek 2023),
   // Germany (Veeramah 2018, Blocher 2026, Haller 2021), Britain/Ireland/Scotland (Gretzinger 2022, Patterson 2022, Olalde 2026, Morez 2023, Cassidy 2020, Schiffels 2016),
   // Iberia (Carrion 2026, Olalde 2019, Roca-Rada 2025), Scandinavia/Finland/Baltic (Saag 2019, Nordfors 2025, Margaryan 2020, Krzewinska 2026, Ebenesersdottir 2018),
-  // Pannonia/Balkans/Steppe (Novak 2025, Wang 2025, Schutz 2025, Akbari 2026, Olalde 2023, Gretzinger 2025, Maroti 2022, Lazaridis 2025, Saag 2025, Andreeva 2025, Zeng 2025)
+  // Pannonia/Balkans/Steppe (Novak 2025, Wang 2025, Schutz 2025, Olalde 2023, Gretzinger 2025, Maroti 2022, Lazaridis 2025, Saag 2025, Andreeva 2025, Zeng 2025)
   { re: /^Italy_Verona_LIA/i, citationId: 'laffranchi2024_verona', country: 'Italy', site: 'VeronaSeminario', lat: 45.44, lon: 11.00 },
   { re: /^Italy_Bardonecchia_EMA/i, citationId: 'vyas2023', country: 'Italy', site: 'Bardonecchia', lat: 45.08, lon: 6.70 },
   { re: /^Italy_Torino_EMA/i, citationId: 'vyas2023', country: 'Italy', site: 'TorinoLavazza', lat: 45.08, lon: 7.69 },
@@ -4545,14 +4529,11 @@ const NON_AADR_VERIFIED_STUDIES = [
   { re: /^Finland_Pernio_Yliskyla/i, citationId: 'nordfors2025_mt', country: 'Finland', site: 'PernioYliskyla', lat: 60.21, lon: 23.13 },
   { re: /^Finland_Nokia_Hakamaki/i, citationId: 'nordfors2025_mt', country: 'Finland', site: 'NokiaHakamaki', lat: 61.48, lon: 23.51 },
   { re: /^Croatia_Mursa_Roman/i, citationId: 'novak2025_mursa', country: 'Croatia', site: 'MursaMassGrave', lat: 45.55, lon: 18.70 },
-  { re: /^Croatia_Osijek_RomanImperial/i, citationId: 'akbari2026', country: 'Croatia', site: 'OsijekRoman', lat: 45.55, lon: 18.70 },
-  { re: /^Croatia_Vinkovci_MG_LateAntiquity/i, citationId: 'akbari2026', country: 'Croatia', site: 'VinkovciMG', lat: 45.29, lon: 18.80 },
   { re: /^Croatia_Sisak_Pogorelec/i, citationId: 'olalde2023', country: 'Croatia', site: 'SisakPogorelec', lat: 45.49, lon: 16.37 },
   { re: /^Croatia_Nustar_EarlyMedieval/i, citationId: 'gretzinger2025', country: 'Croatia', site: 'Nustar', lat: 45.33, lon: 18.84 },
   { re: /^Austria_ViennaBasin_Leobersdorf_Avar/i, citationId: 'wang2025', country: 'Austria', site: 'LeobersdorfAvar', lat: 47.92, lon: 16.21 },
   { re: /^Austria_Carinthia_Molzbichl/i, citationId: 'gretzinger2025', country: 'Austria', site: 'Molzbichl', lat: 46.76, lon: 13.57 },
   { re: /^Austria_Pottenbrunn_EarlyMedieval/i, citationId: 'wang2025', country: 'Austria', site: 'Pottenbrunn', lat: 48.23, lon: 15.69 },
-  { re: /^Czech_Republic_Kozli_u_Orlika/i, citationId: 'akbari2026', country: 'Czechia', site: 'KozliOrlika', lat: 49.51, lon: 14.17 },
   { re: /^Hungary_SoutheasternTransdanubia_EarlyHungarian/i, citationId: 'maroti2022', country: 'Hungary', site: 'SETransdanubiaMagyar', lat: 46.30, lon: 18.50 },
   { re: /^Hungary_SoutheasternTransdanubia_LateAvar/i, citationId: 'maroti2022', country: 'Hungary', site: 'SETransdanubiaAvar', lat: 46.30, lon: 18.50 },
   { re: /^Hungary_Derecske_Hosszu-lapos/i, citationId: 'maroti2022', country: 'Hungary', site: 'Derecske', lat: 47.35, lon: 21.57 },
@@ -4580,7 +4561,6 @@ const NON_AADR_VERIFIED_STUDIES = [
   { re: /^Kazakhstan_EarlySarmatian/i, citationId: 'damgaard2018', country: 'Kazakhstan', site: 'KazakhstanEarlySarmatian', lat: 50.00, lon: 57.00, defaultYearCe: -400 },
   { re: /^Spain_SE_Iberia_CA/i, citationId: 'villalbamouco2021', country: 'Spain', site: 'SEIberiaCA', lat: 37.80, lon: -2.00, defaultYearCe: -2130 },
   { re: /^Brazil_Late_Holocene/i, citationId: 'posth2018', country: 'Brazil', site: 'BrazilLateHolocene', lat: -27.50, lon: -48.50 },
-  { re: /^Russia_Kobyakovo_Hillfort_Medieval/i, citationId: 'akbari2026', country: 'Russia', site: 'KobyakovoHillfort', lat: 47.25, lon: 39.85 },
   { re: /^Russia_Belgorod_(?:Scythian|Catacomb)/i, citationId: 'andreeva2025', country: 'Russia', site: 'BelgorodSteppe', lat: 50.60, lon: 36.59 },
   { re: /^Russia_Voronezh_Catacomb/i, citationId: 'andreeva2025', country: 'Russia', site: 'VoronezhCatacomb', lat: 51.05, lon: 39.20 },
   { re: /^Russia_Udmurtia_Pyanoborskaya/i, citationId: 'zeng2025', country: 'Russia', site: 'UdmurtiaPyanobor', lat: 56.85, lon: 53.20 },
@@ -4666,7 +4646,7 @@ const NON_AADR_VERIFIED_STUDIES = [
   { re: /^Canada_SW_Ontario_Huron-Wendat/i, citationId: 'aadr_scheib2018', country: 'Canada', site: 'OntarioWendat', lat: 43.86, lon: -79.52 },
   { re: /^Colombia_La_Salina_Herrera/i, citationId: 'sirak2026', country: 'Colombia', site: 'LaSalinaHerrera', lat: 5.02, lon: -73.95 },
 
-  // Wave 5 (v1.13.0 m11-4 + m11-5) Verified Peer-Reviewed Unallowlisted Ajeje + Akbari2026Published Studies
+  // Wave 5 (v1.13.0 m11-4 + m11-5) Verified Peer-Reviewed Unallowlisted Ajeje Studies
   // Central France (m11-5) & All-France
   { re: /^France_Bourgogne-Franche-Comte_(?:LateAntiquity|Medieval)/i, citationId: 'mccoll2026', country: 'France', site: 'BourgogneLateAntiquity', lat: 46.94, lon: 5.86 },
   { re: /^France_Bourgogne-Franche-Comte_Vix_/i, citationId: 'mccoll2026', country: 'France', site: 'VixBourgogne', lat: 47.90, lon: 4.54 },
@@ -6818,7 +6798,7 @@ import { decodeCompressedShardPayload } from './shardDecode.js';
 /**
  * Regional Global25 corpus shard for world scope "${scope}" (RFC 1951 raw-DEFLATE binary TSV + ZigZag Int16).
  * Generated deterministically by scripts/build-aadr-v17-corpus.mjs (v1.13.0) using Harvard Reich Lab
- * AADR v66.p1 (CC0-1.0), Poseidon 2023-2026 archives, Ajeje/ilabv G25-Ancients, Akbari 2026, Davidski G25, Moriopoulos 2026 No-Sims, and preserved cohorts.
+ * AADR v66.p1 (CC0-1.0), Poseidon 2023-2026 archives, Ajeje/ilabv G25-Ancients, Davidski G25, Moriopoulos 2026 No-Sims, and preserved cohorts.
  */
 
 export const SHARD_SCOPE: RegionalWorldScopeId = ${JSON.stringify(scope)};
@@ -7768,7 +7748,6 @@ async function main() {
   const ajejePath = path.join(cli.inputDir, 'G25-Ancients-Ajeje.txt');
   const davModPath = path.join(cli.inputDir, 'Global25_PCA_modern_scaled.txt');
   const poseidonDir = path.join(cli.inputDir, 'poseidon');
-  const akbariPubPath = path.join(cli.inputDir, 'Akbari2026Published_G25.txt');
   const morAncPath = path.join(cli.inputDir, 'Moriopoulos-2026-Ancients-NoSims.txt');
   const morModPath = path.join(cli.inputDir, 'Moriopoulos-2026-Moderns-NoSims.txt');
 
@@ -7783,17 +7762,8 @@ async function main() {
   const davAnc = parseG25File(davAncPath, false);
   const ajeje = parseG25File(ajejePath, true);
   const davMod = parseG25File(davModPath, false);
-  const akbariPubRaw = existsSync(akbariPubPath) ? parseG25File(akbariPubPath, true) : { rows: [], badFormat: 0 };
   const morAncRaw = existsSync(morAncPath) ? parseG25File(morAncPath, false) : { rows: [], badFormat: 0 };
   const morModRaw = existsSync(morModPath) ? parseG25File(morModPath, false) : { rows: [], badFormat: 0 };
-  // Strict provenance gate: ONLY Akbari2026Published_* rows matching AADR Pass rows (NEVER Unpublished!)
-  const akbariPubRows = akbariPubRaw.rows
-    .filter(r => /^Akbari2026Published_/i.test(r.groupPart) && !/Unpublished/i.test(r.label))
-    .map(r => ({
-      ...r,
-      groupPart: r.groupPart.replace(/^Akbari2026Published_/i, ''),
-      isAkbariPublished: true,
-    }));
 
   const quarantineAudit = {
     generatedAt: new Date().toISOString(),
@@ -7804,10 +7774,10 @@ async function main() {
   };
 
   console.log(
-    `Loaded Poseidon archive: ${poseidon.packageCount} packages, ${poseidon.rowCount} rows (${poseidon.yRowCount} with Y-DNA); Akbari2026Published: ${akbariPubRows.length}; Moriopoulos NoSims: ${morAncRaw.rows.length} ancient, ${morModRaw.rows.length} modern.`,
+    `Loaded Poseidon archive: ${poseidon.packageCount} packages, ${poseidon.rowCount} rows (${poseidon.yRowCount} with Y-DNA); Moriopoulos NoSims: ${morAncRaw.rows.length} ancient, ${morModRaw.rows.length} modern.`,
   );
 
-  let rejectedQuality = davAnc.badFormat + ajeje.badFormat + davMod.badFormat + akbariPubRaw.badFormat;
+  let rejectedQuality = davAnc.badFormat + ajeje.badFormat + davMod.badFormat;
   let rejectedEpoch = 0;
   let rejectedDedup = 0;
   let rejectedGeocode = 0;
@@ -8974,12 +8944,10 @@ async function main() {
   const unmappedAncCountries = new Map();
   let contactZoneDisambiguated = 0;
   let poseidonWaveAYAdded = 0;
-  let akbariPublishedKept = 0;
   let cleanPass30kTierKept = 0;
 
-  for (const [srcIdx, sourceRows] of [davAnc.rows, ajeje.rows, akbariPubRows].entries()) {
+  for (const [srcIdx, sourceRows] of [davAnc.rows, ajeje.rows].entries()) {
     const isAjejeSource = srcIdx === 1;
-    const isAkbariPubSource = srcIdx === 2;
     for (const row of sourceRows) {
       // Layer 1: reject simulated / GEDmatch / anonymized / date-conflict / modern-leak rows up front
       if (
@@ -8995,8 +8963,8 @@ async function main() {
 
       const rec = matchAadrIndividual(row, false);
       if (!rec) {
-        // Admit unmatched rows (incl. Akbari2026Published, never Unpublished) to Pass 1B for strict Poseidon/verified-study DOI matching
-        unmatchedAncientRows.push({ row, isAjejeSource: isAjejeSource || isAkbariPubSource });
+        // Admit unmatched rows to Pass 1B for strict Poseidon/verified-study DOI matching
+        unmatchedAncientRows.push({ row, isAjejeSource });
         continue;
       }
 
@@ -9154,7 +9122,6 @@ async function main() {
         (Number.isFinite(rec.s1240) && rec.s1240 > 0 ? rec.s1240 : 0) ||
         (Number.isFinite(rec.sHo) && rec.sHo > 0 ? rec.sHo : 0);
 
-      if (isAkbariPubSource) akbariPublishedKept++;
       if (isCleanPass30k) cleanPass30kTierKept++;
 
       seenAncMasterIds.add(masterKey);
@@ -11103,7 +11070,6 @@ async function main() {
     totalShardSourceKb: Number((totalShardBytes / 1024).toFixed(1)),
     waveAAncientKept: waveAAncCandidates.length,
     waveBAncientKept: track2AncMatched,
-    akbariPublishedKept,
     cleanPass30kTierKept,
     poseidonWaveAYAdded,
     poseidonWaveBYAdded,

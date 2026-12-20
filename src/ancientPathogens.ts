@@ -419,7 +419,7 @@ export function computeWilsonCi95(
   if (typeof z !== 'number' || !Number.isFinite(z) || z <= 0 || z > 10) {
     throw new RangeError(`z must be a finite number in (0, 10] (got ${String(z)})`);
   }
-  const pHat = hits / skeletons;
+  const pHat = (hits / skeletons) || 0;
   const z2 = z * z;
   const denom = 1 + z2 / skeletons;
   const center = (pHat + z2 / (2 * skeletons)) / denom;
