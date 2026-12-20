@@ -89,6 +89,17 @@ function lineOfIndex(text, index) {
   return line;
 }
 
+function walkTsFiles(dir, srcRoot, out) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkTsFiles(full, srcRoot, out);
+    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+      out.push(path.relative(srcRoot, full).replace(/\\/g, '/'));
+    }
+  }
+}
+
 /**
  * Audit TypeScript library hygiene, ESM specifiers, dependency isolation, and acyclicity.
  * @param {string} rootDir
@@ -105,15 +116,17 @@ export function auditCodeHygiene(rootDir) {
     };
   }
 
-  const tsFiles = readdirSync(srcDir)
-    .filter(name => name.endsWith('.ts'))
-    .sort();
+  const tsFiles = [];
+  walkTsFiles(srcDir, srcDir, tsFiles);
+  tsFiles.sort();
 
   const graph = new Map();
 
   for (const name of tsFiles) {
     const rel = `src/${name}`;
-    const raw = readFileSync(path.join(srcDir, name), 'utf8');
+    const fullPath = path.join(srcDir, name);
+    const fileDir = path.dirname(fullPath);
+    const raw = readFileSync(fullPath, 'utf8');
     const code = stripComments(raw);
     const deps = [];
 
@@ -141,7 +154,7 @@ export function auditCodeHygiene(rootDir) {
         });
         continue;
       }
-      const targetTs = path.resolve(srcDir, `${spec.slice(0, -3)}.ts`);
+      const targetTs = path.resolve(fileDir, `${spec.slice(0, -3)}.ts`);
       if (!existsSync(targetTs)) {
         findings.push({
           rule: 'broken-relative-import',
@@ -150,7 +163,10 @@ export function auditCodeHygiene(rootDir) {
         });
         continue;
       }
-      deps.push(path.basename(targetTs));
+      const depRel = path.relative(srcDir, targetTs).replace(/\\/g, '/');
+      if (!depRel.startsWith('..')) {
+        deps.push(depRel);
+      }
     }
 
     DYNAMIC_REL_SPECIFIER_RE.lastIndex = 0;
@@ -165,7 +181,7 @@ export function auditCodeHygiene(rootDir) {
         });
         continue;
       }
-      const targetTs = path.resolve(srcDir, `${spec.slice(0, -3)}.ts`);
+      const targetTs = path.resolve(fileDir, `${spec.slice(0, -3)}.ts`);
       if (!existsSync(targetTs)) {
         findings.push({
           rule: 'broken-relative-import',

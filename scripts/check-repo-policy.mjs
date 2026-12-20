@@ -491,15 +491,21 @@ export function auditRepoPolicy(rootDir) {
     }
   }
 
-  // M60 balanced terminology policy scan across src/*.ts, scripts/*.mjs, and discovered Markdown docs.
+  // M60 balanced terminology policy scan across src/**/*.ts, scripts/*.mjs, and discovered Markdown docs.
   const m60Targets = [...discoveredDocs];
   const srcDir = path.join(absRoot, 'src');
   if (existsSync(srcDir) && statSync(srcDir).isDirectory()) {
-    for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.ts')) {
-        m60Targets.push(`src/${entry.name}`);
+    const walkSrcTs = dir => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walkSrcTs(full);
+        } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+          m60Targets.push(normalizeRelPath(path.relative(absRoot, full)));
+        }
       }
-    }
+    };
+    walkSrcTs(srcDir);
   }
   const scriptsDir = path.join(absRoot, 'scripts');
   if (existsSync(scriptsDir) && statSync(scriptsDir).isDirectory()) {
