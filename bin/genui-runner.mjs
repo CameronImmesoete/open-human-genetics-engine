@@ -89,11 +89,25 @@ const VALID_ALT_ERAS = new Set(['modern_1900', 'modern_2026']);
 const VALID_TRACKS = new Set(['track_a', 'track_b']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function assertNoForbiddenOrNullParams(params) {
+const ALLOWED_PARAMS_BY_SOURCE = Object.freeze({
+  'admixture': new Set(['target', 'file', 'scope', 'granularity', 'preset', 'adc']),
+  'mtdna': new Set(['epoch', 'region', 'granularity']),
+  'ydna': new Set(['epoch', 'region', 'granularity', 'clade']),
+  'prehistoric-atlas': new Set(['slice', 'region']),
+  'demographics': new Set(['era', 'focusCompositeId']),
+  'm64-shards': new Set(['track', 'epoch', 'scope']),
+  'rsid-explorer': new Set(['nonClinical']),
+  'pane': new Set(['target']),
+  'frame-lite': new Set(['epoch']),
+  'phylotree': new Set(['variants', 'sampleId']),
+});
+
+function assertNoForbiddenOrNullParams(params, source) {
   if (params === undefined) return {};
   if (params === null || typeof params !== 'object' || Array.isArray(params)) {
     throw new RangeError('"params" must be a non-null plain object.');
   }
+  const allowed = ALLOWED_PARAMS_BY_SOURCE[source];
   for (const key of Object.getOwnPropertyNames(params)) {
     if (FORBIDDEN_KEYS.has(key)) {
       throw new RangeError(`Forbidden prototype key "${key}" in "params".`);
@@ -101,8 +115,21 @@ function assertNoForbiddenOrNullParams(params) {
     if (params[key] === null) {
       throw new RangeError(`Invalid null value for "params.${key}".`);
     }
+    if (allowed && !allowed.has(key)) {
+      throw new RangeError(
+        `Parameter "${key}" is not valid for GenUI source "${source}". Allowed keys: ${Array.from(allowed).join(', ')}.`,
+      );
+    }
   }
   return params;
+}
+
+function checkOptionalNonEmptyString(val, field, fallback = undefined) {
+  if (val === undefined) return fallback;
+  if (typeof val !== 'string' || val.trim().length === 0) {
+    throw new RangeError(`"params.${field}" must be a non-empty string.`);
+  }
+  return val.trim();
 }
 
 function checkEnum(val, validSet, field, fallback) {
@@ -147,7 +174,7 @@ export async function renderGenUiForSource({
   if (typeof source !== 'string' || !VALID_GENUI_SOURCES.has(source)) {
     throw new RangeError(`Invalid "source": "${String(source)}". Expected one of ${GENUI_SOURCE_LIST.join(', ')}.`);
   }
-  const params = assertNoForbiddenOrNullParams(rawParams);
+  const params = assertNoForbiddenOrNullParams(rawParams, source);
 
   const formats = rawFormats === undefined ? ['json', 'svg', 'markdown'] : rawFormats;
   if (!Array.isArray(formats) || formats.length === 0) {
@@ -175,24 +202,26 @@ export async function renderGenUiForSource({
     case 'admixture': {
       let targetInput;
       if (params.file !== undefined) {
-        if (typeof params.file !== 'string' || !params.file.trim()) {
-          throw new RangeError('"params.file" must be a non-empty file path string.');
+        if (params.target !== undefined) {
+          throw new RangeError('Provide either "params.file" or "params.target" for "admixture", not both.');
         }
+        const filePath = checkOptionalNonEmptyString(params.file, 'file');
         if (!readFileFn) {
           throw new RangeError('"params.file" is not supported without a file reader.');
         }
-        targetInput = readFileFn(params.file);
+        targetInput = readFileFn(filePath);
       } else {
-        targetInput = params.target ?? 'mod_de_ni';
+        targetInput = checkOptionalNonEmptyString(params.target, 'target', 'mod_de_ni');
       }
       const targetSpec = resolveTargetFn(targetInput);
       const targetOrigin = targetSpec.id ? 'public' : 'custom';
       const scope = checkEnum(params.scope, VALID_SCOPES, 'scope', 'europe');
       const granularity = checkEnum(params.granularity, VALID_GRANULARITIES, 'granularity', 'parent');
-      const presetId =
-        params.preset !== undefined
-          ? String(params.preset)
-          : g25.getWorldScope(scope).defaultPresetId;
+      const presetId = checkOptionalNonEmptyString(
+        params.preset,
+        'preset',
+        g25.getWorldScope(scope).defaultPresetId,
+      );
       if (!g25.G25_MODEL_PRESETS.some(p => p.id === presetId)) {
         throw new RangeError(`Unknown preset "${presetId}".`);
       }
@@ -232,7 +261,7 @@ export async function renderGenUiForSource({
       const region = checkEnum(params.region, VALID_REGIONS, 'region', 'europe');
       const granularity = checkEnum(params.granularity, VALID_HAPLO_GRANULARITIES, 'granularity', 'macro');
       const points = g25.computeHaplogroupMapPoints(epoch, granularity, region, {});
-      const cladeLabel = typeof params.clade === 'string' && params.clade.trim() ? params.clade.trim() : 'R1b';
+      const cladeLabel = checkOptionalNonEmptyString(params.clade, 'clade', 'R1b');
       scene = genui.buildYDnaGenUiScene(
         { points, epoch, region, granularity, cladeLabel },
         { includePrivateCoords },
@@ -264,10 +293,7 @@ export async function renderGenUiForSource({
     case 'demographics': {
       const era = checkEnum(params.era, VALID_ALT_ERAS, 'era', 'modern_2026');
       const populations = g25.buildAlternativeModernPopulations(era, g25.MODERN_POPULATIONS);
-      const focusCompositeId =
-        typeof params.focusCompositeId === 'string' && params.focusCompositeId.trim()
-          ? params.focusCompositeId.trim()
-          : undefined;
+      const focusCompositeId = checkOptionalNonEmptyString(params.focusCompositeId, 'focusCompositeId');
       scene = genui.buildDemographics2026GenUiScene(
         { era, populations, focusCompositeId },
         { includePrivateCoords },
@@ -322,7 +348,8 @@ export async function renderGenUiForSource({
 
     case 'pane': {
       const pane = await loadOpenBasisPaneModule();
-      const targetSpec = resolveTargetFn(params.target ?? 'mod_de_ni');
+      const targetInput = checkOptionalNonEmptyString(params.target, 'target', 'mod_de_ni');
+      const targetSpec = resolveTargetFn(targetInput);
       const targetOrigin = targetSpec.id ? 'public' : 'custom';
       const built = g25.buildCustomPresetSources('iron_age_eur', 'parent');
       const res = pane.analyzeOpenBasisPane({
@@ -360,12 +387,14 @@ export async function renderGenUiForSource({
 
     case 'phylotree': {
       const pt = await loadPhylotreeAuditorModule();
-      const hasCustomVariants = typeof params.variants === 'string' && params.variants.trim().length > 0;
+      const customVariants = checkOptionalNonEmptyString(params.variants, 'variants');
+      const hasCustomVariants = customVariants !== undefined;
       const variantsText = hasCustomVariants
-        ? params.variants.trim()
+        ? customVariants
         : '73G 263G 750G 1438G 2706G 4769G 7028T 8860G 11719A 14766T 15326G';
+      const sampleId = checkOptionalNonEmptyString(params.sampleId, 'sampleId', 'reference_mt');
       const res = pt.auditPhylotreeVariants(variantsText, {
-        sampleId: typeof params.sampleId === 'string' && params.sampleId.trim() ? params.sampleId.trim() : 'reference_mt',
+        sampleId,
         rangePreset: 'full',
       });
       scene = genui.buildV21PhyloTreeGenUiScene(res, {

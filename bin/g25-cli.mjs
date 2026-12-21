@@ -478,9 +478,12 @@ const COMMAND_ALLOWED_FLAGS = Object.freeze({
     'scope',
     'era',
     'granularity',
+    'clade',
+    'focus-composite-id',
     'track',
     'non-clinical',
     'variants',
+    'sample-id',
     'file',
   ]),
   'arg-tree-explorer': new Set(['n', 'length-bp', 'rho', 'seed', 'include-edges']),
@@ -992,7 +995,7 @@ function buildUsageText() {
     '  domesticate-comigration           Query lazy Studio 13 ancient sheep & dog human-domesticate co-migration concordance C_HD ([--species all|ovis_aries|canis_familiaris] [--delta-h <0..1> --delta-d <0..1>])',
     '  adna-taphonomy                    Compute lazy Studio 13 Arrhenius aDNA thermal-age kinetics, sedaDNA enrichment, & M64 regional crosswalk ([--region europe|...] [--temp-c 26] [--burial-age 2000] [--adsorption 0])',
     '  language-atlas                    Query lazy 4-Tier Glottolog 5.4 Language Atlas (496 nodes, 11 checkpoints + early_modern bridge, diachronic anc chains, Glottocode/ISO-639-3, WCAG/CVD swatches, concordance cases) ([--mode summary|nodes|node|lineage|concordance|year] [--tier 1..4] [--epoch S1..modern_2026|early_modern] [--node-id <id>] [--glottocode <code>] [--iso <iso3>] [--query <text>] [--year-ce <yr>])',
-    '  genui                             Compile lazy CSP-strict GenUiSceneV1 declarative brief, standalone SVG, Markdown, Print-Out HTML, & #genui= share hash (--source admixture|mtdna|ydna|prehistoric-atlas|demographics|m64-shards|rsid-explorer|pane|frame-lite|phylotree [--format json|svg|markdown|html] [--theme navy-gold-light|navy-gold-dark|chartreuse-light|chartreuse-dark] [--include-private-coords])',
+    '  genui                             Compile lazy CSP-strict GenUiSceneV1 declarative brief, standalone SVG, Markdown, Print-Out HTML, & #genui= share hash (--source admixture|mtdna|ydna|prehistoric-atlas|demographics|m64-shards|rsid-explorer|pane|frame-lite|phylotree [--format json|svg|markdown|html] [--theme navy-gold-light|navy-gold-dark|chartreuse-light|chartreuse-dark] [--clade <id>] [--focus-composite-id <id>] [--sample-id <id>] [--include-private-coords])',
     '  arg-tree-explorer                 Simulate lazy Studio 14 deterministic Hudson coalescent-with-recombination ARG & succinct edge table (--n <2..12> --length-bp <100..10000000> --rho <0..50> --seed <uint32> [--include-edges])',
     '  archaic-deserts                   Compute lazy Studio 14 Pleistocene archaic tract decay, 45..49 ka pulse dating, purifying-selection ODE, & 5-desert catalog (--mode tract|pulse|ode|catalog ...)',
     '  selection-sv-lab                  Integrate lazy Studio 14 diploid time-variant selection s(t) trajectories & Schloissnig 2025 SV/VNTR blind spots (--mode selection|sv-blindspot|sv-classes|presets ...)',
@@ -4251,9 +4254,12 @@ async function cmdGenUi(flags = {}) {
   if (flags.scope !== undefined) params.scope = String(flags.scope);
   if (flags.era !== undefined) params.era = String(flags.era);
   if (flags.granularity !== undefined) params.granularity = String(flags.granularity);
+  if (flags.clade !== undefined) params.clade = String(flags.clade);
+  if (flags['focus-composite-id'] !== undefined) params.focusCompositeId = String(flags['focus-composite-id']);
   if (flags.track !== undefined) params.track = String(flags.track);
   if (flags['non-clinical'] !== undefined) params.nonClinical = Boolean(flags['non-clinical']);
   if (flags.variants !== undefined) params.variants = String(flags.variants);
+  if (flags['sample-id'] !== undefined) params.sampleId = String(flags['sample-id']);
   if (flags.file !== undefined) params.file = String(flags.file);
 
   const requestedFormats = flags.json

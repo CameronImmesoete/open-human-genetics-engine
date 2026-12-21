@@ -65,7 +65,12 @@ import type {
   HaplogroupKrigingResult,
   HaplogroupMapPoint,
 } from '../types.js';
-import { formatCoarseDistanceBand, scrubSceneForPrivacy } from './privacy.js';
+import {
+  containsEmbargoedDoi,
+  formatCoarseDistanceBand,
+  quantizeCoarseDistanceBandMidpoint,
+  scrubSceneForPrivacy,
+} from './privacy.js';
 import {
   GENUI_AST_LIMITS,
   GENUI_COLOR_TOKEN_IDS,
@@ -90,7 +95,7 @@ import {
   type RsidExplorerCardNode,
 } from './schema.js';
 import { compileLineageStoryboard } from './storyboard.js';
-import { sanitizeExternalHref, validateGenUiSceneV1 } from './validator.js';
+import { isEmbargoedDoi, sanitizeExternalHref, validateGenUiSceneV1 } from './validator.js';
 
 export interface GenUiBuilderOptions {
   readonly sceneId?: string;
@@ -222,7 +227,7 @@ function toCitationEntries(records: readonly CitationRecord[], limit = 12): Cita
     const rec = records[i];
     if (!rec || seen.has(rec.id)) continue;
     const cleanDoi = typeof rec.doi === 'string' ? rec.doi.trim() : '';
-    if (cleanDoi && EMBARGOED_DOI_SET.has(cleanDoi.toLowerCase())) continue;
+    if (cleanDoi && (EMBARGOED_DOI_SET.has(cleanDoi.toLowerCase()) || isEmbargoedDoi(cleanDoi))) continue;
     seen.add(rec.id);
     out.push({
       citationId: rec.id.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64),
@@ -375,8 +380,13 @@ export function validateGenUiCitations(
         const rawDoi = ent.doi ? ent.doi.trim() : undefined;
         const lowerDoi = rawDoi ? rawDoi.toLowerCase() : undefined;
 
-        if (lowerDoi && EMBARGOED_DOI_SET.has(lowerDoi)) {
-          embargoedDois.push(rawDoi as string);
+        if (
+          rawDoi &&
+          (EMBARGOED_DOI_SET.has(lowerDoi as string) ||
+            isEmbargoedDoi(rawDoi) ||
+            containsEmbargoedDoi(rawDoi))
+        ) {
+          embargoedDois.push(rawDoi);
           unverifiedCount += 1;
           entries.push(
             Object.freeze({
@@ -570,19 +580,24 @@ export function buildAdmixtureGenUiScene(
         }))
       : [{ group: 'Unmodeled', sharePct: 100, tone: 'slate' }];
 
+  const isPrivateRedactedTarget = isCustomTarget && !includePrivateCoords;
+  const clampedFitDist = normalizeZero(Math.max(0, Math.min(10, fit.distance)));
   nodes.push({
     id: 'admixture_bar',
     type: 'AdmixtureBar',
     title: 'Admixture Proportions',
     span: 2,
     sourceKind: 'v2_core',
-    targetLabel: (isCustomTarget && !includePrivateCoords ? 'Private Target (Redacted)' : fit.targetLabel).slice(
+    targetLabel: (isPrivateRedactedTarget ? 'Private Target (Redacted)' : fit.targetLabel).slice(
       0,
       GENUI_AST_LIMITS.maxLabelChars,
     ),
     presetId: input.presetId.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64),
     adcPenalty: fit.adcPenalty as GenUiAdcPenalty,
-    fitDistance: normalizeZero(Math.max(0, Math.min(10, fit.distance))),
+    fitDistance: isPrivateRedactedTarget
+      ? quantizeCoarseDistanceBandMidpoint(clampedFitDist)
+      : clampedFitDist,
+    ...(isPrivateRedactedTarget ? { fitDistanceBand: formatCoarseDistanceBand(clampedFitDist) } : {}),
     ...(input.identifiability ? { riskTier: input.identifiability.riskTier } : {}),
     segments,
   });
@@ -1287,7 +1302,7 @@ export function buildM64ShardGenUiScene(
   const epoch = input.shardEntry?.epoch ?? input.epoch ?? (input.rows[0]?.epoch ?? 'medieval');
   const scope = input.shardEntry?.worldScope ?? input.worldScope ?? (input.rows[0]?.worldScope ?? 'europe');
 
-  // Enforce EMBARGOED_DOI_SET across all incoming rows fail-closed
+  // Enforce canonical DOI validation and EMBARGOED_DOI_SET across all incoming rows fail-closed
   const doiCounts = new Map<string, number>();
   let totalN = 0;
   let totalEffN = 0;
@@ -1297,11 +1312,12 @@ export function buildM64ShardGenUiScene(
     totalEffN += r.effectiveN;
     const allDois = [r.primaryDoi, ...r.dois];
     for (let d = 0; d < allDois.length; d++) {
-      const doi = allDois[d].trim();
+      const doi = typeof allDois[d] === 'string' ? allDois[d].trim() : '';
       if (!doi) continue;
-      if (EMBARGOED_DOI_SET.has(doi.toLowerCase())) {
-        throw new RangeError(`GENUI_EMBARGOED_DOI: M64 row "${r.id}" references embargoed DOI "${doi}".`);
+      if (EMBARGOED_DOI_SET.has(doi.toLowerCase()) || isEmbargoedDoi(doi)) {
+        throw new RangeError('GENUI_EMBARGOED_DOI: M64 row references an embargoed DOI.');
       }
+      sanitizeExternalHref(doi);
       doiCounts.set(doi.toLowerCase(), (doiCounts.get(doi.toLowerCase()) ?? 0) + 1);
     }
   }
@@ -1331,19 +1347,34 @@ export function buildM64ShardGenUiScene(
       glyph: glyphAt(i),
     });
   }
-  if (minLon >= maxLon) {
+  if (markers.length === 0) {
     minLon = -15;
     maxLon = 45;
-  } else {
-    minLon = Math.max(-180, minLon - 2);
-    maxLon = Math.min(180, maxLon + 2);
-  }
-  if (minLat >= maxLat) {
     minLat = 30;
     maxLat = 65;
   } else {
-    minLat = Math.max(-85, minLat - 2);
-    maxLat = Math.min(85, maxLat + 2);
+    if (minLon >= maxLon) {
+      const centerLon = markers[0].lon;
+      minLon = Math.max(-180, centerLon - 8);
+      maxLon = Math.min(180, centerLon + 8);
+      if (minLon >= maxLon) {
+        minLon = Math.max(-180, maxLon - 8);
+      }
+    } else {
+      minLon = Math.max(-180, minLon - 2);
+      maxLon = Math.min(180, maxLon + 2);
+    }
+    if (minLat >= maxLat) {
+      const centerLat = markers[0].lat;
+      minLat = Math.max(-85, centerLat - 6);
+      maxLat = Math.min(85, centerLat + 6);
+      if (minLat >= maxLat) {
+        minLat = Math.max(-85, maxLat - 6);
+      }
+    } else {
+      minLat = Math.max(-85, minLat - 2);
+      maxLat = Math.min(85, maxLat + 2);
+    }
   }
 
   const matchedCits: CitationRecord[] = [];
@@ -1494,7 +1525,7 @@ export function buildRsidExplorerGenUiScene(
     return {
       id: `rsid_card_${idx}_${mk.rsid.replace(/[^a-z0-9]/gi, '')}`,
       type: 'RsidExplorerCard',
-      title: `${mk.rsid} (${mk.gene})`.slice(0, GENUI_AST_LIMITS.maxTitleChars),
+      title: `${mk.rsid} (gene ${mk.gene})`.slice(0, GENUI_AST_LIMITS.maxTitleChars),
       sourceKind,
       rsid: mk.rsid.toLowerCase(),
       gene: mk.gene.slice(0, 40),
@@ -1514,7 +1545,7 @@ export function buildRsidExplorerGenUiScene(
   const citEntries: CitationLedgerNode['entries'][number][] = [];
   for (const cid of citIds) {
     const rec = rsidCatalog.citations[cid];
-    if (!rec || EMBARGOED_DOI_SET.has(rec.doi.toLowerCase())) continue;
+    if (!rec || EMBARGOED_DOI_SET.has(rec.doi.toLowerCase()) || isEmbargoedDoi(rec.doi)) continue;
     citEntries.push({
       citationId: cid.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64),
       shortLabel: `${rec.authors.split(',')[0]} (${rec.year}) ${rec.journal}`.slice(0, GENUI_AST_LIMITS.maxTitleChars),
@@ -1595,7 +1626,8 @@ export function buildV21PaneGenUiScene(
     throw new RangeError('buildV21PaneGenUiScene requires a valid OpenBasisPaneAnalysisResult.');
   }
   const includePrivateCoords = options.includePrivateCoords === true;
-  const targetDisplay = options.targetOrigin === 'custom' && !includePrivateCoords
+  const isPrivateRedactedTarget = options.targetOrigin === 'custom' && !includePrivateCoords;
+  const targetDisplay = isPrivateRedactedTarget
     ? 'Private Target (Redacted)'
     : result.targetLabel;
 
@@ -1620,14 +1652,16 @@ export function buildV21PaneGenUiScene(
       sourceKind: 'v2_1_pane',
       columns: [
         { label: 'Rank K', align: 'right' },
-        { label: 'Distance', align: 'right' },
+        { label: isPrivateRedactedTarget ? 'Distance Band' : 'Distance', align: 'right' },
         { label: 'Cond #', align: 'right' },
         { label: 'Top Source', align: 'left' },
         { label: 'Top %', align: 'right' },
       ],
       rows: result.sweep.points.slice(0, GENUI_AST_LIMITS.maxTableRows).map(pt => [
         String(pt.k),
-        normalizeZero(pt.distance).toFixed(4),
+        isPrivateRedactedTarget
+          ? formatCoarseDistanceBand(Math.max(0, pt.distance))
+          : normalizeZero(pt.distance).toFixed(4),
         normalizeZero(pt.conditionNumber).toFixed(1),
         pt.topGroup.slice(0, 48),
         `${clampPct(pt.topGroupShare * 100).toFixed(1)}%`,
@@ -1772,9 +1806,11 @@ export function buildV21PhyloTreeGenUiScene(
   }
   const includePrivateCoords = options.includePrivateCoords === true;
   const isCustomTarget = options.targetOrigin === 'custom';
+  const isPrivateRedactedTarget = isCustomTarget && !includePrivateCoords;
   const top = result.topHit;
   // Never leak personal chrMT private mutation lists when includePrivateCoords === false
-  const cladeDisplay = isCustomTarget && !includePrivateCoords ? top.macroClade : top.haplogroup;
+  const cladeDisplay = isPrivateRedactedTarget ? top.macroClade : top.haplogroup;
+  const scoreDecimals = isPrivateRedactedTarget ? 2 : 3;
 
   const nodes: GenUiNodeV1[] = [
     {
@@ -1783,8 +1819,8 @@ export function buildV21PhyloTreeGenUiScene(
       title: 'PhyloTree 17.3 Maternal Audit Summary',
       sourceKind: 'v2_1_phylotree',
       items: [
-        { label: isCustomTarget && !includePrivateCoords ? 'Macro Clade' : 'Top Clade', value: cladeDisplay, tone: 'gold' },
-        { label: 'Kulczynski Score', value: normalizeZero(top.kulczynskiQuality).toFixed(3), tone: 'emerald' },
+        { label: isPrivateRedactedTarget ? 'Macro Clade' : 'Top Clade', value: cladeDisplay, tone: 'gold' },
+        { label: 'Kulczynski Score', value: normalizeZero(top.kulczynskiQuality).toFixed(scoreDecimals), tone: 'emerald' },
         { label: 'aDNA Damage Risk', value: result.adnaDamageAudit.riskLevel.toUpperCase(), tone: result.adnaDamageAudit.riskLevel === 'low' ? 'teal' : 'amber' },
         { label: 'Deamination Hits', value: String(result.adnaDamageAudit.totalDeaminationTransitions), tone: 'navy' },
       ],
@@ -1792,20 +1828,20 @@ export function buildV21PhyloTreeGenUiScene(
     {
       id: 'phylotree_candidates',
       type: 'ComparisonTable',
-      title: isCustomTarget && !includePrivateCoords ? 'Coarsened Backbone Candidates' : 'Top PhyloTree 17.3 Candidates',
+      title: isPrivateRedactedTarget ? 'Coarsened Backbone Candidates' : 'Top PhyloTree 17.3 Candidates',
       span: 2,
       sourceKind: 'v2_1_phylotree',
       columns: [
-        { label: isCustomTarget && !includePrivateCoords ? 'Macro' : 'Haplogroup', align: 'left' },
+        { label: isPrivateRedactedTarget ? 'Macro' : 'Haplogroup', align: 'left' },
         { label: 'Kulczynski', align: 'right' },
         { label: 'Recall', align: 'right' },
         { label: 'Precision', align: 'right' },
       ],
       rows: result.candidates.slice(0, 10).map(c => [
-        (isCustomTarget && !includePrivateCoords ? c.macroClade : c.haplogroup).slice(0, 48),
-        normalizeZero(c.kulczynskiQuality).toFixed(3),
-        normalizeZero(c.recallWeighted).toFixed(3),
-        normalizeZero(c.precisionWeighted).toFixed(3),
+        (isPrivateRedactedTarget ? c.macroClade : c.haplogroup).slice(0, 48),
+        normalizeZero(c.kulczynskiQuality).toFixed(scoreDecimals),
+        normalizeZero(c.recallWeighted).toFixed(scoreDecimals),
+        normalizeZero(c.precisionWeighted).toFixed(scoreDecimals),
       ]),
     },
     {
@@ -1825,12 +1861,21 @@ export function buildV21PhyloTreeGenUiScene(
     },
   ];
 
+  const publicSampleSubtitle =
+    !isPrivateRedactedTarget &&
+    typeof result.sampleId === 'string' &&
+    result.sampleId.trim().length > 0 &&
+    result.sampleId.trim() !== 'reference_mt'
+      ? `Sample: ${result.sampleId.trim().slice(0, 48)}`.slice(0, GENUI_AST_LIMITS.maxSubtitleChars)
+      : undefined;
+
   return finalizeScene(
     {
       schemaVersion: GENUI_SCHEMA_VERSION,
       sceneId: safeSceneId('v21_phylotree_scene', options.sceneId),
       surface: 'genetics',
       title: (options.title ?? `PhyloTree 17.3 Audit Brief: ${cladeDisplay}`).slice(0, GENUI_AST_LIMITS.maxTitleChars),
+      ...(publicSampleSubtitle ? { subtitle: publicSampleSubtitle } : {}),
       engineVersion: G25_ENGINE_MANIFEST.version,
       layout: 'grid-2',
       privacyMode: isCustomTarget && !includePrivateCoords ? 'private_redacted' : 'public_reference',

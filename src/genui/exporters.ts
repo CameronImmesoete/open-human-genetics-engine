@@ -7,9 +7,10 @@
  * `@media print` ink, and immutable Dual-Credit Plumbing Disclaimer Cartouche.
  */
 
-import { auditGenUiConduct, scrubSceneForPrivacy } from './privacy.js';
+import { auditGenUiConduct, formatCoarseDistanceBand, scrubSceneForPrivacy } from './privacy.js';
 import {
   GENUI_THEME_PALETTES,
+  type AdmixtureBarNode,
   type GenUiColorTokenId,
   type GenUiNodeV1,
   type GenUiSceneV1,
@@ -36,6 +37,56 @@ export function escapeXmlHtml(raw: string): string {
     else out += ch;
   }
   return out;
+}
+
+function escapeMarkdownInline(raw: string, escapePipe = false): string {
+  const collapsed = raw.replace(/[\r\n]+/g, ' ');
+  let out = '';
+  for (let i = 0; i < collapsed.length; i++) {
+    const ch = collapsed[i];
+    if (ch === '<') {
+      out += '&lt;';
+    } else if (ch === '>') {
+      out += '&gt;';
+    } else if (
+      ch === '\\' ||
+      ch === '[' ||
+      ch === ']' ||
+      ch === '(' ||
+      ch === ')' ||
+      ch === '`'
+    ) {
+      out += `\\${ch}`;
+    } else if (escapePipe && ch === '|') {
+      out += '\\|';
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function escapeMarkdownBlockLine(raw: string): string {
+  const inline = escapeMarkdownInline(raw).trimStart();
+  return inline
+    .replace(/^([#>*+~_-])/, '\\$1')
+    .replace(/^(\d+)\./, '$1\\.');
+}
+
+function escapeMarkdownHref(href: string): string {
+  return href.replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+
+function formatAdmixtureDistanceDisplay(
+  node: AdmixtureBarNode,
+  scene: GenUiSceneV1,
+  includePrivateCoords: boolean,
+): string {
+  if (node.fitDistanceBand) return node.fitDistanceBand;
+  if (scene.privacyMode === 'private_redacted' && !includePrivateCoords) {
+    return formatCoarseDistanceBand(node.fitDistance);
+  }
+  return node.fitDistance.toFixed(4);
 }
 
 function escapeJsonForScriptTag(jsonText: string): string {
@@ -99,7 +150,8 @@ export function renderGenUiSceneSvg(
     throw new RangeError('SVG width must be an integer in [320, 2400].');
   }
 
-  const safeScene = prepareSceneForExport(scene, options.includePrivateCoords === true);
+  const includePrivateCoords = options.includePrivateCoords === true;
+  const safeScene = prepareSceneForExport(scene, includePrivateCoords);
   const pal = GENUI_THEME_PALETTES[themeId];
   const pad = 24;
   const innerW = width - pad * 2;
@@ -136,9 +188,10 @@ export function renderGenUiSceneSvg(
       y += cardH + 14;
     } else if (node.type === 'AdmixtureBar') {
       const h = 92;
+      const distLabel = formatAdmixtureDistanceDisplay(node, safeScene, includePrivateCoords);
       parts.push(
         `<rect x="${pad}" y="${y}" width="${innerW}" height="${h}" rx="6" fill="${pal.surface}" stroke="${pal.border}" stroke-width="1"/>`,
-        `<text x="${pad + 14}" y="${y + 22}" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${pal.foreground}">${escapeXmlHtml(`${heading}: ${node.targetLabel} (d=${node.fitDistance.toFixed(4)}, ADC=${node.adcPenalty}x)`)}</text>`,
+        `<text x="${pad + 14}" y="${y + 22}" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${pal.foreground}">${escapeXmlHtml(`${heading}: ${node.targetLabel} (d=${distLabel}, ADC=${node.adcPenalty}x)`)}</text>`,
       );
       const barX = pad + 14;
       const barW = innerW - 28;
@@ -319,39 +372,48 @@ export function renderGenUiSceneMarkdown(
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new RangeError('renderGenUiSceneMarkdown options must be a plain object.');
   }
-  const safeScene = prepareSceneForExport(scene, options.includePrivateCoords === true);
+  const includePrivateCoords = options.includePrivateCoords === true;
+  const safeScene = prepareSceneForExport(scene, includePrivateCoords);
   const lines: string[] = [
-    `# ${safeScene.title}`,
+    `# ${escapeMarkdownInline(safeScene.title)}`,
     '',
-    `> ${formatCartoucheText(safeScene)}`,
+    `> ${escapeMarkdownInline(formatCartoucheText(safeScene))}`,
     '',
   ];
   if (safeScene.subtitle) {
-    lines.push(safeScene.subtitle, '');
+    lines.push(escapeMarkdownBlockLine(safeScene.subtitle), '');
   }
 
   for (let i = 0; i < safeScene.nodes.length; i++) {
     const node = safeScene.nodes[i];
     const heading = node.title ?? node.type;
-    lines.push(`## ${heading}`, '');
+    lines.push(`## ${escapeMarkdownInline(heading)}`, '');
 
     switch (node.type) {
       case 'MetricStrip':
         for (const it of node.items) {
-          lines.push(`- **${it.label}:** ${it.value}${it.unit ? ` ${it.unit}` : ''}${it.delta ? ` (${it.delta})` : ''}`);
+          lines.push(
+            `- **${escapeMarkdownInline(it.label)}:** ${escapeMarkdownInline(it.value)}${it.unit ? ` ${escapeMarkdownInline(it.unit)}` : ''}${it.delta ? ` (${escapeMarkdownInline(it.delta)})` : ''}`,
+          );
         }
         break;
-      case 'AdmixtureBar':
-        lines.push(`- **Target:** ${node.targetLabel} | **Preset:** \`${node.presetId}\` | **L2 Distance:** ${node.fitDistance.toFixed(4)} | **ADC:** ${node.adcPenalty}x`);
+      case 'AdmixtureBar': {
+        const distLabel = formatAdmixtureDistanceDisplay(node, safeScene, includePrivateCoords);
+        lines.push(
+          `- **Target:** ${escapeMarkdownInline(node.targetLabel)} | **Preset:** \`${escapeMarkdownInline(node.presetId)}\` | **L2 Distance:** ${escapeMarkdownInline(distLabel)} | **ADC:** ${node.adcPenalty}x`,
+        );
         for (const seg of node.segments) {
-          lines.push(`- ${seg.group}: ${seg.sharePct.toFixed(2)}%`);
+          lines.push(`- ${escapeMarkdownInline(seg.group)}: ${seg.sharePct.toFixed(2)}%`);
         }
         break;
+      }
       case 'PcaMiniPlot':
-        lines.push(`Projection: ${node.xAxisLabel} (${node.xVariancePct.toFixed(1)}%) vs ${node.yAxisLabel} (${node.yVariancePct.toFixed(1)}%), ${node.points.length} plotted points.`);
+        lines.push(
+          `Projection: ${escapeMarkdownInline(node.xAxisLabel)} (${node.xVariancePct.toFixed(1)}%) vs ${escapeMarkdownInline(node.yAxisLabel)} (${node.yVariancePct.toFixed(1)}%), ${node.points.length} plotted points.`,
+        );
         break;
       case 'AtlasSnapshot':
-        lines.push(`Region: ${node.region} (${node.epochOrSlice}), markers: ${node.markers.length}.`);
+        lines.push(`Region: ${escapeMarkdownInline(node.region)} (${escapeMarkdownInline(node.epochOrSlice)}), markers: ${node.markers.length}.`);
         if (node.voidCounts) {
           lines.push(`Support grid: ${node.voidCounts.supported} supported, ${node.voidCounts.unsampled} unsampled, ${node.voidCounts.cremationDip} cremation dip.`);
         }
@@ -359,45 +421,51 @@ export function renderGenUiSceneMarkdown(
       case 'LineageStoryboard':
         for (let fi = 0; fi < node.frames.length; fi++) {
           const fr = node.frames[fi];
-          lines.push(`${fi + 1}. **${fr.yearRangeLabel}** (${fr.fromSlice} -> ${fr.toSlice}): ${fr.caption}`);
+          lines.push(
+            `${fi + 1}. **${escapeMarkdownInline(fr.yearRangeLabel)}** (${escapeMarkdownInline(fr.fromSlice)} -> ${escapeMarkdownInline(fr.toSlice)}): ${escapeMarkdownInline(fr.caption)}`,
+          );
         }
         break;
       case 'TraitCard':
-        lines.push(`Trait: ${node.displayName} (\`${node.traitId}\`, ${node.epoch})`);
+        lines.push(`Trait: ${escapeMarkdownInline(node.displayName)} (\`${escapeMarkdownInline(node.traitId)}\`, ${escapeMarkdownInline(node.epoch)})`);
         for (const b of node.bars) {
-          lines.push(`- ${b.group}: ${b.derivedAllelePct.toFixed(1)}% (n=${b.sampleCount})`);
+          lines.push(`- ${escapeMarkdownInline(b.group)}: ${b.derivedAllelePct.toFixed(1)}% (n=${b.sampleCount})`);
         }
         break;
       case 'RsidExplorerCard':
-        lines.push(`- **${node.rsid}** (${node.gene}, ${node.domain}, ${node.evidenceTier}): ${node.summary}`);
+        lines.push(
+          `- **${escapeMarkdownInline(node.rsid)}** (${escapeMarkdownInline(node.gene)}, ${escapeMarkdownInline(node.domain)}, ${escapeMarkdownInline(node.evidenceTier)}): ${escapeMarkdownInline(node.summary)}`,
+        );
         if (node.continentalAf.length > 0) {
           lines.push(`- Continental AF: ${node.continentalAf.map(a => `${a.pop} ${a.freqPct.toFixed(1)}%`).join(', ')}`);
         }
         break;
       case 'CalculatorScenarioCard':
-        lines.push(`Suite: ${node.suiteId} | Formula: ${node.formulaText}`);
+        lines.push(`Suite: ${escapeMarkdownInline(node.suiteId)} | Formula: ${escapeMarkdownInline(node.formulaText)}`);
         for (const o of node.outputs) {
-          lines.push(`- **${o.label}:** ${o.value}`);
+          lines.push(`- **${escapeMarkdownInline(o.label)}:** ${escapeMarkdownInline(o.value)}`);
         }
         break;
       case 'CitationLedger':
         for (const e of node.entries) {
-          const href = e.doi ? sanitizeExternalHref(e.doi) : null;
-          lines.push(href ? `- [${e.shortLabel}](${href}) (\`${e.citationId}\`)` : `- ${e.shortLabel} (\`${e.citationId}\`)`);
+          const href = e.doi ? escapeMarkdownHref(sanitizeExternalHref(e.doi)) : null;
+          const safeLabel = escapeMarkdownInline(e.shortLabel);
+          const safeId = escapeMarkdownInline(e.citationId);
+          lines.push(href ? `- [${safeLabel}](${href}) (\`${safeId}\`)` : `- ${safeLabel} (\`${safeId}\`)`);
         }
         break;
       case 'CaveatBanner':
-        lines.push(`> **${node.severity.toUpperCase()}:** ${node.text}`);
+        lines.push(`> **${node.severity.toUpperCase()}:** ${escapeMarkdownInline(node.text)}`);
         break;
       case 'ComparisonTable':
-        lines.push(`| ${node.columns.map(c => c.label.replace(/\|/g, '\\|')).join(' | ')} |`);
+        lines.push(`| ${node.columns.map(c => escapeMarkdownInline(c.label, true)).join(' | ')} |`);
         lines.push(`| ${node.columns.map(c => (c.align === 'right' ? '---:' : '---')).join(' | ')} |`);
         for (const row of node.rows) {
-          lines.push(`| ${row.map(cell => cell.replace(/\|/g, '\\|')).join(' | ')} |`);
+          lines.push(`| ${row.map(cell => escapeMarkdownInline(cell, true)).join(' | ')} |`);
         }
         break;
       default:
-        lines.push(summarizeGenericNode(node));
+        lines.push(escapeMarkdownBlockLine(summarizeGenericNode(node)));
         break;
     }
     lines.push('');
@@ -428,7 +496,8 @@ export function renderGenUiScenePrintHtml(
   if (typeof themeId !== 'string' || !Object.hasOwn(GENUI_THEME_PALETTES, themeId)) {
     throw new RangeError(`Invalid GenUI theme "${String(themeId)}".`);
   }
-  const safeScene = prepareSceneForExport(scene, options.includePrivateCoords === true);
+  const includePrivateCoords = options.includePrivateCoords === true;
+  const safeScene = prepareSceneForExport(scene, includePrivateCoords);
   const pal = GENUI_THEME_PALETTES[themeId];
   const cartouche = formatCartoucheText(safeScene);
 
@@ -470,7 +539,8 @@ export function renderGenUiScenePrintHtml(
     } else if (node.type === 'CaveatBanner') {
       inner = `<div class="caveat caveat-${node.severity}"><strong>${escapeXmlHtml(node.severity.toUpperCase())}:</strong> ${escapeXmlHtml(node.text)}</div>`;
     } else if (node.type === 'AdmixtureBar') {
-      inner = `<p>${escapeXmlHtml(`${node.targetLabel} | Preset: ${node.presetId} | L2 Distance: ${node.fitDistance.toFixed(4)} | ADC: ${node.adcPenalty}x`)}</p><ul>${node.segments
+      const distLabel = formatAdmixtureDistanceDisplay(node, safeScene, includePrivateCoords);
+      inner = `<p>${escapeXmlHtml(`${node.targetLabel} | Preset: ${node.presetId} | L2 Distance: ${distLabel} | ADC: ${node.adcPenalty}x`)}</p><ul>${node.segments
         .map(s => `<li>${escapeXmlHtml(s.group)}: ${s.sharePct.toFixed(2)}%</li>`)
         .join('')}</ul>`;
     } else if (node.type === 'LineageStoryboard') {
