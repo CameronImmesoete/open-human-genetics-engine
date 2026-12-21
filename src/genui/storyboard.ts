@@ -75,17 +75,29 @@ export function elevateLineageQuadraticToCubic(
   readonly [number, number],
   readonly [number, number],
 ] {
+  if (!Array.isArray(p0Input) || p0Input.length !== 2 || !Array.isArray(p3Input) || p3Input.length !== 2) {
+    throw new RangeError('elevateLineageQuadraticToCubic requires exact [lon, lat] 2-tuples.');
+  }
   const x0 = p0Input[0];
   const y0 = p0Input[1];
   const x3 = p3Input[0];
   const y3 = p3Input[1];
   if (
+    typeof x0 !== 'number' ||
+    typeof y0 !== 'number' ||
+    typeof x3 !== 'number' ||
+    typeof y3 !== 'number' ||
     !Number.isFinite(x0) ||
     !Number.isFinite(y0) ||
     !Number.isFinite(x3) ||
     !Number.isFinite(y3)
   ) {
     throw new RangeError('elevateLineageQuadraticToCubic requires finite [lon, lat] endpoints.');
+  }
+  if (x0 < -180 || x0 > 180 || x3 < -180 || x3 > 180 || y0 < -85 || y0 > 85 || y3 < -85 || y3 > 85) {
+    throw new RangeError(
+      'elevateLineageQuadraticToCubic requires lon in [-180, 180] and lat in [-85, 85].',
+    );
   }
   const dx = x3 - x0;
   const dy = y3 - y0;
@@ -163,6 +175,39 @@ export function compileLineageStoryboard(
   }
 
   const sliced = transitions.slice(0, maxFrames);
+  for (let i = 0; i < sliced.length; i++) {
+    const tr = sliced[i];
+    if (
+      tr === null ||
+      typeof tr !== 'object' ||
+      Array.isArray(tr) ||
+      typeof tr.fromSlice !== 'string' ||
+      typeof tr.toSlice !== 'string' ||
+      !Array.isArray(tr.vectors)
+    ) {
+      throw new RangeError(
+        `compileLineageStoryboard transitions[${i}] must be a valid LineageTransitionResult object.`,
+      );
+    }
+    for (let j = 0; j < tr.vectors.length; j++) {
+      const vec = tr.vectors[j];
+      if (
+        vec === null ||
+        typeof vec !== 'object' ||
+        Array.isArray(vec) ||
+        typeof vec.id !== 'string' ||
+        typeof vec.sourceHorizonLabel !== 'string' ||
+        typeof vec.targetHorizonLabel !== 'string' ||
+        (vec.kind !== 'pulse_migration' && vec.kind !== 'continuity') ||
+        typeof vec.sexBiasDirection !== 'string'
+      ) {
+        throw new RangeError(
+          `compileLineageStoryboard transitions[${i}].vectors[${j}] must be a valid LineageVector object.`,
+        );
+      }
+    }
+  }
+
   const region = options.region ?? String(sliced[0].region ?? 'eurasia');
   const frames: LineageStoryboardFrame[] = [];
 

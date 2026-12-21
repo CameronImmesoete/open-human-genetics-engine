@@ -376,12 +376,15 @@ export interface MetricStripNode extends GenUiBaseNode {
   }[];
 }
 
+export type GenUiDistanceBand = '< 0.025' | '0.025 to 0.050' | '> 0.050';
+
 export interface AdmixtureBarNode extends GenUiBaseNode {
   readonly type: 'AdmixtureBar';
   readonly targetLabel: string;
   readonly presetId: string;
   readonly adcPenalty: GenUiAdcPenalty;
   readonly fitDistance: number;
+  readonly fitDistanceBand?: GenUiDistanceBand;
   readonly riskTier?: 'low' | 'moderate' | 'high';
   readonly segments: readonly {
     readonly group: string;
@@ -582,4 +585,42 @@ export function deepFreeze<T>(value: T): T {
     deepFreeze((value as Record<string, unknown>)[keys[i]]);
   }
   return Object.freeze(value);
+}
+
+/** Pure-ES2022 RFC 3629 UTF-8 encoder replacing lone UTF-16 surrogates with U+FFFD (zero DOM/Node globals). */
+export function encodeUtf8Safe(str: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < str.length; i++) {
+    let cp = str.charCodeAt(i);
+    if (cp >= 0xd800 && cp <= 0xdbff) {
+      if (i + 1 < str.length) {
+        const lo = str.charCodeAt(i + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) {
+          cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+          i += 1;
+        } else {
+          cp = 0xfffd;
+        }
+      } else {
+        cp = 0xfffd;
+      }
+    } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+      cp = 0xfffd;
+    }
+    if (cp < 0x80) {
+      bytes.push(cp);
+    } else if (cp < 0x800) {
+      bytes.push(0xc0 | (cp >>> 6), 0x80 | (cp & 0x3f));
+    } else if (cp < 0x10000) {
+      bytes.push(0xe0 | (cp >>> 12), 0x80 | ((cp >>> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    } else {
+      bytes.push(
+        0xf0 | (cp >>> 18),
+        0x80 | ((cp >>> 12) & 0x3f),
+        0x80 | ((cp >>> 6) & 0x3f),
+        0x80 | (cp & 0x3f),
+      );
+    }
+  }
+  return new Uint8Array(bytes);
 }

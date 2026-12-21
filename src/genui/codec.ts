@@ -20,7 +20,7 @@
 import { decodeUtf8Bytes, inflateRaw } from '../inflateRaw.js';
 import { crc32Bytes } from '../ohgeCrypto.js';
 import { auditGenUiConduct, scrubSceneForPrivacy } from './privacy.js';
-import type { GenUiSceneV1 } from './schema.js';
+import { encodeUtf8Safe, type GenUiSceneV1 } from './schema.js';
 import { parseGenUiSceneJson, validateGenUiSceneV1 } from './validator.js';
 
 export const GENUI_CODEC_MAGIC_0 = 0x47 as const; // 'G'
@@ -136,6 +136,9 @@ export function decodeBase64Url(str: string): Uint8Array {
     if (v0 < 0 || v1 < 0) {
       throw new GenUiCodecError('INVALID_BASE64URL', 'Illegal trailing base64url character.');
     }
+    if ((v1 & 0x0f) !== 0) {
+      throw new GenUiCodecError('INVALID_BASE64URL', 'Non-canonical trailing bits in base64url input.');
+    }
     out[outPos++] = ((v0 << 2) | (v1 >>> 4)) & 0xff;
   } else if (rem === 3) {
     const c0 = str.charCodeAt(i);
@@ -147,40 +150,18 @@ export function decodeBase64Url(str: string): Uint8Array {
     if (v0 < 0 || v1 < 0 || v2 < 0) {
       throw new GenUiCodecError('INVALID_BASE64URL', 'Illegal trailing base64url character.');
     }
+    if ((v2 & 0x03) !== 0) {
+      throw new GenUiCodecError('INVALID_BASE64URL', 'Non-canonical trailing bits in base64url input.');
+    }
     out[outPos++] = ((v0 << 2) | (v1 >>> 4)) & 0xff;
     out[outPos++] = (((v1 & 0x0f) << 4) | (v2 >>> 2)) & 0xff;
   }
   return out;
 }
 
-/** Pure-ES2022 RFC 3629 UTF-8 encoder (zero DOM/Node globals). */
+/** Pure-ES2022 RFC 3629 UTF-8 encoder replacing lone UTF-16 surrogates with U+FFFD (zero DOM/Node globals). */
 export function encodeUtf8Bytes(str: string): Uint8Array {
-  const bytes: number[] = [];
-  for (let i = 0; i < str.length; i++) {
-    let cp = str.charCodeAt(i);
-    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < str.length) {
-      const lo = str.charCodeAt(i + 1);
-      if (lo >= 0xdc00 && lo <= 0xdfff) {
-        cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
-        i += 1;
-      }
-    }
-    if (cp < 0x80) {
-      bytes.push(cp);
-    } else if (cp < 0x800) {
-      bytes.push(0xc0 | (cp >>> 6), 0x80 | (cp & 0x3f));
-    } else if (cp < 0x10000) {
-      bytes.push(0xe0 | (cp >>> 12), 0x80 | ((cp >>> 6) & 0x3f), 0x80 | (cp & 0x3f));
-    } else {
-      bytes.push(
-        0xf0 | (cp >>> 18),
-        0x80 | ((cp >>> 12) & 0x3f),
-        0x80 | ((cp >>> 6) & 0x3f),
-        0x80 | (cp & 0x3f),
-      );
-    }
-  }
-  return new Uint8Array(bytes);
+  return encodeUtf8Safe(str);
 }
 
 // ============================================================================
@@ -388,13 +369,21 @@ export function encodeGenUiHash(
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new GenUiCodecError('INVALID_SCENE', 'encodeGenUiHash options must be a plain object.');
   }
-  const maxHashBytes = options.maxHashBytes ?? MAX_GENUI_HASH_BYTES;
+  const maxHashBytes = options.maxHashBytes === undefined ? MAX_GENUI_HASH_BYTES : options.maxHashBytes;
   if (!Number.isInteger(maxHashBytes) || maxHashBytes < 64 || maxHashBytes > MAX_GENUI_COMBINED_HASH_LENGTH) {
     throw new GenUiCodecError('HASH_BUDGET_EXCEEDED', `maxHashBytes must be an integer in [64, ${MAX_GENUI_COMBINED_HASH_LENGTH}].`);
   }
 
   const validated = validateGenUiSceneV1(scene);
-  const conduct = auditGenUiConduct(validated);
+  let conduct: ReturnType<typeof auditGenUiConduct>;
+  try {
+    conduct = auditGenUiConduct(validated);
+  } catch (err) {
+    throw new GenUiCodecError(
+      'CONDUCT_BLOCKED',
+      err instanceof Error ? err.message : String(err),
+    );
+  }
   if (!conduct.ok) {
     throw new GenUiCodecError(
       'CONDUCT_BLOCKED',
@@ -597,7 +586,15 @@ function finalizeDecodedBytes(
   } catch (err) {
     throw new GenUiCodecError('INVALID_SCENE', err instanceof Error ? err.message : String(err));
   }
-  const conduct = auditGenUiConduct(scene);
+  let conduct: ReturnType<typeof auditGenUiConduct>;
+  try {
+    conduct = auditGenUiConduct(scene);
+  } catch (err) {
+    throw new GenUiCodecError(
+      'CONDUCT_BLOCKED',
+      err instanceof Error ? err.message : String(err),
+    );
+  }
   if (!conduct.ok) {
     throw new GenUiCodecError(
       'CONDUCT_BLOCKED',
@@ -625,8 +622,15 @@ export function decodeGenUiHash(
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new GenUiCodecError('INVALID_SCENE', 'decodeGenUiHash options must be a plain object.');
   }
-  const maxHashBytes = options.maxHashBytes ?? MAX_GENUI_HASH_BYTES;
-  const maxInflatedBytes = options.maxInflatedBytes ?? MAX_GENUI_INFLATED_BYTES;
+  const maxHashBytes = options.maxHashBytes === undefined ? MAX_GENUI_HASH_BYTES : options.maxHashBytes;
+  if (!Number.isInteger(maxHashBytes) || maxHashBytes < 64 || maxHashBytes > MAX_GENUI_COMBINED_HASH_LENGTH) {
+    throw new GenUiCodecError(
+      'HASH_BUDGET_EXCEEDED',
+      `maxHashBytes must be an integer in [64, ${MAX_GENUI_COMBINED_HASH_LENGTH}].`,
+    );
+  }
+  const maxInflatedBytes =
+    options.maxInflatedBytes === undefined ? MAX_GENUI_INFLATED_BYTES : options.maxInflatedBytes;
   if (!Number.isInteger(maxInflatedBytes) || maxInflatedBytes < 1_024 || maxInflatedBytes > MAX_GENUI_FILE_INFLATED_BYTES) {
     throw new GenUiCodecError('DEFLATE_BOMB_REJECTED', 'maxInflatedBytes outside allowed ceiling.');
   }
@@ -685,8 +689,15 @@ export async function decodeGenUiHashAsync(
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new GenUiCodecError('INVALID_SCENE', 'decodeGenUiHashAsync options must be a plain object.');
   }
-  const maxHashBytes = options.maxHashBytes ?? MAX_GENUI_HASH_BYTES;
-  const maxInflatedBytes = options.maxInflatedBytes ?? MAX_GENUI_INFLATED_BYTES;
+  const maxHashBytes = options.maxHashBytes === undefined ? MAX_GENUI_HASH_BYTES : options.maxHashBytes;
+  if (!Number.isInteger(maxHashBytes) || maxHashBytes < 64 || maxHashBytes > MAX_GENUI_COMBINED_HASH_LENGTH) {
+    throw new GenUiCodecError(
+      'HASH_BUDGET_EXCEEDED',
+      `maxHashBytes must be an integer in [64, ${MAX_GENUI_COMBINED_HASH_LENGTH}].`,
+    );
+  }
+  const maxInflatedBytes =
+    options.maxInflatedBytes === undefined ? MAX_GENUI_INFLATED_BYTES : options.maxInflatedBytes;
   if (!Number.isInteger(maxInflatedBytes) || maxInflatedBytes < 1_024 || maxInflatedBytes > MAX_GENUI_FILE_INFLATED_BYTES) {
     throw new GenUiCodecError('DEFLATE_BOMB_REJECTED', 'maxInflatedBytes outside allowed ceiling.');
   }
