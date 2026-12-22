@@ -14,6 +14,11 @@ import {
   verifyOhgeFileSha256,
   verifyOhgeFileSha256Sync,
 } from './ohgeCrypto.js';
+import {
+  decodeOhgeV2Shard,
+  parseOhgeV2Header,
+  type OhgeV2SharedDictionary,
+} from './ohgeV2.js';
 import type { MapEpoch, RegionalWorldScopeId, WorldScopeId } from './types.js';
 import { decodeDeltaZigZagVectors, G25_MAX_ABS_COORD } from './vectorCodec.js';
 
@@ -130,7 +135,7 @@ const SCOPE_BY_CODE: Readonly<Record<number, WorldScopeId>> = Object.freeze({
 });
 
 export interface OhgeHeader {
-  readonly formatVersion: 1;
+  readonly formatVersion: 1 | 2;
   readonly headerFlags: number;
   readonly track: 'track_a' | 'track_b';
   readonly granularity: 'pooled' | 'individuals';
@@ -228,6 +233,7 @@ export interface OhgeIndividualRow {
 export interface DecodeOhgeOptions {
   readonly maxOutputLength?: number;
   readonly expectedFileSha256?: string;
+  readonly sharedDict?: OhgeV2SharedDictionary | null;
 }
 
 export interface DecodedOhgeShard {
@@ -367,7 +373,7 @@ function popcount8(v: number): number {
   return c;
 }
 
-/** Parse and validate the 64-byte uncompressed `.ohge` v1 outer header fail-closed. */
+/** Parse and validate the 64-byte uncompressed `.ohge` v1 or v2 outer header fail-closed. */
 export function parseOhgeHeader(fileBytes: Uint8Array, maxOutputLength?: number): OhgeHeader {
   if (!(fileBytes instanceof Uint8Array) || fileBytes.length < OHGE_HEADER_BYTES) {
     const got = fileBytes instanceof Uint8Array ? fileBytes.length : 0;
@@ -378,6 +384,9 @@ export function parseOhgeHeader(fileBytes: Uint8Array, maxOutputLength?: number)
     throw new RangeError(`Invalid .ohge magic: 0x${magic.toString(16)}`);
   }
   const formatVersion = readU16(fileBytes, 4);
+  if (formatVersion === 2) {
+    return parseOhgeV2Header(fileBytes, maxOutputLength);
+  }
   if (formatVersion !== OHGE_FORMAT_VERSION) {
     throw new RangeError(`Unsupported .ohge formatVersion: ${formatVersion}`);
   }
@@ -485,8 +494,16 @@ export function assertMatchingPaneBasis(shards: readonly DecodedOhgeShard[]): st
   return basisHash;
 }
 
-/** Synchronously decode and verify an `.ohge` v1 binary shard across all 7 fail-closed security layers. */
+/** Synchronously decode and verify an `.ohge` v1 or v2 binary shard across all 7 fail-closed security layers. */
 export function decodeOhgeShard(fileBytes: Uint8Array, options: DecodeOhgeOptions = {}): DecodedOhgeShard {
+  if (
+    fileBytes instanceof Uint8Array &&
+    fileBytes.length >= OHGE_HEADER_BYTES &&
+    readU32(fileBytes, 0) === OHGE_MAGIC &&
+    readU16(fileBytes, 4) === 2
+  ) {
+    return decodeOhgeV2Shard(fileBytes, options);
+  }
   const header = parseOhgeHeader(fileBytes, options.maxOutputLength);
   if (options.expectedFileSha256 !== undefined) {
     if (!verifyOhgeFileSha256Sync(fileBytes, options.expectedFileSha256)) {

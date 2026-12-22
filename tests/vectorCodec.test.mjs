@@ -948,6 +948,9 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
       'selectionSvLab.js',
       'rsidExplorerNonClinicalShard.js',
       'multiComponentAffinity.js',
+      'ohgeV2.js',
+      'm73Manifest.js',
+      'm73Loader.js',
     ]);
     let coreAndPriorJsBytes = 0;
     for (const f of jsFiles) {

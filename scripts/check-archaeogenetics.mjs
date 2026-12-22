@@ -28,6 +28,16 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(REPO_ROOT, 'dist');
 const SHARDS_DIR = path.join(REPO_ROOT, 'shards', 'm64');
+const M73_SHARDS_DIR = path.join(REPO_ROOT, 'shards', 'm73');
+const CANONICAL_EPOCH_BOUNDS = Object.freeze({
+  prehistoric: [-100000, -3001],
+  copper_bronze: [-3000, -801],
+  iron_age: [-800, 249],
+  migration: [250, 849],
+  medieval: [850, 1499],
+  early_modern: [1500, 1850],
+  modern: [1851, 2026],
+});
 
 const imp = file => import(pathToFileURL(path.join(DIST_DIR, file)).href);
 
@@ -48,6 +58,7 @@ export async function runArchaeogeneticsChecks() {
   const shards = await imp('corpusShards.js');
   const alt = await imp('alternativeModernEras.js');
   const m64Manifest = await imp('m64Manifest.js');
+  const m73Manifest = await imp('m73Manifest.js');
   const ohge = await imp('ohgeDecode.js');
 
   const eur = await shards.loadRegionShard('europe');
@@ -213,6 +224,90 @@ export async function runArchaeogeneticsChecks() {
   if (contLcLeaks !== 0) failures.push(`M73: _cont/_lc leaks = ${contLcLeaks}`);
   if (embargoedDoiLeaks !== 0) failures.push(`M73: embargoed DOI leaks = ${embargoedDoiLeaks}`);
 
+  // 5. M73 Phase B unified .ohge v1 shards (94 shards, 17,756 unique peer-reviewed cohorts, <= 1,200,000 B)
+  const PREPRINT_DOI_RE =
+    /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.64898\/|10\.21203\/rs\.|10\.48550\/arXiv|10\.31219\/|10\.2139\/ssrn|10\.20944\/)/i;
+  let m73Rows = 0;
+  let m73Individuals = 0;
+  let m73Bytes = 0;
+  let m73C14Violations = 0;
+  let m73N1Unexcluded = 0;
+  let m73MaxN1KdeDelta = 0;
+  let m73IgnoreLeaks = 0;
+  let m73ContLcLeaks = 0;
+  let m73EmbargoedLeaks = 0;
+  let m73PreprintLeaks = 0;
+  let m73ActiveGenomeAsia = 0;
+  let m73MoroccoSpain = 0;
+  let m73SudanOverflow = 0;
+  let m73RoopkundChecked = 0;
+  let m73CrossTrackDups = 0;
+  const m73TaKeys = new Set();
+  const m73TbKeys = [];
+
+  for (const entry of m73Manifest.M73_SHARD_MANIFEST.shards) {
+    const raw = new Uint8Array(readFileSync(path.join(M73_SHARDS_DIR, ...entry.shardPath.split('/'))));
+    m73Bytes += raw.length;
+    const dec = ohge.decodeOhgeShard(raw, { expectedFileSha256: entry.sha256File });
+    const bounds = CANONICAL_EPOCH_BOUNDS[entry.epoch];
+    let activeAllW = 0;
+    let activeGt1W = 0;
+    for (const row of dec.pooledRows) {
+      m73Rows++;
+      m73Individuals += row.n;
+      const k = `${entry.epoch}|${row.country.toLowerCase()}|${row.site.toLowerCase()}|${row.groupId.toLowerCase()}`;
+      if (entry.track === 'track_a') m73TaKeys.add(k);
+      else m73TbKeys.push(k);
+      if (row.groupId === 'Ignore' || /^Ignore_/i.test(row.groupId)) m73IgnoreLeaks++;
+      if (/(?:_cont|_lc)(?:$|[._])/i.test(row.groupId) && !/_LC(?:$|[._])/.test(row.groupId)) m73ContLcLeaks++;
+      if (/^GenomeAsia_/i.test(row.groupId) && !row.excludeFromKde) m73ActiveGenomeAsia++;
+      for (const d of row.dois) {
+        if (ohge.EMBARGOED_DOI_SET.has(d.toLowerCase())) m73EmbargoedLeaks++;
+        if (PREPRINT_DOI_RE.test(d)) m73PreprintLeaks++;
+      }
+      if (!bounds || row.dateMeanCe < bounds[0] || row.dateMeanCe > bounds[1]) m73C14Violations++;
+      if (/Roopkund/i.test(`${row.groupId} ${row.display}`)) {
+        m73RoopkundChecked++;
+        if (!row.excludeFromKde) failures.push(`M73-B: Roopkund row ${row.id} is not excluded from KDE`);
+      }
+      if (row.country === 'Morocco' && row.lat > 35.9 && row.lon > -5.6 && row.lon < -1.0) m73MoroccoSpain++;
+      if (entry.worldScope === 'sub_saharan_africa' && row.lat > 22.5) m73SudanOverflow++;
+      if (row.n === 1 && !row.excludeFromKde) m73N1Unexcluded++;
+      if (!row.excludeFromKde) {
+        activeAllW += row.effectiveN;
+        if (row.n > 1) activeGt1W += row.effectiveN;
+      }
+    }
+    const delta = Math.abs(activeAllW - activeGt1W);
+    if (delta > m73MaxN1KdeDelta) m73MaxN1KdeDelta = delta;
+  }
+  for (const k of m73TbKeys) {
+    if (m73TaKeys.has(k)) m73CrossTrackDups++;
+  }
+
+  if (m73Manifest.M73_SHARD_MANIFEST.shards.length !== 94) {
+    failures.push(`M73-B: expected 94 shards, got ${m73Manifest.M73_SHARD_MANIFEST.shards.length}`);
+  }
+  if (m73Rows !== m73Manifest.M73_SHARD_MANIFEST.totalUniqueCohorts || m73Rows !== 17756) {
+    failures.push(`M73-B: expected 17,756 unique cohorts, got ${m73Rows} (manifest=${m73Manifest.M73_SHARD_MANIFEST.totalUniqueCohorts})`);
+  }
+  if (m73Individuals !== m73Manifest.M73_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M73-B: manifest totalUniqueIndividuals (${m73Manifest.M73_SHARD_MANIFEST.totalUniqueIndividuals}) != actual shard sum (${m73Individuals})`);
+  }
+  if (m73Bytes > 1_200_000) failures.push(`M73-B: total bytes ${m73Bytes} exceeds 1,200,000 B`);
+  if (m73C14Violations !== 0) failures.push(`M73-B: C14-epoch violations = ${m73C14Violations}`);
+  if (m73N1Unexcluded !== 0) failures.push(`M73-B: unexcluded n=1 rows = ${m73N1Unexcluded}`);
+  if (m73MaxN1KdeDelta !== 0) failures.push(`M73-B: n=1 KDE delta = ${m73MaxN1KdeDelta.toFixed(6)} !== 0.000000`);
+  if (m73IgnoreLeaks !== 0) failures.push(`M73-B: Ignore leaks = ${m73IgnoreLeaks}`);
+  if (m73ContLcLeaks !== 0) failures.push(`M73-B: _cont/_lc leaks = ${m73ContLcLeaks}`);
+  if (m73EmbargoedLeaks !== 0) failures.push(`M73-B: embargoed DOI leaks = ${m73EmbargoedLeaks}`);
+  if (m73PreprintLeaks !== 0) failures.push(`M73-B: preprint DOI leaks = ${m73PreprintLeaks}`);
+  if (m73ActiveGenomeAsia !== 0) failures.push(`M73-B: unquarantined GenomeAsia centroid rows = ${m73ActiveGenomeAsia}`);
+  if (m73CrossTrackDups !== 0) failures.push(`M73-B: Track B-in-Track A duplicates = ${m73CrossTrackDups}`);
+  if (m73MoroccoSpain !== 0) failures.push(`M73-B: Morocco-in-Spain leaks = ${m73MoroccoSpain}`);
+  if (m73SudanOverflow !== 0) failures.push(`M73-B: sub_saharan_africa lat > 22.5N = ${m73SudanOverflow}`);
+  if (m73RoopkundChecked === 0) failures.push('M73-B: expected >= 1 Roopkund row verified');
+
   return {
     ok: failures.length === 0,
     failures,
@@ -220,6 +315,10 @@ export async function runArchaeogeneticsChecks() {
       prussiaTargetsChecked: prussiaTargets.length * 2,
       slavicTerritoryChecks: slavicCities.length * 4,
       m64ShardsChecked: m64Manifest.M64_SHARD_MANIFEST.shards.length,
+      m73ShardsChecked: m73Manifest.M73_SHARD_MANIFEST.shards.length,
+      m73Rows,
+      m73Bytes,
+      m73MaxN1KdeDelta: Number(m73MaxN1KdeDelta.toFixed(6)),
       roopkundChecked,
       moroccoInSpainCount,
       sudanOverflowCount,
@@ -236,6 +335,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   console.log(
-    `[check-archaeogenetics] PASS (${res.metrics.m64ShardsChecked} M64 shards, ${res.metrics.prussiaTargetsChecked} Prussia checks, ${res.metrics.slavicTerritoryChecks} Slavic territory checks, Roopkund=${res.metrics.roopkundChecked} quarantined, Morocco-in-Spain=0, Sudan<=22.5N, n=1 KDE delta=${res.metrics.maxN1KdeDelta.toFixed(6)})`,
+    `[check-archaeogenetics] PASS (${res.metrics.m64ShardsChecked} M64 + ${res.metrics.m73ShardsChecked} M73 shards [${res.metrics.m73Rows} cohorts, ${res.metrics.m73Bytes} B], ${res.metrics.prussiaTargetsChecked} Prussia checks, ${res.metrics.slavicTerritoryChecks} Slavic territory checks, Roopkund=${res.metrics.roopkundChecked} quarantined, Morocco-in-Spain=0, Sudan<=22.5N, n=1 KDE delta=${res.metrics.maxN1KdeDelta.toFixed(6)}/${res.metrics.m73MaxN1KdeDelta.toFixed(6)})`,
   );
 }

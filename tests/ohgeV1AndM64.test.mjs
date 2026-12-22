@@ -140,7 +140,7 @@ describe('v2.4.1 Lazy .ohge v1 Architecture, 0 B Eager Root FLJS, Pure ESM, & By
     assert.ok(m64RuntimeJsBytes <= 110_000, `M64 lazy runtime JS (${m64RuntimeJsBytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.8.2');
+    assert.equal(pkg.version, '2.9.0');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(pkg.scripts.prepack, 'npm run build', 'H7-A-04: prepack must run npm run build');
     assert.ok(pkg.files.includes('dist'));
@@ -811,9 +811,9 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
     // Null-prototype hardening on integrity manifest and M64_CITATIONS
     assert.equal(Object.getPrototypeOf(m64Manifest.OHGE_SHARD_INTEGRITY_MANIFEST), null);
     assert.equal(Object.getPrototypeOf(m64Citations.M64_CITATIONS), null);
-    assert.equal(Object.keys(m64Citations.M64_CITATIONS).length, 343);
-    assert.equal(m64Citations.M64_CITATION_COUNT, 343);
-    assert.equal(m64Citations.M64_NET_NEW_DOI_COUNT, 58);
+    assert.equal(Object.keys(m64Citations.M64_CITATIONS).length, 345);
+    assert.equal(m64Citations.M64_CITATION_COUNT, 345);
+    assert.equal(m64Citations.M64_NET_NEW_DOI_COUNT, 60);
     assert.equal(m64Citations.resolveM64CitationByDoi('10.1038/s41586-026-10358-1'), undefined);
     assert.ok(m64Citations.resolveM64CitationByDoi('10.1016/j.cell.2021.03.039'));
     assert.ok(m64Citations.resolveM64CitationByDoi('10.1016/J.CELL.2021.03.039'));
@@ -1192,7 +1192,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
 
     const cliCit = await runCli(['m64-shards', '--mode', 'citations', '--query', '10.1016/j.cell.2021.03.039', '--json']);
     assert.equal(cliCit.exitCode, 0, cliCit.stderr);
-    assert.equal(cliCit.data.totalCitations, 343);
+    assert.equal(cliCit.data.totalCitations, 345);
     assert.ok(cliCit.data.matchedCount >= 1);
 
     const cliCat = await runCli(['catalog', '--kind', 'm64-shards', '--json']);
@@ -1219,7 +1219,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
       jsonrpc: '2.0', id: 303, method: 'tools/call',
       params: { name: 'ohge_m64_shards', arguments: { mode: 'citations', query: '10.1016/j.cell.2021.03.039' } },
     });
-    assert.equal(JSON.parse(mcpCit.result.content[0].text).totalCitations, 343);
+    assert.equal(JSON.parse(mcpCit.result.content[0].text).totalCitations, 345);
     assert.ok(JSON.parse(mcpCit.result.content[0].text).matchedCount >= 1);
 
     const mcpCat = await handleMcpMessage({

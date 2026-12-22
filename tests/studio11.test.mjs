@@ -59,7 +59,7 @@ describe('v2.1.0 Studio 11 Lazy Architecture, 0 B Eager Root FLJS, & Byte Budget
     assert.ok(phyloShard.PHYLOTREE_SHARD_B64.length <= 37_500);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.8.2');
+    assert.equal(pkg.version, '2.9.0');
     assert.deepEqual(pkg.dependencies, {});
     assert.deepEqual(pkg.sideEffects, ['./dist/mtdnaBaselines.js', './src/mtdnaBaselines.ts']);
     for (const sp of [

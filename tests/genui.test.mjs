@@ -374,6 +374,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       'ohgeCrypto.js', 'ohgeDecode.js', 'm64Manifest.js', 'm64Citations.js', 'm64Loader.js',
       'languageAtlas.js', 'languageAtlasShard.js',
       'argTreeExplorer.js', 'archaicDeserts.js', 'selectionSvLab.js', 'multiComponentAffinity.js',
+      'ohgeV2.js', 'm73Manifest.js', 'm73Loader.js',
     ]);
     const topDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = topDistJs.filter(f => !nonPriorSet.has(f));
@@ -388,9 +389,9 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.8.2');
+    assert.equal(pkg.version, '2.9.0');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 131);
+    assert.equal(Object.keys(pkg.exports).length, 139);
     for (const sp of [
       './genui', './genui/schema', './genui/validator', './genui/privacy',
       './genui/builders', './genui/storyboard', './genui/exporters', './genui/codec',
@@ -398,11 +399,11 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
 
-    // licenseMeta contract (`CanonicalDatasetId` untouched at 9, total 34)
+    // licenseMeta contract (`CanonicalDatasetId` untouched at 9, total 36)
     assert.equal(licenseMeta.CANONICAL_DATASET_IDS.length, 9);
     assert.equal(licenseMeta.GENUI_DATASET_IDS.length, 1);
     assert.equal(licenseMeta.GENUI_LICENSE_ENTRIES.length, 1);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 34);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 36);
     const meta = licenseMeta.getDatasetLicenseMeta('genuiRuntime');
     assert.equal(meta.spdx, 'Apache-2.0');
     assert.equal(meta.commercialSafe, true);
@@ -412,7 +413,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./genui/codec')?.datasetId, 'genuiRuntime');
 
     assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.priority, 100);
-    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '2.8.2');
+    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '2.9.0');
     assert.equal(genui.GENUI_NODE_TYPES.length, 14);
   });
 });
