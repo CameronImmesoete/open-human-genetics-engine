@@ -2,6 +2,19 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [3.2.0] - 2026-12-22
+
+### Added
+
+- **Six Strictly Lazy G25-Free Studio 22 and Studio 23 Frontier Genetics Modules (`0 B` eager root FLJS, `18 -> 24` G25-free firewalled subpaths, `159 -> 171` package exports, `42 -> 48` registered datasets in `src/licenseMeta.ts`, `v2.2` lazy JS `<= 85,000 B`, `prior59 <= 2,875,391 B`):**
+  - **Centromeric HOR Array Dynamics and Yq12 Mutability (`src/centromereHorDynamics.ts`, `./centromere-hor-dynamics`, `./centromereHorDynamics`, `N22-GEN-02`):** T2T/HPRC2 alpha-satellite HOR array diffusion (`171 bp` monomer, `37`-fold chr10 variation) with exact method-of-images kinetochore barrier, multi-compartment germline mutability (`SD`, centromere SNV `4.94e-8`, `Yq12` `3.86e-7`), exact non-negative Garwood Poisson `95%` CIs for `lambda < 10`, and explicit `beta0Paternal`/`beta0Maternal` parental-age splits (strictly non-clinical).
+  - **Extended PAR1 (`ePAR`) and Unified XCI Dosage-Compensation Variance (`src/xparDosageEvolution.ts`, `./xpar-dosage-evolution`, `./xparDosageEvolution`, `N22-GEN-03`):** Exact `N_e,X / N_e,A`, unified XCI escape variance `XI_combined(e) = u^2 * phi * (2 + d^2) / 8` and Ohno `u_hat(e)`, and `115 kb` `ePAR` (`>= 18` independent origins across `9` Y-haplogroups) uniform-crossover null baseline with explicit hotspot caveat (strictly non-clinical neutral presets).
+  - **Mitonuclear Goodman-Kruskal `tau` and Admixed Discordance (`src/mitonuclearDisequilibrium.ts`, `./mitonuclear-disequilibrium`, `./mitonuclearDisequilibrium`, `N22-GEN-07`):** Ploidy-aware diploid-nuclear by haploid-mtDNA `tau(N | M)` with authoritative deterministic seeded stratified Monte Carlo permutation `p`-values, unbalanced-MAF Light-Margolin `C_tau` heuristic warning, and admixed sex-biased discordance estimator (oocyte bottleneck half strictly severed per Studio `#22` Skeptic ruling).
+  - **Single-Genome ROH Spectrum Deconvolution and 22-Autosome Ideogram (`src/rohEndogamyLab.ts`, `./roh-endogamy-lab`, `./rohEndogamyLab`, `N22-GEN-01`, `<= 420` LOC):** Exact probability-conserving `(1 - F) * lambda_bg + lambda_rec` deconvolution across all `22` deCODE 2025 autosomes (`3,537 cM`), `5`-class (`1-2`, `2-4`, `4-8`, `8-16`, `>16 cM`) `F_ROH` summary, personal-upload `m <= 5` bioethics hard lock, and 22-autosome ideogram segment summary.
+  - **Probabilistic SmartPCA Missing-Data Covariance Lab (`src/pcaMissingnessLab.ts`, `./pca-missingness-lab`, `./pcaMissingnessLab`, `N23-GEN-01`, `<= 360` LOC):** Zabel et al. (`10.1186/s12864-025-11728-1`) Eq. 15/24 exact locus-loading `Sigma_P`, pseudohaploid `f_out = 1.86` scaling, `68/95/99%` confidence ellipses, `8` AADR Table 1 benchmarks, and analytical without-replacement `D_eff` mode explicitly omitting the overshooting `(M - 1)/(M - P - 2)` Wishart factor (`isotropicHaarApproximation: true`).
+  - **qpAdm Rotating-Screen FDR, Box 2 Geometry, and 2D Hexagonal SSL Auditor (`src/qpadmFdrSslAuditor.ts`, `./qpadm-fdr-ssl-auditor`, `./qpadmFdrSslAuditor`, `N23-GEN-02`, `<= 420` LOC):** Flegontova et al. (`10.1093/genetics/iyaf047`) Eq. 1 rotating-screen `FDR`, Box 2 `max ST` / `min STS` spatial optimality, full `(1, -w)^T Sigma_block (1, -w)` covariance propagation, and corrected migration-then-drift 2D hexagonal SSL coancestry recursion (`7` or `19` demes) with exact `f_4` extraction.
+  - **Modular CLI/MCP Sub-Routers and Citation Gate Expansion (`bin/v320-cli.mjs`, `bin/v320-mcp.mjs`, `scripts/check-archaeogenetics.mjs`, `tests/v320Modules.test.mjs`):** Adds `6` CLI commands (`50 -> 56`) and `6` MCP tools with `g25_*` aliases (`44 -> 50`) within `bin/` LOC ratchet ceilings, expands the global zero-preprint/zero-embargo citation gate from `28` to `34` tables, and verifies `24/24` transitive-AST G25-free subpaths.
+
 ## [3.1.0] - 2026-12-22
 
 ### Added

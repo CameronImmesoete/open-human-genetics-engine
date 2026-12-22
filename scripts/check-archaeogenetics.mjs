@@ -489,6 +489,12 @@ export async function runArchaeogeneticsChecks() {
   const finemap = await imp('multiAncestryFinemap.js');
   const rcBayes = await imp('radiocarbonReservoirBayes.js');
   const tbProc = await imp('trackBProcrustes.js');
+  const cenHor = await imp('centromereHorDynamics.js');
+  const xparDos = await imp('xparDosageEvolution.js');
+  const mitoDis = await imp('mitonuclearDisequilibrium.js');
+  const rohLab = await imp('rohEndogamyLab.js');
+  const pcaMiss = await imp('pcaMissingnessLab.js');
+  const qpadmAud = await imp('qpadmFdrSslAuditor.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -519,6 +525,12 @@ export async function runArchaeogeneticsChecks() {
     ['MULTI_ANCESTRY_FINEMAP_CITATIONS', finemap.MULTI_ANCESTRY_FINEMAP_CITATIONS],
     ['RADIOCARBON_RESERVOIR_CITATIONS', rcBayes.RADIOCARBON_RESERVOIR_CITATIONS],
     ['TRACK_B_PROCRUSTES_CITATIONS', tbProc.TRACK_B_PROCRUSTES_CITATIONS],
+    ['CENTROMERE_HOR_CITATIONS', cenHor.CENTROMERE_HOR_CITATIONS],
+    ['XPAR_DOSAGE_CITATIONS', xparDos.XPAR_DOSAGE_CITATIONS],
+    ['MITONUCLEAR_DISEQUILIBRIUM_CITATIONS', mitoDis.MITONUCLEAR_DISEQUILIBRIUM_CITATIONS],
+    ['ROH_ENDOGAMY_CITATIONS', rohLab.ROH_ENDOGAMY_CITATIONS],
+    ['PCA_MISSINGNESS_CITATIONS', pcaMiss.PCA_MISSINGNESS_CITATIONS],
+    ['QPADM_FDR_SSL_CITATIONS', qpadmAud.QPADM_FDR_SSL_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {

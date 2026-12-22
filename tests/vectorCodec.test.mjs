@@ -962,6 +962,12 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
       'radiocarbonCurvesShard.js',
       'radiocarbonReservoirBayes.js',
       'trackBProcrustes.js',
+      'centromereHorDynamics.js',
+      'xparDosageEvolution.js',
+      'mitonuclearDisequilibrium.js',
+      'rohEndogamyLab.js',
+      'pcaMissingnessLab.js',
+      'qpadmFdrSslAuditor.js',
     ]);
     let coreAndPriorJsBytes = 0;
     for (const f of jsFiles) {
