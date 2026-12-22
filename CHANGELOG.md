@@ -2,6 +2,32 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [2.8.2] - 2026-12-21
+
+### Added
+
+- **Strictly Lazy Multi-Component Affinity Surface Evaluator (`m84-2`, `src/multiComponentAffinity.ts`, `./multi-component-affinity`, `./multiComponentAffinity`, `0 B` eager root FLJS, G25-free pure math):**
+  - Adds `decomposeAncestryComponents` (exact pair-search + Frank-Wolfe forward selection + FISTA simplex projection + 1-for-1 coordinate-swap polish), `evaluateMultiComponentAffinitySurface` (`weighted_max`, `weighted_sum`, `probabilistic_union`), `evaluateMultiComponentGeoGrid`, and `evaluateWindowedMultiComponentAffinity` for local chromosome-window and panel-segment ancestry decomposition without single-centroid midpoint artifacts.
+  - Verified in `tests/multiComponentAffinity.test.mjs` across single-ancestry (`Irish`, `Japanese`, `Yoruba`), 2-way intercontinental (`Irish+Japanese`, `German+Yoruba`, `Polish+Indigenous Mexican`), 4-way admixed (`Irish+Japanese+Yoruba+Indigenous Mexican`), windowed mosaic, and geographic grid golden cases.
+- **Automated Archaeogenetic Invariant Gate (`m75-2`, `scripts/check-archaeogenetics.mjs`, `npm run check:archaeogenetics` wired into `npm run check:all`):**
+  - Enforces 1900 CE Prussia `< 5%` East Germanic Gothic proxy across East/West Prussia, Pomerania, Brandenburg, and Silesia, Polish Iron Age Thracian `< 3%`, non-Lusatian modern Slavic territories (Warsaw, Krakow, Minsk, Kyiv, Lviv), Roopkund-B `100%` `excludeFromKde`, Morocco-in-Spain `= 0`, Africa scope latitude `<= 22.5 N`, and exact `0.000000` `n = 1` KDE surface delta across all shipped M64 `.ohge` v1 shards.
+- **Standalone Strictly Zero-Clinical Non-Clinical rsID Shard & Transitive-AST G25-Free Firewall (`m28-30`, `H13-B-04`, `PR-V7-C1`):**
+  - Ships `src/rsidExplorerNonClinicalShard.ts` (`./rsid-explorer/non-clinical-shard`) containing strictly `91` non-clinical SNPs, `82` inlined citations, `0` clinical payload bytes, and `0` PGx star-alleles, decouples `src/rsidExplorerNonClinical.ts` from `rsidExplorer.ts` and `G25_CITATIONS` (`v2.2` lazy JS `83,322 B <= 85,000 B`), re-exports `searchRsidExplorerCalls` directly from `./rsid-explorer/non-clinical`, registers `./rsid-explorer/non-clinical-shard` and `multiComponentAffinity` in `src/licenseMeta.ts` (`34` total datasets), and syncs all `103` excluded markers in `src/rsidExplorerShard.ts` to `clinicalConsentGate: true`.
+  - Adds an automated transitive-AST G25-free firewall test in `tests/multiComponentAffinity.test.mjs` verifying zero transitive imports of `G25_CITATIONS` or G25 coordinate modules and zero `BSD-3-Clause`/`ISC` metadata across `./rsid-explorer/non-clinical`, `./arg-tree-explorer`, `./archaic-deserts`, `./selection-sv-lab`, `./language-atlas`, `./mtdna-baselines`, and `./multi-component-affinity`.
+- **Competitor-Brand Policy Gate (`m28-35`, `auditCompetitorBrandPolicy` in `scripts/check-repo-policy.mjs`):**
+  - Mechanically blocks competitor genetics brand names across active Markdown docs and CLI/MCP user-facing descriptions.
+
+### Fixed
+
+- **M73 Phase A Clean M64 `.ohge` v1 Shard Rebuild (`scripts/build-m64-ohge-shards.mjs --cleanup-manifest`, `shards/m64/`, `src/m64Manifest.ts`, `src/m64Citations.ts`):**
+  - Executes all `407` hard purges (`2` `Ignore` + `294` kinship duplicates + `35` `_cont`/`_lc` QC rows + `1` Morocco-in-Spain pin + `75` country-centroid dumps), `565` C14-epoch re-bins (`0` residual epoch violations), and `4,003` `excludeFromKde = true` updates across `96` compiled `.ohge` v1 shards (`48` Track A + `48` Track B, `10,013` clean rows, `31,292` individuals, `775,361 B <= 950,000 B`, `343` zero-orphan peer-reviewed DOIs, `0` Int16 round-trip coordinate error).
+- **1900 CE Prussia Pinning (`m74-4`) & Lusatian vs. Proto-Balto-Slavic Separation (`m74-5`):**
+  - Updates `east_german_elbe_slavic` and `East-Contact Germanic (Elbe-Oder)` pins in `src/knownGroupPinning.ts` to West Germanic (`Elbe` + `North Sea`) + `Baltic Iron Age` + West Slavic (`Early Slavic` / `Western Early Slavic (Venethi)`), reducing East Germanic Gothic proxy on East/West Prussia, Pomerania, Brandenburg, and Silesia from `5.4%..25.0%` down to `0.0%` (`< 5%`).
+  - Reclassifies Volhynian `lus_ua_rovantsi` (`src/datasets.ts`) to `Slavic` / `Early Slavic` (`Volhynian Wysocko / Forest-Steppe EIA (Rovantsi)`) and separates `17` `Poland_BA_Trzciniec` + `2` Volhynian `Ukraine_IA_Lusatian` rows (`src/shardEuropeCopperBronze.ts`) from classic Oder/Elbe/Bohemia/Silesia `Lusatian & Urnfield` into `Baltic BA` / `Baltic Bronze Age` (with `2` southern Krakow `n = 1` outliers placed in `Unetice & Nordic BA` with `models: []`) alongside strengthened `West Slavic`/`East Slavic` `copper_bronze` pins so Poland, Belarus, and Ukraine never solve or shade predominantly as Lusatian.
+- **Cycle 13 & Cycle 15 Hardening (`m28-30` `H13-A-01..04`, `m28-35` `H15-A-01..12`):**
+  - Fixes `meanFitnessAtEnd` 1-generation lag (evaluated strictly at `endP`) and stationary `reversedDirection` in `src/selectionSvLab.ts`, hardens `summarizeSvClassBlindSpots` against unknown `svClass`, embargoed DOIs, and `javascript:`/`vbscript:`/`data:` schemes, normalizes `-0` `seed` in `src/argTreeExplorer.ts`, tightens `isHttpsUrl` hostname validation and `baseModern` element `RangeError` guards in `src/alternativeModernEras.ts`, and aligns CLI `--epochs-json` unknown-key/null checks with MCP in `bin/g25-cli.mjs`.
+  - Updates all `11` stale `/tools/g25/` links to `/genetics/`, adds `256 KiB` / `4,096`-line safety caps and neutral naming (`ADMIXTURE_CONVERTER_DISCLAIMER`, `parseLegacyAdmixtureOutput`, `convertLegacyAdmixtureToSimulatedG25`) in `src/gedmatch.ts`, neutralizes user-facing microarray labels and copy, and enforces within-tier Glottocode uniqueness across all `4` tiers (`496/496` nodes) in `src/languageAtlas.ts` and `src/languageAtlasShard.ts`.
+
 ## [2.8.1] - 2026-12-19
 
 ### Fixed

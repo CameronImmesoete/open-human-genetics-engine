@@ -370,10 +370,10 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       'rsidExplorer.js', 'rsidExplorerShard.js', 'rsidExplorerTypes.js',
       'openBasisPane.js', 'frameMigration.js', 'sexBiasedMobility.js',
       'phylotreeAuditor.js', 'phylotreeAuditorShard.js',
-      'parsers.js', 'rsidExplorerNonClinical.js', 'licenseMeta.js',
+      'parsers.js', 'rsidExplorerNonClinical.js', 'rsidExplorerNonClinicalShard.js', 'licenseMeta.js',
       'ohgeCrypto.js', 'ohgeDecode.js', 'm64Manifest.js', 'm64Citations.js', 'm64Loader.js',
       'languageAtlas.js', 'languageAtlasShard.js',
-      'argTreeExplorer.js', 'archaicDeserts.js', 'selectionSvLab.js',
+      'argTreeExplorer.js', 'archaicDeserts.js', 'selectionSvLab.js', 'multiComponentAffinity.js',
     ]);
     const topDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = topDistJs.filter(f => !nonPriorSet.has(f));
@@ -388,9 +388,9 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.8.1');
+    assert.equal(pkg.version, '2.8.2');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 128);
+    assert.equal(Object.keys(pkg.exports).length, 131);
     for (const sp of [
       './genui', './genui/schema', './genui/validator', './genui/privacy',
       './genui/builders', './genui/storyboard', './genui/exporters', './genui/codec',
@@ -398,11 +398,11 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
 
-    // licenseMeta contract (`CanonicalDatasetId` untouched at 9, total 33)
+    // licenseMeta contract (`CanonicalDatasetId` untouched at 9, total 34)
     assert.equal(licenseMeta.CANONICAL_DATASET_IDS.length, 9);
     assert.equal(licenseMeta.GENUI_DATASET_IDS.length, 1);
     assert.equal(licenseMeta.GENUI_LICENSE_ENTRIES.length, 1);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 33);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 34);
     const meta = licenseMeta.getDatasetLicenseMeta('genuiRuntime');
     assert.equal(meta.spdx, 'Apache-2.0');
     assert.equal(meta.commercialSafe, true);
@@ -412,7 +412,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./genui/codec')?.datasetId, 'genuiRuntime');
 
     assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.priority, 100);
-    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '2.8.1');
+    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '2.8.2');
     assert.equal(genui.GENUI_NODE_TYPES.length, 14);
   });
 });
@@ -641,7 +641,7 @@ describe('v2.7.0 Privacy Firewall (H3-B-05 / H3-B-06 / H7-B-01 / Gate D), Conduc
       targetLabel: 'User_[test]*',
       targetCoords: [0.1, 0.2],
       g25Line: 'User,0.1,0.2',
-      url: 'https://immesoete.cam/tools/g25/#target=0.1,0.2&scope=europe',
+      url: 'https://immesoete.cam/genetics/#target=0.1,0.2&scope=europe',
     });
     assert.equal('targetCoords' in redactedCtx, false);
     assert.equal('g25Line' in redactedCtx, false);
@@ -3598,6 +3598,7 @@ describe('v2.8.1 Cycle 11 Probe Beta GenUI Hardening Regressions (m28-27, H11-B-
       importDist('domesticateComigration.js'),
       importDist('adnaTaphonomy.js'),
       importDist('argTreeExplorer.js'),
+      importDist('multiComponentAffinity.js'),
       importDist('archaicDeserts.js'),
       importDist('selectionSvLab.js'),
     ]);

@@ -350,7 +350,7 @@ export function simulateArgTreeSequence(params: ArgSimulationParams): Readonly<A
     n,
     lengthBp,
     rho: zeroNorm(rho),
-    seed,
+    seed: zeroNorm(seed),
     nodeCount: normalizedNodeTimes.length,
     nodeTimes: normalizedNodeTimes,
     coalescentEvents,

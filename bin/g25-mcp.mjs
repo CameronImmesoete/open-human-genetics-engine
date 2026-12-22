@@ -716,7 +716,7 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'g25_gedmatch_convert',
     description:
-      'Parse locally pasted GEDmatch Eurogenes K13, K15, or K36 output (table or Vahaduo CSV) and convert it into a deterministic simulated 25D Global25 approximation. Never contacts GEDmatch.',
+      'Parse locally pasted K13, K15, or K36 admixture component percentages (table or delimited CSV) and convert them into a deterministic simulated 25D Global25 approximation. Runs 100% locally with zero network calls.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -767,7 +767,7 @@ export const MCP_TOOLS = Object.freeze([
       properties: {
         filePath: {
           type: 'string',
-          description: 'Path to a local raw DNA file (23andMe, AncestryDNA, MyHeritage/FTDNA, or TSV) on this machine. Maximum size 40 MB.',
+          description: 'Path to a local raw DNA file (4-column TSV, 5-column split-allele TSV, 4-column CSV, or VCF) on this machine. Maximum size 40 MB.',
         },
         demoProfile: {
           type: 'string',
@@ -1209,14 +1209,14 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'ohge_rsid_explorer',
     description:
-      'Run the lazy-loaded clean-room local rsID Explorer (194 verified GRCh37 SNPs across 8 domains, 170 zero-embargo Crossref DOIs, 50 opt-in consent-gated clinical-awareness loci, 22 Ancient DNA Map deep links, 7 educational multi-SNP haplotype interpreters, and 18 OD-N5-01 PHARMWATCH unassayed-LoF coverage panels). File reads enforce fail-closed OHGE_ALLOWED_ROOT/G25_ALLOWED_ROOT.',
+      'Run the lazy-loaded clean-room local rsID Explorer (194 verified GRCh37 SNPs across 8 domains, 170 zero-embargo Crossref DOIs, 103 opt-in consent-gated clinical-awareness loci, 22 Ancient DNA Map deep links, 7 educational multi-SNP haplotype interpreters, and 18 OD-N5-01 PHARMWATCH unassayed-LoF coverage panels). File reads enforce fail-closed OHGE_ALLOWED_ROOT/G25_ALLOWED_ROOT.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         filePath: {
           type: 'string',
-          description: 'Local path to 23andMe/AncestryDNA/MyHeritage/VCF file (requires OHGE_ALLOWED_ROOT or G25_ALLOWED_ROOT).',
+          description: 'Local path to 4-column TSV, 5-column split-allele TSV, 4-column CSV, or VCF file (requires OHGE_ALLOWED_ROOT or G25_ALLOWED_ROOT).',
         },
         demoProfile: {
           type: 'string',
@@ -1237,7 +1237,7 @@ export const MCP_TOOLS = Object.freeze([
         },
         unlockSensitive: {
           type: 'boolean',
-          description: 'Explicit opt-in to reveal the 50 consent-gated sensitive genotypes (default: false).',
+          description: 'Explicit opt-in to reveal the 103 consent-gated sensitive genotypes (default: false).',
         },
         unlockedRsids: {
           type: 'array',
@@ -1373,7 +1373,7 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'ohge_m64_shards',
     description:
-      'Read-only inspection of lazy M64 .ohge v1 Tier 1B pooled shards (94 binary shards across all 7 epochs including prehistoric and early_modern), SHA-256 SRI integrity manifest, and 344 verified peer-reviewed primary DOIs.',
+      'Read-only inspection of lazy M64 .ohge v1 Tier 1B pooled shards (96 binary shards across all 7 epochs including prehistoric and early_modern), SHA-256 SRI integrity manifest, and 343 verified peer-reviewed primary DOIs.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

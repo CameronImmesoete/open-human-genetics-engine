@@ -312,7 +312,7 @@ export function extractMtVariantsFromRawGenomeText(rawText: string, bb: Phylotre
   for (const [bp, b] of [...cd.entries()].sort((a, x) => a[0] - x[0])) { aP.add(bp); if (bp !== 3107 && getRcrsBaseAt(bb.rcrsBytes, bp) !== b) vs.push(`${bp}${b}`); }
   vs.sort((a, b) => polyPos(a) - polyPos(b) || a.localeCompare(b));
   const has = aP.size > 0;
-  return { vendor: vd, hasMtDna: has, mtLinesScanned: mL, calledPositions: aP.size, variants: vs, assayedPositions: aP, truncated: tr, note: has ? `${vs.length} non-rCRS variant(s) across ${aP.size} chrMT sites.` : vd === 'ancestrydna' ? 'AncestryDNA omits chrMT; paste an rCRS variant list.' : 'No chrMT sites found.' };
+  return { vendor: vd, hasMtDna: has, mtLinesScanned: mL, calledPositions: aP.size, variants: vs, assayedPositions: aP, truncated: tr, note: has ? `${vs.length} non-rCRS variant(s) across ${aP.size} chrMT sites.` : vd === 'ancestrydna' ? '5-column split-allele microarray exports omit chrMT; paste an rCRS variant list.' : 'No chrMT sites found.' };
 }
 
 function makeAudit(v: string, bb: PhylotreeBackbone): VariantAuditEntry {

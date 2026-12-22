@@ -4071,6 +4071,6 @@ export function formatTextReport(
   }
 
   lines.push('');
-  lines.push('Generated client-side via immesoete.cam/tools/g25/');
+  lines.push('Generated client-side via immesoete.cam/genetics/');
   return lines.join('\n');
 }

@@ -201,7 +201,9 @@ const isYr = (v: unknown): v is number => typeof v === 'number' && Number.isInte
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isSafe = (v: unknown): v is string => typeof v === 'string' && !isBadKey(v);
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
-const isHttpsUrl = (v: unknown): v is string => typeof v === 'string' && /^https:\/\/\S+$/.test(v);
+const isHttpsUrl = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+(?::\d{1,5})?(?:\/[^\s\x22\x27<>]*)?$/.test(v);
 const badA26 = (): never => { throw new RangeError('Bad A26'); };
 
 function decodeCompactA26Payload(text: string): AlternativeModernErasPayload {
@@ -599,7 +601,19 @@ export function buildAlternativeModernPopulations(
 
   const byId = new Map<string, ModernPopulation>();
   for (let i = 0; i < baseModern.length; i++) {
-    byId.set(baseModern[i].id, baseModern[i]);
+    const p: unknown = baseModern[i];
+    if (
+      !isRec(p) ||
+      !isSafe(p.id) ||
+      !isStr(p.id) ||
+      !Array.isArray(p.coords) ||
+      p.coords.length !== G25_DIMENSIONS ||
+      !p.coords.every(v => typeof v === 'number' && Number.isFinite(v))
+    ) {
+      throw new RangeError(`Bad baseModern[${i}]`);
+    }
+    const mp = p as unknown as ModernPopulation;
+    byId.set(mp.id, mp);
   }
 
   const normalizedSpecs: readonly {

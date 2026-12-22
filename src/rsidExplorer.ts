@@ -1300,7 +1300,7 @@ function computeStrandQcAudit(
       ? 'XY_hemizygous_signal'
       : 'undetermined';
 
-  // AncestryDNA March 2026 reduced clinical-export detection
+  // Reduced clinical-region microarray export detection
   const matchedCatalogCount = rawMatchedByRsid.size;
   let presentDroppedClinical = 0;
   for (const rsid of MAR2026_DROPPED_CLINICAL_RSIDS) {

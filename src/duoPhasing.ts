@@ -1939,8 +1939,8 @@ export function callMtDnaMacroFromGenome(rawText: string): MtDnaMacroCallResult 
   if (mtLinesScanned === 0) {
     const vendorDetail =
       vendor === 'ancestrydna'
-        ? 'Detected an AncestryDNA format file with 0 chrMT lines. AncestryDNA v2 chips omit mitochondrial DNA (chrMT) from raw exports, so maternal mtDNA calling is unavailable on this file.'
-        : 'No mitochondrial (chrMT / M / MT / 26) lines were found in this file. Note that AncestryDNA v2 raw exports omit chrMT entirely; use a 23andMe, FTDNA mtFull, or sequencing export for mtDNA calling.';
+        ? 'Detected a 5-column split-allele microarray file with 0 chrMT lines. This array format omits mitochondrial DNA (chrMT) from raw exports, so maternal mtDNA calling is unavailable on this file.'
+        : 'No mitochondrial (chrMT / M / MT / 26) lines were found in this file. Use a microarray export or VCF containing chrMT sites for maternal mtDNA calling.';
     return {
       detected: false,
       vendor,

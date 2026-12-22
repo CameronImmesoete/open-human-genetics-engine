@@ -5602,7 +5602,7 @@ async function fetchCrossrefMetadata(doi) {
     try {
       const res = await fetch(url, {
         signal: ctrl.signal,
-        headers: { 'User-Agent': 'open-human-genetics-engine-etl/2.0.0 (https://immesoete.cam/tools/g25/)' },
+        headers: { 'User-Agent': 'open-human-genetics-engine-etl/2.8.2 (https://immesoete.cam/genetics/)' },
       });
       if (res.status === 429 || res.status >= 500) {
         if (attempt === 0) {

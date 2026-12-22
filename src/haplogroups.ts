@@ -206,7 +206,7 @@ function nowMs(): number {
 }
 
 /**
- * Phylogenetic macro-haplogroup key entries using conventional Eupedia color coding
+ * Phylogenetic macro-haplogroup key entries using conventional population-genetics color coding
  * (R1b = red, R1a = yellow/gold, I1/I2 = blue/cyan, E1b1b = green, J2 = purple),
  * with every foreground ink verified >= 4.5:1 WCAG AA contrast.
  */
@@ -568,7 +568,7 @@ export const HAPLOGROUP_MACRO_KEY: readonly ScopedHaplogroupKeyEntry[] = [
 /**
  * Deep Y-DNA subclade interpretive key: turns broad haplogroups like R1b, R1a, I2, E1b1b,
  * and J2 into archaeologically informative branches with explicit SNP synonyms (e.g. R1b-U106 = S21,
- * I2a2a-M223 = Germanic / Funnelbeaker TRB). Uses conventional Eupedia color families.
+ * I2a2a-M223 = Germanic / Funnelbeaker TRB). Uses conventional phylogenetic color families.
  */
 export const HAPLOGROUP_SUBCLADE_KEY: readonly ScopedHaplogroupKeyEntry[] = [
   {

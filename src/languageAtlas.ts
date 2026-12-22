@@ -813,6 +813,7 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
   const glottoMut = Object.create(null) as Record<string, LanguageAtlasNode[]>;
   const isoMut = Object.create(null) as Record<string, LanguageAtlasNode[]>;
   const ancChildrenMut = Object.create(null) as Record<string, ParentLanguageNode[]>;
+  const seenTierGlottocodes = new Set<string>();
 
   for (let i = 0; i < allNodes.length; i++) {
     const node = allNodes[i];
@@ -823,6 +824,11 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     childrenMut[node.id] = [];
 
     const gc = node.glottocode.toLowerCase();
+    const tierGcKey = `${node.tier}:${gc}`;
+    if (seenTierGlottocodes.has(tierGcKey)) {
+      throw new RangeError(`Duplicate Glottocode "${gc}" within tier ${node.tier} on node "${node.id}"`);
+    }
+    seenTierGlottocodes.add(tierGcKey);
     if (!Object.hasOwn(glottoMut, gc)) glottoMut[gc] = [];
     glottoMut[gc].push(node);
 

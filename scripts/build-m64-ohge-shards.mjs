@@ -166,15 +166,21 @@ function applyH7RecordNormalization(r) {
 
 function parseArgs(argv) {
   let inputDir = process.env.M64_STAGED_DIR || '';
+  let cleanupManifest = '';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--input-dir' && argv[i + 1]) {
       inputDir = argv[++i];
+    } else if (argv[i] === '--cleanup-manifest' && argv[i + 1]) {
+      cleanupManifest = argv[++i];
     }
   }
-  if (!inputDir) {
-    throw new Error('Pass --input-dir <staged_m64_dir> or set M64_STAGED_DIR.');
+  if (!inputDir && !cleanupManifest) {
+    throw new Error('Pass --input-dir <staged_m64_dir> (or M64_STAGED_DIR) or --cleanup-manifest <manifest.json>.');
   }
-  return path.resolve(inputDir);
+  return {
+    inputDir: inputDir ? path.resolve(inputDir) : '',
+    cleanupManifest: cleanupManifest ? path.resolve(cleanupManifest) : '',
+  };
 }
 
 function sha256Buf(buf) {
@@ -910,8 +916,254 @@ function emitM64ManifestTs(manifestObj) {
   ].join('\n');
 }
 
+async function runCleanupManifestMode(cleanupManifestPath) {
+  const cm = JSON.parse(readFileSync(cleanupManifestPath, 'utf8'));
+  if (cm.schemaVersion !== 'm73-phase-a-m64-cleanup-manifest-v2.0.0') {
+    throw new Error(`Unsupported cleanup manifest schemaVersion: ${String(cm.schemaVersion)}`);
+  }
+
+  const { decodeOhgeShard } = await import(pathToFileURL(path.join(REPO_ROOT, 'dist', 'ohgeDecode.js')).href);
+  const { M64_SHARD_MANIFEST } = await import(pathToFileURL(path.join(REPO_ROOT, 'dist', 'm64Manifest.js')).href);
+  const { M64_CITATIONS } = await import(pathToFileURL(path.join(REPO_ROOT, 'dist', 'm64Citations.js')).href);
+  const { G25_CITATIONS } = await import(pathToFileURL(path.join(REPO_ROOT, 'dist', 'citations.js')).href);
+
+  const shardsRoot = path.join(REPO_ROOT, 'shards', 'm64');
+
+  // Build exact lookup tables from cleanup manifest v2.0.0
+  const purgeKeys = new Map();
+  for (const list of [
+    cm.q01IgnorePurges,
+    cm.q04KinshipPurges,
+    cm.q01ContLcPurges,
+    cm.q05GeoPurges,
+    cm.q05CountryCentroidPurges,
+  ]) {
+    for (const item of list) {
+      const k = `${item.shardPath}|${item.id}`;
+      if (purgeKeys.has(k)) throw new Error(`Duplicate purge key in manifest: ${k}`);
+      purgeKeys.set(k, item.ruleId);
+    }
+  }
+  const rebinKeys = new Map();
+  for (const item of cm.q06C14EpochRebins) {
+    const k = `${item.fromShardPath}|${item.id}`;
+    if (rebinKeys.has(k)) throw new Error(`Duplicate rebin key in manifest: ${k}`);
+    rebinKeys.set(k, item);
+  }
+  const kdeUpdateKeys = new Map();
+  for (const item of cm.q08KdeFlagUpdates) {
+    const k = `${item.track}|${item.id}`;
+    if (kdeUpdateKeys.has(k)) throw new Error(`Duplicate kde update key in manifest: ${k}`);
+    kdeUpdateKeys.set(k, item);
+  }
+
+  const retainedByTrack = { track_a: [], track_b: [] };
+  let purgedCount = 0;
+  let rebinnedCount = 0;
+  let kdeUpdatedCount = 0;
+
+  for (const entry of M64_SHARD_MANIFEST.shards) {
+    const diskPath = path.join(shardsRoot, ...entry.shardPath.split('/'));
+    const rawBytes = new Uint8Array(readFileSync(diskPath));
+    const decoded = decodeOhgeShard(rawBytes, { expectedFileSha256: entry.sha256File });
+    for (const row of decoded.pooledRows) {
+      const srcKey = `${entry.shardPath}|${row.id}`;
+      if (purgeKeys.has(srcKey)) {
+        purgedCount++;
+        continue;
+      }
+      let epoch = row.epoch;
+      const rebin = rebinKeys.get(srcKey);
+      if (rebin) {
+        epoch = rebin.toEpoch;
+        rebinnedCount++;
+      }
+      let excludeFromKde = row.excludeFromKde;
+      let isMinorityDiasporaEnclave = row.isMinorityDiasporaEnclave;
+      const kdeUpd = kdeUpdateKeys.get(`${entry.track}|${row.id}`);
+      if (kdeUpd) {
+        excludeFromKde = true;
+        if ((kdeUpd.afterRowFlags & 4) !== 0) isMinorityDiasporaEnclave = true;
+        kdeUpdatedCount++;
+      }
+      retainedByTrack[entry.track].push({
+        id: row.id,
+        display: row.display,
+        epoch,
+        worldScope: row.worldScope,
+        country: row.country,
+        site: row.site,
+        groupId: row.groupId,
+        m26Horizon: row.m26Horizon,
+        m68Subgroup: row.m68Subgroup,
+        n: row.n,
+        effectiveN: row.effectiveN,
+        dateMeanCe: row.dateMeanCe,
+        cal14cMinCe: row.cal14cMinCe,
+        cal14cMaxCe: row.cal14cMaxCe,
+        lat: row.lat,
+        lon: row.lon,
+        isOutlier: row.isOutlier,
+        excludeFromKde,
+        isMinorityDiasporaEnclave,
+        yHaplogroups: row.ySubcladeShares ?? null,
+        mtHaplogroups: row.mtSubcladeShares ?? null,
+        dois: [...row.dois],
+        primaryDoi: row.primaryDoi,
+        spdx: row.spdx,
+        coords: row.coords ? [...row.coords] : null,
+      });
+    }
+  }
+
+  if (purgedCount !== cm.summary.totalPurgedRows) {
+    throw new Error(`Purged row count mismatch: applied=${purgedCount} vs manifest=${cm.summary.totalPurgedRows}`);
+  }
+  if (rebinnedCount !== cm.summary.q06C14EpochRebinnedRows) {
+    throw new Error(`Rebinned row count mismatch: applied=${rebinnedCount} vs manifest=${cm.summary.q06C14EpochRebinnedRows}`);
+  }
+  if (kdeUpdatedCount !== cm.summary.q08KdeFlagUpdatedRows) {
+    throw new Error(`KDE update count mismatch: applied=${kdeUpdatedCount} vs manifest=${cm.summary.q08KdeFlagUpdatedRows}`);
+  }
+
+  // Clean and recompile all shards
+  if (existsSync(shardsRoot)) rmSync(shardsRoot, { recursive: true, force: true });
+  const shardEntries = [];
+  let maxCoordErr = 0;
+  let totalCoordsVerified = 0;
+  const decodedDoisTa = new Set();
+  const decodedDoisTb = new Set();
+
+  for (const [track, list] of [['track_a', retainedByTrack.track_a], ['track_b', retainedByTrack.track_b]]) {
+    const byCell = new Map();
+    for (const row of list) {
+      const k = `${row.epoch}|${row.worldScope}`;
+      let arr = byCell.get(k);
+      if (!arr) {
+        arr = [];
+        byCell.set(k, arr);
+      }
+      arr.push(row);
+    }
+    for (const epoch of EPOCH_ORDER) {
+      for (const scope of SCOPE_ORDER) {
+        const rows = byCell.get(`${epoch}|${scope}`);
+        if (!rows || rows.length === 0) continue;
+        const compiled = compilePooledOhgeShard({ track, epoch, worldScope: scope, rows });
+        const outPath = path.join(shardsRoot, ...compiled.meta.shardPath.split('/'));
+        mkdirSync(path.dirname(outPath), { recursive: true });
+        writeFileSync(outPath, compiled.fileBytes);
+
+        // Immediate round-trip verification via dist/ohgeDecode.js
+        const decoded = decodeOhgeShard(new Uint8Array(compiled.fileBytes), {
+          expectedFileSha256: compiled.meta.sha256File,
+        });
+        if (decoded.pooledRows.length !== compiled.sortedRows.length) {
+          throw new Error(`Row count mismatch on ${compiled.meta.shardPath}`);
+        }
+        for (let i = 0; i < decoded.pooledRows.length; i++) {
+          const got = decoded.pooledRows[i];
+          const exp = compiled.sortedRows[i];
+          if (got.id !== exp.id) throw new Error(`ID mismatch at ${compiled.meta.shardPath}[${i}]`);
+          if (got.n === 1 && !got.excludeFromKde) {
+            throw new Error(`Q-08 violation: n=1 row ${got.id} not excluded from KDE`);
+          }
+          for (const d of got.dois) {
+            if (!Object.hasOwn(M64_CITATIONS, d)) throw new Error(`Unregistered DOI ${d} on ${got.id}`);
+            (track === 'track_a' ? decodedDoisTa : decodedDoisTb).add(d);
+          }
+          if (track === 'track_a') {
+            for (let k = 0; k < 25; k++) {
+              const err = Math.abs(got.coords[k] - exp.coords[k]);
+              if (err > maxCoordErr) maxCoordErr = err;
+              if (err > 5.0001e-5) throw new Error(`Int16 error ${err} > 5e-5 at ${got.id}[${k}]`);
+              totalCoordsVerified++;
+            }
+          }
+        }
+        shardEntries.push(compiled.meta);
+      }
+    }
+  }
+
+  const activeDois = new Set([...decodedDoisTa, ...decodedDoisTb]);
+  const sortedCitationRows = [...activeDois]
+    .map(d => {
+      const rec = M64_CITATIONS[d];
+      return [rec.doi, rec.authors, rec.year, rec.title, rec.journal];
+    })
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1));
+
+  const taShards = shardEntries.filter(s => s.track === 'track_a');
+  const tbShards = shardEntries.filter(s => s.track === 'track_b');
+  const sum = (arr, fn) => arr.reduce((a, x) => a + fn(x), 0);
+  const trackASummary = {
+    shardCount: taShards.length,
+    totalRows: sum(taShards, s => s.rows),
+    totalIndividuals: sum(taShards, s => s.individuals),
+    totalEffectiveN: sum(taShards, s => Math.round(s.effectiveN * 100)) / 100,
+    totalOhgeBytes: sum(taShards, s => s.ohgeFileBytes),
+    totalInflatedBytes: sum(taShards, s => s.inflatedBytes),
+    uniqueDois: decodedDoisTa.size,
+  };
+  const trackBSummary = {
+    shardCount: tbShards.length,
+    totalRows: sum(tbShards, s => s.rows),
+    totalIndividuals: sum(tbShards, s => s.individuals),
+    totalEffectiveN: sum(tbShards, s => Math.round(s.effectiveN * 100)) / 100,
+    totalOhgeBytes: sum(tbShards, s => s.ohgeFileBytes),
+    totalInflatedBytes: sum(tbShards, s => s.inflatedBytes),
+    uniqueDois: decodedDoisTb.size,
+  };
+  const manifestObj = {
+    schemaVersion: 'ohge-v1-m64-manifest-2.8.2',
+    version: '2.8.2',
+    deliveryTier: 'tier1b_pooled',
+    totalShards: shardEntries.length,
+    totalOhgeBytes: trackASummary.totalOhgeBytes + trackBSummary.totalOhgeBytes,
+    combinedUniqueDois: sortedCitationRows.length,
+    trackA: trackASummary,
+    trackB: trackBSummary,
+    shards: shardEntries,
+  };
+
+  const existingCoreDois = new Set(Object.values(G25_CITATIONS).map(c => c.doi.toLowerCase()));
+  const netNewDoiCount = sortedCitationRows.filter(r => !existingCoreDois.has(r[0].toLowerCase())).length;
+
+  writeFileSync(path.join(REPO_ROOT, 'src', 'm64Manifest.ts'), emitM64ManifestTs(manifestObj), 'utf8');
+  writeFileSync(path.join(REPO_ROOT, 'src', 'm64Citations.ts'), emitM64CitationsTs(sortedCitationRows, netNewDoiCount), 'utf8');
+
+  console.log(
+    JSON.stringify(
+      {
+        status: 'PASS',
+        mode: 'm73-phase-a-cleanup-manifest',
+        purgedCount,
+        rebinnedCount,
+        kdeUpdatedCount,
+        totalShards: manifestObj.totalShards,
+        totalRows: trackASummary.totalRows + trackBSummary.totalRows,
+        totalIndividuals: trackASummary.totalIndividuals + trackBSummary.totalIndividuals,
+        totalOhgeBytes: manifestObj.totalOhgeBytes,
+        trackA: trackASummary,
+        trackB: trackBSummary,
+        combinedUniqueDois: sortedCitationRows.length,
+        netNewDoiCount,
+        totalCoordsVerified,
+        maxCoordErr: Number(maxCoordErr.toExponential(3)),
+      },
+      null,
+      2,
+    ),
+  );
+}
+
 async function main() {
-  const inputDir = parseArgs(process.argv.slice(2));
+  const { inputDir, cleanupManifest } = parseArgs(process.argv.slice(2));
+  if (cleanupManifest) {
+    await runCleanupManifestMode(cleanupManifest);
+    return;
+  }
   const taA = JSON.parse(readFileSync(path.join(inputDir, 'wave-a', 'track-a-g25-wave-a.json'), 'utf8'));
   const tbA = JSON.parse(readFileSync(path.join(inputDir, 'wave-a', 'track-b-aadr-poseidon-wave-a.json'), 'utf8'));
   const taB = JSON.parse(readFileSync(path.join(inputDir, 'wave-b', 'track-a-g25-wave-b.json'), 'utf8'));

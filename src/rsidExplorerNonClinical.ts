@@ -1,13 +1,16 @@
-/** Non-clinical / FDA-safe allowlisted rsID Explorer subpath (`./rsid-explorer/non-clinical`). */
-
+/** Standalone strictly zero-clinical / G25-free rsID Explorer subpath (`./rsid-explorer/non-clinical`). */
 import {
-  ADDITIONAL_HAPLOTYPE_METAS,
-  analyzeRsidExplorer,
-  loadRsidExplorerCatalog,
-  searchRsidExplorerCalls,
-} from './rsidExplorer.js';
+  buildNcHaplotype,
+  decodeNonClinicalRsidShard,
+  matchNcGenotype,
+  type NcHit,
+  RSID_NON_CLINICAL_MAX_INFLATED_BYTES,
+  RSID_NON_CLINICAL_PAYLOAD_SHA256,
+} from './rsidExplorerNonClinicalShard.js';
 import type {
   ContinentalAfKey,
+  EvidenceTier,
+  GenotypeImpactLevel,
   RsidAncientMapLink,
   RsidChipProfileMeta,
   RsidCitationEntry,
@@ -24,77 +27,40 @@ import type {
 import type { ParsedRawGenome } from './types.js';
 
 export type {
-  RsidAncientMapLink,
-  RsidChipProfileMeta,
-  RsidCitationEntry,
-  RsidDomainId,
-  RsidDomainMeta,
-  RsidDomainSummary,
-  RsidExplorerCall,
-  RsidHaplotypeInterpreterMeta,
-  RsidHaplotypeResult,
-  RsidMarkerRecord,
-  RsidSearchFilterState,
-  StrandQcAuditReport,
+  RsidAncientMapLink, RsidChipProfileMeta, RsidCitationEntry, RsidDomainId, RsidDomainMeta,
+  RsidDomainSummary, RsidExplorerCall, RsidHaplotypeInterpreterMeta, RsidHaplotypeResult,
+  RsidMarkerRecord, RsidSearchFilterState, StrandQcAuditReport,
 };
+export { decodeNonClinicalRsidShard, RSID_NON_CLINICAL_MAX_INFLATED_BYTES, RSID_NON_CLINICAL_PAYLOAD_SHA256 };
 
 export const NON_CLINICAL_CONTRACT_VERSION = '2.2.0' as const;
-
 export const NON_CLINICAL_FDA_POLICY_NOTICE =
   'Non-clinical wellness, traits, evolutionary adaptation, sensory, appearance, athletic, nutrition, and array-QC markers only. Consent-gated clinical, pathogenic, ClinVar, CPIC pharmacogenomic, and disease-susceptibility loci are structurally excluded from this subpath.' as const;
-
-/** Domains permitted in strictly non-clinical flows (subject to per-marker exclusion guards). */
 export const NON_CLINICAL_ALLOWED_DOMAINS: readonly RsidDomainId[] = Object.freeze([
-  'pigmentation_morphology',
-  'sensory_taste_olfaction',
-  'athletics_circadian_sleep',
-  'nutrigenomics_metabolism',
-  'ancient_selection',
-  'array_qc_diagnostics',
+  'pigmentation_morphology', 'sensory_taste_olfaction', 'athletics_circadian_sleep',
+  'nutrigenomics_metabolism', 'ancient_selection', 'array_qc_diagnostics',
 ]);
-
-/** Domains structurally excluded from non-clinical flows. */
-export const CLINICAL_EXCLUDED_DOMAINS: readonly RsidDomainId[] = Object.freeze([
-  'pharmacogenomics',
-  'immune_hla_longevity',
-]);
-
-/** Subgroups structurally excluded even when nested inside an otherwise non-clinical domain. */
+export const CLINICAL_EXCLUDED_DOMAINS: readonly RsidDomainId[] = Object.freeze(['pharmacogenomics', 'immune_hla_longevity']);
 export const CLINICAL_EXCLUDED_SUBGROUPS: readonly string[] = Object.freeze([
-  'Iron Homeostasis (Consent-Gated)',
-  'PHARMWATCH Hereditary Blind-Spot Sentinels',
-  'HLA Pharmacogenomics & Hypersensitivity Tags',
-  'HLA Celiac & Autoimmune Tag-SNPs',
-  'Autoimmune & Inflammatory Pathways',
-  'APOE & Neurovascular (Consent-Gated)',
-  'Cardiometabolic, Lipids & Thrombosis',
-  'Alpha-1, Ocular & Blood Group Awareness',
+  'Iron Homeostasis (Consent-Gated)', 'PHARMWATCH Hereditary Blind-Spot Sentinels',
+  'HLA Pharmacogenomics & Hypersensitivity Tags', 'HLA Celiac & Autoimmune Tag-SNPs',
+  'Autoimmune & Inflammatory Pathways', 'APOE & Neurovascular (Consent-Gated)',
+  'Cardiometabolic, Lipids & Thrombosis', 'Alpha-1, Ocular & Blood Group Awareness',
 ]);
+export const CLINICAL_EXCLUDED_RSIDS: readonly string[] = Object.freeze(
+  'rs7903146,rs1801282,rs738409,rs13266634,rs855791,rs10490770,rs10774671,rs113010081,rs13342232,rs671,rs662799,rs10830963,rs1801133,rs1801131,rs762551,rs16969968,rs2814778,rs601338,rs2549794,rs1050152,rs6746030,rs8065080,rs12722,rs1800012,rs80356779'.split(','),
+);
+export const NON_CLINICAL_HAPLOTYPE_IDS: readonly string[] = Object.freeze(['tas2r38_bitter', 'lct_lactase']);
 
-export const CLINICAL_EXCLUDED_RSIDS: readonly string[] = Object.freeze([
-  'rs7903146', 'rs1801282', 'rs738409', 'rs13266634', 'rs855791',
-  'rs10490770', 'rs10774671', 'rs113010081', 'rs13342232', 'rs671',
-  'rs662799', 'rs10830963', 'rs1801133', 'rs1801131', 'rs762551',
-  'rs16969968', 'rs2814778', 'rs601338', 'rs2549794', 'rs1050152',
-  'rs6746030', 'rs8065080', 'rs12722', 'rs1800012', 'rs80356779',
-]);
-
-const ALLOWED_DOMAIN_SET: ReadonlySet<string> = new Set(NON_CLINICAL_ALLOWED_DOMAINS);
-const EXCLUDED_DOMAIN_SET: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_DOMAINS);
-const EXCLUDED_SUBGROUP_SET: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_SUBGROUPS);
-const EXCLUDED_RSID_SET: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_RSIDS);
-
-/** Haplotype interpreters strictly cleared for non-clinical flows (excludes APOE, HFE, Celiac HLA-DQ, ABO, MTHFR clinical proxies). */
-export const NON_CLINICAL_HAPLOTYPE_IDS: readonly string[] = Object.freeze([
-  'tas2r38_bitter',
-  'lct_lactase',
-]);
-
-const ALLOWED_HAPLOTYPE_SET: ReadonlySet<string> = new Set(NON_CLINICAL_HAPLOTYPE_IDS);
-
-// Defense-in-depth fail-closed text guard preventing clinical/disease/PGx markers from ever leaking into non-clinical flows.
-const CLINICAL_TEXT_GUARD_RE =
-  /\b(?:cpic|clinvar|pathogenic|pharmacogenomic|pgx|hemochromatosis|thrombosis|alzheimer|type\s+2\s+diabetes|celiac|masld|hiv-?1|oncology|toxicity|hypersensitivity|hereditary\s+blind-spot|consent-gated|esophageal|cancer|triglyceride|homocysteine|fasting\s+glucose|glucose\s+tolerance|autoimmune|ibd|osteoarthritis|tendinopathy|neutropenia|neutrophil|malaria|norovirus|cigarette|smoking|smokers|bone\s+mineral|bmd|ketogenesis|hypoglyc\w*|clinical\s+pain|surgical|cruciate\s+ligament\s+rupture|severe\s+aldh2\s+deficiency|mthfr|abo\s+secretor)\b/i;
+const ALW_D: ReadonlySet<string> = new Set(NON_CLINICAL_ALLOWED_DOMAINS);
+const EXC_D: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_DOMAINS);
+const EXC_S: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_SUBGROUPS);
+const EXC_R: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_RSIDS);
+const ALW_H: ReadonlySet<string> = new Set(NON_CLINICAL_HAPLOTYPE_IDS);
+const CLIN_RE = /\b(?:cpic|clinvar|pathogenic|pharmacogenomic|pgx|hemochromatosis|thrombosis|alzheimer|type\s+2\s+diabetes|celiac|masld|hiv-?1|oncology|toxicity|hypersensitivity|hereditary\s+blind-spot|consent-gated|esophageal|cancer|triglyceride|homocysteine|fasting\s+glucose|glucose\s+tolerance|autoimmune|ibd|osteoarthritis|tendinopathy|neutropenia|neutrophil|malaria|norovirus|cigarette|smoking|smokers|bone\s+mineral|bmd|ketogenesis|hypoglyc\w*|clinical\s+pain|surgical|cruciate\s+ligament\s+rupture|severe\s+aldh2\s+deficiency|mthfr|abo\s+secretor)\b/i;
+const TR: Readonly<Record<EvidenceTier, number>> = { 'Tier A': 0, 'Tier B': 1, 'Tier C': 2 };
+const IR: Readonly<Record<GenotypeImpactLevel, number>> = { elevated: 0, notable: 1, typical: 2 };
+const PAL_WARN = 'Palindromic SNP (A/T or C/G): allele orientation is ambiguous across strands and is never auto-flipped. Confirm your export uses GRCh37 forward (+) strand.';
 
 export interface NonClinicalRsidCatalog {
   readonly contractVersion: typeof NON_CLINICAL_CONTRACT_VERSION;
@@ -110,14 +76,12 @@ export interface NonClinicalRsidCatalog {
   readonly excludedRsids: readonly string[];
   readonly citations: Readonly<Record<string, RsidCitationEntry>>;
 }
-
 export interface AnalyzeNonClinicalRsidOptions {
   readonly dominantAncestry?: Exclude<ContinentalAfKey, 'global'>;
   readonly ancestryShares?: Readonly<Partial<Record<Exclude<ContinentalAfKey, 'global'>, number>>>;
   readonly detectedBuildHint?: 'GRCh37' | 'GRCh38_suspected' | 'unknown';
   readonly filter?: Partial<RsidSearchFilterState>;
 }
-
 export interface NonClinicalRsidAnalysisResult {
   readonly contractVersion: typeof NON_CLINICAL_CONTRACT_VERSION;
   readonly genomeBuild: 'GRCh37/hg19';
@@ -136,280 +100,143 @@ export interface NonClinicalRsidAnalysisResult {
   readonly strandQc: StrandQcAuditReport;
 }
 
-/**
- * Pure, fail-closed predicate returning `true` strictly for non-clinical / FDA-safe wellness,
- * trait, sensory, appearance, athletic, nutrition, ancient-selection, and array-QC rsID entries.
- */
-export function isNonClinicalRsidEntry(entry: RsidMarkerRecord): boolean {
-  if (!entry || typeof entry !== 'object') return false;
-  if (entry.clinicalConsentGate !== false) return false;
-  if (!ALLOWED_DOMAIN_SET.has(entry.domain) || EXCLUDED_DOMAIN_SET.has(entry.domain)) return false;
-  if (entry.pharmwatchGene && entry.pharmwatchGene.length > 0) return false;
-  if (Array.isArray(entry.drugs) && entry.drugs.length > 0) return false;
-  if (EXCLUDED_SUBGROUP_SET.has(entry.subgroup)) return false;
-  const normRsid = typeof entry.rsid === 'string' ? entry.rsid.trim().toLowerCase() : '';
-  if (!normRsid || EXCLUDED_RSID_SET.has(normRsid)) return false;
-  if (
-    CLINICAL_TEXT_GUARD_RE.test(entry.title ?? '') ||
-    CLINICAL_TEXT_GUARD_RE.test(entry.subgroup ?? '') ||
-    CLINICAL_TEXT_GUARD_RE.test(entry.mechanism ?? '') ||
-    CLINICAL_TEXT_GUARD_RE.test(entry.selectionContext ?? '')
-  ) {
-    return false;
-  }
-  if (entry.genotypes && typeof entry.genotypes === 'object') {
-    for (const ann of Object.values(entry.genotypes)) {
-      if (!ann || typeof ann !== 'object') continue;
-      if (ann.impact === 'elevated') return false;
-      if (
-        CLINICAL_TEXT_GUARD_RE.test(ann.label ?? '') ||
-        CLINICAL_TEXT_GUARD_RE.test(ann.summary ?? '')
-      ) {
-        return false;
-      }
+const fold = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const nChr = (c: string | number): string => { const s = String(c).replace(/^chr/i, '').toUpperCase(); return s === '23' ? 'X' : s === '24' ? 'Y' : s === '26' || s === 'M' ? 'MT' : s; };
+const cRnk = (c: string): number => { const n = +c; return Number.isInteger(n) && n >= 1 && n <= 22 ? n : c === 'X' ? 23 : c === 'Y' ? 24 : c === 'MT' ? 25 : 99; };
+const cntA = (g: string | null, a: string): number => (!g ? 0 : (g[0] === a ? 1 : 0) + (g[1] === a ? 1 : 0));
+
+export function isNonClinicalRsidEntry(e: RsidMarkerRecord): boolean {
+  if (!e || typeof e !== 'object' || e.clinicalConsentGate !== false || !ALW_D.has(e.domain) || EXC_D.has(e.domain)) return false;
+  if ((e.pharmwatchGene && e.pharmwatchGene.length > 0) || (Array.isArray(e.drugs) && e.drugs.length > 0) || EXC_S.has(e.subgroup)) return false;
+  const r = typeof e.rsid === 'string' ? e.rsid.trim().toLowerCase() : '';
+  if (!r || EXC_R.has(r) || CLIN_RE.test(e.title ?? '') || CLIN_RE.test(e.subgroup ?? '') || CLIN_RE.test(e.mechanism ?? '') || CLIN_RE.test(e.selectionContext ?? '')) return false;
+  if (e.genotypes && typeof e.genotypes === 'object') {
+    for (const a of Object.values(e.genotypes)) {
+      if (a && typeof a === 'object' && (a.impact === 'elevated' || CLIN_RE.test(a.label ?? '') || CLIN_RE.test(a.summary ?? ''))) return false;
     }
   }
   return true;
 }
 
-/**
- * Pure predicate returning `true` strictly for non-clinical multi-SNP educational haplotype interpreters.
- */
-export function isNonClinicalHaplotype(meta: RsidHaplotypeInterpreterMeta): boolean {
-  if (!meta || typeof meta !== 'object') return false;
-  if (meta.requiresConsentGate) return false;
-  return ALLOWED_HAPLOTYPE_SET.has(meta.id);
-}
+export const isNonClinicalHaplotype = (m: RsidHaplotypeInterpreterMeta): boolean =>
+  Boolean(m && typeof m === 'object' && !m.requiresConsentGate && ALW_H.has(m.id));
 
-let cachedCatalog: NonClinicalRsidCatalog | null = null;
-let cachedAllowlistSet: ReadonlySet<string> | null = null;
+let cachedCat: NonClinicalRsidCatalog | null = null;
+let cachedSet: ReadonlySet<string> | null = null;
+let cachedIdx: ReadonlyMap<string, string> | null = null;
 
-/**
- * Lazily load and memoize the strictly non-clinical allowlisted rsID catalog.
- * Excludes all consent-gated clinical, PGx, PHARMWATCH, and disease-susceptibility markers
- * and strips unreferenced clinical citations so zero clinical data enters non-clinical flows.
- */
 export function loadNonClinicalRsidCatalog(): NonClinicalRsidCatalog {
-  if (cachedCatalog) return cachedCatalog;
-  const full = loadRsidExplorerCatalog();
-
-  const markers: RsidMarkerRecord[] = [];
-  const excludedRsids: string[] = [];
-  const referencedDois = new Set<string>();
-
-  for (let i = 0; i < full.markers.length; i++) {
-    const mk = full.markers[i];
-    if (isNonClinicalRsidEntry(mk)) {
-      markers.push(mk);
-      for (let d = 0; d < mk.doiIds.length; d++) {
-        referencedDois.add(mk.doiIds[d]);
-      }
-    } else {
-      excludedRsids.push(mk.rsid);
-    }
-  }
-
-  const allowlistRsids = Object.freeze(markers.map(m => m.rsid).sort());
-  const excludedSorted = Object.freeze([...excludedRsids].sort());
-
-  const citations = Object.create(null) as Record<string, RsidCitationEntry>;
-  for (const id of referencedDois) {
-    const entry = full.citations[id];
-    if (entry) citations[id] = entry;
-  }
-
-  const domains = Object.freeze(full.domains.filter(d => ALLOWED_DOMAIN_SET.has(d.id)));
-  const seenHapIds = new Set<string>();
-  const combinedHaps: RsidHaplotypeInterpreterMeta[] = [];
-  for (const h of [...full.haplotypeInterpreters, ...ADDITIONAL_HAPLOTYPE_METAS]) {
-    if (!seenHapIds.has(h.id) && isNonClinicalHaplotype(h)) {
-      seenHapIds.add(h.id);
-      combinedHaps.push(h);
-    }
-  }
-  const haplotypeInterpreters = Object.freeze(combinedHaps);
-
-  cachedCatalog = Object.freeze({
-    contractVersion: NON_CLINICAL_CONTRACT_VERSION,
-    schemaVersion: full.schemaVersion,
-    genomeBuild: full.genomeBuild,
-    policyNotice: NON_CLINICAL_FDA_POLICY_NOTICE,
-    domains,
-    chipProfiles: full.chipProfiles,
-    haplotypeInterpreters,
-    markers: Object.freeze(markers),
-    allowlistRsids,
-    excludedCount: excludedSorted.length,
-    excludedRsids: excludedSorted,
-    citations: Object.freeze(citations),
+  if (cachedCat) return cachedCat;
+  const d = decodeNonClinicalRsidShard();
+  for (const mk of d.markers) if (!isNonClinicalRsidEntry(mk)) throw new RangeError(`Non-clinical guard rejected ${mk.rsid}`);
+  const allowlistRsids = Object.freeze(d.markers.map(m => m.rsid).sort());
+  cachedCat = Object.freeze({
+    contractVersion: NON_CLINICAL_CONTRACT_VERSION, schemaVersion: d.schemaVersion, genomeBuild: d.genomeBuild,
+    policyNotice: NON_CLINICAL_FDA_POLICY_NOTICE, domains: d.domains, chipProfiles: d.chipProfiles,
+    haplotypeInterpreters: d.haplotypeInterpreters, markers: d.markers, allowlistRsids,
+    excludedCount: d.excludedCount, excludedRsids: Object.freeze([]), citations: d.citations,
   });
-  cachedAllowlistSet = new Set(allowlistRsids);
-  return cachedCatalog;
+  cachedSet = new Set(allowlistRsids);
+  return cachedCat;
 }
 
-/** Deterministic, sorted canonical allowlist of non-clinical rsIDs. */
-export function getNonClinicalRsidAllowlist(): readonly string[] {
-  return loadNonClinicalRsidCatalog().allowlistRsids;
-}
+export const getNonClinicalRsidAllowlist = (): readonly string[] => loadNonClinicalRsidCatalog().allowlistRsids;
+export const getNonClinicalRsidAllowlistSet = (): ReadonlySet<string> => {
+  if (!cachedSet) loadNonClinicalRsidCatalog();
+  return cachedSet as ReadonlySet<string>;
+};
 
-/** O(1) lookup set of strictly non-clinical allowlisted rsIDs. */
-export function getNonClinicalRsidAllowlistSet(): ReadonlySet<string> {
-  if (!cachedAllowlistSet) {
-    loadNonClinicalRsidCatalog();
+const mkBlob = (x: RsidMarkerRecord): string =>
+  fold([x.rsid, x.gene, x.title, x.domain, x.subgroup, `chr${x.chrom}`, x.evidenceTier, x.mechanism, ...(x.searchAliases ?? []), ...(x.selectionContext ? [x.selectionContext] : [])].join(' '));
+
+function searchBlob(m: RsidMarkerRecord): string {
+  if (!cachedIdx) {
+    const idx = new Map<string, string>();
+    for (const x of loadNonClinicalRsidCatalog().markers) idx.set(x.rsid, mkBlob(x));
+    cachedIdx = idx;
   }
-  return cachedAllowlistSet as ReadonlySet<string>;
+  return cachedIdx.get(m.rsid) ?? mkBlob(m);
 }
 
-function sanitizeInputToAllowlist(
-  input: ParsedRawGenome | ReadonlyMap<string, string> | Readonly<Record<string, string>>,
-  allowSet: ReadonlySet<string>,
-): Map<string, string> {
-  const out = new Map<string, string>();
-  if (!input || typeof input !== 'object') return out;
-  if (input instanceof Map) {
-    for (const [k, v] of input.entries()) {
-      const rsid = String(k).trim().toLowerCase();
-      if (allowSet.has(rsid) && typeof v === 'string' && v.length > 0) {
-        out.set(rsid, v);
-      }
+export function searchRsidExplorerCalls(calls: readonly RsidExplorerCall[], filterInput: Partial<RsidSearchFilterState> = {}): readonly RsidExplorerCall[] {
+  const f: RsidSearchFilterState = { query: '', domain: 'all', evidenceTier: 'all', chrom: 'all', chipFilter: 'all', matchedOnly: false, rareOrNotableOnly: false, palindromicOnly: false, ancientMapOnly: false, sortBy: 'notable_first', ...filterInput };
+  let bit = 0;
+  if (f.chipFilter !== 'all') { const cm = loadNonClinicalRsidCatalog().chipProfiles.find(c => c.id === f.chipFilter); if (!cm) return []; bit = 1 << cm.bit; }
+  const toks = fold(f.query).split(/\s+/).filter(Boolean), fC = f.chrom === 'all' ? 'all' : nChr(f.chrom), out: RsidExplorerCall[] = [];
+  for (const c of calls) {
+    const m = c.marker;
+    if (m.clinicalConsentGate || (f.domain !== 'all' && m.domain !== f.domain) || (f.evidenceTier !== 'all' && m.evidenceTier !== f.evidenceTier) || (fC !== 'all' && m.chrom !== fC) || (bit && (m.chipMask & bit) === 0) || (f.matchedOnly && !c.isMatched) || (f.rareOrNotableOnly && !(c.isNotable || c.isRareInUserAncestry)) || (f.palindromicOnly && !m.isPalindromic) || (f.ancientMapOnly && !m.ancientMapId)) continue;
+    if (toks.length) {
+      let h = searchBlob(m);
+      if (c.isMatched && !c.isGatedHidden && c.genotype && c.annotation) h = `${h} ${fold(`${c.genotype} ${c.annotation.label} ${c.annotation.summary}`)}`;
+      if (!toks.every(t => h.includes(t))) continue;
     }
-    return out;
+    out.push(c);
   }
-  const maybePanel = 'panelGenotypes' in input ? (input as ParsedRawGenome).panelGenotypes : undefined;
-  const sourceRecord: Readonly<Record<string, string>> | null =
-    'panelGenotypes' in input
-      ? maybePanel !== null && typeof maybePanel === 'object'
-        ? maybePanel
-        : null
-      : (input as Readonly<Record<string, string>>);
-  if (!sourceRecord) return out;
-
-  for (const [k, v] of Object.entries(sourceRecord)) {
-    const rsid = k.trim().toLowerCase();
-    if (allowSet.has(rsid) && typeof v === 'string' && v.length > 0) {
-      out.set(rsid, v);
-    }
-  }
-  return out;
-}
-
-/**
- * Analyze user genotypes strictly over the FDA-safe non-clinical allowlist.
- * Clinical / consent-gated / PGx rsIDs are stripped before evaluation so clinical data
- * is never evaluated, surfaced, or exposed in non-clinical flows.
- */
-export function analyzeNonClinicalRsids(
-  input: ParsedRawGenome | ReadonlyMap<string, string> | Readonly<Record<string, string>>,
-  options: AnalyzeNonClinicalRsidOptions = {},
-): NonClinicalRsidAnalysisResult {
-  const catalog = loadNonClinicalRsidCatalog();
-  const allowSet = getNonClinicalRsidAllowlistSet();
-  const sanitized = sanitizeInputToAllowlist(input, allowSet);
-
-  const fullResult = analyzeRsidExplorer(sanitized, {
-    unlockSensitive: false,
-    dominantAncestry: options.dominantAncestry,
-    ancestryShares: options.ancestryShares,
-    detectedBuildHint: options.detectedBuildHint,
+  return out.sort((a, b) => {
+    const tie = (): number => a.marker.gene.localeCompare(b.marker.gene) || a.marker.rsid.localeCompare(b.marker.rsid);
+    if (f.sortBy === 'evidence_tier') return TR[a.marker.evidenceTier] - TR[b.marker.evidenceTier] || tie();
+    if (f.sortBy === 'chrom_pos') return cRnk(a.marker.chrom) - cRnk(b.marker.chrom) || a.marker.posHg19 - b.marker.posHg19;
+    if (f.sortBy === 'gene_alpha') return tie();
+    const ai = a.annotation && !a.isGatedHidden ? IR[a.annotation.impact] : a.isMatched ? 3 : 4;
+    const bi = b.annotation && !b.isGatedHidden ? IR[b.annotation.impact] : b.isMatched ? 3 : 4;
+    return ai - bi || (a.isRareInUserAncestry === b.isRareInUserAncestry ? 0 : a.isRareInUserAncestry ? -1 : 1) || TR[a.marker.evidenceTier] - TR[b.marker.evidenceTier] || tie();
   });
+}
 
-  const calls = fullResult.calls.filter(c => allowSet.has(c.marker.rsid));
-  const filteredCalls = options.filter
-    ? searchRsidExplorerCalls(calls, options.filter)
-    : calls;
-
-  let matchedCount = 0;
-  let notableCount = 0;
-  let palindromicMatchedCount = 0;
-  let ancientMapLinkedCount = 0;
-  for (let i = 0; i < calls.length; i++) {
-    const c = calls[i];
-    if (c.isMatched) {
-      matchedCount++;
-      if (c.marker.isPalindromic) palindromicMatchedCount++;
-    }
-    if (c.isNotable) notableCount++;
-    if (c.ancientMapId) ancientMapLinkedCount++;
+export function analyzeNonClinicalRsids(input: ParsedRawGenome | ReadonlyMap<string, string> | Readonly<Record<string, string>>, options: AnalyzeNonClinicalRsidOptions = {}): NonClinicalRsidAnalysisResult {
+  const cat = loadNonClinicalRsidCatalog(), allow = getNonClinicalRsidAllowlistSet(), gtMap = new Map<string, string>();
+  if (input && typeof input === 'object') {
+    const it = input instanceof Map ? input.entries() : Object.entries('panelGenotypes' in input ? ((input as ParsedRawGenome).panelGenotypes && typeof (input as ParsedRawGenome).panelGenotypes === 'object' ? (input as ParsedRawGenome).panelGenotypes : {}) : (input as Readonly<Record<string, string>>));
+    for (const [k, v] of it) { const r = String(k).trim().toLowerCase(); if (allow.has(r) && typeof v === 'string' && v.length) gtMap.set(r, v); }
   }
-
-  const domainSummaries: RsidDomainSummary[] = catalog.domains.map(dom => {
-    let total = 0;
-    let matched = 0;
-    let notable = 0;
-    for (let i = 0; i < calls.length; i++) {
-      const c = calls[i];
-      if (c.marker.domain !== dom.id) continue;
-      total++;
-      if (c.isMatched) matched++;
-      if (c.isNotable) notable++;
-    }
-    return {
-      id: dom.id,
-      label: dom.label,
-      shortLabel: dom.shortLabel,
-      defaultConsentGated: false,
-      totalCount: total,
-      matchedCount: matched,
-      notableCount: notable,
-      consentGatedCount: 0,
-    };
+  let dom: ContinentalAfKey = options.dominantAncestry ?? 'global';
+  if (!options.dominantAncestry && options.ancestryShares) {
+    let best = 0;
+    for (const k of ['EUR', 'AFR', 'EAS', 'SAS', 'AMR'] as const) { const v = options.ancestryShares[k]; if (typeof v === 'number' && Number.isFinite(v) && v > best) { best = v; dom = k; } }
+    if (best < 0.35) dom = 'global';
+  }
+  const hits = new Map<string, NcHit>(), calls: RsidExplorerCall[] = [], links: RsidAncientMapLink[] = [];
+  let matched = 0, notable = 0, palMatched = 0, linked = 0;
+  for (const m of cat.markers) {
+    const h = matchNcGenotype(gtMap.get(m.rsid), m);
+    if (h) { hits.set(m.rsid, h); matched++; if (m.isPalindromic) palMatched++; }
+    const isNot = Boolean(h && (h.ann.impact === 'notable' || h.ann.impact === 'elevated'));
+    if (isNot) notable++;
+    const af = dom !== 'global' && m.af[dom] === 0 && m.af.global >= 0.05 ? m.af.global : m.af[dom];
+    const isRare = Boolean(h && ((cntA(h.gt, m.alt) > 0 && af < 0.05) || (cntA(h.gt, m.ref) > 0 && 1 - af < 0.05)));
+    const aId = m.ancientMapId ?? null, aHash = aId ? `#tab=explore&mode=trait_maps&trait=${aId}` : null;
+    if (aId && aHash) { linked++; links.push({ rsid: m.rsid, gene: m.gene, title: m.title, ancientMapId: aId, hashUrl: aHash, isMatched: Boolean(h) }); }
+    calls.push({ marker: m, genotype: h?.gt ?? null, annotation: h?.ann ?? null, isMatched: Boolean(h), isNotable: isNot, isRareInUserAncestry: isRare, strandNormalized: h?.flip ?? false, palindromicCaution: m.isPalindromic, palindromicWarning: m.isPalindromic ? PAL_WARN : null, isGatedHidden: false, ancientMapId: aId, ancientMapHash: aHash, ncbiDbSnpUrl: `https://www.ncbi.nlm.nih.gov/snp/${m.rsid}` });
+  }
+  const filteredCalls = options.filter ? searchRsidExplorerCalls(calls, options.filter) : calls;
+  const domainSummaries: RsidDomainSummary[] = cat.domains.map(d => {
+    let t = 0, mc = 0, nc = 0;
+    for (const c of calls) if (c.marker.domain === d.id) { t++; if (c.isMatched) mc++; if (c.isNotable) nc++; }
+    return { id: d.id, label: d.label, shortLabel: d.shortLabel, defaultConsentGated: false, totalCount: t, matchedCount: mc, notableCount: nc, consentGatedCount: 0 };
   });
-
-  const haplotypes = fullResult.haplotypes.filter(h => ALLOWED_HAPLOTYPE_SET.has(h.id));
-  const ancientMapLinks = fullResult.ancientMapLinks.filter(l => allowSet.has(l.rsid));
-
-  // Recompute probableChipProfile strictly over the non-clinical allowlist (never trigger ancestry_mar2026 clinical-drop heuristic)
-  const matchedRsidSet = new Set<string>();
-  for (let i = 0; i < calls.length; i++) {
-    if (calls[i].isMatched) matchedRsidSet.add(calls[i].marker.rsid);
-  }
-  let probableChipProfile: StrandQcAuditReport['probableChipProfile'] = 'unknown';
-  if (matchedCount >= 20) {
-    let bestScore = -1;
-    for (let cIdx = 0; cIdx < catalog.chipProfiles.length; cIdx++) {
-      const chip = catalog.chipProfiles[cIdx];
-      if (chip.id === 'ancestry_mar2026') continue;
-      const bit = 1 << chip.bit;
-      let inter = 0;
-      let union = 0;
-      for (let i = 0; i < catalog.markers.length; i++) {
-        const m = catalog.markers[i];
-        const expected = (m.chipMask & bit) !== 0;
-        const present = matchedRsidSet.has(m.rsid);
-        if (expected && present) inter++;
-        if (expected || present) union++;
-      }
-      const score = union > 0 ? inter / union : 0;
-      if (score > bestScore) {
-        bestScore = score;
-        probableChipProfile = chip.id;
-      }
+  let chip: StrandQcAuditReport['probableChipProfile'] = 'unknown';
+  if (matched >= 20) {
+    let best = -1;
+    for (const cp of cat.chipProfiles) {
+      const bit = 1 << cp.bit; let inter = 0, uni = 0;
+      for (const m of cat.markers) { const e = (m.chipMask & bit) !== 0, p = hits.has(m.rsid); if (e && p) inter++; if (e || p) uni++; }
+      const sc = uni ? inter / uni : 0; if (sc > best) { best = sc; chip = cp.id; }
     }
   }
-
-  const strandQc: StrandQcAuditReport = {
-    ...fullResult.strandQc,
-    probableChipProfile,
-    matchedCatalogCount: matchedCount,
-    totalCatalogCount: catalog.markers.length,
-    mar2026ReducedExportDetected: false, // Clinical-drop heuristic is intentionally disabled on non-clinical flows
-  };
-
+  const bEv = (hits.has('rs17782313') ? 1 : 0) + (hits.has('rs4988235') ? 1 : 0);
+  const gI = hits.get('rs1800795')?.gt, gS = hits.get('rs523349')?.gt, gL = hits.get('rs16891982')?.gt;
+  let fl = 0;
+  if (dom === 'AFR') { if (gI === 'CC') fl++; if (gS === 'GG') fl++; if (gL === 'GG') fl++; }
+  else if (dom === 'EAS') { if (gI === 'CC') fl++; if (gL === 'GG') fl++; }
+  else if (dom === 'EUR' && gL === 'CC' && gI === 'CC' && gS === 'GG') fl = 2;
+  let xHet = false, xHemi = false;
+  for (const r of ['rs6152', 'rs5934505']) { const h = hits.get(r); if (h?.het) xHet = true; else if (h?.hemi) xHemi = true; }
   return {
-    contractVersion: NON_CLINICAL_CONTRACT_VERSION,
-    genomeBuild: catalog.genomeBuild,
-    policyNotice: NON_CLINICAL_FDA_POLICY_NOTICE,
-    totalAllowlistCount: catalog.markers.length,
-    excludedClinicalCount: catalog.excludedCount,
-    matchedCount,
-    notableCount,
-    palindromicMatchedCount,
-    ancientMapLinkedCount,
-    calls,
-    filteredCalls,
-    domainSummaries,
-    haplotypes,
-    ancientMapLinks,
-    strandQc,
+    contractVersion: NON_CLINICAL_CONTRACT_VERSION, genomeBuild: cat.genomeBuild, policyNotice: NON_CLINICAL_FDA_POLICY_NOTICE,
+    totalAllowlistCount: cat.markers.length, excludedClinicalCount: cat.excludedCount, matchedCount: matched, notableCount: notable,
+    palindromicMatchedCount: palMatched, ancientMapLinkedCount: linked, calls, filteredCalls, domainSummaries,
+    haplotypes: cat.haplotypeInterpreters.map(h => buildNcHaplotype(h, hits)), ancientMapLinks: links,
+    strandQc: { detectedBuild: options.detectedBuildHint ?? (bEv ? 'GRCh37' : 'unknown'), buildEvidenceCount: bEv, palindromicMatchedCount: palMatched, palindromicCanaryFlipSuspected: fl >= 2, chrXPloidyCall: xHet ? 'XX_diploid_signal' : xHemi ? 'XY_hemizygous_signal' : 'undetermined', probableChipProfile: chip, mar2026ReducedExportDetected: false, matchedCatalogCount: matched, totalCatalogCount: cat.markers.length },
   };
 }

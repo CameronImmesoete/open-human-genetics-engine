@@ -16,7 +16,7 @@ const POSEIDON_API_ROOT =
 const POSEIDON_RAW_ROOT =
   'https://raw.githubusercontent.com/poseidon-framework/community-archive/master';
 
-const HEADERS = { 'User-Agent': 'open-human-genetics-engine-etl/2.0.0 (https://immesoete.cam/tools/g25/)' };
+const HEADERS = { 'User-Agent': 'open-human-genetics-engine-etl/2.8.2 (https://immesoete.cam/genetics/)' };
 
 function parseArgs(argv) {
   let inputDir = process.env.G25_AADR_V66_DIR ?? '';
