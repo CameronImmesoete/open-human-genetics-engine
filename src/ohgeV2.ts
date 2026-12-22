@@ -143,7 +143,7 @@ function readIdxCol(mr: BR, n: number, lim: number, lbl: string): Uint32Array {
 }
 function readScaledDeltaCol(mr: BR, n: number, maxAbs: number, div: number, lbl: string): Float64Array {
   const out = new Float64Array(n); let a = 0;
-  for (let i = 0; i < n; i++) { a += mr.sv(); if (Math.abs(a) > maxAbs) throw new RangeError(`${lbl} OOB`); out[i] = a / div; }
+  for (let i = 0; i < n; i++) { a += mr.sv(); if (Math.abs(a) > maxAbs) throw new RangeError(`${lbl} OOB`); const v = a / div; out[i] = v === 0 ? 0 : v; }
   return out;
 }
 function writeDictTables(w: BW, d: Omit<OhgeV2SharedDictionary, 'dictHash32'>): void {
@@ -268,7 +268,7 @@ function decodeRiceVecPlane(r: BR, vc: number, dims: number, scale: number, cap:
   for (let i = 0; i < vc; i++) {
     const pr = pred[i]; if (pr > i || pr > 63) throw new RangeError(`Invalid NN pred ${pr}`);
     const ref = pr === 0 ? meds : Q[i - pr];
-    for (let k = 0; k < dims; k++) { const zz = res[k][i], q = ref[k] + ((zz >>> 1) ^ -(zz & 1)); Q[i][k] = q; const v = q / scale; if (!Number.isFinite(v) || Math.abs(v) > cap) throw new RangeError('Vector coord OOB'); out[i][k] = v; }
+    for (let k = 0; k < dims; k++) { const zz = res[k][i], q = ref[k] + ((zz >>> 1) ^ -(zz & 1)); Q[i][k] = q; const v = q / scale; if (!Number.isFinite(v) || Math.abs(v) > cap) throw new RangeError('Vector coord OOB'); out[i][k] = v === 0 ? 0 : v; }
   }
   return out;
 }
@@ -431,7 +431,7 @@ export function decodeOhgeV2Shard(fileBytes: Uint8Array, options: DecodeOhgeV2Op
     paneMeta = Object.freeze({ paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: m.paneBasisSha256.toLowerCase(), paneReferencePanelId: m.paneReferencePanelId, paneSampleCount: m.paneSampleCount });
   } else if (pL !== 0) throw new RangeError('Unexpected paneMeta');
   if (!implicitIds && tIds.length !== nR) throw new RangeError('ID table length mismatch');
-  const pooledRows: OhgeV2PooledRow[] = new Array(nR), seenIds = new Set<string>(), usedDois = new Set<string>(), idPfx = `v2_${header.epoch.slice(0, 3)}_${SCOPE_SLUG[header.worldScope]}_`;
+  const pooledRows: OhgeV2PooledRow[] = new Array(nR), seenIds = new Set<string>(), usedDois = new Set<string>(), idPfx = `${header.track === 'track_b' ? 'v2b' : 'v2'}_${header.epoch.slice(0, 3)}_${SCOPE_SLUG[header.worldScope]}_`;
   for (let i = 0; i < nR; i++) {
     const id = implicitIds ? `${idPfx}${i}` : tIds[i]; if (seenIds.has(id)) throw new RangeError(`Duplicate row id "${id}"`); seenIds.add(id);
     const f = flags[i], isOut = (f & 1) !== 0, exKde = (f & 2) !== 0, isDiasp = (f & 4) !== 0; if ((isOut || isDiasp) && !exKde) throw new RangeError(`Unquarantined row ${id}`);

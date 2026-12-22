@@ -48,7 +48,7 @@ export const CLINICAL_EXCLUDED_SUBGROUPS: readonly string[] = Object.freeze([
   'Cardiometabolic, Lipids & Thrombosis', 'Alpha-1, Ocular & Blood Group Awareness',
 ]);
 export const CLINICAL_EXCLUDED_RSIDS: readonly string[] = Object.freeze(
-  'rs7903146,rs1801282,rs738409,rs13266634,rs855791,rs10490770,rs10774671,rs113010081,rs13342232,rs671,rs662799,rs10830963,rs1801133,rs1801131,rs762551,rs16969968,rs2814778,rs601338,rs2549794,rs1050152,rs6746030,rs8065080,rs12722,rs1800012,rs80356779'.split(','),
+  'rs7903146,rs1801282,rs738409,rs13266634,rs855791,rs10490770,rs10774671,rs113010081,rs13342232,rs671,rs662799,rs10830963,rs1801133,rs1801131,rs762551,rs16969968,rs2814778,rs601338,rs2549794,rs1050152,rs6746030,rs8065080,rs12722,rs1800012,rs80356779,rs1042713,rs17602729'.split(','),
 );
 export const NON_CLINICAL_HAPLOTYPE_IDS: readonly string[] = Object.freeze(['tas2r38_bitter', 'lct_lactase']);
 
@@ -57,7 +57,7 @@ const EXC_D: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_DOMAINS);
 const EXC_S: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_SUBGROUPS);
 const EXC_R: ReadonlySet<string> = new Set(CLINICAL_EXCLUDED_RSIDS);
 const ALW_H: ReadonlySet<string> = new Set(NON_CLINICAL_HAPLOTYPE_IDS);
-const CLIN_RE = /\b(?:cpic|clinvar|pathogenic|pharmacogenomic|pgx|hemochromatosis|thrombosis|alzheimer|type\s+2\s+diabetes|celiac|masld|hiv-?1|oncology|toxicity|hypersensitivity|hereditary\s+blind-spot|consent-gated|esophageal|cancer|triglyceride|homocysteine|fasting\s+glucose|glucose\s+tolerance|autoimmune|ibd|osteoarthritis|tendinopathy|neutropenia|neutrophil|malaria|norovirus|cigarette|smoking|smokers|bone\s+mineral|bmd|ketogenesis|hypoglyc\w*|clinical\s+pain|surgical|cruciate\s+ligament\s+rupture|severe\s+aldh2\s+deficiency|mthfr|abo\s+secretor)\b/i;
+const CLIN_RE = /\b(?:cpic|clinvar|pathogenic|pharmacogenomic|pgx|hemochromatosis|thrombosis|alzheimer|type\s+2\s+diabetes|celiac|masld|hiv-?1|oncology|toxicity|hypersensitivity|hereditary\s+blind-spot|consent-gated|esophageal|cancer|triglyceride|homocysteine|fasting\s+glucose|glucose\s+tolerance|autoimmune|ibd|osteoarthritis|tendinopathy|neutropenia|neutrophil|malaria|norovirus|cigarette|smoking|smokers|bone\s+mineral|bmd|ketogenesis|hypoglyc\w*|clinical\s+pain|surgical|cruciate\s+ligament\s+rupture|severe\s+aldh2\s+deficiency|mthfr|abo\s+secretor|bronchodilation|beta-2\s+agonist|amp\s+deaminase\s+deficiency|myoadenylate|nonsense\s+mutation)\b/i;
 const TR: Readonly<Record<EvidenceTier, number>> = { 'Tier A': 0, 'Tier B': 1, 'Tier C': 2 };
 const IR: Readonly<Record<GenotypeImpactLevel, number>> = { elevated: 0, notable: 1, typical: 2 };
 const PAL_WARN = 'Palindromic SNP (A/T or C/G): allele orientation is ambiguous across strands and is never auto-flipped. Confirm your export uses GRCh37 forward (+) strand.';

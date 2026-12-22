@@ -302,7 +302,7 @@ const COMPONENT_ANCHOR_IDS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * Deterministically project parsed GEDmatch Eurogenes K13 / K15 / K36 component percentages
+ * Deterministically project parsed 13-, 15-, or 36-component admixture calculator percentages
  * onto a simulated 25D Global25 vector using regional modern population anchors.
  */
 export function convertGedmatchToSimulatedG25(

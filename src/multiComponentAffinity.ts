@@ -815,6 +815,7 @@ export function evaluateMultiComponentAffinitySurface(
   for (let ri = 0; ri < refs.length; ri++) {
     const r = refs[ri];
     let wMax = 0;
+    let bestLogW = -Infinity;
     let wSumAff = 0;
     let logSurv = 0;
     let domId = normComps[0].id;
@@ -831,6 +832,10 @@ export function evaluateMultiComponentAffinitySurface(
       const weighted = Math.pow(comp.weight, weightExponent) * aff;
       if (weighted > wMax) {
         wMax = weighted;
+      }
+      const logW = weightExponent * Math.log(comp.weight) - d2 * inv2Sig2;
+      if (logW > bestLogW) {
+        bestLogW = logW;
         domId = comp.id;
         domW = comp.weight;
       }
@@ -987,14 +992,20 @@ export function evaluateMultiComponentGeoGrid(
     compIdxById.set(comp.id, i);
   }
   const scoreValues = new Float64Array(surface.referenceScores.length);
+  const refCompIdx = new Int32Array(surface.referenceScores.length);
   for (let i = 0; i < surface.referenceScores.length; i++) {
     const ref = surface.referenceScores[i];
     if (
       !ref ||
       typeof ref !== 'object' ||
       !isFin(ref.lat) ||
+      ref.lat < -90 ||
+      ref.lat > 90 ||
       !isFin(ref.lon) ||
-      typeof ref.dominantComponentId !== 'string'
+      ref.lon < -180 ||
+      ref.lon > 180 ||
+      typeof ref.dominantComponentId !== 'string' ||
+      !compIdxById.has(ref.dominantComponentId)
     ) {
       throw new RangeError(`surface.referenceScores[${i}] invalid`);
     }
@@ -1008,6 +1019,7 @@ export function evaluateMultiComponentGeoGrid(
       throw new RangeError(`surface.referenceScores[${i}] affinity invalid for blendMode "${blendMode}"`);
     }
     scoreValues[i] = rawAff;
+    refCompIdx[i] = compIdxById.get(ref.dominantComponentId)!;
   }
 
   const inv2R2 = 1 / (2 * spatialRadiusDeg * spatialRadiusDeg);
@@ -1029,13 +1041,15 @@ export function evaluateMultiComponentGeoGrid(
         if (aff < 0.02) continue;
         const ref = surface.referenceScores[i];
         const dLat = lat - ref.lat;
-        const dLon = (lon - ref.lon) * cosLat;
+        let rawDLon = Math.abs(lon - ref.lon);
+        if (rawDLon > 180) rawDLon = 360 - rawDLon;
+        const dLon = rawDLon * cosLat;
         const d2 = dLat * dLat + dLon * dLon;
         if (d2 > cutoff2) continue;
         const v = aff * Math.exp(-d2 * inv2R2);
         if (v > bestVal) {
           bestVal = v;
-          bestComp = compIdxById.get(ref.dominantComponentId) ?? 0;
+          bestComp = refCompIdx[i];
         }
       }
       const idx = r * cols + c;
@@ -1123,10 +1137,19 @@ export function evaluateWindowedMultiComponentAffinity(
     if (typeof w.chrom !== 'string' || w.chrom.trim().length === 0) {
       throw new RangeError(`windows[${i}].chrom invalid`);
     }
-    if (!Number.isInteger(w.startBp) || !Number.isInteger(w.endBp) || w.startBp < 0 || w.endBp <= w.startBp) {
+    if (
+      !Number.isSafeInteger(w.startBp) ||
+      !Number.isSafeInteger(w.endBp) ||
+      w.startBp < 0 ||
+      w.endBp <= w.startBp ||
+      w.endBp > 1_000_000_000
+    ) {
       throw new RangeError(`windows[${i}] invalid [startBp, endBp]`);
     }
-    if (w.snpCount !== undefined && (!Number.isInteger(w.snpCount) || w.snpCount < 1)) {
+    if (
+      w.snpCount !== undefined &&
+      (!Number.isSafeInteger(w.snpCount) || w.snpCount < 1 || w.snpCount > 100_000_000)
+    ) {
       throw new RangeError(`windows[${i}].snpCount invalid`);
     }
     const coords = validateCoords(w.coords, dims, `windows[${i}].coords`);
@@ -1134,6 +1157,9 @@ export function evaluateWindowedMultiComponentAffinity(
     const rw = useSnpWeight ? (w.snpCount as number) : span;
     totalRawWeight += rw;
     totalSpanBp += span;
+    if (!Number.isFinite(totalRawWeight) || !Number.isFinite(totalSpanBp)) {
+      throw new RangeError(`windows[${i}] weight accumulation overflow`);
+    }
     for (let k = 0; k < dims; k++) globalMean[k] += rw * coords[k];
 
     let bestRef = refs[0];

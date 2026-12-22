@@ -749,8 +749,8 @@ function simulateParentalG25FromShares(
 }
 
 /**
- * Single-pass streaming pairwise genome comparator for 23andMe, AncestryDNA, and MyHeritage/FTDNA
- * raw autosomal exports (chr1..chr22). Computes KING kinship phi (Manichaikul et al. 2010),
+ * Single-pass streaming pairwise genome comparator for 4-column TSV, 5-column split-allele TSV,
+ * and quoted CSV raw autosomal exports (chr1..chr22). Computes KING kinship phi (Manichaikul et al. 2010),
  * contiguous IBS >= 1 shared segments (>= 7.0 cM proxy, 0 IBS0 tolerance), and exact Mendelian
  * duo phasing (75 to 85% phased AIMs on Parent-Offspring pairs) with separate simulated parental
  * G25 vectors. Zero raw SNP genotypes are retained in or leaked from the return value.
@@ -797,7 +797,9 @@ function pushChromSnp(buf: ChromTypedBuffer, bp: number, gtByte: number): void {
   buf.len = idx + 1;
 }
 
-function sortAndDedupeChromBuffer(buf: ChromTypedBuffer, keepLast: boolean): void {
+const DISCORDANT_DUPLICATE_GT = 255;
+
+function sortAndDedupeChromBuffer(buf: ChromTypedBuffer): void {
   const m = buf.len;
   if (m <= 1) return;
   let posArr = buf.pos;
@@ -821,9 +823,13 @@ function sortAndDedupeChromBuffer(buf: ChromTypedBuffer, keepLast: boolean): voi
   }
 
   let write = 0;
+  let hasDiscordant = false;
   for (let i = 1; i < m; i++) {
     if (posArr[i] === posArr[write]) {
-      if (keepLast) gtArr[write] = gtArr[i];
+      if (gtArr[write] !== gtArr[i]) {
+        gtArr[write] = DISCORDANT_DUPLICATE_GT;
+        hasDiscordant = true;
+      }
     } else {
       write += 1;
       if (write !== i) {
@@ -832,7 +838,21 @@ function sortAndDedupeChromBuffer(buf: ChromTypedBuffer, keepLast: boolean): voi
       }
     }
   }
-  buf.len = write + 1;
+  const uniqueLen = write + 1;
+  if (!hasDiscordant) {
+    buf.len = uniqueLen;
+    return;
+  }
+  let clean = 0;
+  for (let i = 0; i < uniqueLen; i++) {
+    if (gtArr[i] === DISCORDANT_DUPLICATE_GT) continue;
+    if (clean !== i) {
+      posArr[clean] = posArr[i];
+      gtArr[clean] = gtArr[i];
+    }
+    clean += 1;
+  }
+  buf.len = clean;
 }
 
 export function analyzeDuoGenomes(
@@ -1023,8 +1043,9 @@ export function analyzeDuoGenomes(
     const rBuf = relativeBufs[c];
     if (pBuf.len === 0 || rBuf.len === 0) continue;
 
-    sortAndDedupeChromBuffer(pBuf, true);
-    sortAndDedupeChromBuffer(rBuf, false);
+    sortAndDedupeChromBuffer(pBuf);
+    sortAndDedupeChromBuffer(rBuf);
+    if (pBuf.len === 0 || rBuf.len === 0) continue;
 
     const pPos = pBuf.pos;
     const pGt = pBuf.gt;
@@ -1475,8 +1496,11 @@ export function estimateAdmixtureClock(
   }
 
   const df = 2 * nTracts;
-  const ciLow = Math.max(0.5, primaryGenerations * chiSquareOverDfQuantile(df, -1.96));
-  const ciHigh = primaryGenerations * chiSquareOverDfQuantile(df, 1.96);
+  const ciLow = Math.max(0, primaryGenerations * chiSquareOverDfQuantile(df, -1.96));
+  const ciHigh = Math.min(
+    MAX_RELIABLE_ADMIXTURE_GENERATIONS,
+    primaryGenerations * chiSquareOverDfQuantile(df, 1.96),
+  );
 
   const estGen = Number(primaryGenerations.toFixed(2));
   return {
@@ -1493,8 +1517,8 @@ export function estimateAdmixtureClock(
     withinReliableHorizon,
     exceededMaxHorizon: false,
     confidenceInterval95: [
-      Number(ciLow.toFixed(2)),
-      Number(Math.min(MAX_RELIABLE_ADMIXTURE_GENERATIONS, ciHigh).toFixed(2)),
+      Number(Math.min(estGen, ciLow).toFixed(2)),
+      Number(Math.max(estGen, ciHigh).toFixed(2)),
     ],
     approxYearsAgo: Math.round(estGen * generationYears),
     caveat: ADMIXTURE_CLOCK_CAVEAT,
@@ -1852,7 +1876,7 @@ const MT_PANEL_POSITIONS: ReadonlySet<number> = (() => {
 /**
  * Stream raw DNA text for mitochondrial (chrMT / M / MT / 26) rCRS positions and call
  * the deepest supported PhyloTree Build 17 macro-haplogroup among 23 global clades.
- * Explicitly warns when files (such as AncestryDNA v2 exports) contain 0 chrMT lines.
+ * Explicitly warns when files (such as autosomal-only 5-column split-allele exports) contain 0 chrMT lines.
  */
 export function callMtDnaMacroFromGenome(rawText: string): MtDnaMacroCallResult {
   const tok: ParsedLineTokens = {

@@ -160,7 +160,7 @@ describe('m30-1: Clean-Room Local Zero-Upload rsID Explorer (./rsid-explorer)', 
     }
 
     assert.equal(overlapCount, 116);
-    assert.equal(consentGatedCount, 103);
+    assert.equal(consentGatedCount, 105);
     assert.equal(palindromicCount, 28);
     assert.equal(ancientMapCount, 22);
     const orphans = citationKeys.filter(id => !referenced.has(id));
@@ -417,7 +417,7 @@ describe('m30-1: Clean-Room Local Zero-Upload rsID Explorer (./rsid-explorer)', 
 
     // Locked default: consent-gated genotypes concealed, search cannot leak them
     const locked = explorer.analyzeRsidExplorer(gtMap);
-    assert.equal(locked.consentGatedTotalCount, 103);
+    assert.equal(locked.consentGatedTotalCount, 105);
     assert.equal(locked.consentGatedMatchedCount, 3);
     assert.equal(locked.consentGatedHiddenCount, 3);
 

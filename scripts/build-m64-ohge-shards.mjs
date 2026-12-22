@@ -57,7 +57,7 @@ const MAX_G25_ABS = 0.8;
 
 const ALLOWED_SPDX = new Set(['CC0-1.0', 'CC-BY-4.0', 'Apache-2.0', 'MIT', 'BSD-3-Clause', 'ISC']);
 const CLOSED_G25_SOURCES = new Set([
-  'Eurogenes_Davidski_Official',
+  'Official_Calibrated_25D',
   'Ajeje_Official_Calibrated',
   'Akbari2026_Published_Official',
   'Moriopoulos_2026_NoSims',

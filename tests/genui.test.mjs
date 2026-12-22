@@ -375,6 +375,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       'languageAtlas.js', 'languageAtlasShard.js',
       'argTreeExplorer.js', 'archaicDeserts.js', 'selectionSvLab.js', 'multiComponentAffinity.js',
       'ohgeV2.js', 'm73Manifest.js', 'm73Loader.js',
+      'mtdnaMacroClade.js', 'deltaZigZagCodec.js', 'm89Manifest.js', 'm89Citations.js', 'm89Loader.js',
     ]);
     const topDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = topDistJs.filter(f => !nonPriorSet.has(f));
@@ -389,9 +390,9 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.9.0');
+    assert.equal(pkg.version, '3.0.0');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 139);
+    assert.equal(Object.keys(pkg.exports).length, 147);
     for (const sp of [
       './genui', './genui/schema', './genui/validator', './genui/privacy',
       './genui/builders', './genui/storyboard', './genui/exporters', './genui/codec',
@@ -403,7 +404,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.CANONICAL_DATASET_IDS.length, 9);
     assert.equal(licenseMeta.GENUI_DATASET_IDS.length, 1);
     assert.equal(licenseMeta.GENUI_LICENSE_ENTRIES.length, 1);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 36);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 37);
     const meta = licenseMeta.getDatasetLicenseMeta('genuiRuntime');
     assert.equal(meta.spdx, 'Apache-2.0');
     assert.equal(meta.commercialSafe, true);
@@ -413,7 +414,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./genui/codec')?.datasetId, 'genuiRuntime');
 
     assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.priority, 100);
-    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '2.9.0');
+    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '3.0.0');
     assert.equal(genui.GENUI_NODE_TYPES.length, 14);
   });
 });
@@ -3581,9 +3582,10 @@ describe('v2.8.1 Cycle 11 Probe Beta GenUI Hardening Regressions (m28-27, H11-B-
     assert.equal(genui.containsRawCoordinateVectorHardened(all8, 'scene_text'), false);
     assert.doesNotThrow(() => genui.assertNoGenomicLeak(all8));
 
-    // 2. Exhaustive per-DOI zero-residual sweep across ALL shipped citation tables (core, M64, rsID, prehistoric, language atlas, Studio 11, Studio 12/13, Studio 14)
+    // 2. Exhaustive per-DOI zero-residual sweep across ALL shipped citation tables (core, M64, M89, rsID, prehistoric, language atlas, Studio 11, Studio 12/13, Studio 14)
     const mods = await Promise.all([
       importDist('m64Citations.js'),
+      importDist('m89Citations.js'),
       importDist('prehistoricAtlas.js'),
       importDist('languageAtlas.js'),
       importDist('openBasisPane.js'),

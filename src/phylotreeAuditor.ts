@@ -1,7 +1,6 @@
 import type { CitationRecord, ParsedRawGenome, RawGenomeVendor } from './types.js';
 import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
-import { MAX_GENOME_LINES } from './genome.js';
-import { normalizeMtDnaMacroClade, type MtDnaMacroClade } from './mtdna.js';
+import { normalizeMtDnaMacroClade, type MtDnaMacroClade } from './mtdnaMacroClade.js';
 import {
   PHYLOTREE_MAX_INFLATED_BYTES,
   PHYLOTREE_PAYLOAD_SHA256,
@@ -9,6 +8,8 @@ import {
   PHYLOTREE_SHARD_MAGIC,
   PHYLOTREE_SHARD_META,
 } from './phylotreeAuditorShard.js';
+
+const MAX_GENOME_LINES = 1_500_000;
 
 export { PHYLOTREE_MAX_INFLATED_BYTES, PHYLOTREE_PAYLOAD_SHA256, PHYLOTREE_SHARD_MAGIC, PHYLOTREE_SHARD_META };
 

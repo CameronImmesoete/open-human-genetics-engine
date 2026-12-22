@@ -12,7 +12,7 @@ Rules of entry for humans and autonomous agents working in this repository (form
 
 1. **Plan first:** For new features, statistical models, dataset expansions, or contract changes, add or update a design plan under `docs/plans/<slug>.md` with required YAML frontmatter (`title`, `audience`, `last_reviewed`, `review_cadence_days`, `owner`).
 2. **Implement cleanly:** Keep `src/` 100% pure TypeScript with zero runtime dependencies, zero React/Next/DOM/Node imports, zero network calls, and explicit `.js` ESM relative import specifiers so both `NodeNext` (`dist/`) and TypeScript bundlers resolve cleanly.
-3. **Verify scientific provenance:** Every ancient cohort in `src/datasets.ts`, `src/shard*.ts`, and `src/prehistoricAtlasShard.ts` must map to a valid peer-reviewed DOI record in `src/citations.ts` (`380` primary entries, `532` unique DOIs across all six exported citation tables), and every citation record must be referenced by at least one cohort.
+3. **Verify scientific provenance:** Every ancient cohort in `src/datasets.ts`, `src/shard*.ts`, and `src/prehistoricAtlasShard.ts` must map to a valid peer-reviewed DOI record in `src/citations.ts` (`376` zero-preprint primary entries, `527` unique DOIs across all six exported citation tables), and every citation record must be referenced by at least one cohort.
 4. **Expand tests with behavior:** Add deterministic unit, property/fuzz, performance, and regression tests in `tests/engine.test.mjs` (and matrix invariants in `tests/mapMatrixAudit.test.mjs`) for every new feature or bug fix. Any security, leak, or policy rule change requires a matching mutation/false-green test.
 5. **Run all local gates before pushing:**
 

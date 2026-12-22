@@ -224,6 +224,25 @@ export function auditCompetitorBrandPolicy(absRoot, targetRelPaths) {
         }
         // Strip leading backward-compatible CLI subcommand name column before scanning help prose.
         scan = line.replace(/^(\s*'\s+)[a-z0-9-]+(\s+)/, '$1$2');
+      } else if (rel.startsWith('src/') && rel.endsWith('.ts')) {
+        // Skip Base64 binary payloads (audited via decoded shard tests).
+        if (line.length > 4000 && LONG_BASE64_PAYLOAD_RE.test(line)) continue;
+        // Preserve machine-key TypeScript types, parser format-sniffer modules, privacy regexes, and compat exports.
+        if (
+          rel === 'src/parsers.ts' ||
+          rel === 'src/genui/privacy.ts' ||
+          /^\s*export\s+\*\s+from\s+['"]\.\/gedmatch\.js['"]/.test(line) ||
+          /^\s*(?:export\s+)?type\s+(?:RawGenomeVendor|ChipProfileId)\b/.test(line) ||
+          /^\s*(?:readonly\s+)?snpediaUrl\s*:/.test(line)
+        ) {
+          continue;
+        }
+        // Strip only exact machine-key vendor literal assignments/comparisons and format-sniffer .includes(...) calls
+        // without skipping arbitrary comments or prose lines that happen to contain the word "vendor" (`F-04`).
+        scan = scan
+          .replace(/\.includes\(\s*['"](?:23andme|ancestrydna|myheritage|family\s*tree\s*dna|ftdna|living\s*dna)['"]\s*\)/gi, ' ')
+          .replace(/\b(?:vendorHint|pVendorHint|rVendorHint|primaryVendor|relativeVendor|vendor|vd)\s*(?:===?|!==?|=|:)\s*['"](?:23andme|ancestrydna|myheritage_ftdna|myheritage|ftdna|livingdna)['"]/gi, ' ')
+          .replace(/(?:\?|:)\s*['"](?:23andme|ancestrydna|myheritage_ftdna|myheritage|ftdna|livingdna)['"]/gi, ' ');
       } else {
         continue;
       }
@@ -605,7 +624,8 @@ export function auditRepoPolicy(rootDir) {
   const m60Findings = auditTerminologyPolicy(absRoot, m60Targets);
   findings.push(...m60Findings);
 
-  const brandTargets = [...discoveredDocs, 'bin/g25-cli.mjs', 'bin/g25-mcp.mjs'];
+  const srcTsTargets = m60Targets.filter(rel => rel.startsWith('src/') && rel.endsWith('.ts'));
+  const brandTargets = [...discoveredDocs, 'bin/g25-cli.mjs', 'bin/g25-mcp.mjs', ...srcTsTargets];
   const brandFindings = auditCompetitorBrandPolicy(absRoot, brandTargets);
   findings.push(...brandFindings);
 

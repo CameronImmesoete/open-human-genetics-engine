@@ -40,7 +40,6 @@ export const DEFAULT_QPADM_RIGHT_OUTGROUPS: readonly string[] = [
   'Israel_Natufian',
 ];
 
-const LAMBDA_FLOOR = 1e-12;
 const MAX_GRAM_GROUPS = 128;
 const CONVEX_HULL_EPS = 1e-3;
 
@@ -128,6 +127,21 @@ function symmetricEigenvaluesDesc(matrix: Float64Array, dim: number): number[] {
   if (dim === 1) return [Math.max(0, matrix[0])];
 
   const a = new Float64Array(matrix);
+  let maxDiag = 0;
+  for (let i = 0; i < dim; i++) {
+    const da = Math.abs(a[i * dim + i]);
+    if (da > maxDiag) maxDiag = da;
+  }
+  if (maxDiag === 0) {
+    return new Array<number>(dim).fill(0);
+  }
+  const scale = maxDiag >= 1e-300 && (maxDiag < 1e-10 || maxDiag > 1e100) ? 1 / maxDiag : 1;
+  if (scale !== 1) {
+    for (let i = 0; i < a.length; i++) a[i] *= scale;
+  }
+  const scaledMaxDiag = maxDiag * scale;
+  const rotEps = Math.max(1e-300, scaledMaxDiag * 1e-14);
+  const stopEps = Math.max(1e-300, scaledMaxDiag * 1e-13);
   const maxSweeps = Math.min(100, Math.max(40, dim * 4));
 
   for (let sweep = 0; sweep < maxSweeps; sweep++) {
@@ -138,7 +152,7 @@ function symmetricEigenvaluesDesc(matrix: Float64Array, dim: number): number[] {
         const apq = a[pOff + q];
         const absApq = Math.abs(apq);
         if (absApq > maxOff) maxOff = absApq;
-        if (absApq < 1e-14) continue;
+        if (absApq < rotEps) continue;
 
         const app = a[pOff + p];
         const aqq = a[q * dim + q];
@@ -169,12 +183,13 @@ function symmetricEigenvaluesDesc(matrix: Float64Array, dim: number): number[] {
         }
       }
     }
-    if (maxOff < 1e-13) break;
+    if (maxOff < stopEps) break;
   }
 
+  const invScale = 1 / scale;
   const vals = new Array<number>(dim);
   for (let i = 0; i < dim; i++) {
-    const raw = a[i * dim + i];
+    const raw = a[i * dim + i] * invScale;
     vals[i] = raw > 0 ? raw : 0;
   }
   vals.sort((x, y) => y - x);
@@ -420,14 +435,15 @@ export function computeSourceIdentifiability(
   const eigenvalues = symmetricEigenvaluesDesc(gram, kCount);
   const lambdaMax = eigenvalues.length > 0 ? eigenvalues[0] : 0;
   const lambdaMin = eigenvalues.length > 0 ? eigenvalues[eigenvalues.length - 1] : 0;
+  const relLambdaFloor = Math.max(1e-300, lambdaMax * 1e-12);
   const conditionNumber =
     kCount <= 1
       ? 1
-      : lambdaMax <= LAMBDA_FLOOR
+      : lambdaMax <= 1e-300
         ? 1e12
-        : Math.sqrt(lambdaMax / Math.max(lambdaMin, LAMBDA_FLOOR));
+        : Math.sqrt(lambdaMax / Math.max(lambdaMin, relLambdaFloor));
 
-  const rankCutoff = Math.max(LAMBDA_FLOOR, lambdaMax * 1e-4);
+  const rankCutoff = lambdaMax > 1e-300 ? lambdaMax * 1e-4 : 1e-300;
   let effectiveRank = 0;
   for (let i = 0; i < eigenvalues.length; i++) {
     if (eigenvalues[i] > rankCutoff) effectiveRank++;

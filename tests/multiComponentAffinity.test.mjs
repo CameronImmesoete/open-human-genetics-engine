@@ -130,8 +130,8 @@ describe('v2.8.2 PR-V7-C1 Mandatory Transitive-AST G25-Free Firewall & H13-B-04 
     // H13-B-04: ./rsid-explorer/non-clinical re-exports searchRsidExplorerCalls & shard has 0 clinical bytes
     assert.equal(typeof ncMod.searchRsidExplorerCalls, 'function');
     const ncCat = ncMod.loadNonClinicalRsidCatalog();
-    assert.equal(ncCat.markers.length, 91);
-    assert.equal(ncCat.excludedCount, 103);
+    assert.equal(ncCat.markers.length, 89);
+    assert.equal(ncCat.excludedCount, 105);
     assert.equal(ncCat.excludedRsids.length, 0);
     const ncShardCode = readFileSync(path.join(DIST_DIR, 'rsidExplorerNonClinicalShard.js'), 'utf8');
     assert.equal(ncShardCode.includes('rs429358'), false);
@@ -529,7 +529,7 @@ describe('v2.8.2 H13-A-01..04 & m28-35 Hardening Regressions', () => {
     );
 
     // #5: licenseMeta explicit registration for both new subpaths
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 36);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 37);
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./rsid-explorer/non-clinical-shard')?.datasetId, 'rsidExplorer');
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./multi-component-affinity')?.datasetId, 'multiComponentAffinity');
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./multiComponentAffinity')?.spdx, 'Apache-2.0');
