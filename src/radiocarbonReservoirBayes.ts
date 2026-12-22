@@ -117,6 +117,7 @@ export interface StratigraphicChainResult {
 const z0 = (v: number): number => (v === 0 ? 0 : v);
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const calBpToCe = (bp: number): number => z0(1950 - bp);
+const FORBIDDEN_ID_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function deepFreeze<T>(v: T): Readonly<T> {
   if (v === null || typeof v !== 'object') return v;
@@ -253,6 +254,19 @@ interface ValidatedDateSpec {
 
 function validateDateInput(input: RadiocarbonCalibrationInput, idx = 0): ValidatedDateSpec {
   if (!input || typeof input !== 'object') throw new RangeError('Input must be an object');
+  let id = `date_${idx}`;
+  if (input.id !== undefined) {
+    if (
+      typeof input.id !== 'string' ||
+      input.id.trim().length === 0 ||
+      input.id.length > 128 ||
+      /[\u0000-\u001f\u007f]/.test(input.id) ||
+      FORBIDDEN_ID_KEYS.has(input.id)
+    ) {
+      throw new RangeError('id must be a non-empty string (<= 128 chars) without control characters');
+    }
+    id = input.id;
+  }
   const { c14Bp, c14Sigma } = input;
   if (typeof c14Bp !== 'number' || !Number.isFinite(c14Bp) || c14Bp < 0 || c14Bp > 13_500) {
     throw new RangeError('c14Bp must be finite in [0, 13500]');
@@ -382,7 +396,7 @@ function validateDateInput(input: RadiocarbonCalibrationInput, idx = 0): Validat
     }
   }
   return {
-    id: input.id ?? `date_${idx}`,
+    id,
     atmId,
     atmCurve,
     marCurve,

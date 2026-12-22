@@ -165,8 +165,8 @@ export const MULTI_ANCESTRY_FINEMAP_GUARD = deepFreeze({
   maxEffectsL: MAX_EFFECTS,
 });
 
-/** Symmetric Jacobi eigenvalue solver returning sorted ascending eigenvalues (scale-invariant, subnormal-safe). */
-function symmetricEigenvalues(mat: readonly (readonly number[])[]): number[] {
+/** Scale-invariant symmetric Jacobi eigendecomposition returning ascending (values, vectors[row][col]). */
+function symmetricEigenDecomp(mat: readonly (readonly number[])[]): { values: number[]; vectors: Float64Array[] } {
   const n = mat.length;
   let maxAbs = 0;
   for (let i = 0; i < n; i++) {
@@ -175,7 +175,12 @@ function symmetricEigenvalues(mat: readonly (readonly number[])[]): number[] {
       if (a > maxAbs) maxAbs = a;
     }
   }
-  if (maxAbs === 0) return new Array<number>(n).fill(0);
+  const V = Array.from({ length: n }, (_, i) => {
+    const row = new Float64Array(n);
+    row[i] = 1;
+    return row;
+  });
+  if (maxAbs === 0) return { values: new Array<number>(n).fill(0), vectors: V };
   const A = Array.from({ length: n }, (_, i) => Float64Array.from(mat[i], v => v / maxAbs));
   const maxSweeps = Math.max(40, n * 6);
   for (let sw = 0; sw < maxSweeps; sw++) {
@@ -205,14 +210,28 @@ function symmetricEigenvalues(mat: readonly (readonly number[])[]): number[] {
           A[r][q] = s * arp + c * arq;
           A[q][r] = A[r][q];
         }
+        for (let r = 0; r < n; r++) {
+          const vrp = V[r][p];
+          const vrq = V[r][q];
+          V[r][p] = c * vrp - s * vrq;
+          V[r][q] = s * vrp + c * vrq;
+        }
       }
     }
-    if (offMax <= 1e-13) break;
+    if (offMax <= 1e-14) break;
   }
-  const ev = new Array<number>(n);
-  for (let i = 0; i < n; i++) ev[i] = A[i][i] * maxAbs;
-  ev.sort((a, b) => a - b);
-  return ev;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => A[a][a] - A[b][b]);
+  const values = order.map(idx => A[idx][idx] * maxAbs);
+  const vectors = Array.from({ length: n }, (_, r) => {
+    const row = new Float64Array(n);
+    for (let c = 0; c < n; c++) row[c] = V[r][order[c]];
+    return row;
+  });
+  return { values, vectors };
+}
+
+function symmetricEigenvalues(mat: readonly (readonly number[])[]): number[] {
+  return symmetricEigenDecomp(mat).values;
 }
 
 /**
@@ -263,46 +282,12 @@ export function validateLdMatrix(
   });
 }
 
-function choleskySpd(A: readonly (readonly number[])[]): Float64Array[] {
-  const n = A.length;
-  const L = Array.from({ length: n }, () => new Float64Array(n));
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j <= i; j++) {
-      let sum = A[i][j];
-      for (let k = 0; k < j; k++) sum -= L[i][k] * L[j][k];
-      if (i === j) {
-        if (!Number.isFinite(sum) || sum <= 1e-15) throw new RangeError('Matrix is not strictly positive definite');
-        L[i][j] = Math.sqrt(sum);
-      } else {
-        L[i][j] = sum / L[j][j];
-      }
-    }
-  }
-  return L;
-}
-
-function choleskySolve(L: readonly Float64Array[], rhs: readonly number[]): number[] {
-  const n = L.length;
-  const y = new Array<number>(n).fill(0);
-  for (let i = 0; i < n; i++) {
-    let s = rhs[i];
-    for (let k = 0; k < i; k++) s -= L[i][k] * y[k];
-    y[i] = s / L[i][i];
-  }
-  const x = new Array<number>(n).fill(0);
-  for (let i = n - 1; i >= 0; i--) {
-    let s = y[i];
-    for (let k = i + 1; k < n; k++) s -= L[k][i] * x[k];
-    x[i] = s / L[i][i];
-  }
-  return x;
-}
-
 /**
- * Exact nonsingular Woodbury `z_j`-form MultiSuSiE single-effect log Bayes factor:
- * `S_tilde = diag(sqrt(w_j)) * V * diag(sqrt(w_j))`,
- * `log BF_j = -0.5 * log det(I_K + S_tilde) + 0.5 * z_j^T * (I_K - (I_K + S_tilde)^{-1}) * z_j`.
- * Strictly nonsingular and exact even when `w_{j,k} = 0` (variant absent in ancestry `k`).
+ * Exact nonsingular Woodbury `z_j`-form MultiSuSiE single-effect log Bayes factor evaluated
+ * analytically in the eigenbasis of `S_tilde = diag(sqrt(w_j)) * V * diag(sqrt(w_j))`:
+ * `log det(I_K + S_tilde) = sum_k log1p(lambda_k)`,
+ * `z_j^T (I_K - (I_K + S_tilde)^{-1}) z_j = sum_k (q_k^T z_j)^2 * (lambda_k / (1 + lambda_k))`.
+ * Strictly nonsingular when `w_{j,k} = 0` and immune to `1 + w*v` float64 identity absorption.
  */
 export function computeWoodburySingleEffectLogBf(
   zJ: readonly number[],
@@ -334,27 +319,48 @@ export function computeWoodburySingleEffectLogBf(
     if (priorCovV[k][k] < 0) throw new RangeError(`priorCovV[${k}][${k}] diagonal variance must be >= 0`);
     for (let m = k + 1; m < K; m++) {
       if (Math.abs(priorCovV[k][m] - priorCovV[m][k]) > 1e-8) throw new RangeError('priorCovV must be symmetric');
+      if (priorCovV[k][m] * priorCovV[k][m] > priorCovV[k][k] * priorCovV[m][m] * (1 + 1e-13) + 1e-30) {
+        throw new RangeError(`priorCovV violates Cauchy-Schwarz PSD bound at (${k}, ${m})`);
+      }
     }
   }
   const evV = symmetricEigenvalues(priorCovV);
-  if (evV[0] < -1e-12 * Math.max(1e-12, evV[K - 1])) throw new RangeError('priorCovV must be positive semi-definite');
+  if (evV[0] < -1e-13 * Math.max(1e-12, evV[K - 1])) throw new RangeError('priorCovV must be positive semi-definite');
 
-  // A = I_K + D * V * D, strictly SPD (all eigenvalues >= 1)
-  const A: number[][] = Array.from({ length: K }, (_, i) =>
-    Array.from({ length: K }, (_, j) => (i === j ? Math.max(1, 1 + sqrtW[i] * priorCovV[i][i] * sqrtW[i]) : sqrtW[i] * priorCovV[i][j] * sqrtW[j])),
+  // Spectral decomposition of S_tilde = D * V * D = Q * diag(lambda) * Q^T
+  const sTilde: number[][] = Array.from({ length: K }, (_, i) =>
+    Array.from({ length: K }, (_, j) => sqrtW[i] * priorCovV[i][j] * sqrtW[j]),
   );
-  const L = choleskySpd(A);
-  let logDet = 0;
-  for (let k = 0; k < K; k++) logDet += 2 * Math.log(L[k][k]);
+  const sEig = symmetricEigenDecomp(sTilde);
+  const lam = sEig.values.map(v => (v > 0 ? v : 0));
+  const Q = sEig.vectors; // Q[row][col]
+
   // Zero out unobserved entries in zEff for exact invariance when w_k === 0
   const zEff = zJ.map((v, k) => (wJ[k] === 0 ? 0 : v));
-  const u = choleskySolve(L, zEff);
+  let logDet = 0;
   let quad = 0;
-  for (let k = 0; k < K; k++) quad += zEff[k] * (zEff[k] - u[k]);
+  const invProj = new Array<number>(K);
+  for (let c = 0; c < K; c++) {
+    const lc = lam[c];
+    logDet += Math.log1p(lc);
+    let qz = 0;
+    for (let r = 0; r < K; r++) qz += Q[r][c] * zEff[r];
+    const ratio = lc / (1 + lc);
+    quad += qz * qz * ratio;
+    invProj[c] = qz / (1 + lc);
+  }
   const logBf = -0.5 * logDet + 0.5 * quad;
   if (!Number.isFinite(logBf)) throw new RangeError('Woodbury logBf overflowed to non-finite value');
 
-  // Posterior mean mu = V * D * A^{-1} * zEff; posterior variance diag = diag(V - V * D * A^{-1} * D * V)
+  // u = (I_K + S_tilde)^{-1} zEff = Q * invProj
+  const u = new Array<number>(K).fill(0);
+  for (let r = 0; r < K; r++) {
+    let s = 0;
+    for (let c = 0; c < K; c++) s += Q[r][c] * invProj[c];
+    u[r] = s;
+  }
+
+  // Posterior mean mu = V * D * u; posterior variance diag = diag(V - V * D * (I + S_tilde)^{-1} * D * V)
   const du = u.map((v, k) => sqrtW[k] * v);
   const postMean = new Array<number>(K).fill(0);
   const postVarDiag = new Array<number>(K).fill(0);
@@ -363,9 +369,12 @@ export function computeWoodburySingleEffectLogBf(
     for (let m = 0; m < K; m++) mAcc += priorCovV[k][m] * du[m];
     postMean[k] = z0(mAcc);
     const rhs = Array.from({ length: K }, (_, m) => sqrtW[m] * priorCovV[m][k]);
-    const sol = choleskySolve(L, rhs);
     let red = 0;
-    for (let m = 0; m < K; m++) red += rhs[m] * sol[m];
+    for (let c = 0; c < K; c++) {
+      let qr = 0;
+      for (let r = 0; r < K; r++) qr += Q[r][c] * rhs[r];
+      red += (qr * qr) / (1 + lam[c]);
+    }
     postVarDiag[k] = z0(Math.max(0, priorCovV[k][k] - red));
   }
   return deepFreeze({ logBf: z0(logBf), logDet: z0(logDet), posteriorMean: postMean, posteriorVarianceDiag: postVarDiag });

@@ -909,5 +909,38 @@ describe('v3.1.0 CLI (50 commands) & MCP (44 tools) Sub-Router Integration', () 
     // H20-A-V31-07: UTF-8 byte cap (3-byte EUR chars) & sampleId length/control-char cap
     assert.throws(() => impLab.parseImputationQcTsv(`sample_id\tcoverage_x\n${'€'.repeat(25_000)}\t1.0`), RangeError);
     assert.throws(() => impLab.parseImputationQcTsv(`sample_id\tcoverage_x\n${'a'.repeat(129)}\t1.0`), RangeError);
+
+    // 9. Round 3 adversarial regressions (R3B-01..04)
+    // R3B-01: High w*V rank-1 Woodbury evaluated in spectral eigenbasis without float64 +1 absorption
+    const hiWvOpp = finemap.computeWoodburySingleEffectLogBf([5, -5], [1e12, 1e12], [[1e5, 1e5], [1e5, 1e5]]);
+    const exactLogDet = Math.log1p(2e17);
+    assertClose(hiWvOpp.logDet, exactLogDet, 1e-11, 'R3B-01 high w*V logDet');
+    assertClose(hiWvOpp.logBf, -0.5 * exactLogDet, 1e-10, 'R3B-01 opposite-sign z on rank-1 V has zero quad');
+    const hiWvSame = finemap.computeWoodburySingleEffectLogBf([5, 5], [1e10, 1e10], [[1e6, 1e6], [1e6, 1e6]]);
+    assert.ok(Number.isFinite(hiWvSame.logBf) && hiWvSame.logBf > 0);
+    assert.throws(() => finemap.computeWoodburySingleEffectLogBf([5, 5], [1e12, 1e12], [[1e5, 1e5 + 5e-8], [1e5 + 5e-8, 1e5]]), RangeError);
+
+    // R3B-02: buildTrackBProcrustesPaneMeta rejects maxSampleResidual > 0.0050 or NaN even if quarantinedSampleIds is empty
+    assert.throws(
+      () => procrustes.buildTrackBProcrustesPaneMeta(
+        { basisCode: 3, basisLabel: 'open_basis_procrustes_pca', dimensions: 25, transformSha256: 'c'.repeat(64) },
+        { basisCode: 3, basisLabel: 'open_basis_procrustes_pca', dimensions: 25, folds: 10, anchorCount: 20, globalCvRmse: 0.002, maxSampleResidual: 0.012, regionCvRmse: { europe: 0.002 }, quarantinedSampleIds: [], passesGlobalRmseGate: true, passesRegionRmseGate: true, passesQ11Gate: true, fullModel: { transformSha256: 'c'.repeat(64) } },
+        { paneReferencePanelId: 'p', paneBasisSha256: 'a'.repeat(64), paneSampleCount: 100 },
+      ),
+      RangeError,
+    );
+
+    // R3B-03: ohgeV2 validatePaneMeta requires procrustesAnchorCount >= procrustesCvFolds * 2
+    assert.throws(
+      () => ohgeV2.encodeOhgeV2Shard([row25], {
+        track: 'track_b', basisKind: 'open_pane_25d', epoch: 'medieval', worldScope: 'europe',
+        paneMeta: { paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: 'a'.repeat(64), paneReferencePanelId: 'p', paneSampleCount: 100, basisLabel: 'open_basis_procrustes_pca', procrustesMethod: 'orthogonal_procrustes_25d', procrustesCvFolds: 10, procrustesCvRmse: 0.001, procrustesAnchorCount: 2, procrustesTransformSha256: 'b'.repeat(64) },
+      }),
+      RangeError,
+    );
+
+    // R3B-04: calibrateRadiocarbonDate rejects non-string or control-char id
+    assert.throws(() => rcBayes.calibrateRadiocarbonDate({ id: 12345, c14Bp: 1000, c14Sigma: 25 }), RangeError);
+    assert.throws(() => rcBayes.calibrateRadiocarbonDate({ id: '__proto__', c14Bp: 1000, c14Sigma: 25 }), RangeError);
   });
 });

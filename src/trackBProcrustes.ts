@@ -805,6 +805,9 @@ export function buildTrackBProcrustesPaneMeta(
   if (typeof cvResult.globalCvRmse !== 'number' || !Number.isFinite(cvResult.globalCvRmse) || cvResult.globalCvRmse < 0) {
     throw new RangeError('cvResult.globalCvRmse must be a finite number >= 0');
   }
+  if (typeof cvResult.maxSampleResidual !== 'number' || !Number.isFinite(cvResult.maxSampleResidual) || cvResult.maxSampleResidual < 0) {
+    throw new RangeError('cvResult.maxSampleResidual must be a finite number >= 0');
+  }
   if (!cvResult.regionCvRmse || typeof cvResult.regionCvRmse !== 'object' || Array.isArray(cvResult.regionCvRmse)) {
     throw new RangeError('cvResult.regionCvRmse must be a non-empty object');
   }
@@ -822,7 +825,10 @@ export function buildTrackBProcrustesPaneMeta(
     const hardRegionPass =
       cvResult.passesRegionRmseGate === true &&
       regionVals.every(v => v < TRACK_B_PROCRUSTES_CONSTANTS.maxRegionCvRmse);
-    const noQuarantined = Array.isArray(cvResult.quarantinedSampleIds) && cvResult.quarantinedSampleIds.length === 0;
+    const noQuarantined =
+      Array.isArray(cvResult.quarantinedSampleIds) &&
+      cvResult.quarantinedSampleIds.length === 0 &&
+      cvResult.maxSampleResidual <= TRACK_B_PROCRUSTES_CONSTANTS.maxSampleResidual;
     if (cvResult.passesQ11Gate !== true || !hardGlobalPass || !hardRegionPass || !noQuarantined) {
       throw new RangeError(
         `Q-11 Procrustes CV gate failed: globalCvRmse=${cvResult.globalCvRmse.toFixed(6)} (max ${TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse}), passesQ11Gate=${String(cvResult.passesQ11Gate)}`,
