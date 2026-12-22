@@ -4,8 +4,8 @@
  *
  * Compiles verified Q-01..Q-16 quarantined Wave 3B cohorts:
  *  - Track A (`49` shards, `20,522` official calibrated 25D G25 cohorts / `85,576` individuals)
- *  - Track B (`47` shards, `5,688` metadata-only open cohorts / `18,865` individuals, `coords: null`)
- *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`26,210` cohorts, `104,441` exact unique individuals,
+ *  - Track B (`47` shards, `5,578` deduplicated metadata-only open cohorts / `18,755` individuals, `coords: null`)
+ *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`26,100` cohorts, `104,331` exact unique individuals,
  *    `432` canonical lowercase-deduped peer-reviewed DOIs, `<= 1,250,000 B` total payload,
  *    exact 25D quantization RMSE `<= 0.00015`, `0.000000` `n < 3` & outlier KDE delta).
  *
@@ -68,6 +68,95 @@ const HAPLO_PH_RE =
   /^(?:n\/?a(?:\s*\(.*\))?|na|none|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$/i;
 const MAX_TOTAL_BYTES = 1_250_000;
 const MAX_RMSE = 0.00015;
+
+const TRUNCATED_COUNTRY_MAP = Object.freeze({
+  Aus: 'Austria',
+  Bul: 'Bulgaria',
+  Cha: 'United Kingdom',
+  Cro: 'Croatia',
+  Cze: 'Czechia',
+  Den: 'Denmark',
+  Eng: 'United Kingdom',
+  Est: 'Estonia',
+  Far: 'Faroe Islands',
+  Fra: 'France',
+  Ger: 'Germany',
+  Hun: 'Hungary',
+  Ice: 'Iceland',
+  Ire: 'Ireland',
+  Isl: 'United Kingdom',
+  Ita: 'Italy',
+  Lat: 'Latvia',
+  Lux: 'Luxembourg',
+  Mac: 'North Macedonia',
+  Net: 'Netherlands',
+  Nor: 'Norway',
+  Pol: 'Poland',
+  Por: 'Portugal',
+  Rom: 'Romania',
+  Rus: 'Russia',
+  Sco: 'United Kingdom',
+  Ser: 'Serbia',
+  Spa: 'Spain',
+  Swe: 'Sweden',
+  Tur: 'Turkey',
+  Ukr: 'Ukraine',
+  Wal: 'United Kingdom',
+});
+
+const SAMPLE_ID_TOKEN_RE = /(?<![A-Za-z0-9])(i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4})(?![A-Za-z0-9])/gi;
+const AMERICAS_SIGN_FLIP_RE =
+  /\b(?:Cuba|Mexico|Mexican|Peru|Peruvian|Brazil|Argentina|Chile|Colombia|Ecuador|Bolivia|Guatemala|Belize|Panama|Puerto\s*Rico|Dominican|Haiti|Jamaica|Bahamas|Caribbean|Maya|Aztec|Inca|Taino|Ciboney|Cueva\s+de\s+los\s+Esqueletos)\b/i;
+const SOUTH_ASIA_IN_MENA_RE =
+  /^(?:India\b(?!\s*\/\s*Iran)|Gujarat\b|Karnataka\b|Maharashtra\b|Punjab\b|Rajasthan\b|Jammu\s*(?:&|and|_and_)?\s*Kashmir\b|Kashmir\b|Lakshwadeep\b|Pakistan\s*\(|Pakistan\s*\/\s*India\b|West\s+Punjab\b)/i;
+const AFRICA_IN_MENA_RE =
+  /\b(?:Gambia|Senegal|Nigeria|Eritrea|Guinea\s*\/\s*Mali|Mali\s*\/\s*Senegal|Chad\s*\/\s*Niger|Chad\s*\/\s*Sudan|Sudan\s*\/\s*Chad|northern\s+Sudan)\b/i;
+const MENA_IN_EUROPE_RE =
+  /^(?:Turkey|southeastern\s+Turkey|North\s+Lebanon|Iraq\s*\/\s*Turkey(?:\s*\/\s*Iran)?|Kurdistan\b)/i;
+
+function extractSampleIdTokens(row) {
+  const txt = `${row.id} ${row.groupId} ${row.display} ${row.site}`;
+  const out = new Set();
+  SAMPLE_ID_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = SAMPLE_ID_TOKEN_RE.exec(txt)) !== null) {
+    out.add(m[1].toLowerCase());
+  }
+  return out;
+}
+
+function normalizeCountryAndScope(rawCountry, rawSite, rawScope, lat, lon, rawGroupId, rawDisplay) {
+  let country = String(rawCountry).trim();
+  let site = String(rawSite).trim();
+  if (country === 'Gre') {
+    country = lon < -10 ? 'Greenland' : 'Greece';
+    if (site === 'Gre') site = country;
+  } else if (country === 'Slo') {
+    country = lat >= 47.0 ? 'Slovakia' : 'Slovenia';
+    if (site === 'Slo') site = country;
+  } else if (Object.hasOwn(TRUNCATED_COUNTRY_MAP, country)) {
+    const expanded = TRUNCATED_COUNTRY_MAP[country];
+    if (site === country) site = expanded;
+    country = expanded;
+  }
+
+  let outLon = lon;
+  let worldScope = rawScope;
+  if (outLon > 0 && AMERICAS_SIGN_FLIP_RE.test(`${country} ${site} ${rawGroupId} ${rawDisplay}`)) {
+    outLon = -outLon;
+    worldScope = 'americas';
+  } else if (worldScope === 'mena' && SOUTH_ASIA_IN_MENA_RE.test(country)) {
+    worldScope = 'south_asia';
+  } else if (worldScope === 'mena' && lat <= 22.5 && AFRICA_IN_MENA_RE.test(country)) {
+    worldScope = 'sub_saharan_africa';
+  } else if (worldScope === 'europe' && MENA_IN_EUROPE_RE.test(country)) {
+    worldScope = 'mena';
+  } else if (worldScope === 'mena' && /^Portugal\b/i.test(country)) {
+    worldScope = 'europe';
+  }
+
+  return { country, site, worldScope, lon: outLon };
+}
 
 function cleanShareMap(rawShares) {
   if (!rawShares || typeof rawShares !== 'object') return undefined;
@@ -167,23 +256,43 @@ function normalizeRow(raw, expectedTrack, citLowerSet) {
   const ySubcladeShares = cleanShareMap(raw.ySubcladeShares);
   const mtSubcladeShares = cleanShareMap(raw.mtSubcladeShares);
 
+  const lat = Number(raw.lat);
+  const rawLon = Number(raw.lon);
+  const normGeo = normalizeCountryAndScope(
+    raw.country,
+    raw.site,
+    raw.worldScope,
+    lat,
+    rawLon,
+    raw.groupId,
+    raw.display,
+  );
+  let groupId = String(raw.groupId).trim();
+  let display = String(raw.display).trim();
+  let finalExcludeFromKde = excludeFromKde;
+  if (/^(?:ND|NA|N\/A|NONE|UNKNOWN)$/i.test(groupId)) {
+    groupId = `${normGeo.country.replace(/\s+/g, '_')}_${raw.epoch}_${normGeo.site.replace(/\s+/g, '_')}_Unassigned`;
+    display = `${normGeo.country} ${normGeo.site} Unassigned (n=${n})`;
+    finalExcludeFromKde = true;
+  }
+
   return {
     id: String(raw.id),
-    display: String(raw.display),
+    display,
     epoch: raw.epoch,
-    worldScope: raw.worldScope,
-    country: String(raw.country),
-    site: String(raw.site),
-    groupId: String(raw.groupId),
-    lat: Number(raw.lat),
-    lon: Number(raw.lon),
+    worldScope: normGeo.worldScope,
+    country: normGeo.country,
+    site: normGeo.site,
+    groupId,
+    lat,
+    lon: normGeo.lon,
     n,
     effectiveN,
     dateMeanCe: dm,
     cal14cMinCe: dmn,
     cal14cMaxCe: dmx,
     isOutlier,
-    excludeFromKde,
+    excludeFromKde: finalExcludeFromKde,
     isMinorityDiasporaEnclave: isDiaspora,
     primaryDoi,
     dois,
@@ -327,7 +436,7 @@ function emitM89ManifestTs(manifestObj) {
     '  readonly schemaVersion: string;',
     '  readonly version: string;',
     "  readonly formatVersion: 2;",
-    "  readonly deliveryTier: 'wave3b_ohge_v2_pooled';",
+    "  readonly deliveryTier: 'wave3a_ohge_v2_pooled' | 'wave3b_ohge_v2_pooled';",
     '  readonly totalShards: number;',
     '  readonly totalUniqueCohorts: number;',
     '  readonly totalUniqueIndividuals: number;',
@@ -337,7 +446,7 @@ function emitM89ManifestTs(manifestObj) {
     '  readonly vectorRmse25d: number;',
     '  readonly sharedDict: M89SharedDictIntegrity;',
     '  readonly byEpoch: Readonly<Record<M89Epoch, number>>;',
-    '  readonly byScope: Readonly<Record<RegionalWorldScopeId, number>>;',
+    '  readonly byScope?: Readonly<Record<RegionalWorldScopeId, number>>;',
     '  readonly trackA: M89TrackSummary;',
     '  readonly trackB: M89TrackSummary;',
     '  readonly shards: readonly M89ShardManifestEntry[];',
@@ -360,7 +469,7 @@ function emitM89ManifestTs(manifestObj) {
     '  ) as M89ShardManifest;',
     '  Object.freeze(raw.sharedDict);',
     '  Object.freeze(raw.byEpoch);',
-    '  Object.freeze(raw.byScope);',
+    '  if (raw.byScope) Object.freeze(raw.byScope);',
     '  Object.freeze(raw.trackA);',
     '  Object.freeze(raw.trackB);',
     '  for (let i = 0; i < raw.shards.length; i++) Object.freeze(raw.shards[i]);',
@@ -433,17 +542,41 @@ async function main() {
       .map(l => normalizeRow(JSON.parse(l), track, citLowerSet));
 
   const trackARows = parseJsonl('m89-wave3b-track-a.jsonl', 'track_a');
-  const trackBRows = parseJsonl('m89-wave3b-track-b.jsonl', 'track_b');
-  const allRows = [...trackARows, ...trackBRows];
+  const rawTrackBRows = parseJsonl('m89-wave3b-track-b.jsonl', 'track_b');
 
-  // Cross-track duplicate check
+  // Cross-track exact-key and individual sample-ID deduplication (C-02)
   const taKeys = new Set(
     trackARows.map(r => `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`),
   );
-  for (const r of trackBRows) {
-    const k = `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`;
-    if (taKeys.has(k)) throw new RangeError(`Track B-in-Track A duplicate detected: ${k}`);
+  const taSampleIds = new Set();
+  for (const r of trackARows) {
+    for (const tok of extractSampleIdTokens(r)) taSampleIds.add(tok);
   }
+  const trackBRows = [];
+  let prunedCrossTrackDups = 0;
+  for (const r of rawTrackBRows) {
+    const k = `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`;
+    if (taKeys.has(k)) {
+      prunedCrossTrackDups++;
+      continue;
+    }
+    let hasSampleDup = false;
+    for (const tok of extractSampleIdTokens(r)) {
+      if (taSampleIds.has(tok)) {
+        hasSampleDup = true;
+        break;
+      }
+    }
+    if (hasSampleDup) {
+      prunedCrossTrackDups++;
+      continue;
+    }
+    trackBRows.push(r);
+  }
+  if (prunedCrossTrackDups > 0) {
+    console.log(`[build-m89] pruned ${prunedCrossTrackDups} cross-track Track B-in-Track A duplicates`);
+  }
+  const allRows = [...trackARows, ...trackBRows];
 
   // Build shared dictionary across all Wave 3B rows
   const sharedDict = v2.buildOhgeV2SharedDictionary(allRows);
