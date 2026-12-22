@@ -50,6 +50,7 @@ export interface SmcPrimeLrtResult {
 }
 
 const z = (x: number): number => (x === 0 ? 0 : x);
+const denseMap = <T, U>(a: readonly T[], f: (v: T, i: number) => U): U[] => { const o = new Array<U>(a.length); for (let i = 0; i < a.length; i++) o[i] = f(a[i], i); return o; };
 const reqFinite = (v: number, name: string): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`${name} must be a finite number.`);
   return z(v);
@@ -111,8 +112,8 @@ function expMat3WithIntegral(
   if (dt <= 0) return { state: [v[0], v[1], v[2]], integralS: 0 };
   const maxRow = Math.max(Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]), Math.abs(q[3]) + Math.abs(q[4]) + Math.abs(q[5]), Math.abs(q[6]) + Math.abs(q[7]) + Math.abs(q[8]));
   const norm = reqFinite(maxRow * dt, 'ctmcNorm');
-  const s = norm > 0.25 ? Math.ceil(Math.log2(norm / 0.25)) : 0;
-  const h = dt / Math.pow(2, s);
+  const s = norm > 0.25 ? Math.ceil(Math.log2(norm) + 2) : 0;
+  const h = s > 1023 ? (dt * Math.pow(2, -512)) * Math.pow(2, -(s - 512)) : dt * Math.pow(2, -s);
   const a = [q[0] * h, q[1] * h, q[2] * h, q[3] * h, q[4] * h, q[5] * h, q[6] * h, q[7] * h, q[8] * h];
   const mul3 = (x: number[], y: number[]): number[] => [
     x[0] * y[0] + x[1] * y[3] + x[2] * y[6], x[0] * y[1] + x[1] * y[4] + x[2] * y[7], x[0] * y[2] + x[1] * y[5] + x[2] * y[8],
@@ -199,7 +200,7 @@ export function evaluateCobraaCtmc(input: CobraaDemographyInput): CobraaCtmcResu
     if (!Array.isArray(input.timeGridGenerations) || input.timeGridGenerations.length === 0 || input.timeGridGenerations.length > 512) {
       throw new RangeError('timeGridGenerations must be a non-empty array of length <= 512.');
     }
-    grid = input.timeGridGenerations.map((v, i) => {
+    grid = denseMap(input.timeGridGenerations, (v, i) => {
       const n = reqFinite(v, `timeGridGenerations[${i}]`);
       if (n < 0) throw new RangeError(`timeGridGenerations[${i}] must be >= 0.`);
       return n;
@@ -357,8 +358,8 @@ function runSmcPrimeForwardOrderK(
   const nObs = Math.max(1, obsHets.length);
   return Object.freeze({
     logLikelihood: z(ll),
-    aic: z(-2 * ll + 2 * paramCount),
-    bic: z(-2 * ll + paramCount * Math.log(nObs)),
+    aic: reqFinite(-2 * ll + 2 * paramCount, 'aic'),
+    bic: reqFinite(-2 * ll + paramCount * Math.log(nObs), 'bic'),
     timeBinEdges: Object.freeze(edges.map(z)),
     binPriors: Object.freeze(Array.from(pi, z)),
     binMeanTimes: Object.freeze(Array.from(tau, z)),
@@ -373,7 +374,7 @@ export function evaluateSmcPrimeStructuredLrt(input: SmcPrimeLrtInput): SmcPrime
   const winBp = reqFinite(input.windowSizeBp, 'windowSizeBp');
   if (winBp <= 0 || winBp > 1e7) throw new RangeError('windowSizeBp must lie in (0, 1e7].');
   let totHets = 0;
-  const obs = input.observedHets.map((v, i) => {
+  const obs = denseMap(input.observedHets, (v, i) => {
     if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0 || v > winBp) {
       throw new RangeError(`observedHets[${i}] must be a safe integer in [0, windowSizeBp].`);
     }
@@ -403,14 +404,14 @@ export function evaluateSmcPrimeStructuredLrt(input: SmcPrimeLrtInput): SmcPrime
   const edges = buildAutoTimeEdges(dAlt, kBins);
   const structuredFit = runSmcPrimeForwardOrderK(dAlt, edges, obs, winBp, mu, rho, 3 + df);
   const panmicticNullFit = runSmcPrimeForwardOrderK(dNull, edges, obs, winBp, mu, rho, 3);
-  const rawLrt = 2 * (structuredFit.logLikelihood - panmicticNullFit.logLikelihood);
+  const rawLrt = reqFinite(2 * (structuredFit.logLikelihood - panmicticNullFit.logLikelihood), 'lrtStatistic');
   const lrt = z(Math.max(0, rawLrt));
   const pVal = chiSquareUpperTail(lrt, df);
   return Object.freeze({
     numWindowsL: obs.length, numTimeBinsK: kBins, windowSizeBp: z(winBp), totalObservedHets: totHets,
     structuredFit, panmicticNullFit, lrtStatistic: lrt, degreesOfFreedom: df, pValue: z(pVal),
-    deltaAic: z(structuredFit.aic - panmicticNullFit.aic),
-    deltaBic: z(structuredFit.bic - panmicticNullFit.bic),
+    deltaAic: reqFinite(structuredFit.aic - panmicticNullFit.aic, 'deltaAic'),
+    deltaBic: reqFinite(structuredFit.bic - panmicticNullFit.bic, 'deltaBic'),
     structuredFavoredAt05: pVal <= 0.05 && rawLrt > 0,
     prefixSumOrderK: true,
   });

@@ -226,7 +226,7 @@ export function evaluateMitonuclearTau(input: MitonuclearTauInput): MitonuclearT
   if (!rawStrata || !Array.isArray(rawStrata) || rawStrata.length === 0) {
     throw new RangeError('Provide either a non-empty table or strata array.');
   }
-  const strataMats = rawStrata.map((s, idx) => validateMatrix(s, `strata[${idx}]`));
+  const strataMats: number[][][] = new Array(rawStrata.length); for (let idx = 0; idx < rawStrata.length; idx++) strataMats[idx] = validateMatrix(rawStrata[idx], `strata[${idx}]`);
   const rows = strataMats[0].length;
   const rawCols = strataMats[0][0].length;
   for (let s = 1; s < strataMats.length; s++) {

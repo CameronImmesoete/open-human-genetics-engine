@@ -413,6 +413,46 @@ describe('Studio #23 Module 1 (./structured-coalescent-iicr): Cousins 2025 cobra
     const sparsePanels = new Array(2);
     sparsePanels[0] = { panelId: 'a', sampleWeight: 0.5, withinPanelVariance: 0.001, biasOffset: 0 };
     assert.throws(() => capBias.computeCrossPanelPoolingVif({ panels: sparsePanels }), RangeError);
+
+    // CRS-R2-01: s >= 1024 and norm > MAX_VALUE/4 terminate cleanly with exact coalescence and exact TMRCA (2.25)
+    const extremeS = cobraa.evaluateCobraaIicrAt({
+      nePostAdmixture: 0.5, nePopA: 0.5, nePopB: 0.5, neAncestral: 0.5,
+      admixtureTimeT1: 0, divergenceTimeT2: 7e306, admixtureFractionGamma: 0.5, migrationRateAtoB: 1, migrationRateBtoA: 1,
+    }, 6e306);
+    assertDeepFrozenNoNegZero(extremeS, 'extremeS');
+    assert.equal(extremeS.survivalS, 0);
+    assert.equal(extremeS.pCoalesced, 1);
+    const extremeCtmc = cobraa.evaluateCobraaCtmc({
+      nePostAdmixture: 0.5, nePopA: 0.5, nePopB: 0.5, neAncestral: 0.5,
+      admixtureTimeT1: 0, divergenceTimeT2: 6e306, admixtureFractionGamma: 0.5, migrationRateAtoB: 1, migrationRateBtoA: 1,
+      timeGridGenerations: [0, 10, 6e306],
+    });
+    assert.ok(Math.abs(extremeCtmc.expectedTmrcaGenerations - 2.25) < 1e-9, `Expected 2.25, got ${extremeCtmc.expectedTmrcaGenerations}`);
+    const maxNormS = cobraa.evaluateCobraaIicrAt({
+      nePostAdmixture: 0.5, nePopA: 0.5, nePopB: 0.5, neAncestral: 0.5,
+      admixtureTimeT1: 0, divergenceTimeT2: 2e307, admixtureFractionGamma: 0.5, migrationRateAtoB: 1, migrationRateBtoA: 1, generationTimeYears: 1,
+    }, 1e307);
+    assert.equal(maxNormS.survivalS, 0);
+
+    // CRS-R2-02: overflowing AIC/BIC/deltaAic throws RangeError
+    assert.throws(() => cobraa.evaluateSmcPrimeStructuredLrt({
+      observedHets: new Array(200).fill(0), windowSizeBp: 1e7, mutationRatePerBpPerGen: 0.05, recombinationRatePerBpPerGen: 0,
+      structuredModel: { nePostAdmixture: 1e301, nePopA: 1e301, nePopB: 1e301, neAncestral: 1e301, admixtureTimeT1: 0, divergenceTimeT2: 1e301, admixtureFractionGamma: 0.2 },
+      numTimeBinsK: 4,
+    }), RangeError);
+
+    // CRS-R2-03 & CRS-R2-04: Box 2 finite/normalized angles & sparse-array hole RangeError across modules
+    assert.throws(() => qpadmAud.evaluateBox2SpatialOptimality({ target: [-1e308, 0], sources: [[1e308, 0], [0, 1e308]] }), RangeError);
+    const bigAngle = qpadmAud.evaluateBox2SpatialOptimality({ target: [0, 0], sources: [[1e200, 0], [0, 1e200]] });
+    assert.ok(Math.abs(bigAngle.minStsAngleDeg - 90) < 1e-9 && Math.abs(bigAngle.maxStsAngleDeg - 90) < 1e-9);
+    const spW = new Array(2); spW[1] = 1;
+    assert.throws(() => qpadmAud.propagateQpAdmResidualCovariance({ weights: spW, residualVector: [0.01, 0.02], diagonalOmega: [1, 1] }), RangeError);
+    const spSrc = new Array(2); spSrc[0] = [1, 0];
+    assert.throws(() => qpadmAud.evaluateBox2SpatialOptimality({ target: [0, 0], sources: spSrc }), RangeError);
+    const spP = new Array(2); spP[0] = [1, 0];
+    assert.throws(() => qpadmAud.simulateHexagonalSslCoancestry({ transitionMatrixP: spP, effectiveSizeNe: 100, generations: 1 }), RangeError);
+    const spQ = new Array(2); spQ[0] = 200;
+    assert.throws(() => cenHor.evaluateHorArrayDiffusion({ initialMonomers: 200, minBarrierMonomers: 200, uxoRatePerGen: 0, stepMonomers: 12, generations: 0, queryMonomers: spQ }), RangeError);
   });
 });
 
@@ -523,6 +563,7 @@ describe('v3.3.0 CLI (58 commands) & MCP (52 tools) Dispatch + Fail-Closed Secur
       }), '--json'],
       ['adna-capture-bias', '--mode', 'hopping', '--scheme', 'unique_dual_udi', '--json'],
       ['adna-capture-bias', '--mode', 'yield', '--complexity', '1000000', '--reads', '500000', '--json'],
+      ['adna-capture-bias', '--mode', 'yield', '--input-json', JSON.stringify({ libraryComplexityMolecules: 200000, sequencedTargetReads: 100000 }), '--json'],
       ['adna-capture-bias', '--mode', 'panels', '--json'],
     ]) {
       const res = await runCli(argv);

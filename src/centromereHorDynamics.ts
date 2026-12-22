@@ -92,7 +92,7 @@ export interface HorDiffusionResult {
   readonly densityProfile: readonly HorDensityPoint[];
 }
 
-const z = (x: number): number => (x === 0 ? 0 : x);
+const z = (x: number): number => (x === 0 ? 0 : x); const denseMap = <T, U>(a: readonly T[], f: (v: T, i: number) => U): U[] => { const o = new Array<U>(a.length); for (let i = 0; i < a.length; i++) o[i] = f(a[i], i); return o; };
 
 function reqFinite(v: number, name: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`${name} must be a finite number.`);
@@ -296,7 +296,7 @@ export function evaluateCompartmentMutability(input?: {
   const muEuch = reqFinite(input?.baselineEuchromatinRate ?? CENTROMERE_HOR_CONSTANTS.porubsky2025EuchromatinRate, 'baselineEuchromatinRate');
   if (muEuch <= 0) throw new RangeError('baselineEuchromatinRate must be > 0.');
   let total = 0;
-  const prelim = list.map((c, idx) => {
+  const prelim = denseMap(list, (c, idx) => {
     if (!c || typeof c !== 'object') throw new RangeError(`compartments[${idx}] must be an object.`);
     const len = reqFinite(c.callableLengthBp, `compartments[${idx}].callableLengthBp`);
     const rate = reqFinite(c.ratePerBpPerGen, `compartments[${idx}].ratePerBpPerGen`);
@@ -389,7 +389,7 @@ export function evaluateHorArrayDiffusion(input: HorDiffusionInput): HorDiffusio
     distSigmas = x0 === xMin ? 0 : 1e6;
   }
   const queries = input.queryMonomers ?? [xMin, x0, reqFinite(x0 + Math.max(s, dk), 'defaultQueryMonomers')];
-  const profile = queries.map(qRaw => {
+  const profile = denseMap(queries, qRaw => {
     const q = reqFinite(qRaw, 'queryMonomers[]');
     if (q < xMin) throw new RangeError('queryMonomers entries must be >= minBarrierMonomers.');
     const dens =

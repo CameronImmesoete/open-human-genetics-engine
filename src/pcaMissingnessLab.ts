@@ -51,7 +51,7 @@ export interface AadrPcaBenchmarkSample {
   readonly observedSnps: number; readonly tier: 'sparse' | 'high_coverage';
 }
 
-const z = (x: number): number => (x === 0 ? 0 : x);
+const z = (x: number): number => (x === 0 ? 0 : x); const denseMap = <T, U>(a: readonly T[], f: (v: T, i: number) => U): U[] => { const o = new Array<U>(a.length); for (let i = 0; i < a.length; i++) o[i] = f(a[i], i); return o; };
 const reqFinite = (v: number, name: string): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`${name} must be a finite number.`);
   return z(v);
@@ -188,7 +188,7 @@ function resolveFOut(q: number, fOut?: number | readonly number[]): number[] {
     return new Array<number>(q).fill(v);
   }
   if (!Array.isArray(fOut) || fOut.length !== q) throw new RangeError(`fOut array must have length ${q}.`);
-  return fOut.map((v, i) => {
+  return denseMap(fOut, (v, i) => {
     const n = reqFinite(v, `fOut[${i}]`);
     if (n <= 0) throw new RangeError(`fOut[${i}] must be > 0.`);
     return n;
@@ -216,7 +216,7 @@ export function computeExactPcaMissingness(input: ExactPcaMissingnessInput): Exa
     for (let j = 0; j < p; j++) reqFinite(input.vP[i][j], `vP[${i}][${j}]`);
     for (let j = 0; j < q; j++) reqFinite(input.vQ[i][j], `vQ[${i}][${j}]`);
   }
-  const lamQ = input.lambdaQ.map((v, i) => {
+  const lamQ = denseMap(input.lambdaQ, (v, i) => {
     const n = reqFinite(v, `lambdaQ[${i}]`);
     if (n < 0) throw new RangeError(`lambdaQ[${i}] must be >= 0.`);
     return n;
@@ -225,7 +225,7 @@ export function computeExactPcaMissingness(input: ExactPcaMissingnessInput): Exa
   let fOutVec: number[];
   if (input.fIn !== undefined) {
     if (!Array.isArray(input.fIn) || input.fIn.length !== m) throw new RangeError(`fIn must have length ${m}.`);
-    const fInClean = input.fIn.map((v, i) => {
+    const fInClean = denseMap(input.fIn, (v, i) => {
       const n = reqFinite(v, `fIn[${i}]`);
       if (n <= 0) throw new RangeError(`fIn[${i}] must be > 0.`);
       return n;
@@ -299,7 +299,7 @@ export function computeExpectedPcaMissingness(input: ExpectedPcaMissingnessInput
   if (!Array.isArray(input.lambdaQ) || input.lambdaQ.length === 0) {
     throw new RangeError('lambdaQ must be a non-empty array.');
   }
-  const lamQ = input.lambdaQ.map((v, i) => {
+  const lamQ = denseMap(input.lambdaQ, (v, i) => {
     const n = reqFinite(v, `lambdaQ[${i}]`);
     if (n < 0) throw new RangeError(`lambdaQ[${i}] must be >= 0.`);
     return n;
