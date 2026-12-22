@@ -17,55 +17,38 @@ const V320_TOOL_NAMES = new Set(V320_MCP_TOOLS.map(t => t.name));
 export const isV320Tool = name => V320_TOOL_NAMES.has(name);
 
 const V320_ALLOWED_BY_MODE = Object.freeze({
-  ohge_centromere_hor_dynamics: {
-    mutability: new Set(['mode', 'compartments', 'baselineEuchromatinRate']),
-    parental: new Set(['mode', 'paternalAge', 'maternalAge', 'beta0Paternal', 'beta0Maternal', 'betaPaternal', 'betaMaternal']),
-    diffusion: new Set(['mode', 'initialMonomers', 'minBarrierMonomers', 'uxoRatePerGen', 'stepMonomers', 'generations', 'monomersPerHor']),
-    ci: new Set(['mode', 'lambda']),
-  },
-  ohge_xpar_dosage_evolution: {
-    sex_ratio: new Set(['mode', 'femaleNe', 'maleNe']),
-    xci: new Set(['mode', 'escapeFraction', 'alleleFreq', 'ohnoUpregulation', 'chrXVariantFraction', 'observedXi']),
-    epar: new Set(['mode', 'canonicalPar1Mb', 'extensionKb', 'yHaplogroup']),
-    presets: new Set(['mode']),
-  },
-  ohge_mitonuclear_disequilibrium: {
-    tau: new Set(['mode', 'table', 'strata', 'permutations', 'seed', 'alpha']),
-    discordance: new Set(['mode', 'femaleAdmixtureFraction', 'maleAdmixtureFraction', 'sourceAMtFreq', 'sourceBMtFreq', 'sourceANuclearFreq', 'sourceBNuclearFreq', 'generationsSinceAdmixture']),
-  },
-  ohge_roh_endogamy_lab: {
-    spectrum: new Set(['mode', 'effectiveSizeNe', 'loopMeiosesM', 'sharedAncestors']),
-    deconvolve: new Set(['mode', 'binCounts', 'context', 'sharedAncestors']),
-    ideogram: new Set(['mode', 'segments', 'autosomalSnpsEvaluated']),
-  },
-  ohge_pca_missingness_lab: {
-    benchmarks: new Set(['mode']),
-    expected: new Set(['mode', 'effectiveIndependentLoci', 'missingRate', 'lambdaQ', 'fOut', 'displayedAxesP', 'mahalanobisDistance']),
-    exact: new Set(['mode', 'vP', 'vQ', 'lambdaQ', 'fOut', 'fIn', 'mahalanobisDistance']),
-  },
-  ohge_qpadm_fdr_ssl_auditor: {
-    fdr: new Set(['mode', 'preStudyOdds', 'candidateProxiesM', 'sourceCountK', 'trueModelCount', 'fpr', 'fnr', 'power']),
-    box2: new Set(['mode', 'target', 'sources', 'maxIdealSymmetricDistance']),
-    propagate: new Set(['mode', 'weights', 'residualVector', 'sigmaBlock', 'diagonalOmega', 'designMatrixX']),
-    ssl: new Set(['mode', 'rings', 'migrationRate', 'transitionMatrixP', 'initialCoancestry', 'effectiveSizeNe', 'mutationRateU', 'generations', 'ancestralAlleleFreqP0']),
-  },
+  ohge_centromere_hor_dynamics: { mutability: new Set(['mode', 'compartments', 'baselineEuchromatinRate']), parental: new Set(['mode', 'paternalAge', 'maternalAge', 'beta0Paternal', 'beta0Maternal', 'betaPaternal', 'betaMaternal']), diffusion: new Set(['mode', 'initialMonomers', 'minBarrierMonomers', 'uxoRatePerGen', 'stepMonomers', 'generations', 'monomersPerHor']), ci: new Set(['mode', 'lambda']) },
+  ohge_xpar_dosage_evolution: { sex_ratio: new Set(['mode', 'femaleNe', 'maleNe']), xci: new Set(['mode', 'escapeFraction', 'alleleFreq', 'ohnoUpregulation', 'chrXVariantFraction', 'observedXi']), epar: new Set(['mode', 'canonicalPar1Mb', 'extensionKb', 'yHaplogroup']), presets: new Set(['mode']) },
+  ohge_mitonuclear_disequilibrium: { tau: new Set(['mode', 'table', 'strata', 'permutations', 'seed', 'alpha']), discordance: new Set(['mode', 'femaleAdmixtureFraction', 'maleAdmixtureFraction', 'sourceAMtFreq', 'sourceBMtFreq', 'sourceANuclearFreq', 'sourceBNuclearFreq', 'generationsSinceAdmixture']) },
+  ohge_roh_endogamy_lab: { spectrum: new Set(['mode', 'effectiveSizeNe', 'loopMeiosesM', 'sharedAncestors']), deconvolve: new Set(['mode', 'binCounts', 'context', 'sharedAncestors']), ideogram: new Set(['mode', 'segments', 'autosomalSnpsEvaluated']) },
+  ohge_pca_missingness_lab: { benchmarks: new Set(['mode']), expected: new Set(['mode', 'effectiveIndependentLoci', 'missingRate', 'lambdaQ', 'fOut', 'displayedAxesP', 'mahalanobisDistance']), exact: new Set(['mode', 'vP', 'vQ', 'lambdaQ', 'fOut', 'fIn', 'mahalanobisDistance']) },
+  ohge_qpadm_fdr_ssl_auditor: { fdr: new Set(['mode', 'preStudyOdds', 'candidateProxiesM', 'sourceCountK', 'trueModelCount', 'fpr', 'fnr', 'power']), box2: new Set(['mode', 'target', 'sources', 'maxIdealSymmetricDistance']), propagate: new Set(['mode', 'weights', 'residualVector', 'sigmaBlock', 'diagonalOmega', 'designMatrixX']), ssl: new Set(['mode', 'rings', 'migrationRate', 'transitionMatrixP', 'initialCoancestry', 'effectiveSizeNe', 'mutationRateU', 'generations', 'ancestralAlleleFreqP0']) },
 });
 
-function assertNoNestedNulls(val, pathLabel, toolName, depth = 0) {
+const MAX_MCP_ARGS_BYTES = 262_144;
+const FORBIDDEN_MCP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export function assertSafeMcpArgs(val, pathLabel, toolName, depth = 0) {
   if (depth > 16) throw new Error(`Argument nesting depth exceeded in tool "${toolName}" at "${pathLabel}".`);
   if (val === null) throw new Error(`Null value at "${pathLabel}" is not permitted in tool "${toolName}".`);
   if (typeof val !== 'object') return;
-  if (Array.isArray(val)) { for (let i = 0; i < val.length; i++) assertNoNestedNulls(val[i], `${pathLabel}[${i}]`, toolName, depth + 1); return; }
-  for (const [k, v] of Object.entries(val)) assertNoNestedNulls(v, `${pathLabel}.${k}`, toolName, depth + 1);
+  if (Array.isArray(val)) { for (let i = 0; i < val.length; i++) assertSafeMcpArgs(val[i], `${pathLabel}[${i}]`, toolName, depth + 1); return; }
+  for (const k of Object.getOwnPropertyNames(val)) {
+    if (FORBIDDEN_MCP_KEYS.has(k)) throw new Error(`Forbidden key "${k}" at "${pathLabel}" in tool "${toolName}".`);
+    assertSafeMcpArgs(val[k], `${pathLabel}.${k}`, toolName, depth + 1);
+  }
 }
-
-export async function executeV320McpTool(name, args) {
+export function validateModeArgs(name, args, allowedByTool) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error(`Tool "${name}" requires an object arguments payload.`);
-  assertNoNestedNulls(args, 'arguments', name);
-  const modeMap = V320_ALLOWED_BY_MODE[name];
+  if (Buffer.byteLength(JSON.stringify(args), 'utf8') > MAX_MCP_ARGS_BYTES) throw new Error(`Tool "${name}" arguments exceed ${MAX_MCP_ARGS_BYTES} B cap.`);
+  assertSafeMcpArgs(args, 'arguments', name);
+  const modeMap = allowedByTool[name];
   if (!modeMap || typeof args.mode !== 'string' || !Object.hasOwn(modeMap, args.mode)) throw new Error(`Invalid mode "${String(args.mode)}" in tool "${name}".`);
   const allowedKeys = modeMap[args.mode];
   for (const k of Object.keys(args)) if (!allowedKeys.has(k)) throw new Error(`Argument "${k}" is not valid for mode "${args.mode}" in tool "${name}".`);
+}
+
+export async function executeV320McpTool(name, args) {
+  validateModeArgs(name, args, V320_ALLOWED_BY_MODE);
 
   if (name === 'ohge_centromere_hor_dynamics') {
     const m = await import('../dist/centromereHorDynamics.js');

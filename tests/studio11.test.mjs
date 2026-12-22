@@ -59,7 +59,7 @@ describe('v2.1.0 Studio 11 Lazy Architecture, 0 B Eager Root FLJS, & Byte Budget
     assert.ok(phyloShard.PHYLOTREE_SHARD_B64.length <= 37_500);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.2.0');
+    assert.equal(pkg.version, '3.3.0');
     assert.deepEqual(pkg.dependencies, {});
     assert.deepEqual(pkg.sideEffects, ['./dist/mtdnaBaselines.js', './src/mtdnaBaselines.ts']);
     for (const sp of [
@@ -751,7 +751,7 @@ describe('v2.1.0 Studio 11 CLI (31 commands) & MCP (25 tools + g25_* aliases) Pa
       assert.equal(cPhyloFile.data.audit.topHit.haplogroup, 'H1');
 
       // MCP tests (canonical ohge_* + backwards-compatible g25_* aliases)
-      assert.equal(MCP_TOOLS.length, 50);
+      assert.equal(MCP_TOOLS.length, 52);
       process.env.OHGE_ALLOWED_ROOT = tmp;
       const callTool = async (name, args) => {
         const resp = await handleMcpMessage({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name, arguments: args } });

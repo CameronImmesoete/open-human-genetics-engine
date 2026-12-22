@@ -24,22 +24,35 @@ export const V320_HELP_LINES = Object.freeze([
 ]);
 
 const MAX_JSON_FLAG_BYTES = 262_144;
-const num = (v, def, flag, CliError) => {
+const FORBIDDEN_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export const assertSafeJson = (val, flag, CliError, depth = 0) => {
+  if (depth > 24) throw new CliError(`Flag "--${flag}" exceeds JSON nesting depth limit.`, 'INVALID_ARGUMENT');
+  if (val === null || typeof val !== 'object') return;
+  if (Array.isArray(val)) { for (let i = 0; i < val.length; i++) assertSafeJson(val[i], flag, CliError, depth + 1); return; }
+  for (const k of Object.getOwnPropertyNames(val)) {
+    if (FORBIDDEN_JSON_KEYS.has(k)) throw new CliError(`Forbidden key "${k}" in --${flag}.`, 'INVALID_ARGUMENT');
+    assertSafeJson(val[k], flag, CliError, depth + 1);
+  }
+};
+export const numFlag = (v, def, flag, CliError) => {
   if (v === undefined) return def;
   if (typeof v === 'boolean' || (typeof v === 'string' && v.trim().length === 0)) throw new CliError(`Flag "--${flag}" requires a numeric value.`, 'INVALID_ARGUMENT');
   const n = Number(v);
   if (!Number.isFinite(n)) throw new CliError(`Flag "--${flag}" must be a finite number.`, 'INVALID_ARGUMENT');
   return n;
 };
-const json = (raw, flag, CliError) => {
+export const jsonFlag = (raw, flag, CliError) => {
   if (typeof raw !== 'string' || raw.trim().length === 0) throw new CliError(`Missing or empty --${flag}.`, 'INVALID_ARGUMENT');
   if (Buffer.byteLength(raw, 'utf8') > MAX_JSON_FLAG_BYTES) throw new CliError(`Flag "--${flag}" exceeds ${MAX_JSON_FLAG_BYTES} B cap.`, 'INVALID_ARGUMENT');
-  try { return JSON.parse(raw); } catch (err) { throw new CliError(`Invalid JSON for --${flag}: ${err instanceof Error ? err.message : String(err)}`, 'INVALID_ARGUMENT'); }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch (err) { throw new CliError(`Invalid JSON for --${flag}: ${err instanceof Error ? err.message : String(err)}`, 'INVALID_ARGUMENT'); }
+  assertSafeJson(parsed, flag, CliError);
+  return parsed;
 };
 
 async function runV320Command(command, f, CliError) {
-  const n = (k, d) => num(f[k], d, k, CliError);
-  const j = k => json(f[k], k, CliError);
+  const n = (k, d) => numFlag(f[k], d, k, CliError);
+  const j = k => jsonFlag(f[k], k, CliError);
   const mode = f.mode;
   if (command === 'centromere-hor-dynamics') {
     const m = await import('../dist/centromereHorDynamics.js');
@@ -78,14 +91,18 @@ async function runV320Command(command, f, CliError) {
     const m = await import('../dist/pcaMissingnessLab.js');
     const md = mode ?? 'benchmarks';
     if (md === 'benchmarks') { const d = { constants: m.PCA_MISSINGNESS_CONSTANTS, benchmarks: m.AADR_TABLE1_PCA_BENCHMARKS, guard: m.PCA_MISSINGNESS_GUARD }; return { data: d, text: `SmartPCA benchmarks: ${d.benchmarks.length} AADR samples` }; }
-    if (md === 'expected') { const d = m.computeExpectedPcaMissingness({ effectiveIndependentLoci: n('d-eff', 60), missingRate: n('missing-rate', 0.5), lambdaQ: f['lambda-json'] ? j('lambda-json') : [10, 5, 3.3333, 2.5], fOut: n('f-out', 1.86) }); return { data: d, text: `Expected Sigma_P diag=${d.expectedDiagVariance.toFixed(4)}` }; }
+    if (md === 'expected') { const d = m.computeExpectedPcaMissingness({ effectiveIndependentLoci: n('d-eff', 60), missingRate: n('missing-rate', 0.5), lambdaQ: f['lambda-json'] !== undefined ? j('lambda-json') : [10, 5, 3.3333, 2.5], fOut: n('f-out', 1.86) }); return { data: d, text: `Expected Sigma_P diag=${d.expectedDiagVariance.toFixed(4)}` }; }
     if (md === 'exact') { const d = m.computeExactPcaMissingness(j('input-json')); return { data: d, text: `Exact Sigma_P (M=${d.observedLociM}, cond=${d.gramConditionNumber.toFixed(2)})` }; }
     throw new CliError(`Invalid mode "${md}" for ${command}`, 'INVALID_ARGUMENT');
   }
   if (command === 'qpadm-fdr-ssl-auditor') {
     const m = await import('../dist/qpadmFdrSslAuditor.js');
     const md = mode ?? 'fdr';
-    if (md === 'fdr') { const d = m.evaluateQpAdmRotatingFdr({ ...(f.odds !== undefined ? { preStudyOdds: n('odds') } : {}), ...(f['proxies-m'] !== undefined ? { candidateProxiesM: n('proxies-m') } : {}), ...(f['sources-k'] !== undefined ? { sourceCountK: n('sources-k') } : {}), ...(f['true-models'] !== undefined ? { trueModelCount: n('true-models') } : {}), fpr: n('fpr', 0.026), ...(f.fnr !== undefined ? { fnr: n('fnr') } : { power: n('power', 0.12) }) }); return { data: d, text: `qpAdm FDR=${d.fdrPct.toFixed(2)}%` }; }
+    if (md === 'fdr') {
+      const hasModelParams = f.odds !== undefined || f['proxies-m'] !== undefined || f['sources-k'] !== undefined || f['true-models'] !== undefined;
+      const d = m.evaluateQpAdmRotatingFdr({ ...(f.odds !== undefined ? { preStudyOdds: n('odds') } : !hasModelParams ? { preStudyOdds: m.QPADM_FDR_SSL_CONSTANTS.empiricalPreStudyOddsBenchmark } : {}), ...(f['proxies-m'] !== undefined ? { candidateProxiesM: n('proxies-m') } : {}), ...(f['sources-k'] !== undefined ? { sourceCountK: n('sources-k') } : {}), ...(f['true-models'] !== undefined ? { trueModelCount: n('true-models') } : {}), fpr: n('fpr', 0.026), ...(f.fnr !== undefined ? { fnr: n('fnr') } : { power: n('power', 0.12) }) });
+      return { data: d, text: `qpAdm FDR=${d.fdrPct.toFixed(2)}%` };
+    }
     if (md === 'box2') { const d = m.evaluateBox2SpatialOptimality(j('input-json')); return { data: d, text: `Box 2: ${d.optimalityClass} (maxST=${d.maxStDistance.toFixed(3)})` }; }
     if (md === 'propagate') { const d = m.propagateQpAdmResidualCovariance(j('input-json')); return { data: d, text: `qpAdm Q=${d.chiSquareQ.toFixed(4)}, df=${d.degreesOfFreedom}, p=${d.pValue.toFixed(4)}` }; }
     if (md === 'ssl') { const d = m.simulateHexagonalSslCoancestry({ rings: n('rings', 1), migrationRate: n('migration-rate', 0.1), effectiveSizeNe: n('ne', 200), generations: n('generations', 50) }); return { data: d, text: `2D Hex SSL (${d.demeCount} demes): minEig=${d.minEigenvalueC.toFixed(6)}` }; }
@@ -98,7 +115,7 @@ export async function dispatchV320Cli(command, flags, CliError) {
   try { return await runV320Command(command, flags, CliError); }
   catch (err) {
     if (err instanceof CliError) throw err;
-    if (err instanceof RangeError) throw new CliError(err.message, 'INVALID_ARGUMENT');
+    if (err instanceof RangeError || err instanceof TypeError) throw new CliError(err.message, 'INVALID_ARGUMENT');
     throw err;
   }
 }

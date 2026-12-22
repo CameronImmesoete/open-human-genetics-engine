@@ -245,90 +245,88 @@ export function evaluateMitonuclearTau(input: MitonuclearTauInput): MitonuclearT
   if (alpha <= 0 || alpha >= 1) throw new RangeError('alpha must lie in (0, 1).');
 
   const pooledRaw = Array.from({ length: rows }, () => new Int32Array(rawCols));
+  const rawRowSums = new Int32Array(rows);
   const rawColSums = new Int32Array(rawCols);
   let totalN = 0;
   for (const mat of strataMats) {
     for (let i = 0; i < rows; i++) {
       for (let j = 0; j < rawCols; j++) {
-        pooledRaw[i][j] += mat[i][j];
-        rawColSums[j] += mat[i][j];
-        totalN += mat[i][j];
+        const v = mat[i][j];
+        pooledRaw[i][j] += v;
+        rawRowSums[i] += v;
+        rawColSums[j] += v;
+        totalN += v;
       }
     }
   }
   if (totalN < 2 || totalN > MITONUCLEAR_DISEQUILIBRIUM_CONSTANTS.maxTotalSamplesForPermutation) {
     throw new RangeError(`Total sample count must lie in [2, ${MITONUCLEAR_DISEQUILIBRIUM_CONSTANTS.maxTotalSamplesForPermutation}].`);
   }
+  const activeRows: number[] = [];
+  for (let i = 0; i < rows; i++) if (rawRowSums[i] > 0) activeRows.push(i);
   const activeCols: number[] = [];
-  for (let j = 0; j < rawCols; j++) {
-    if (rawColSums[j] > 0) activeCols.push(j);
-  }
+  for (let j = 0; j < rawCols; j++) if (rawColSums[j] > 0) activeCols.push(j);
+  const rActive = activeRows.length;
   const jActive = activeCols.length;
-  const counts = new Int32Array(rows * jActive);
+  const counts = new Int32Array(rActive * jActive);
   const colTotals = new Int32Array(jActive);
-  const rowTotals = new Int32Array(rows);
-  for (let i = 0; i < rows; i++) {
+  const rowTotals = new Int32Array(rActive);
+  for (let ai = 0; ai < rActive; ai++) {
+    const ri = activeRows[ai];
     for (let aj = 0; aj < jActive; aj++) {
-      const v = pooledRaw[i][activeCols[aj]];
-      counts[i * jActive + aj] = v;
+      const v = pooledRaw[ri][activeCols[aj]];
+      counts[ai * jActive + aj] = v;
       colTotals[aj] += v;
-      rowTotals[i] += v;
+      rowTotals[ai] += v;
     }
   }
 
-  let activeRows = 0;
   let minPosRow = totalN;
   let maxRow = 0;
-  for (let i = 0; i < rows; i++) {
-    if (rowTotals[i] > 0) activeRows++;
-    if (rowTotals[i] < minPosRow) minPosRow = rowTotals[i];
-    if (rowTotals[i] > maxRow) maxRow = rowTotals[i];
+  for (let ai = 0; ai < rActive; ai++) {
+    if (rowTotals[ai] < minPosRow) minPosRow = rowTotals[ai];
+    if (rowTotals[ai] > maxRow) maxRow = rowTotals[ai];
   }
-  const unbalancedWarning = maxRow > 0 && minPosRow / maxRow < 0.5;
-  const { e1, e2, tau } = computeTauFromCounts(counts, rows, jActive, colTotals, rowTotals, totalN);
-  const mono = e1 <= 1e-15 || jActive < 2;
-  const df = mono ? 0 : (rows - 1) * (jActive - 1);
-  const cTau = mono ? 0 : (totalN - 1) * (rows - 1) * tau;
+  const unbalancedWarning = rActive > 0 && maxRow > 0 && minPosRow / maxRow < 0.5;
+  const { e1, e2, tau } = computeTauFromCounts(counts, rActive, jActive, colTotals, rowTotals, totalN);
+  const mono = e1 <= 1e-15 || jActive < 2 || rActive < 2;
+  const df = mono ? 0 : (rActive - 1) * (jActive - 1);
+  const cTau = mono ? 0 : (totalN - 1) * (rActive - 1) * tau;
   const cTauP = mono ? 1 : chiSquareUpperTail(cTau, df);
 
   let pearson = 0;
   if (!mono) {
-    for (let i = 0; i < rows; i++) {
-      if (rowTotals[i] === 0) continue;
+    for (let ai = 0; ai < rActive; ai++) {
       for (let aj = 0; aj < jActive; aj++) {
-        const exp = (rowTotals[i] * colTotals[aj]) / totalN;
+        const exp = (rowTotals[ai] * colTotals[aj]) / totalN;
         if (exp > 0) {
-          const diff = counts[i * jActive + aj] - exp;
+          const diff = counts[ai * jActive + aj] - exp;
           pearson += (diff * diff) / exp;
         }
       }
     }
   }
-  const pearsonDf = mono ? 0 : Math.max(0, (activeRows - 1) * (jActive - 1));
-  const pearsonP = mono ? 1 : chiSquareUpperTail(pearson, pearsonDf);
+  const pearsonP = mono ? 1 : chiSquareUpperTail(pearson, df);
 
   let permP = 1;
   if (!mono) {
     const rng = mulberry32(seed);
     const strataArrays = strataMats.map(mat => {
       let sn = 0;
-      for (let i = 0; i < rows; i++) for (let aj = 0; aj < jActive; aj++) sn += mat[i][activeCols[aj]];
-      const nucLabels = new Int16Array(sn);
-      const mtLabels = new Int16Array(sn);
+      for (let ai = 0; ai < rActive; ai++) for (let aj = 0; aj < jActive; aj++) sn += mat[activeRows[ai]][activeCols[aj]];
+      const nucLabels = new Int32Array(sn);
+      const mtLabels = new Int32Array(sn);
       let idx = 0;
-      for (let i = 0; i < rows; i++) {
+      for (let ai = 0; ai < rActive; ai++) {
+        const ri = activeRows[ai];
         for (let aj = 0; aj < jActive; aj++) {
-          const v = mat[i][activeCols[aj]];
-          for (let k = 0; k < v; k++) {
-            nucLabels[idx] = i;
-            mtLabels[idx] = aj;
-            idx++;
-          }
+          const v = mat[ri][activeCols[aj]];
+          for (let k = 0; k < v; k++) { nucLabels[idx] = ai; mtLabels[idx] = aj; idx++; }
         }
       }
       return { nucLabels, mtLabels, sn };
     });
-    const permCounts = new Int32Array(rows * jActive);
+    const permCounts = new Int32Array(rActive * jActive);
     let exceed = 0;
     for (let p = 0; p < perms; p++) {
       permCounts.fill(0);
@@ -342,7 +340,7 @@ export function evaluateMitonuclearTau(input: MitonuclearTauInput): MitonuclearT
         }
         for (let k = 0; k < sn; k++) permCounts[nucLabels[k] * jActive + mtLabels[k]]++;
       }
-      const { tau: permTau } = computeTauFromCounts(permCounts, rows, jActive, colTotals, rowTotals, totalN);
+      const { tau: permTau } = computeTauFromCounts(permCounts, rActive, jActive, colTotals, rowTotals, totalN);
       if (permTau >= tau - 1e-12) exceed++;
     }
     permP = (exceed + 1) / (perms + 1);
@@ -350,7 +348,7 @@ export function evaluateMitonuclearTau(input: MitonuclearTauInput): MitonuclearT
 
   return Object.freeze({
     totalSamples: totalN,
-    rowCount: rows,
+    rowCount: rActive,
     activeColumnCount: jActive,
     strataCount: strataMats.length,
     unconditionalGiniE1: z(e1),

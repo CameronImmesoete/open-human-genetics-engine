@@ -87,10 +87,10 @@ export const ROH_ENDOGAMY_GUARD = Object.freeze({
 
 export const ROH_ENDOGAMY_CITATIONS: Readonly<Record<string, CitationRecord>> = (() => {
   const rec = Object.create(null) as Record<string, CitationRecord>;
-  rec.skourtanioti2025cell = cit('skourtanioti2025cell', 'Skourtanioti, E., Jia, X., Tavartkiladze, N., Stockhammer, P. W., Krause, J., Ringbauer, H.', 2025, 'The genetic history of the Southern Caucasus from the Bronze Age to the Early Middle Ages: 5,000 years of genetic continuity despite high mobility', 'Cell', '10.1016/j.cell.2025.07.013');
-  rec.wang2025nature = cit('wang2025nature', 'Wang, K., Tobias, B., Pany-Kucera, D., Krause, J., Hofmanova, Z.', 2025, 'Ancient DNA reveals reproductive barrier despite shared Avar-period culture', 'Nature', '10.1038/s41586-024-08418-5');
-  rec.silva2024pcbi = cit('silva2024pcbi', 'Silva, G., Harder, A., Kirksey, K., Mathur, S.', 2024, 'Detectability of runs of homozygosity is influenced by analysis parameters and population-specific demographic history', 'PLOS Computational Biology', '10.1371/journal.pcbi.1012566');
-  rec.minn2025jhg = cit('minn2025jhg', 'Minn, A., Matsuzaki, M., Narita, A., Funayama, T.', 2025, 'Profiling of runs of homozygosity from whole-genome sequence data in Japanese biobank', 'Journal of Human Genetics', '10.1038/s10038-025-01331-3');
+  rec.skourtanioti2025cell = cit('skourtanioti2025cell', 'Skourtanioti, E., Jia, X., Tavartkiladze, N., et al.', 2025, 'The genetic history of the Southern Caucasus from the Bronze Age to the Early Middle Ages: 5,000 years of genetic continuity despite high mobility', 'Cell', '10.1016/j.cell.2025.07.013');
+  rec.wang2025nature = cit('wang2025nature', 'Wang, K., Tobias, B., Pany-Kucera, D., et al.', 2025, 'Ancient DNA reveals reproductive barrier despite shared Avar-period culture', 'Nature', '10.1038/s41586-024-08418-5');
+  rec.silva2024pcbi = cit('silva2024pcbi', 'Silva, G., Harder, A., Kirksey, K., Mathur, S., Willoughby, J. R.', 2024, 'Detectability of runs of homozygosity is influenced by analysis parameters and population-specific demographic history', 'PLOS Computational Biology', '10.1371/journal.pcbi.1012566');
+  rec.minn2025jhg = cit('minn2025jhg', 'Minn, A., Matsuzaki, M., Narita, A., Funayama, T., et al.', 2025, 'Profiling of runs of homozygosity from whole-genome sequence data in Japanese biobank', 'Journal of Human Genetics', '10.1038/s10038-025-01331-3');
   rec.palsson2025decode = cit('palsson2025decode', 'Palsson, G., Hardarson, M. T., Jonsson, H., Halldorsson, B. V., et al.', 2025, 'Complete human recombination maps', 'Nature 639:700-707', '10.1038/s41586-024-08450-5');
   return Object.freeze(rec);
 })();
@@ -126,6 +126,14 @@ export function computeWrightInbreedingF(loopMeiosesM: number, sharedAncestors =
   return z(Math.min(1, nAnc * Math.pow(2, 1 - m)));
 }
 
+function validateChrMorgans(chromosomeMorgans: readonly number[]): void {
+  if (!Array.isArray(chromosomeMorgans) || chromosomeMorgans.length === 0) throw new RangeError('chromosomeMorgans must be a non-empty array.');
+  for (let i = 0; i < chromosomeMorgans.length; i++) {
+    const gc = reqFinite(chromosomeMorgans[i], `chromosomeMorgans[${i}]`);
+    if (gc <= 0) throw new RangeError(`chromosomeMorgans[${i}] must be > 0.`);
+  }
+}
+
 export function computeBackgroundRohBinExpectation(
   effectiveSizeNe: number,
   minMorgans: number,
@@ -135,8 +143,9 @@ export function computeBackgroundRohBinExpectation(
   const ne = reqFinite(effectiveSizeNe, 'effectiveSizeNe');
   const a = reqFinite(minMorgans, 'minMorgans');
   const b = reqFinite(maxMorgans, 'maxMorgans');
-  if (ne <= 0) throw new RangeError('effectiveSizeNe must be > 0.');
+  if (ne < 0.5) throw new RangeError('effectiveSizeNe must be >= 0.5.');
   if (a <= 0 || b <= a) throw new RangeError('Require 0 < minMorgans < maxMorgans.');
+  validateChrMorgans(chromosomeMorgans);
   const ce = 1 / (2 * ne);
   let sum = 0;
   for (let i = 0; i < chromosomeMorgans.length; i++) {
@@ -149,7 +158,7 @@ export function computeBackgroundRohBinExpectation(
     const pm = b >= gc ? ce / (2 * gc + ce) : 0;
     sum += kUb - kA + pm;
   }
-  return z(Math.max(0, sum));
+  return reqFinite(Math.max(0, sum), 'backgroundRohBinExpectation');
 }
 
 export function computeRecentLoopRohBinExpectation(
@@ -163,6 +172,7 @@ export function computeRecentLoopRohBinExpectation(
   const a = reqFinite(minMorgans, 'minMorgans');
   const b = reqFinite(maxMorgans, 'maxMorgans');
   if (a <= 0 || b <= a) throw new RangeError('Require 0 < minMorgans < maxMorgans.');
+  validateChrMorgans(chromosomeMorgans);
   let sum = 0;
   for (let i = 0; i < chromosomeMorgans.length; i++) {
     const gc = chromosomeMorgans[i];
@@ -173,13 +183,13 @@ export function computeRecentLoopRohBinExpectation(
     const pm = b >= gc ? Math.exp(-loopMeiosesM * gc) : 0;
     sum += f * (hUb - hA + pm);
   }
-  return z(Math.max(0, sum));
+  return reqFinite(Math.max(0, sum), 'recentLoopRohBinExpectation');
 }
 
 export function computeExpectedRohSpectrum(input: ExpectedRohSpectrumInput): ExpectedRohSpectrumResult {
   if (!input || typeof input !== 'object') throw new RangeError('input must be an object.');
   const ne = reqFinite(input.effectiveSizeNe, 'effectiveSizeNe');
-  if (ne <= 0) throw new RangeError('effectiveSizeNe must be > 0.');
+  if (ne < 0.5) throw new RangeError('effectiveSizeNe must be >= 0.5.');
   const bins = input.bins ?? ROH_DECONVOLUTION_BINS;
   if (!Array.isArray(bins) || bins.length === 0) throw new RangeError('bins must be a non-empty array.');
   const hasLoop = input.loopMeiosesM !== undefined;
@@ -190,8 +200,10 @@ export function computeExpectedRohSpectrum(input: ExpectedRohSpectrumInput): Exp
   const rec: number[] = [];
   const joint: number[] = [];
   for (let i = 0; i < bins.length; i++) {
-    const minM = reqFinite(bins[i].minCm, `bins[${i}].minCm`) / 100;
-    const maxM = reqFinite(bins[i].maxCm, `bins[${i}].maxCm`) / 100;
+    const bin = bins[i];
+    if (!bin || typeof bin !== 'object') throw new RangeError(`bins[${i}] must be an object.`);
+    const minM = reqFinite(bin.minCm, `bins[${i}].minCm`) / 100;
+    const maxM = reqFinite(bin.maxCm, `bins[${i}].maxCm`) / 100;
     const lb = computeBackgroundRohBinExpectation(ne, minM, maxM);
     const lr = hasLoop ? computeRecentLoopRohBinExpectation(input.loopMeiosesM!, nAnc, minM, maxM) : 0;
     bg.push(z(lb));

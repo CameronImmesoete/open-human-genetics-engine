@@ -68,8 +68,8 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.2.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.2.0');
+    assert.equal(pkg.version, '3.3.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.3.0');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -91,7 +91,7 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
       'm89Wave3aShards',
     );
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 48);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
   });
 
   it('decodes all 96 .ohge v2 shards + shared-dict.ohge with exact counts, RMSE <= 0.00015, 0.000000 KDE delta, and 431 zero-orphan DOIs', async () => {

@@ -495,6 +495,8 @@ export async function runArchaeogeneticsChecks() {
   const rohLab = await imp('rohEndogamyLab.js');
   const pcaMiss = await imp('pcaMissingnessLab.js');
   const qpadmAud = await imp('qpadmFdrSslAuditor.js');
+  const cobraa = await imp('structuredCoalescentIicr.js');
+  const capBias = await imp('adnaCaptureBias.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -531,6 +533,8 @@ export async function runArchaeogeneticsChecks() {
     ['ROH_ENDOGAMY_CITATIONS', rohLab.ROH_ENDOGAMY_CITATIONS],
     ['PCA_MISSINGNESS_CITATIONS', pcaMiss.PCA_MISSINGNESS_CITATIONS],
     ['QPADM_FDR_SSL_CITATIONS', qpadmAud.QPADM_FDR_SSL_CITATIONS],
+    ['COBRAA_IICR_CITATIONS', cobraa.COBRAA_IICR_CITATIONS],
+    ['ADNA_CAPTURE_BIAS_CITATIONS', capBias.ADNA_CAPTURE_BIAS_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {
