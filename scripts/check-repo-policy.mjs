@@ -34,6 +34,8 @@ export const REQUIRED_CHECK_ALL_GATES = [
   'npm run test:coverage',
   'npm run check:policy',
   'npm run check:archaeogenetics',
+  'npm run check:no-genomes',
+  'npm run check:bin-loc',
   'npm run check:leaks',
 ];
 
@@ -129,6 +131,7 @@ const M60_EXEMPT_FILES = new Set([
   'scripts/build-aadr-v17-corpus.mjs',
   'scripts/build-extended-corpus.mjs',
   'scripts/build-m64-ohge-shards.mjs',
+  'scripts/build-m73-ohge-shards.mjs',
   'scripts/audit-corpus-anomalies.mjs',
 ]);
 

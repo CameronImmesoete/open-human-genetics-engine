@@ -2,6 +2,22 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [2.9.0] - 2026-12-21
+
+### Added
+
+- **M73 Phase B Wave 2 Unified All-Epoch / All-Region `.ohge` v1 Shards (`m73-2`, `scripts/build-m73-ohge-shards.mjs`, `shards/m73/`, `src/m73Manifest.ts`, `src/m73Loader.ts`, `./m73-manifest`, `./m73-loader`, `./m73-shards/*`, `0 B` eager root FLJS):**
+  - Registers the `2` `H17-A-10` peer-reviewed primary DOIs in `src/m64Citations.ts` (`10.1038/nature14558`, Fu et al. 2015, *Nature*; `10.1093/molbev/msad182`, Gerber et al. 2023, *Molecular Biology and Evolution*; `343 -> 345` M64/M73 citations, `58 -> 60` net-new DOIs, `0` orphan DOI lookups across all M64 and M73 Wave 2 cohorts).
+  - Compiles `94` unified Phase B `.ohge` v1 shards under `shards/m73/` (`48` unified Track A shards `991,126 B` + `46` deduplicated G25-absent Track B shards `149,031 B` = `1,140,157 B <= 1,200,000 B`) delivering `17,756` strictly zero-redundancy, zero-preprint peer-reviewed unique cohorts (`15,548` Track A + `2,208` Track B) and `87,236` exact deduplicated shard individuals across all `7` epochs (`prehistoric`, `copper_bronze`, `iron_age`, `migration`, `medieval`, `early_modern`, `modern`) with SHA-256 SRI verification, frozen-cache per-caller `AbortSignal` loader isolation, `0` Ignore/kinship/contamination/centroid/preprint leaks, `0` cross-track Track B-in-Track A duplicates, `0` C14-epoch violations, and exact `0.000000` `n = 1` KDE surface delta enforced inside `scripts/check-archaeogenetics.mjs`.
+- **M89 `.ohge v2` Columnar Binary Codec Foundation (`src/ohgeV2.ts`, `src/ohgeDecode.ts`, `./ohge-v2`, `./ohgeV2`, `0 B` eager root FLJS, G25-free pure TypeScript, `<= 450` LOC):**
+  - Extends `parseOhgeHeader` and `decodeOhgeShard` in `src/ohgeDecode.ts` to support `formatVersion = 2` while keeping `formatVersion = 1` `100%` backward-compatible.
+  - Implements Morton2D-sorted (`computeMorton2D`) quantized `scale = 10,000` 25D/16D coordinate planes with windowed nearest-neighbor prediction and adaptive Golomb-Rice bit-packing (exact theoretical 25D RMSE `<= 0.00015`, max single-axis error `<= 0.00005`), delta-zigzag `Int24` lat/lon (`1e-4 deg`), varint C14 dates with `H6-A-04` opposite-sign guards, 1-byte bitfield flags, lexicographically sorted front-coded UTF-8 local dictionaries, global cross-shard shared dictionary (`shared-dict.ohge`), and 7-layer fail-closed CRC-32 + synchronous SHA-256 integrity verification achieving `<= 36 B/cohort` compressed density on real Track A cohorts.
+- **Format-Agnostic Raw-Genome Leak Detector & `bin/` LOC Ratchet (`N21-GEN-03`, `m87-s21-gen-no-genomes-gate`, `scripts/check-no-genomes.mjs`, `scripts/check-bin-loc-ratchet.mjs`, wired into `npm run check:all`):**
+  - Adds fail-closed raw-genome and opaque-archive scanning (`npm run check:no-genomes`, `<= 220` LOC) blocking VCF, 4/5-column tabular rsID microarray files, PLINK `.bed`/`.bim`/`.fam`/`.pgen`, BAM/CRAM/SAM/FASTQ alignments, and unreadable archives while allowlisting `.ohge`, `.deflate`, `.woff2`, static images, and curated engine rsID catalog modules with zero consumer genetics vendor brand globs.
+  - Adds `npm run check:bin-loc` (`<= 120` LOC) ratcheting `bin/g25-cli.mjs`, `bin/g25-mcp.mjs`, and `bin/` helper modules against unbounded monolith growth.
+- **Provenance & Verification (`src/licenseMeta.ts`, `tests/ohgeV2AndM73.test.mjs`):**
+  - Registers `ohgeV2Codec` (`Apache-2.0`) and `m73PhaseBShards` (`CC-BY-4.0`) in `src/licenseMeta.ts` (`34 -> 36` commercial-safe datasets, `v2.2` lazy JS `<= 85,000 B`), bumps package exports from `131` to `139` (`0 B` eager root FLJS), and adds `tests/ohgeV2AndM73.test.mjs` verified under `--disallow-code-generation-from-strings`.
+
 ## [2.8.2] - 2026-12-21
 
 ### Added
