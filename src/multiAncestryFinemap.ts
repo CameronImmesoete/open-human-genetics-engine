@@ -324,58 +324,64 @@ export function computeWoodburySingleEffectLogBf(
       }
     }
   }
-  const evV = symmetricEigenvalues(priorCovV);
+  const vEig = symmetricEigenDecomp(priorCovV);
+  const evV = vEig.values;
   if (evV[0] < -1e-13 * Math.max(1e-12, evV[K - 1])) throw new RangeError('priorCovV must be positive semi-definite');
 
-  // Spectral decomposition of S_tilde = D * V * D = Q * diag(lambda) * Q^T
-  const sTilde: number[][] = Array.from({ length: K }, (_, i) =>
-    Array.from({ length: K }, (_, j) => sqrtW[i] * priorCovV[i][j] * sqrtW[j]),
+  // Factor V = B * B^T where B[:, c] = U_V[:, c] * sqrt(max(0, gamma_c))
+  const B: number[][] = Array.from({ length: K }, (_, i) =>
+    Array.from({ length: K }, (_, c) => (evV[c] > 0 ? vEig.vectors[i][c] * Math.sqrt(evV[c]) : 0)),
   );
-  const sEig = symmetricEigenDecomp(sTilde);
-  const lam = sEig.values.map(v => (v > 0 ? v : 0));
-  const Q = sEig.vectors; // Q[row][col]
+  // Eigendecompose C = B^T * diag(wJ) * B = P * diag(lam) * P^T (symmetric PSD)
+  const C: number[][] = Array.from({ length: K }, (_, a) =>
+    Array.from({ length: K }, (_, b) => {
+      let s = 0;
+      for (let i = 0; i < K; i++) s += B[i][a] * wJ[i] * B[i][b];
+      return s;
+    }),
+  );
+  const cEig = symmetricEigenDecomp(C);
+  const lam = cEig.values.map(v => (v > 0 ? v : 0));
+  const P = cEig.vectors;
 
-  // Zero out unobserved entries in zEff for exact invariance when w_k === 0
+  // BP = B * P; t_c = sum_i sqrtW[i] * BP[i][c] * zEff[i] (zeroes unobserved w_k === 0)
+  const BP: number[][] = Array.from({ length: K }, (_, i) =>
+    Array.from({ length: K }, (_, c) => {
+      let s = 0;
+      for (let m = 0; m < K; m++) s += B[i][m] * P[m][c];
+      return s;
+    }),
+  );
   const zEff = zJ.map((v, k) => (wJ[k] === 0 ? 0 : v));
   let logDet = 0;
   let quad = 0;
-  const invProj = new Array<number>(K);
+  const tScaled = new Array<number>(K);
   for (let c = 0; c < K; c++) {
     const lc = lam[c];
     logDet += Math.log1p(lc);
-    let qz = 0;
-    for (let r = 0; r < K; r++) qz += Q[r][c] * zEff[r];
-    const ratio = lc / (1 + lc);
-    quad += qz * qz * ratio;
-    invProj[c] = qz / (1 + lc);
+    let tc = 0;
+    for (let i = 0; i < K; i++) tc += sqrtW[i] * BP[i][c] * zEff[i];
+    const inv = 1 / (1 + lc);
+    tScaled[c] = tc * inv;
+    quad += tc * tScaled[c];
   }
   const logBf = -0.5 * logDet + 0.5 * quad;
   if (!Number.isFinite(logBf)) throw new RangeError('Woodbury logBf overflowed to non-finite value');
 
-  // u = (I_K + S_tilde)^{-1} zEff = Q * invProj
-  const u = new Array<number>(K).fill(0);
-  for (let r = 0; r < K; r++) {
-    let s = 0;
-    for (let c = 0; c < K; c++) s += Q[r][c] * invProj[c];
-    u[r] = s;
-  }
-
-  // Posterior mean mu = V * D * u; posterior variance diag = diag(V - V * D * (I + S_tilde)^{-1} * D * V)
-  const du = u.map((v, k) => sqrtW[k] * v);
+  // Zero-subtraction exact posterior mean and diagonal variance:
+  // mu[k] = sum_c BP[k][c] * t_c / (1 + lam_c); Sigma[k,k] = sum_c BP[k][c]^2 / (1 + lam_c)
   const postMean = new Array<number>(K).fill(0);
   const postVarDiag = new Array<number>(K).fill(0);
   for (let k = 0; k < K; k++) {
     let mAcc = 0;
-    for (let m = 0; m < K; m++) mAcc += priorCovV[k][m] * du[m];
-    postMean[k] = z0(mAcc);
-    const rhs = Array.from({ length: K }, (_, m) => sqrtW[m] * priorCovV[m][k]);
-    let red = 0;
+    let vAcc = 0;
     for (let c = 0; c < K; c++) {
-      let qr = 0;
-      for (let r = 0; r < K; r++) qr += Q[r][c] * rhs[r];
-      red += (qr * qr) / (1 + lam[c]);
+      const bkc = BP[k][c];
+      mAcc += bkc * tScaled[c];
+      vAcc += (bkc * bkc) / (1 + lam[c]);
     }
-    postVarDiag[k] = z0(Math.max(0, priorCovV[k][k] - red));
+    postMean[k] = z0(mAcc);
+    postVarDiag[k] = z0(vAcc);
   }
   return deepFreeze({ logBf: z0(logBf), logDet: z0(logDet), posteriorMean: postMean, posteriorVarianceDiag: postVarDiag });
 }

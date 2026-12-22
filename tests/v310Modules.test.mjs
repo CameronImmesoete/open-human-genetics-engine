@@ -911,13 +911,22 @@ describe('v3.1.0 CLI (50 commands) & MCP (44 tools) Sub-Router Integration', () 
     assert.throws(() => impLab.parseImputationQcTsv(`sample_id\tcoverage_x\n${'a'.repeat(129)}\t1.0`), RangeError);
 
     // 9. Round 3 adversarial regressions (R3B-01..04)
-    // R3B-01: High w*V rank-1 Woodbury evaluated in spectral eigenbasis without float64 +1 absorption
+    // R3B-01 & R3A-01: High w*V rank-1 & diagonal Woodbury evaluated with zero-subtraction B*B^T spectral factorization
     const hiWvOpp = finemap.computeWoodburySingleEffectLogBf([5, -5], [1e12, 1e12], [[1e5, 1e5], [1e5, 1e5]]);
     const exactLogDet = Math.log1p(2e17);
     assertClose(hiWvOpp.logDet, exactLogDet, 1e-11, 'R3B-01 high w*V logDet');
     assertClose(hiWvOpp.logBf, -0.5 * exactLogDet, 1e-10, 'R3B-01 opposite-sign z on rank-1 V has zero quad');
+    assertClose(hiWvOpp.posteriorMean[0], 0, 1e-12, 'R3A-01 opposite-sign posteriorMean[0]');
+    assertClose(hiWvOpp.posteriorVarianceDiag[0], 5e-13, 1e-9, 'R3A-01 high w*V posteriorVarianceDiag[0]');
     const hiWvSame = finemap.computeWoodburySingleEffectLogBf([5, 5], [1e10, 1e10], [[1e6, 1e6], [1e6, 1e6]]);
     assert.ok(Number.isFinite(hiWvSame.logBf) && hiWvSame.logBf > 0);
+    assertClose(hiWvSame.posteriorVarianceDiag[0], 5e-11, 1e-9, 'R3A-01 hiWvSame posteriorVarianceDiag');
+    const hiWvAsym = finemap.computeWoodburySingleEffectLogBf([5, 5], [5e11, 1e12], [[1e5, 1e5], [1e5, 1e5]]);
+    const expAsymMu = (1e5 * (Math.sqrt(5e11) + Math.sqrt(1e12)) * 5) / (1 + 1.5e17);
+    assertClose(hiWvAsym.posteriorMean[0], expAsymMu, 1e-9, 'R3A-01 asymmetric rank-1 posteriorMean');
+    assertClose(hiWvAsym.posteriorVarianceDiag[0], 1e5 / (1 + 1.5e17), 1e-9, 'R3A-01 asymmetric rank-1 posteriorVarianceDiag');
+    const hiWvDiag = finemap.computeWoodburySingleEffectLogBf([5, 5], [1e12, 1e12], [[1e5, 0], [0, 1e5]]);
+    assertClose(hiWvDiag.posteriorVarianceDiag[0], 1e5 / (1 + 1e17), 1e-9, 'R3A-01 diagonal high w*V posteriorVarianceDiag');
     assert.throws(() => finemap.computeWoodburySingleEffectLogBf([5, 5], [1e12, 1e12], [[1e5, 1e5 + 5e-8], [1e5 + 5e-8, 1e5]]), RangeError);
 
     // R3B-02: buildTrackBProcrustesPaneMeta rejects maxSampleResidual > 0.0050 or NaN even if quarantinedSampleIds is empty
