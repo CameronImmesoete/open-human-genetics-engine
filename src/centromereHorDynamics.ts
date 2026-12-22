@@ -92,7 +92,7 @@ export interface HorDiffusionResult {
   readonly densityProfile: readonly HorDensityPoint[];
 }
 
-const z = (x: number): number => (x === 0 ? 0 : x);
+const z = (x: number): number => (x === 0 ? 0 : x); const denseMap = <T, U>(a: readonly T[], f: (v: T, i: number) => U): U[] => { const o = new Array<U>(a.length); for (let i = 0; i < a.length; i++) o[i] = f(a[i], i); return o; };
 
 function reqFinite(v: number, name: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`${name} must be a finite number.`);
@@ -214,18 +214,39 @@ function regularizedGammaP(a: number, x: number): number {
 function gammaQuantile(shape: number, prob: number): number {
   if (prob <= 0) return 0;
   if (shape === 1) return -Math.log(1 - prob);
-  // Bracketed bisection + Newton refinement for guaranteed convergence at all shape > 0
+  const gln = logGamma(shape);
+  if (shape < 1) {
+    const logX0 = (Math.log(prob) + logGamma(shape + 1)) / shape;
+    if (logX0 < -700) return 0;
+    let uLo = logX0 - 1;
+    while (uLo > -705 && regularizedGammaP(shape, Math.exp(uLo)) > prob) uLo -= 2;
+    if (uLo <= -705 && regularizedGammaP(shape, Math.exp(-705)) >= prob) return 0;
+    let uHi = logX0 + 1;
+    while (uHi < 30 && regularizedGammaP(shape, Math.exp(uHi)) < prob) uHi += Math.max(1, Math.abs(uHi) * 0.25);
+    let u = Math.min(uHi, Math.max(uLo, logX0));
+    for (let it = 0; it < 64; it++) {
+      const x = Math.exp(u);
+      const err = regularizedGammaP(shape, x) - prob;
+      if (err < 0) uLo = u;
+      else uHi = u;
+      if (Math.abs(err) <= 1e-13 * prob || uHi - uLo <= 1e-13) break;
+      const du = Math.exp(shape * u - x - gln);
+      const cand = du > 1e-300 ? u - err / du : 0.5 * (uLo + uHi);
+      u = cand > uLo && cand < uHi ? cand : 0.5 * (uLo + uHi);
+    }
+    return z(Math.max(0, Math.exp(u)));
+  }
+  // Bracketed bisection + Newton refinement for shape > 1 with relative convergence
   let lo = 0;
   let hi = Math.max(shape + 10 * Math.sqrt(shape) + 12, 20);
   while (regularizedGammaP(shape, hi) < prob && hi < 1e9) hi *= 2;
-  const gln = logGamma(shape);
   let x = 0.5 * (lo + hi);
   for (let it = 0; it < 64; it++) {
     const cdf = regularizedGammaP(shape, x);
     const err = cdf - prob;
     if (err < 0) lo = x;
     else hi = x;
-    if (Math.abs(err) < 1e-13 || hi - lo <= 1e-13 * Math.max(1, x)) break;
+    if (Math.abs(err) < 1e-13 || hi - lo <= 1e-13 * Math.max(x, 1e-300)) break;
     const pdf = Math.exp((shape - 1) * Math.log(Math.max(x, 1e-300)) - x - gln);
     const cand = pdf > 1e-300 ? x - err / pdf : 0.5 * (lo + hi);
     x = cand > lo && cand < hi ? cand : 0.5 * (lo + hi);
@@ -262,7 +283,7 @@ export function exactPoissonCi95(lambda: number): PoissonCiResult {
   const loBase = 1 - 1 / (9 * lam) - z975 / (3 * Math.sqrt(lam));
   const hiBase = 1 - 1 / (9 * (lam + 1)) + z975 / (3 * Math.sqrt(lam + 1));
   const lower = loBase > 0 ? lam * loBase * loBase * loBase : 0;
-  const upper = (lam + 1) * hiBase * hiBase * hiBase;
+  const upper = reqFinite((lam + 1) * hiBase * hiBase * hiBase, 'upper');
   return Object.freeze({ lambda: z(lam), lower: z(lower), upper: z(upper), alpha, method: 'byar' });
 }
 
@@ -275,14 +296,15 @@ export function evaluateCompartmentMutability(input?: {
   const muEuch = reqFinite(input?.baselineEuchromatinRate ?? CENTROMERE_HOR_CONSTANTS.porubsky2025EuchromatinRate, 'baselineEuchromatinRate');
   if (muEuch <= 0) throw new RangeError('baselineEuchromatinRate must be > 0.');
   let total = 0;
-  const prelim = list.map((c, idx) => {
+  const prelim = denseMap(list, (c, idx) => {
     if (!c || typeof c !== 'object') throw new RangeError(`compartments[${idx}] must be an object.`);
     const len = reqFinite(c.callableLengthBp, `compartments[${idx}].callableLengthBp`);
     const rate = reqFinite(c.ratePerBpPerGen, `compartments[${idx}].ratePerBpPerGen`);
     if (len < 0 || rate < 0) throw new RangeError(`compartments[${idx}] length and rate must be >= 0.`);
-    const exp = len * rate;
-    total += exp;
-    return { id: String(c.id), label: String(c.label), callableLengthBp: z(len), ratePerBpPerGen: z(rate), exp };
+    const exp = reqFinite(len * rate, `compartments[${idx}].expectedDnmsPerGen`);
+    const fold = reqFinite(rate / muEuch, `compartments[${idx}].foldEnrichment`);
+    total = reqFinite(total + exp, 'totalExpectedDnmsPerGen');
+    return { id: String(c.id), label: String(c.label), callableLengthBp: z(len), ratePerBpPerGen: z(rate), exp, fold };
   });
   const results = prelim.map(p =>
     Object.freeze({
@@ -291,7 +313,7 @@ export function evaluateCompartmentMutability(input?: {
       callableLengthBp: p.callableLengthBp,
       ratePerBpPerGen: p.ratePerBpPerGen,
       expectedDnmsPerGen: z(p.exp),
-      foldEnrichment: z(p.ratePerBpPerGen / muEuch),
+      foldEnrichment: z(p.fold),
       shareOfTotal: total > 0 ? z(p.exp / total) : 0,
       ci95: exactPoissonCi95(p.exp),
     }),
@@ -318,7 +340,7 @@ export function evaluateParentalAgeDnmSplit(input: ParentalAgeDnmInput): Parenta
   if (b0p < 0 || b0m < 0) throw new RangeError('beta0Paternal and beta0Maternal must be >= 0.');
   const ep = Math.max(0, b0p + bp * (ageP - 30));
   const em = Math.max(0, b0m + bm * (ageM - 27));
-  const tot = ep + em;
+  const tot = reqFinite(ep + em, 'expectedTotal');
   if (tot <= 0) throw new RangeError('Total expected DNMs (E_p + E_m) must be > 0.');
   return Object.freeze({
     paternalAge: z(ageP),
@@ -342,23 +364,32 @@ export function evaluateHorArrayDiffusion(input: HorDiffusionInput): HorDiffusio
   const mHor = reqFinite(input.monomersPerHor ?? 12, 'monomersPerHor');
   if (xMin <= 0 || x0 < xMin) throw new RangeError('Require 0 < minBarrierMonomers <= initialMonomers.');
   if (rUxo < 0 || dk <= 0 || t < 0 || mHor <= 0) throw new RangeError('Invalid HOR diffusion parameters.');
+  if (input.queryMonomers !== undefined && !Array.isArray(input.queryMonomers)) {
+    throw new RangeError('queryMonomers must be an array.');
+  }
   const kbPerMonomer = CENTROMERE_HOR_CONSTANTS.alphaSatelliteMonomerBp / 1000;
-  const s = Math.sqrt(t * rUxo) * dk;
+  const s = reqFinite(Math.sqrt(t * rUxo) * dk, 'unboundedSdMonomers');
   let meanRef = x0;
   let sdRef = 0;
-  let distSigmas = s > 0 ? (x0 - xMin) / s : Number.MAX_SAFE_INTEGER;
+  let distSigmas = 0;
   const barrierEngaged = s > 0 && x0 - xMin < 3 * s;
   if (s > 0) {
-    const a = (x0 - xMin) / s;
-    const meanShift = s * (a * (2 * stdNormalCdf(a) - 1) + 2 * stdNormalPdf(a));
-    meanRef = xMin + meanShift;
-    const secondMoment = (x0 - xMin) * (x0 - xMin) + s * s;
-    sdRef = Math.sqrt(Math.max(0, secondMoment - meanShift * meanShift));
+    const a = reqFinite((x0 - xMin) / s, 'barrierDistanceSigmas');
+    distSigmas = a;
+    if (a >= 9) {
+      meanRef = x0;
+      sdRef = s;
+    } else {
+      const meanShift = s * (a * (2 * stdNormalCdf(a) - 1) + 2 * stdNormalPdf(a));
+      meanRef = reqFinite(xMin + meanShift, 'reflectedMeanMonomers');
+      const msRatio = meanShift / s;
+      sdRef = reqFinite(s * Math.sqrt(Math.max(0, 1 + a * a - msRatio * msRatio)), 'reflectedSdMonomers');
+    }
   } else {
-    distSigmas = 1e6;
+    distSigmas = x0 === xMin ? 0 : 1e6;
   }
-  const queries = input.queryMonomers ?? [xMin, x0, x0 + Math.max(s, dk)];
-  const profile = queries.map(qRaw => {
+  const queries = input.queryMonomers ?? [xMin, x0, reqFinite(x0 + Math.max(s, dk), 'defaultQueryMonomers')];
+  const profile = denseMap(queries, qRaw => {
     const q = reqFinite(qRaw, 'queryMonomers[]');
     if (q < xMin) throw new RangeError('queryMonomers entries must be >= minBarrierMonomers.');
     const dens =
@@ -367,7 +398,7 @@ export function evaluateHorArrayDiffusion(input: HorDiffusionInput): HorDiffusio
         : q === x0
           ? 1
           : 0;
-    return Object.freeze({ monomers: z(q), kb: z(q * kbPerMonomer), reflectedDensity: z(dens) });
+    return Object.freeze({ monomers: z(q), kb: z(q * kbPerMonomer), reflectedDensity: reqFinite(dens, 'reflectedDensity') });
   });
   return Object.freeze({
     initialMonomers: z(x0),
@@ -390,5 +421,5 @@ export function computeHorFoldRange(minArrayLength: number, maxArrayLength: numb
   const lo = reqFinite(minArrayLength, 'minArrayLength');
   const hi = reqFinite(maxArrayLength, 'maxArrayLength');
   if (lo <= 0 || hi < lo) throw new RangeError('Require 0 < minArrayLength <= maxArrayLength.');
-  return z(hi / lo);
+  return reqFinite(hi / lo, 'horFoldRange');
 }

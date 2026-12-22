@@ -51,7 +51,7 @@ export interface AadrPcaBenchmarkSample {
   readonly observedSnps: number; readonly tier: 'sparse' | 'high_coverage';
 }
 
-const z = (x: number): number => (x === 0 ? 0 : x);
+const z = (x: number): number => (x === 0 ? 0 : x); const denseMap = <T, U>(a: readonly T[], f: (v: T, i: number) => U): U[] => { const o = new Array<U>(a.length); for (let i = 0; i < a.length; i++) o[i] = f(a[i], i); return o; };
 const reqFinite = (v: number, name: string): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`${name} must be a finite number.`);
   return z(v);
@@ -149,41 +149,35 @@ function choleskySolveSmall(g: number[][], rhs: number[][]): { invTimesRhs: numb
 }
 
 export function computeConfidenceEllipses2d(sigma2x2: readonly (readonly number[])[]): ConfidenceEllipseSet2d {
-  if (!Array.isArray(sigma2x2) || sigma2x2.length < 2 || sigma2x2[0].length < 2 || sigma2x2[1].length < 2) {
+  if (!Array.isArray(sigma2x2) || sigma2x2.length < 2 || !Array.isArray(sigma2x2[0]) || !Array.isArray(sigma2x2[1]) || sigma2x2[0].length < 2 || sigma2x2[1].length < 2) {
     throw new RangeError('sigma2x2 must be at least a 2x2 matrix.');
   }
   const a = reqFinite(sigma2x2[0][0], 'sigma[0][0]');
-  const b = 0.5 * (reqFinite(sigma2x2[0][1], 'sigma[0][1]') + reqFinite(sigma2x2[1][0], 'sigma[1][0]'));
+  const b01 = reqFinite(sigma2x2[0][1], 'sigma[0][1]');
+  const b10 = reqFinite(sigma2x2[1][0], 'sigma[1][0]');
+  if (Math.abs(b01 - b10) > 1e-9 * Math.max(1, Math.abs(b01), Math.abs(b10))) throw new RangeError('sigma2x2 must be symmetric.');
+  const b = 0.5 * (b01 + b10);
   const c = reqFinite(sigma2x2[1][1], 'sigma[1][1]');
-  if (a < -1e-12 || c < -1e-12 || a * c - b * b < -1e-12 * Math.max(1, a * c)) {
+  const sc = Math.max(1, Math.abs(a), Math.abs(c), Math.abs(b));
+  const sa = a / sc; const sb = b / sc; const sc2 = c / sc;
+  if (a < -1e-12 * sc || c < -1e-12 * sc || sa * sc2 - sb * sb < -1e-12 * Math.max(1, Math.abs(sa * sc2))) {
     throw new RangeError('sigma2x2 must be symmetric positive semi-definite.');
   }
-  const tr = Math.max(0, a) + Math.max(0, c);
-  const disc = Math.sqrt(Math.max(0, (a - c) * (a - c) + 4 * b * b));
-  const eig1 = Math.max(0, 0.5 * (tr + disc));
-  const eig2 = Math.max(0, 0.5 * (tr - disc));
+  const tr = Math.max(0, sa) + Math.max(0, sc2);
+  const disc = Math.hypot(sa - sc2, 2 * sb);
+  const eig1 = reqFinite(Math.max(0, 0.5 * (tr + disc) * sc), 'eig1');
+  const eig2 = reqFinite(Math.max(0, 0.5 * (tr - disc) * sc), 'eig2');
   const theta = Math.abs(b) < 1e-18 && Math.abs(a - c) < 1e-18 ? 0 : 0.5 * Math.atan2(2 * b, a - c);
   const mk = (conf: number, q: number): ConfidenceEllipse2d => {
-    const sMaj = Math.sqrt(q * eig1);
-    const sMin = Math.sqrt(q * eig2);
+    const sMaj = reqFinite(Math.sqrt(q * eig1), 'semiMajor');
+    const sMin = reqFinite(Math.sqrt(q * eig2), 'semiMinor');
     return Object.freeze({
-      confidenceLevel: conf,
-      chi2Quantile: q,
-      semiMajor: z(sMaj),
-      semiMinor: z(sMin),
-      angleRad: z(theta),
-      angleDeg: z((theta * 180) / Math.PI),
-      area: z(Math.PI * sMaj * sMin),
+      confidenceLevel: conf, chi2Quantile: q, semiMajor: z(sMaj), semiMinor: z(sMin),
+      angleRad: z(theta), angleDeg: z((theta * 180) / Math.PI), area: reqFinite(Math.PI * sMaj * sMin, 'area'),
     });
   };
   const q = PCA_MISSINGNESS_CONSTANTS.chi2Quantiles2d;
-  return Object.freeze({
-    eig1: z(eig1),
-    eig2: z(eig2),
-    p68: mk(0.6827, q.p68),
-    p95: mk(0.95, q.p95),
-    p99: mk(0.99, q.p99),
-  });
+  return Object.freeze({ eig1: z(eig1), eig2: z(eig2), p68: mk(0.6827, q.p68), p95: mk(0.95, q.p95), p99: mk(0.99, q.p99) });
 }
 
 function resolveFOut(q: number, fOut?: number | readonly number[]): number[] {
@@ -194,7 +188,7 @@ function resolveFOut(q: number, fOut?: number | readonly number[]): number[] {
     return new Array<number>(q).fill(v);
   }
   if (!Array.isArray(fOut) || fOut.length !== q) throw new RangeError(`fOut array must have length ${q}.`);
-  return fOut.map((v, i) => {
+  return denseMap(fOut, (v, i) => {
     const n = reqFinite(v, `fOut[${i}]`);
     if (n <= 0) throw new RangeError(`fOut[${i}] must be > 0.`);
     return n;
@@ -222,7 +216,7 @@ export function computeExactPcaMissingness(input: ExactPcaMissingnessInput): Exa
     for (let j = 0; j < p; j++) reqFinite(input.vP[i][j], `vP[${i}][${j}]`);
     for (let j = 0; j < q; j++) reqFinite(input.vQ[i][j], `vQ[${i}][${j}]`);
   }
-  const lamQ = input.lambdaQ.map((v, i) => {
+  const lamQ = denseMap(input.lambdaQ, (v, i) => {
     const n = reqFinite(v, `lambdaQ[${i}]`);
     if (n < 0) throw new RangeError(`lambdaQ[${i}] must be >= 0.`);
     return n;
@@ -231,7 +225,7 @@ export function computeExactPcaMissingness(input: ExactPcaMissingnessInput): Exa
   let fOutVec: number[];
   if (input.fIn !== undefined) {
     if (!Array.isArray(input.fIn) || input.fIn.length !== m) throw new RangeError(`fIn must have length ${m}.`);
-    const fInClean = input.fIn.map((v, i) => {
+    const fInClean = denseMap(input.fIn, (v, i) => {
       const n = reqFinite(v, `fIn[${i}]`);
       if (n <= 0) throw new RangeError(`fIn[${i}] must be > 0.`);
       return n;
@@ -267,8 +261,9 @@ export function computeExactPcaMissingness(input: ExactPcaMissingnessInput): Exa
     for (let b = a; b < p; b++) {
       let s = 0;
       for (let c = 0; c < q; c++) s += negAp[a][c] * fOutVec[c] * lamQ[c] * negAp[b][c];
-      sigma[a][b] = z(s);
-      sigma[b][a] = z(s);
+      const fs = reqFinite(s, `sigmaP[${a}][${b}]`);
+      sigma[a][b] = fs;
+      sigma[b][a] = fs;
     }
   }
   const maxFOut = Math.max(...fOutVec);
@@ -304,16 +299,16 @@ export function computeExpectedPcaMissingness(input: ExpectedPcaMissingnessInput
   if (!Array.isArray(input.lambdaQ) || input.lambdaQ.length === 0) {
     throw new RangeError('lambdaQ must be a non-empty array.');
   }
-  const lamQ = input.lambdaQ.map((v, i) => {
+  const lamQ = denseMap(input.lambdaQ, (v, i) => {
     const n = reqFinite(v, `lambdaQ[${i}]`);
     if (n < 0) throw new RangeError(`lambdaQ[${i}] must be >= 0.`);
     return n;
   });
   const fOutVec = resolveFOut(lamQ.length, input.fOut);
   let weightedSum = 0;
-  for (let i = 0; i < lamQ.length; i++) weightedSum += fOutVec[i] * lamQ[i];
+  for (let i = 0; i < lamQ.length; i++) weightedSum = reqFinite(weightedSum + reqFinite(fOutVec[i] * lamQ[i], 'fOut*lambdaQ'), 'weightedEigenvalueSum');
 
-  const diagVar = r === 0 ? 0 : (r / ((1 - r) * (dEff - 1))) * weightedSum;
+  const diagVar = r === 0 ? 0 : reqFinite((r / ((1 - r) * (dEff - 1))) * weightedSum, 'expectedDiagVariance');
   const sigma = Array.from({ length: p }, (_, i) => Array.from({ length: p }, (_, j) => (i === j ? z(diagVar) : 0)));
   const maxFOut = Math.max(...fOutVec);
   const mahal = input.mahalanobisDistance !== undefined ? reqFinite(input.mahalanobisDistance, 'mahalanobisDistance') : 0;

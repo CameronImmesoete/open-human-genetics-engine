@@ -2,6 +2,27 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [3.3.0] - 2026-12-22
+
+### Added
+
+- **Two Strictly Lazy G25-Free Studio 23 Frontier Genetics Modules (`0 B` eager root FLJS, `24 -> 26` G25-free firewalled subpaths, `171 -> 175` package exports, `48 -> 50` registered datasets in `src/licenseMeta.ts`, `v2.2` lazy JS `<= 85,000 B`, `prior59 <= 2,875,391 B`):**
+  - **Structured-Coalescent `cobraa` 3-Epoch 4-State CTMC, Exact `IICR(t)`, and `O(K)` SMC-Prime LRT (`src/structuredCoalescentIicr.ts`, `./structured-coalescent-iicr`, `./structuredCoalescentIicr`, `m93-s23-gen-cobraa-iicr`, `<= 440` LOC):** Implements Cousins, Scally, & Durbin (*Nature Genetics* 2025, `57:856-864`, `10.1038/s41588-025-02117-1`, `CC-BY-4.0`) 3-epoch 4-state diploid structured-coalescent CTMC (`AA`, `BB`, `AB`, `C`), exact `IICR(t)` curve evaluator under deep ancestral divergence and pulse admixture (plus optional migration), and floating-lineage SMC-prime log-likelihood-ratio test (`LRT`) with an `O(K)` prefix/suffix forward pass capped at `K <= 16` and `L <= 2000` (`< 20 ms`). Zero demes YAML overlap; strictly non-clinical (`NON_CLINICAL_FDA_POLICY_NOTICE`), `noG25Fabrication: true`.
+  - **Clean-Room Ancient DNA Capture Allelic-Skew Lab (`src/adnaCaptureBias.ts`, `./adna-capture-bias`, `./adnaCaptureBias`, `m93-s23-gen-capture-skew-lab`, `<= 420` LOC):** Clean-room `Apache-2.0` mathematical equations inspired by Davidson et al. (*Genome Biology* 2025, `26:190`, `10.1186/s13059-025-03622-6`; explicit clean-room fence over upstream `CC BY-NC-ND 4.0` paper with zero copied upstream code or tables): exact `Delta f4` decomposition into `linearTerm` (`O(delta)`) and `quadraticTerm` (`O(delta^2)`), cross-panel pooling variance inflation factor (`VIF`, 1240k vs Twist vs shotgun), Unique Dual Indexing (`UDI`) / index-hopping endogenous contamination advisory, and Lander-Waterman marginal sequencing yield derivative `dU/dR = exp(-R/C)`. Strictly non-clinical (`NON_CLINICAL_FDA_POLICY_NOTICE`), `noG25Fabrication: true`.
+  - **Modular CLI/MCP Sub-Routers and Citation Gate Expansion (`bin/v330-cli.mjs`, `bin/v330-mcp.mjs`, `scripts/check-archaeogenetics.mjs`, `tests/v330Modules.test.mjs`):** Adds `2` CLI commands (`56 -> 58`) and `2` MCP tools with `g25_*` aliases (`50 -> 52`, prototype-pollution key rejection, `256 KB` payload caps) within `bin/` LOC ratchet ceilings, expands the global zero-preprint/zero-embargo citation gate from `34` to `36` tables, and locks `26/26` transitive-AST G25-free subpaths.
+
+### Fixed
+
+- **Cycle 20 Probe Beta Hardening (`m28-46`, `H20-B-V32-01..08`, verified in `tests/v330Modules.test.mjs`):**
+  - `H20-B-V32-01` (`src/qpadmFdrSslAuditor.ts`): Enforces `effectiveSizeNe >= 0.5` in `simulateHexagonalSslCoancestry` so `driftRate = 1 / (2 * Ne)` stays in `(0, 1]` and never diverges `coancestryF` past `1.0` or to `NaN`.
+  - `H20-B-V32-02` (`src/mitonuclearDisequilibrium.ts`): Compacts non-empty rows into `activeRows` before computing `counts`, `minPosRow`, `degreesOfFreedom`, `lightMargolinCTau`, and permutation labels, and upgrades `Int16Array` labels to `Int32Array` to eliminate `>= 32768`-row sparse-table wraparound false positives.
+  - `H20-B-V32-03` (`src/centromereHorDynamics.ts`): Refines `gammaQuantile` in log-space for `shape < 1` with relative convergence so `exactPoissonCi95(lambda).lower` avoids the `7.1e-14` floor and never exceeds `lambda`.
+  - `H20-B-V32-04` (`src/centromereHorDynamics.ts`): Eliminates variance cancellation in `evaluateHorArrayDiffusion` for `a >= 9`, guards `unboundedSdMonomers` finiteness, returns `barrierDistanceSigmas = 0` when `s === 0 && x0 === xMin`, and throws `RangeError` for non-array `queryMonomers`.
+  - `H20-B-V32-05` (`src/qpadmFdrSslAuditor.ts`): Enforces `sum(weights) === 1` (within `1e-6`), enforces `sigmaBlock` symmetry, and switches `choleskyFactor` to scale-relative pivot tolerance `Math.max(1e-300, 1e-12 * maxDiag)`.
+  - `H20-B-V32-06` (`src/xparDosageEvolution.ts`, `src/rohEndogamyLab.ts`, `src/pcaMissingnessLab.ts`, `src/centromereHorDynamics.ts`, `src/qpadmFdrSslAuditor.ts`): Adds overflow-safe `computeSexRatioNeXToNeA`, `ne >= 0.5` and `chromosomeMorgans`/`bins[i]` guards, full `sigmaP` and `sigma2x2` symmetry/finiteness validation, `reqFinite` guards across XCI/ePAR/mutability/fold-range, and `computeSslF4`/`transitionMatrixP`/`initialCoancestry` PSD/`maxIdealSymmetricDistance > 0`/`fnr + power === 1` guards.
+  - `H20-B-V32-07` (`bin/v320-cli.mjs`, `bin/v320-mcp.mjs`): Defaults `qpadm-fdr-ssl-auditor` CLI `--odds` to `0.215`, fails closed on empty `--lambda-json ""`, recursively rejects prototype-pollution keys (`__proto__`, `constructor`, `prototype`), and maps `TypeError` to `INVALID_ARGUMENT`.
+  - `H20-B-V32-08` (`src/xparDosageEvolution.ts`, `src/rohEndogamyLab.ts`): Updates `fu2025ajhg`, `silva2024pcbi`, `skourtanioti2025cell`, `wang2025nature`, and `minn2025jhg` author strings to match Crossref metadata.
+
 ## [3.2.0] - 2026-12-22
 
 ### Added

@@ -34,7 +34,7 @@ export type OhgeEngineManifest = G25EngineManifest;
 
 export const G25_ENGINE_MANIFEST: G25EngineManifest = {
   packageName: 'open-human-genetics-engine',
-  version: '3.2.0',
+  version: '3.3.0',
   mode: 'external-package',
   targetRepositorySlug: 'CameronImmesoete/open-human-genetics-engine',
   targetRepositoryUrl: 'https://github.com/CameronImmesoete/open-human-genetics-engine',

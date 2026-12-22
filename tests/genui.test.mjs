@@ -380,6 +380,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       'radiocarbonCurvesShard.js', 'radiocarbonReservoirBayes.js', 'trackBProcrustes.js',
       'centromereHorDynamics.js', 'xparDosageEvolution.js', 'mitonuclearDisequilibrium.js',
       'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
+      'structuredCoalescentIicr.js', 'adnaCaptureBias.js',
     ]);
     const topDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = topDistJs.filter(f => !nonPriorSet.has(f));
@@ -394,9 +395,9 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.2.0');
+    assert.equal(pkg.version, '3.3.0');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 171);
+    assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of [
       './genui', './genui/schema', './genui/validator', './genui/privacy',
       './genui/builders', './genui/storyboard', './genui/exporters', './genui/codec',
@@ -408,7 +409,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.CANONICAL_DATASET_IDS.length, 9);
     assert.equal(licenseMeta.GENUI_DATASET_IDS.length, 1);
     assert.equal(licenseMeta.GENUI_LICENSE_ENTRIES.length, 1);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 48);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
     const meta = licenseMeta.getDatasetLicenseMeta('genuiRuntime');
     assert.equal(meta.spdx, 'Apache-2.0');
     assert.equal(meta.commercialSafe, true);
@@ -418,7 +419,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./genui/codec')?.datasetId, 'genuiRuntime');
 
     assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.priority, 100);
-    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '3.2.0');
+    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '3.3.0');
     assert.equal(genui.GENUI_NODE_TYPES.length, 14);
   });
 });
@@ -1074,7 +1075,7 @@ describe('v2.7.0 CLI (genui, 42 commands) & Fail-Closed MCP STDIO (ohge_render_g
   it('executes genui CLI across sources/formats and fails closed with structured JSON stderr on bad flags', async () => {
     const help = await runCli(['help', '--json']);
     assert.equal(help.exitCode, 0);
-    assert.equal(help.data.commands.length, 56);
+    assert.equal(help.data.commands.length, 58);
     assert.ok(help.data.commands.includes('genui'));
 
     const svgRes = await runCli(['genui', '--source', 'admixture', '--target', 'mod_de_ni', '--format', 'svg', '--theme', 'chartreuse-light']);
@@ -1111,7 +1112,7 @@ describe('v2.7.0 CLI (genui, 42 commands) & Fail-Closed MCP STDIO (ohge_render_g
   });
 
   it('executes ohge_render_genui and g25_render_genui alias over direct MCP and NDJSON STDIO with fail-closed null rejection', async () => {
-    assert.equal(MCP_TOOLS.length, 50);
+    assert.equal(MCP_TOOLS.length, 52);
     assert.ok(MCP_TOOLS.some(t => t.name === 'ohge_render_genui'));
 
     const callMcp = async (name, args) =>

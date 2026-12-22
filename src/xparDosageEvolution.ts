@@ -113,7 +113,7 @@ export const XPAR_DOSAGE_CITATIONS: Readonly<Record<string, CitationRecord>> = (
   );
   rec.fu2025ajhg = cit(
     'fu2025ajhg',
-    'Fu, Y., Kenttamies, A., Ruotsalainen, S., Pirinen, M.',
+    'Fu, Y., Kenttamies, A., Ruotsalainen, S., Pirinen, M., Tukiainen, T.',
     2025,
     'Role of X chromosome and dosage-compensation mechanisms in complex trait genetics',
     'The American Journal of Human Genetics',
@@ -184,13 +184,17 @@ export function computeSexRatioNeXToNeA(input: SexRatioNeInput): SexRatioNeResul
   const nf = reqFinite(input.femaleNe, 'femaleNe');
   const nm = reqFinite(input.maleNe, 'maleNe');
   if (nf <= 0 || nm <= 0) throw new RangeError('femaleNe and maleNe must both be > 0.');
-  const neA = (4 * nf * nm) / (nf + nm);
-  const neX = (9 * nf * nm) / (2 * (2 * nm + nf));
-  const ratio = (9 * (nf + nm)) / (8 * (2 * nm + nf));
+  const maxN = Math.max(nf, nm);
+  const rf = nf / maxN;
+  const rm = nm / maxN;
+  const neA = reqFinite(maxN * ((4 * rf * rm) / (rf + rm)), 'neAutosomal');
+  const neX = reqFinite(maxN * ((9 * rf * rm) / (2 * (2 * rm + rf))), 'neX');
+  const ratio = reqFinite((9 * (rf + rm)) / (8 * (2 * rm + rf)), 'ratioNeXToNeA');
+  const fToM = reqFinite(nf / nm, 'femaleToMaleRatio');
   return Object.freeze({
     femaleNe: z(nf),
     maleNe: z(nm),
-    femaleToMaleRatio: z(nf / nm),
+    femaleToMaleRatio: z(fToM),
     neAutosomal: z(neA),
     neX: z(neX),
     ratioNeXToNeA: z(ratio),
@@ -215,15 +219,16 @@ export function evaluateXciDosageVariance(input: XciDosageInput): XciDosageResul
   const varM = p * (1 - p);
   const varF = (d2 / 2) * varM;
   const ratioMF = 2 / d2;
-  const xiMale = u * u * (phi / 2);
-  const xiFemale = u * u * ((d2 * phi) / 4);
-  const xiCombined = u * u * phi * ((2 + d2) / 8);
+  const u2 = reqFinite(u * u, 'ohnoUpregulation^2');
+  const xiMale = reqFinite(u2 * (phi / 2), 'xiMale');
+  const xiFemale = reqFinite(u2 * ((d2 * phi) / 4), 'xiFemale');
+  const xiCombined = reqFinite(u2 * phi * ((2 + d2) / 8), 'xiCombined');
 
   let uHat: number | null = null;
   if (input.observedXi !== undefined) {
     const obs = reqFinite(input.observedXi, 'observedXi');
     if (obs < 0) throw new RangeError('observedXi must be >= 0.');
-    uHat = z(Math.sqrt(obs / ((phi * (2 + d2)) / 8)));
+    uHat = reqFinite(Math.sqrt(obs / ((phi * (2 + d2)) / 8)), 'estimatedOhnoUpregulation');
   }
 
   return Object.freeze({
@@ -249,9 +254,9 @@ export function evaluateEparCrossoverShift(input?: EparCrossoverInput): EparCros
   if (extKb < 0) throw new RangeError('extensionKb must be >= 0.');
   const yHap = typeof input?.yHaplogroup === 'string' && input.yHaplogroup.trim().length > 0 ? input.yHaplogroup.trim() : 'I2a';
   const deltaMb = extKb / 1000;
-  const lExt = lPar + deltaMb;
-  const canonDens = 50 / lPar;
-  const extDens = 50 / lExt;
+  const lExt = reqFinite(lPar + deltaMb, 'extendedPar1Mb');
+  const canonDens = reqFinite(50 / lPar, 'canonicalDensityCmPerMb');
+  const extDens = reqFinite(50 / lExt, 'extendedDensityCmPerMb');
   const dilution = -deltaMb / lExt;
   const pRec = 0.5 * (deltaMb / lExt);
   const expCm = 50 * (deltaMb / lExt);

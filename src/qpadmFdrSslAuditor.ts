@@ -57,7 +57,7 @@ export interface HexagonalSslResult {
   readonly minEigenvalueC: number;
 }
 
-const z = (x: number): number => (x === 0 ? 0 : x);
+const z = (x: number): number => (x === 0 ? 0 : x); const denseMap = <T, U>(a: readonly T[], f: (v: T, i: number) => U): U[] => { const o = new Array<U>(a.length); for (let i = 0; i < a.length; i++) o[i] = f(a[i], i); return o; };
 const reqFinite = (v: number, name: string): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`${name} must be a finite number.`);
   return z(v);
@@ -127,12 +127,18 @@ function chiSquareUpperTail(chi2: number, df: number): number {
 
 function choleskyFactor(mat: number[][], errPrefix: string): number[][] {
   const n = mat.length;
+  let maxDiag = 0;
+  for (let i = 0; i < n; i++) {
+    const d = Math.abs(mat[i][i]);
+    if (d > maxDiag) maxDiag = d;
+  }
+  const tol = Math.max(1e-300, 1e-12 * maxDiag);
   const l = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   for (let i = 0; i < n; i++) {
     for (let j = 0; j <= i; j++) {
       let s = mat[i][j];
       for (let k = 0; k < j; k++) s -= l[i][k] * l[j][k];
-      if (i === j) { if (!(s > 1e-12)) throw new RangeError(`${errPrefix}: matrix is singular or non-positive-definite.`); l[i][j] = Math.sqrt(s); }
+      if (i === j) { if (!(s > tol) || !Number.isFinite(s)) throw new RangeError(`${errPrefix}: matrix is singular or non-positive-definite.`); l[i][j] = Math.sqrt(s); }
       else l[i][j] = s / l[j][j];
     }
   }
@@ -177,8 +183,15 @@ export function evaluateQpAdmRotatingFdr(input: QpAdmFdrInput): QpAdmFdrResult {
   const fpr = reqFinite(input.fpr, 'fpr');
   if (fpr < 0 || fpr > 1) throw new RangeError('fpr must lie in [0, 1].');
   let fnr: number;
-  if (input.fnr !== undefined) { fnr = reqFinite(input.fnr, 'fnr'); if (fnr < 0 || fnr >= 1) throw new RangeError('fnr must lie in [0, 1).'); }
-  else if (input.power !== undefined) { const pwr = reqFinite(input.power, 'power'); if (pwr <= 0 || pwr > 1) throw new RangeError('power must lie in (0, 1].'); fnr = 1 - pwr; }
+  if (input.fnr !== undefined) {
+    fnr = reqFinite(input.fnr, 'fnr');
+    if (fnr < 0 || fnr >= 1) throw new RangeError('fnr must lie in [0, 1).');
+    if (input.power !== undefined) {
+      const pwr = reqFinite(input.power, 'power');
+      if (pwr <= 0 || pwr > 1) throw new RangeError('power must lie in (0, 1].');
+      if (Math.abs(fnr + pwr - 1) > 1e-9) throw new RangeError('fnr and power must satisfy fnr + power === 1.');
+    }
+  } else if (input.power !== undefined) { const pwr = reqFinite(input.power, 'power'); if (pwr <= 0 || pwr > 1) throw new RangeError('power must lie in (0, 1].'); fnr = 1 - pwr; }
   else throw new RangeError('Provide either fnr or power.');
   const power = 1 - fnr;
   let rOdds: number; let totalModels: number | null = null; let trueCount: number | null = null;
@@ -202,19 +215,19 @@ export function evaluateBox2SpatialOptimality(input: Box2SpatialInput): Box2Spat
   if (!input || typeof input !== 'object' || !Array.isArray(input.target) || input.target.length !== 2) throw new RangeError('target must be a [x, y] coordinate pair.');
   if (!Array.isArray(input.sources) || input.sources.length < 2) throw new RangeError('sources must contain at least 2 [x, y] coordinate pairs.');
   const tx = reqFinite(input.target[0], 'target[0]'); const ty = reqFinite(input.target[1], 'target[1]');
-  const vecs: Array<[number, number, number]> = input.sources.map((s, i) => {
+  const vecs: Array<[number, number, number]> = denseMap(input.sources, (s, i) => {
     if (!Array.isArray(s) || s.length !== 2) throw new RangeError(`sources[${i}] must be [x, y].`);
-    const dx = reqFinite(s[0], `sources[${i}][0]`) - tx; const dy = reqFinite(s[1], `sources[${i}][1]`) - ty;
-    const dist = Math.hypot(dx, dy);
+    const dx = reqFinite(reqFinite(s[0], `sources[${i}][0]`) - tx, `dx[${i}]`); const dy = reqFinite(reqFinite(s[1], `sources[${i}][1]`) - ty, `dy[${i}]`);
+    const dist = reqFinite(Math.hypot(dx, dy), `dist[${i}]`);
     if (dist <= 1e-12) throw new RangeError(`sources[${i}] coincides with target.`);
-    return [dx, dy, dist];
+    return [dx / dist, dy / dist, dist];
   });
   const dists = vecs.map(v => z(v[2]));
   const maxSt = Math.max(...dists); const minSt = Math.min(...dists);
   let minAng = 180; let maxAng = 0;
   for (let i = 0; i < vecs.length; i++) {
     for (let j = i + 1; j < vecs.length; j++) {
-      const cos = Math.max(-1, Math.min(1, (vecs[i][0] * vecs[j][0] + vecs[i][1] * vecs[j][1]) / (vecs[i][2] * vecs[j][2])));
+      const cos = Math.max(-1, Math.min(1, vecs[i][0] * vecs[j][0] + vecs[i][1] * vecs[j][1]));
       const deg = (Math.acos(cos) * 180) / Math.PI;
       if (deg < minAng) minAng = deg;
       if (deg > maxAng) maxAng = deg;
@@ -222,6 +235,7 @@ export function evaluateBox2SpatialOptimality(input: Box2SpatialInput): Box2Spat
   }
   const idealAngle = Math.min(180, 360 / vecs.length);
   const maxIdealDist = reqFinite(input.maxIdealSymmetricDistance ?? 5, 'maxIdealSymmetricDistance');
+  if (maxIdealDist <= 0) throw new RangeError('maxIdealSymmetricDistance must be > 0.');
   const isSym = minAng >= 0.5 * idealAngle && maxSt <= maxIdealDist;
   return Object.freeze({
     sourceCount: vecs.length, targetToSourceDistances: Object.freeze(dists), maxStDistance: z(maxSt), minStDistance: z(minSt),
@@ -236,8 +250,10 @@ export function propagateQpAdmResidualCovariance(input: QpAdmCovariancePropagati
   if (!Array.isArray(input.residualVector) || input.residualVector.length < 1) throw new RangeError('residualVector must be non-empty.');
   const k = input.weights.length; const m = input.residualVector.length; const df = m - (k - 1);
   if (df < 1) throw new RangeError(`RANK_DEFICIENT_QPADM: require equations m=${m} >= K=${k} (df=${df} < 1).`);
-  const w = input.weights.map((v, i) => reqFinite(v, `weights[${i}]`));
-  const rVec = input.residualVector.map((v, i) => reqFinite(v, `residualVector[${i}]`));
+  const w = denseMap(input.weights, (v, i) => reqFinite(v, `weights[${i}]`));
+  const wSum = w.reduce((acc, v) => acc + v, 0);
+  if (Math.abs(wSum - 1) > 1e-6) throw new RangeError(`weights must sum to 1 (got ${wSum}).`);
+  const rVec = denseMap(input.residualVector, (v, i) => reqFinite(v, `residualVector[${i}]`));
   const u = [1, ...w.slice(0, k - 1).map(v => -v)];
   let omega: number[][]; let knownDesignApprox: boolean;
   if (input.sigmaBlock !== undefined) {
@@ -247,11 +263,17 @@ export function propagateQpAdmResidualCovariance(input: QpAdmCovariancePropagati
       if (!Array.isArray(input.sigmaBlock[i]) || input.sigmaBlock[i].length !== dim) throw new RangeError(`sigmaBlock[${i}] must have length ${dim}.`);
       for (let j = 0; j < dim; j++) reqFinite(input.sigmaBlock[i][j], `sigmaBlock[${i}][${j}]`);
     }
+    for (let i = 0; i < dim; i++) {
+      for (let j = i + 1; j < dim; j++) {
+        const sij = input.sigmaBlock[i][j]; const sji = input.sigmaBlock[j][i];
+        if (Math.abs(sij - sji) > 1e-9 * Math.max(1, Math.abs(sij), Math.abs(sji))) throw new RangeError(`sigmaBlock must be symmetric at (${i}, ${j}).`);
+      }
+    }
     omega = Array.from({ length: m }, () => new Array<number>(m).fill(0));
     for (let a = 0; a < m; a++) for (let b = a; b < m; b++) {
       let s = 0;
       for (let p = 0; p < k; p++) for (let q = 0; q < k; q++) s += u[p] * u[q] * input.sigmaBlock[p * m + a][q * m + b];
-      omega[a][b] = z(s); omega[b][a] = z(s);
+      omega[a][b] = reqFinite(s, `omega[${a}][${b}]`); omega[b][a] = omega[a][b];
     }
     knownDesignApprox = false;
   } else if (input.diagonalOmega !== undefined) {
@@ -263,7 +285,7 @@ export function propagateQpAdmResidualCovariance(input: QpAdmCovariancePropagati
   const lOm = choleskyFactor(omega, 'RANK_DEFICIENT_QPADM');
   const omInvR = choleskySolveVec(lOm, rVec);
   let qStat = 0;
-  for (let i = 0; i < m; i++) qStat += rVec[i] * omInvR[i];
+  for (let i = 0; i < m; i++) qStat = reqFinite(qStat + reqFinite(rVec[i] * omInvR[i], 'chiSquareQ'), 'chiSquareQ');
   const pVal = chiSquareUpperTail(Math.max(0, qStat), df);
   let weightSes: number[] | null = null; let condNum: number | null = null; let colWarn = false;
   if (input.designMatrixX !== undefined) {
@@ -287,7 +309,7 @@ export function propagateQpAdmResidualCovariance(input: QpAdmCovariancePropagati
       ses.push(z(Math.sqrt(Math.max(0, covFree[a][a]))));
     }
     ses.push(z(Math.sqrt(Math.max(0, sumCov))));
-    weightSes = ses; condNum = z(normInfo * normCov);
+    weightSes = ses; condNum = reqFinite(normInfo * normCov, 'designConditionNumber');
     colWarn = condNum > QPADM_FDR_SSL_CONSTANTS.collinearConditionThreshold || Math.max(...ses) > QPADM_FDR_SSL_CONSTANTS.collinearSeThreshold;
   }
   return Object.freeze({
@@ -315,7 +337,7 @@ function buildHexLattice(rings: 1 | 2, mRate: number): { coords: Array<[number, 
 export function simulateHexagonalSslCoancestry(input: HexagonalSslInput): HexagonalSslResult {
   if (!input || typeof input !== 'object') throw new RangeError('input must be an object.');
   const ne = reqFinite(input.effectiveSizeNe, 'effectiveSizeNe');
-  if (ne <= 0) throw new RangeError('effectiveSizeNe must be > 0.');
+  if (ne < 0.5) throw new RangeError('effectiveSizeNe must be >= 0.5.');
   const u = reqFinite(input.mutationRateU ?? 1e-4, 'mutationRateU');
   if (u < 0 || u >= 1) throw new RangeError('mutationRateU must lie in [0, 1).');
   const gens = input.generations;
@@ -325,12 +347,13 @@ export function simulateHexagonalSslCoancestry(input: HexagonalSslInput): Hexago
 
   let pMat: number[][]; let coords: Array<[number, number]>;
   if (input.transitionMatrixP !== undefined) {
+    if (!Array.isArray(input.transitionMatrixP)) throw new RangeError('transitionMatrixP must be a square array.');
     const v = input.transitionMatrixP.length;
     if (v < 2 || v > 32) throw new RangeError('transitionMatrixP size must be in [2, 32].');
-    pMat = input.transitionMatrixP.map((row, i) => {
+    pMat = denseMap(input.transitionMatrixP, (row, i) => {
       if (!Array.isArray(row) || row.length !== v) throw new RangeError(`transitionMatrixP[${i}] must have length ${v}.`);
       let rs = 0;
-      const clean = row.map((val, j) => { const n = reqFinite(val, `transitionMatrixP[${i}][${j}]`); if (n < 0 || n > 1) throw new RangeError('transitionMatrixP entries must lie in [0, 1].'); rs += n; return n; });
+      const clean = denseMap(row, (val, j) => { const n = reqFinite(val, `transitionMatrixP[${i}][${j}]`); if (n < 0 || n > 1) throw new RangeError('transitionMatrixP entries must lie in [0, 1].'); rs += n; return n; });
       if (Math.abs(rs - 1) > 1e-6) throw new RangeError(`transitionMatrixP row ${i} must sum to 1.`);
       return clean;
     });
@@ -347,19 +370,16 @@ export function simulateHexagonalSslCoancestry(input: HexagonalSslInput): Hexago
   let fMat: number[][] = Array.from({ length: v }, () => new Array<number>(v).fill(0));
   if (input.initialCoancestry !== undefined) {
     if (!Array.isArray(input.initialCoancestry) || input.initialCoancestry.length !== v) throw new RangeError(`initialCoancestry must be ${v}x${v}.`);
-    fMat = input.initialCoancestry.map((row, i) => {
+    fMat = denseMap(input.initialCoancestry, (row, i) => {
       if (!Array.isArray(row) || row.length !== v) throw new RangeError(`initialCoancestry[${i}] must have length ${v}.`);
-      return row.map((val, j) => {
+      return denseMap(row, (val, j) => {
         const n = reqFinite(val, `initialCoancestry[${i}][${j}]`);
         if (n < 0 || n > 1) throw new RangeError(`initialCoancestry[${i}][${j}] must lie in [0, 1].`);
         return n;
       });
     });
-    for (let i = 0; i < v; i++) {
-      for (let j = i + 1; j < v; j++) {
-        if (Math.abs(fMat[i][j] - fMat[j][i]) > 1e-9) throw new RangeError(`initialCoancestry must be symmetric at (${i}, ${j}).`);
-      }
-    }
+    for (let i = 0; i < v; i++) for (let j = i + 1; j < v; j++) if (Math.abs(fMat[i][j] - fMat[j][i]) > 1e-9) throw new RangeError(`initialCoancestry must be symmetric at (${i}, ${j}).`);
+    if (minSymmetricEigenvalue(fMat) < -1e-12) throw new RangeError('initialCoancestry must be positive semi-definite.');
   }
 
   // Skeptic-corrected migration-then-drift recursion: F_mig = P F_t P^T; F_{t+1} = (1-u)^2 [F_mig + (1/(2Ne)) diag(1 - diag(F_mig))]
@@ -387,7 +407,12 @@ export function simulateHexagonalSslCoancestry(input: HexagonalSslInput): Hexago
 }
 
 export function computeSslF4(covarianceC: readonly (readonly number[])[], a: number, b: number, c: number, d: number): number {
+  if (!Array.isArray(covarianceC) || covarianceC.length < 1) throw new RangeError('covarianceC must be a non-empty square matrix.');
   const v = covarianceC.length;
+  for (let i = 0; i < v; i++) {
+    if (!Array.isArray(covarianceC[i]) || covarianceC[i].length !== v) throw new RangeError(`covarianceC[${i}] must have length ${v}.`);
+    for (let j = 0; j < v; j++) reqFinite(covarianceC[i][j], `covarianceC[${i}][${j}]`);
+  }
   for (const idx of [a, b, c, d]) if (!Number.isSafeInteger(idx) || idx < 0 || idx >= v) throw new RangeError(`Deme index ${idx} out of range 0..${v - 1}.`);
-  return z(covarianceC[a][c] - covarianceC[a][d] - covarianceC[b][c] + covarianceC[b][d]);
+  return reqFinite(covarianceC[a][c] - covarianceC[a][d] - covarianceC[b][c] + covarianceC[b][d], 'sslF4');
 }
