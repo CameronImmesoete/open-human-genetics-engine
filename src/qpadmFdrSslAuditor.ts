@@ -84,9 +84,15 @@ export const QPADM_FDR_SSL_CONSTANTS = Object.freeze({
 
 function nChooseK(n: number, k: number): number {
   if (k < 0 || k > n) return 0;
+  if (n > 1000) throw new RangeError('candidateProxiesM must be <= 1000.');
   const r = Math.min(k, n - k);
   let res = 1;
-  for (let i = 1; i <= r; i++) res = (res * (n - r + i)) / i;
+  for (let i = 1; i <= r; i++) {
+    res = (res * (n - r + i)) / i;
+    if (!Number.isFinite(res) || res > Number.MAX_SAFE_INTEGER) {
+      throw new RangeError(`C(${n}, ${k}) exceeds Number.MAX_SAFE_INTEGER.`);
+    }
+  }
   return Math.round(res);
 }
 
@@ -343,8 +349,17 @@ export function simulateHexagonalSslCoancestry(input: HexagonalSslInput): Hexago
     if (!Array.isArray(input.initialCoancestry) || input.initialCoancestry.length !== v) throw new RangeError(`initialCoancestry must be ${v}x${v}.`);
     fMat = input.initialCoancestry.map((row, i) => {
       if (!Array.isArray(row) || row.length !== v) throw new RangeError(`initialCoancestry[${i}] must have length ${v}.`);
-      return row.map((val, j) => reqFinite(val, `initialCoancestry[${i}][${j}]`));
+      return row.map((val, j) => {
+        const n = reqFinite(val, `initialCoancestry[${i}][${j}]`);
+        if (n < 0 || n > 1) throw new RangeError(`initialCoancestry[${i}][${j}] must lie in [0, 1].`);
+        return n;
+      });
     });
+    for (let i = 0; i < v; i++) {
+      for (let j = i + 1; j < v; j++) {
+        if (Math.abs(fMat[i][j] - fMat[j][i]) > 1e-9) throw new RangeError(`initialCoancestry must be symmetric at (${i}, ${j}).`);
+      }
+    }
   }
 
   // Skeptic-corrected migration-then-drift recursion: F_mig = P F_t P^T; F_{t+1} = (1-u)^2 [F_mig + (1/(2Ne)) diag(1 - diag(F_mig))]

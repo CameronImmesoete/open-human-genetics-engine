@@ -402,8 +402,21 @@ describe('Module 3 (./mitonuclear-disequilibrium, N22-GEN-07): Goodman-Kruskal t
     assertClose(disc.autosomalSourceAShare, 0.5, 1e-12, 'q_auto');
     assertClose(disc.maternalMtSourceAShare, 0.8, 1e-12, 'q_mt');
     assertClose(disc.discordanceMtMinusAuto, 0.3, 1e-12, 'delta');
-    assertClose(disc.gameticDisequilibriumD, 0.8 * 0.2 * 0.8 * 0.5, 1e-12, 'D_mtNuc');
+    assertClose(disc.gameticDisequilibriumD, 0.5 * 0.8 * 0.2 * 0.8 * 0.5, 1e-12, 'D_mtNuc F1');
     assertDeepFrozenFiniteNoNegZero(disc, 'disc');
+
+    // Exact F1 cytonuclear LD counterexample (V320-CODE-03): fA=0.5, mA=0, pMtA=1, pMtB=0, pNucA=1, pNucB=0 -> D=0.125, r=1/sqrt(3)
+    const f1Exact = mito.evaluateAdmixedSexBiasedDiscordance({
+      femaleAdmixtureFraction: 0.5,
+      maleAdmixtureFraction: 0,
+      sourceAMtFreq: 1,
+      sourceBMtFreq: 0,
+      sourceANuclearFreq: 1,
+      sourceBNuclearFreq: 0,
+      generationsSinceAdmixture: 1,
+    });
+    assertClose(f1Exact.gameticDisequilibriumD, 0.125, 1e-12, 'F1 exact D=0.125');
+    assertClose(f1Exact.normalizedCorrelationR, 1 / Math.sqrt(3), 1e-12, 'F1 exact r=1/sqrt(3)');
 
     assert.throws(() => mito.evaluateMitonuclearTau({ table: [[-1, 5], [5, 5]] }), RangeError);
     assert.throws(() => mito.evaluateMitonuclearTau({ table: [[1.5, 5], [5, 5]] }), RangeError);
@@ -479,6 +492,8 @@ describe('Module 4 (./roh-endogamy-lab, N22-GEN-01): ROH Deconvolution, Probabil
 
     assert.throws(() => roh.computeExpectedRohSpectrum({ effectiveSizeNe: 500, loopMeiosesM: 2, sharedAncestors: 1 }), RangeError);
     assert.throws(() => roh.computeExpectedRohSpectrum({ effectiveSizeNe: 0 }), RangeError);
+    // V320-CODE-01: O(1) logFactorial + bounded binCounts reject huge DoS payloads fail-closed
+    assert.throws(() => roh.deconvolveRohSpectrum({ binCounts: [9007199254740991, 0, 0, 0], context: 'ancient_benchmark' }), RangeError);
   });
 });
 
@@ -622,6 +637,13 @@ describe('Module 6 (./qpadm-fdr-ssl-auditor, N23-GEN-02): Flegontova Eq. 1 FDR, 
     assert.ok(hex7.minEigenvalueC >= -1e-12);
     const f4Val = qpadm.computeSslF4(hex7.covarianceC, 0, 1, 2, 3);
     assert.ok(Number.isFinite(f4Val));
+
+    // V320-CODE-02: nChooseK bounds & safe-integer overflow guards prevent CPU DoS / Infinity leak
+    assert.throws(() => qpadm.evaluateQpAdmRotatingFdr({ candidateProxiesM: 9007199254740991, sourceCountK: 4503599627370495, trueModelCount: 1, fpr: 0.02, power: 0.5 }), RangeError);
+    assert.throws(() => qpadm.evaluateQpAdmRotatingFdr({ candidateProxiesM: 100, sourceCountK: 50, trueModelCount: 1, fpr: 0.02, power: 0.5 }), RangeError);
+    // V320-CODE-04: initialCoancestry enforces [0, 1] bounds and symmetry
+    assert.throws(() => qpadm.simulateHexagonalSslCoancestry({ transitionMatrixP: [[0.8, 0.2], [0.2, 0.8]], initialCoancestry: [[2, 0], [0, 2]], effectiveSizeNe: 100, generations: 1 }), RangeError);
+    assert.throws(() => qpadm.simulateHexagonalSslCoancestry({ transitionMatrixP: [[0.8, 0.2], [0.2, 0.8]], initialCoancestry: [[0.5, 0.1], [0.4, 0.5]], effectiveSizeNe: 100, generations: 0 }), RangeError);
   });
 });
 
@@ -653,7 +675,9 @@ describe('v3.2.0 CLI (56 commands) & MCP (50 tools) Dispatch + Fail-Closed Guard
     assert.equal((await runCli(['xpar-dosage-evolution', '--mode', 'xci', '--escape', '0.2', '--observed-xi', '0.034', '--json'])).exitCode, 0);
     assert.equal((await runCli(['xpar-dosage-evolution', '--mode', 'presets', '--json'])).exitCode, 0);
     assert.equal((await runCli(['mitonuclear-disequilibrium', '--mode', 'tau', '--table-json', '[[70,20,10],[25,60,25],[5,20,65]]', '--permutations', '100', '--json'])).exitCode, 0);
-    assert.equal((await runCli(['roh-endogamy-lab', '--mode', 'deconvolve', '--counts-json', '[3,2,3,4]', '--context', 'ancient_benchmark', '--json'])).exitCode, 0);
+    const rohCli1 = await runCli(['roh-endogamy-lab', '--mode', 'deconvolve', '--counts-json', '[3,2,3,4]', '--context', 'ancient_benchmark', '--shared-ancestors', '1', '--json']);
+    assert.equal(rohCli1.exitCode, 0);
+    assert.equal(JSON.parse(rohCli1.stdout).loopModel.sharedAncestors, 1);
     assert.equal((await runCli(['roh-endogamy-lab', '--mode', 'ideogram', '--segments-json', '[{"chr":1,"startMb":10,"endMb":25}]', '--snps', '600000', '--json'])).exitCode, 0);
     assert.equal((await runCli(['pca-missingness-lab', '--mode', 'expected', '--d-eff', '60', '--missing-rate', '0.5', '--json'])).exitCode, 0);
     assert.equal((await runCli(['qpadm-fdr-ssl-auditor', '--mode', 'ssl', '--rings', '2', '--generations', '10', '--json'])).exitCode, 0);

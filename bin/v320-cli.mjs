@@ -70,7 +70,7 @@ async function runV320Command(command, f, CliError) {
     const m = await import('../dist/rohEndogamyLab.js');
     const md = mode ?? 'spectrum';
     if (md === 'spectrum') { const d = m.computeExpectedRohSpectrum({ effectiveSizeNe: n('ne', 500), ...(f['loop-m'] !== undefined ? { loopMeiosesM: n('loop-m') } : {}), ...(f['shared-ancestors'] !== undefined ? { sharedAncestors: n('shared-ancestors') } : {}) }); return { data: d, text: `ROH spectrum (Ne=${d.effectiveSizeNe}, F=${d.wrightInbreedingF.toFixed(4)})` }; }
-    if (md === 'deconvolve') { const d = m.deconvolveRohSpectrum({ binCounts: j('counts-json'), context: f.context ?? 'ancient_benchmark' }); return { data: d, text: `ROH deconvolution (${d.context}): Ne=${Math.round(d.panmicticModel.effectiveSizeNe)}` }; }
+    if (md === 'deconvolve') { const d = m.deconvolveRohSpectrum({ binCounts: j('counts-json'), context: f.context ?? 'ancient_benchmark', ...(f['shared-ancestors'] !== undefined ? { sharedAncestors: n('shared-ancestors') } : {}) }); return { data: d, text: `ROH deconvolution (${d.context}): Ne=${Math.round(d.panmicticModel.effectiveSizeNe)}` }; }
     if (md === 'ideogram') { const d = m.summarizeRohIdeogram({ segments: j('segments-json'), ...(f.snps !== undefined ? { autosomalSnpsEvaluated: n('snps') } : {}) }); return { data: d, text: `ROH ideogram: F_ROH=${d.fRoh.toFixed(4)}, ${d.totalRohCm.toFixed(1)} cM` }; }
     throw new CliError(`Invalid mode "${md}" for ${command}`, 'INVALID_ARGUMENT');
   }

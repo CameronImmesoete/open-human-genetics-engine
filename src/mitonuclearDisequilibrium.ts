@@ -391,7 +391,7 @@ export function evaluateAdmixedSexBiasedDiscordance(input: AdmixedDiscordanceInp
   const delta = qMt - qAuto;
   const expMt = qMt * pMtA + (1 - qMt) * pMtB;
   const expNuc = qAuto * pNucA + (1 - qAuto) * pNucB;
-  const decay = Math.pow(0.5, gen - 1);
+  const decay = Math.pow(0.5, gen);
   const dVal = decay * fA * (1 - fA) * (pMtA - pMtB) * (pNucA - pNucB);
   const denom = Math.sqrt(Math.max(0, expMt * (1 - expMt) * expNuc * (1 - expNuc)));
   const rVal = denom > 1e-15 ? Math.max(-1, Math.min(1, dVal / denom)) : 0;

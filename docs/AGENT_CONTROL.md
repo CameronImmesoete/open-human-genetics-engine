@@ -214,13 +214,13 @@ node bin/g25-cli.mjs list-traits --category nutrition_fitness --json
 
 `bin/g25-mcp.mjs` speaks MCP JSON-RPC 2.0 (`protocolVersion: "2024-11-05"`) over `stdin`/`stdout` with zero runtime dependencies. It accepts both newline-delimited JSON (NDJSON) and LSP-style `Content-Length:` headers, and reserves `stdout` exclusively for protocol frames.
 
-### Exposed MCP Tools (`44`)
+### Exposed MCP Tools (`50`)
 
-All `44` tools support transparent `ohge_*` and `g25_*` alias resolution so legacy callers remain 100% compatible.
+All `50` tools support transparent `ohge_*` and `g25_*` alias resolution so legacy callers remain 100% compatible.
 
 | Tool | Purpose |
 |---|---|
-| `g25_catalog` | Query world scopes, epochs, comparison groups, Y-DNA keys, `180` traits, `15` Trait Maps, modern populations, verified historical figures, `license_meta`, or `m64_shards` manifest (`scope` filters any World Scope; `includePeriphery: true` expands adjacent groups/clades; `extended: true` loads only the matching regional or Europe epoch sub-shard or the full `11,912`-cohort corpus lazily) |
+| `g25_catalog` | Query world scopes, epochs, comparison groups, Y-DNA keys, `180` traits, `15` Trait Maps, modern populations, verified historical figures, `license_meta`, or `m64_shards` manifest (`scope` filters any World Scope; `includePeriphery: true` expands adjacent groups/clades; `extended: true` loads only the matching regional or Europe epoch sub-shard or the full `11,887`-cohort corpus lazily) |
 | `g25_admixture` | Run 16-run simplex admixture modeling with custom group edits, `includePeriphery`, and ADC |
 | `g25_ghost` | Subtract one fitted group and re-model residual ghost coordinates |
 | `g25_closest` | Rank closest modern and/or ancient populations with optional query filter and `extended: true` |
@@ -240,7 +240,7 @@ All `44` tools support transparent `ohge_*` and `g25_*` alias resolution so lega
 | `ohge_modern_demographics` | Inspect simulated `modern_1900` (`47`) or `modern_2026` (`136` total-resident regions covering `30/30` Top-30 UN WPP countries / `54` cosmopolitan hubs) demographic composites backed by `77` primary statistical sources (`g25_modern_demographics` alias supported) |
 | `ohge_mtdna` | Lazy-loaded 5-mode maternal mtDNA (`haplogroups`, `subclades`, `diversity`, `era_shift`, `dominance`) + `sex_bias` Y-DNA vs mtDNA turnover contrast (`g25_mtdna` alias supported) |
 | `ohge_prehistoric_atlas` | Lazy-loaded M26-2 6-slice `S1..S5` Prehistoric Atlas (`manifest`, `horizon_table`, `support_mask`, `contact_grid`, `lineage_vectors`, `full_timeline`, `g25_prehistoric_atlas` alias supported) |
-| `ohge_rsid_explorer` | Lazy-loaded clean-room local `194`-SNP rsID Explorer across `8` domains with `103`-locus opt-in consent gating (plus standalone zero-clinical `91`-SNP `./rsid-explorer/non-clinical`), `22` Ancient DNA links, `7` haplotype interpreters, and `18` `PHARMWATCH` panels (`OHGE_ALLOWED_ROOT` / `G25_ALLOWED_ROOT` jailed; `g25_rsid_explorer` alias supported) |
+| `ohge_rsid_explorer` | Lazy-loaded clean-room local `194`-SNP rsID Explorer across `8` domains with `105`-locus opt-in consent gating (plus standalone zero-clinical `89`-SNP `./rsid-explorer/non-clinical`), `22` Ancient DNA links, `7` haplotype interpreters, and `18` `PHARMWATCH` panels (`OHGE_ALLOWED_ROOT` / `G25_ALLOWED_ROOT` jailed; `g25_rsid_explorer` alias supported) |
 | `ohge_open_basis_pane` | Lazy-loaded `smartpca` `.evec`/`.eval` bridge (`2 MB` cap, `OHGE_ALLOWED_ROOT` / `G25_ALLOWED_ROOT` jailed for `evecFilePath`/`evalFilePath`), exact `K = 2..25` NNLS weight-trajectory stability and Gram condition-number sweep, PANE split-time bounds, and `M`-SNP floor (`g25_open_basis_pane` alias supported) |
 | `ohge_frame_migration` | Lazy-loaded `FRAME-Lite` (`2 <= d <= 12`) directed structured-coalescent asymmetric migration estimator (`M[source -> sink] != M[sink -> source]`, asymmetry indices, identifiability status, bootstrap 95% CIs; `g25_frame_migration` alias supported) |
 | `ohge_sex_biased_mobility` | Lazy-loaded matched-resolution macro `F_ST^Y` vs `F_ST^mt` (Weir-Cockerham and Hudson), Nei `H_mt / H_Y`, Wright-Seielstad `m_f / m_m`, and permutation `p`-values + 95% CIs across M26-2 `S1..S5` and AADR corpora (`g25_sex_biased_mobility` alias supported) |
