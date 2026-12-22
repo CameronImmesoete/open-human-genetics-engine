@@ -1,5 +1,5 @@
 /**
- * Pure-TypeScript, 100% G25-free browser/Worker/Node lazy loader for M89 Wave 3A `.ohge v2` shards (`./m89-loader`).
+ * Pure-TypeScript, 100% G25-free browser/Worker/Node lazy loader for M89 Wave 3B `.ohge v2` shards (`./m89-loader`).
  * Zero runtime dependencies, zero network/DOM/Node globals: callers supply a byte reader callback.
  * Enforces SHA-256 SRI verification, per-caller `AbortSignal` isolation, and immutable defensive-cloned caches.
  */
@@ -147,7 +147,7 @@ function cloneSharedDict(dict: OhgeV2SharedDictionary): OhgeV2SharedDictionary {
   });
 }
 
-/** Resolve the canonical relative M89 Wave 3A `.ohge v2` shard path for `(track, epoch, worldScope)`. */
+/** Resolve the canonical relative M89 Wave 3B `.ohge v2` shard path for `(track, epoch, worldScope)`. */
 export function resolveM89ShardPath(
   track: M89ShardTrack,
   epoch: M89Epoch,
@@ -209,7 +209,7 @@ function decodeValidatedM89Bytes(
   return decoded;
 }
 
-/** Synchronously SRI-verify and decode one M89 Wave 3A `.ohge v2` shard against its shared dictionary. */
+/** Synchronously SRI-verify and decode one M89 Wave 3B `.ohge v2` shard against its shared dictionary. */
 export function decodeM89ShardBytes(
   shardPath: string,
   fileBytes: Uint8Array | ArrayBuffer,
@@ -264,7 +264,7 @@ export async function loadM89SharedDictWithReader(
 }
 
 /**
- * Load, async-SRI-verify, and decode one M89 Wave 3A `.ohge v2` shard via a caller-supplied byte reader,
+ * Load, async-SRI-verify, and decode one M89 Wave 3B `.ohge v2` shard via a caller-supplied byte reader,
  * automatically loading `shared-dict.ohge` when `options.sharedDict` is omitted.
  */
 export async function loadM89ShardWithReader(
@@ -331,7 +331,7 @@ export async function loadM89ShardWithReader(
   return cloneDecodedOhgeV2Shard(await raceWithAbortSignal(work, signal));
 }
 
-/** Load multiple M89 Wave 3A `.ohge v2` shards sharing one verified `shared-dict.ohge`. */
+/** Load multiple M89 Wave 3B `.ohge v2` shards sharing one verified `shared-dict.ohge`. */
 export async function loadM89ShardsWithReader(
   entries: readonly Pick<M89ShardManifestEntry, 'track' | 'epoch' | 'worldScope'>[],
   readBytes: M89ByteReader,

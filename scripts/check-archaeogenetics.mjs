@@ -353,7 +353,7 @@ export async function runArchaeogeneticsChecks() {
   if (m73SudanOverflow !== 0) failures.push(`M73-B: sub_saharan_africa lat > 22.5N = ${m73SudanOverflow}`);
   if (m73RoopkundChecked === 0) failures.push('M73-B: expected >= 1 Roopkund row verified');
 
-  // 6. M89 Wave 3A high-density .ohge v2 shards (96 shards + shared-dict.ohge, 22,847 cohorts, 95,949 individuals, <= 1,150,000 B)
+  // 6. M89 Wave 3B high-density .ohge v2 shards (96 shards + shared-dict.ohge, 26,210 cohorts, 104,441 individuals, <= 1,250,000 B)
   const m89Manifest = await imp('m89Manifest.js');
   const m89Citations = await imp('m89Citations.js');
   const m89Loader = await imp('m89Loader.js');
@@ -382,6 +382,8 @@ export async function runArchaeogeneticsChecks() {
   const m89TaKeys = new Set();
   const m89TbKeys = [];
   const m89UsedDois = new Set();
+  const m89ByScope = Object.create(null);
+  const m89ByEpoch = Object.create(null);
 
   for (const entry of m89Manifest.M89_SHARD_MANIFEST.shards) {
     const raw = new Uint8Array(readFileSync(path.join(M89_SHARDS_DIR, ...entry.shardPath.split('/'))));
@@ -393,6 +395,8 @@ export async function runArchaeogeneticsChecks() {
     for (const row of dec.pooledRows) {
       m89Rows++;
       m89Individuals += row.n;
+      m89ByScope[entry.worldScope] = (m89ByScope[entry.worldScope] ?? 0) + 1;
+      m89ByEpoch[entry.epoch] = (m89ByEpoch[entry.epoch] ?? 0) + 1;
       if (m89SeenIds.has(row.id)) m89DuplicateIds++;
       m89SeenIds.add(row.id);
       const k = `${entry.epoch}|${row.country.toLowerCase()}|${row.site.toLowerCase()}|${row.groupId.toLowerCase()}`;
@@ -435,18 +439,29 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 96) {
     failures.push(`M89: expected 96 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 22847 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 22,847 cohorts, got ${m89Rows}`);
+  if (m89Rows !== 26210 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 26,210 cohorts, got ${m89Rows}`);
   }
-  if (m89Individuals !== 95949 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 95,949 exact unique individuals, got ${m89Individuals}`);
+  if (m89Individuals !== 104441 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 104,441 exact unique individuals, got ${m89Individuals}`);
   }
-  if (m89Bytes > 1_150_000) failures.push(`M89: total .ohge v2 payload ${m89Bytes} exceeds 1,150,000 B`);
+  if (m89ByScope.south_asia !== 1043 || m89Manifest.M89_SHARD_MANIFEST.byScope.south_asia !== 1043) {
+    failures.push(`M89: expected south_asia=1043, got ${m89ByScope.south_asia}`);
+  }
+  if (m89ByScope.sub_saharan_africa !== 863 || m89Manifest.M89_SHARD_MANIFEST.byScope.sub_saharan_africa !== 863) {
+    failures.push(`M89: expected sub_saharan_africa=863, got ${m89ByScope.sub_saharan_africa}`);
+  }
+  if (m89ByEpoch.copper_bronze !== 6179 || m89ByEpoch.migration !== 2890 || m89ByEpoch.medieval !== 3431) {
+    failures.push(
+      `M89: expected copper_bronze=6179, migration=2890, medieval=3431, got ${m89ByEpoch.copper_bronze}/${m89ByEpoch.migration}/${m89ByEpoch.medieval}`,
+    );
+  }
+  if (m89Bytes > 1_250_000) failures.push(`M89: total .ohge v2 payload ${m89Bytes} exceeds 1,250,000 B`);
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 431 || m89Citations.M89_CITATION_COUNT !== 431) {
-    failures.push(`M89: expected 431 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 432 || m89Citations.M89_CITATION_COUNT !== 432) {
+    failures.push(`M89: expected 432 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   if (m89DuplicateIds !== 0) failures.push(`M89: duplicate global row IDs = ${m89DuplicateIds}`);
   if (m89C14Violations !== 0) failures.push(`M89: C14-epoch violations = ${m89C14Violations}`);
