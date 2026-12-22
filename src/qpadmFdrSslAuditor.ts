@@ -285,7 +285,7 @@ export function propagateQpAdmResidualCovariance(input: QpAdmCovariancePropagati
   const lOm = choleskyFactor(omega, 'RANK_DEFICIENT_QPADM');
   const omInvR = choleskySolveVec(lOm, rVec);
   let qStat = 0;
-  for (let i = 0; i < m; i++) qStat += rVec[i] * omInvR[i];
+  for (let i = 0; i < m; i++) qStat = reqFinite(qStat + reqFinite(rVec[i] * omInvR[i], 'chiSquareQ'), 'chiSquareQ');
   const pVal = chiSquareUpperTail(Math.max(0, qStat), df);
   let weightSes: number[] | null = null; let condNum: number | null = null; let colWarn = false;
   if (input.designMatrixX !== undefined) {
@@ -309,7 +309,7 @@ export function propagateQpAdmResidualCovariance(input: QpAdmCovariancePropagati
       ses.push(z(Math.sqrt(Math.max(0, covFree[a][a]))));
     }
     ses.push(z(Math.sqrt(Math.max(0, sumCov))));
-    weightSes = ses; condNum = z(normInfo * normCov);
+    weightSes = ses; condNum = reqFinite(normInfo * normCov, 'designConditionNumber');
     colWarn = condNum > QPADM_FDR_SSL_CONSTANTS.collinearConditionThreshold || Math.max(...ses) > QPADM_FDR_SSL_CONSTANTS.collinearSeThreshold;
   }
   return Object.freeze({

@@ -195,13 +195,15 @@ export function decomposeCaptureF4Skew(input: CaptureF4SkewInput): CaptureF4Skew
     if (!Array.isArray(input.loci) || input.loci.length === 0 || input.loci.length > ADNA_CAPTURE_BIAS_CONSTANTS.maxLociPerEval) {
       throw new RangeError(`loci must be an array of length in [1, ${ADNA_CAPTURE_BIAS_CONSTANTS.maxLociPerEval}].`);
     }
-    loci = input.loci.map((loc, i) => {
+    loci = new Array<CaptureF4Locus>(input.loci.length);
+    for (let i = 0; i < input.loci.length; i++) {
+      const loc = input.loci[i];
       if (!loc || typeof loc !== 'object') throw new RangeError(`loci[${i}] must be an object.`);
-      return {
+      loci[i] = {
         pA: reqProb(loc.pA, `loci[${i}].pA`), pB: reqProb(loc.pB, `loci[${i}].pB`),
         pC: reqProb(loc.pC, `loci[${i}].pC`), pD: reqProb(loc.pD, `loci[${i}].pD`),
       };
-    });
+    }
   } else {
     if (input.pA === undefined || input.pB === undefined || input.pC === undefined || input.pD === undefined) {
       throw new RangeError('Provide either loci[] or scalar allele frequencies (pA, pB, pC, pD).');
@@ -254,7 +256,9 @@ export function computeCrossPanelPoolingVif(input: CrossPanelVifInput): CrossPan
     throw new RangeError('panels must be an array of 2..32 panel entries.');
   }
   let wSum = 0;
-  const clean = input.panels.map((p, i) => {
+  const clean: Array<{ w: number; v: number; off: number; cov: number }> = new Array(input.panels.length);
+  for (let i = 0; i < input.panels.length; i++) {
+    const p = input.panels[i];
     if (!p || typeof p !== 'object') throw new RangeError(`panels[${i}] must be an object.`);
     const w = reqFinite(p.sampleWeight, `panels[${i}].sampleWeight`);
     const v = reqFinite(p.withinPanelVariance, `panels[${i}].withinPanelVariance`);
@@ -264,8 +268,8 @@ export function computeCrossPanelPoolingVif(input: CrossPanelVifInput): CrossPan
     if (v <= 0) throw new RangeError(`panels[${i}].withinPanelVariance must be > 0.`);
     if (cov <= 0 || cov > 1) throw new RangeError(`panels[${i}].targetCoverageFraction must lie in (0, 1].`);
     wSum += w;
-    return { w, v, off, cov };
-  });
+    clean[i] = { w, v, off, cov };
+  }
   if (wSum <= 0 || !Number.isFinite(wSum)) throw new RangeError('Sum of panel sampleWeights must be > 0.');
   let meanOff = 0; let vWithin = 0; let meanCov = 0;
   for (const p of clean) {

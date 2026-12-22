@@ -398,7 +398,7 @@ export function evaluateHorArrayDiffusion(input: HorDiffusionInput): HorDiffusio
         : q === x0
           ? 1
           : 0;
-    return Object.freeze({ monomers: z(q), kb: z(q * kbPerMonomer), reflectedDensity: z(dens) });
+    return Object.freeze({ monomers: z(q), kb: z(q * kbPerMonomer), reflectedDensity: reqFinite(dens, 'reflectedDensity') });
   });
   return Object.freeze({
     initialMonomers: z(x0),

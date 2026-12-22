@@ -104,11 +104,14 @@ function validateDemography(input: CobraaDemographyInput): ValidatedCobraa {
   return { n0, nA, nB, nAnc, t1, t2, gamma, mAB, mBA, genYr };
 }
 
-function expMat3MulVec(q: readonly [number, number, number, number, number, number, number, number, number], dt: number, v: readonly [number, number, number]): [number, number, number] {
-  if (dt <= 0) return [v[0], v[1], v[2]];
+function expMat3WithIntegral(
+  q: readonly [number, number, number, number, number, number, number, number, number],
+  dt: number, v: readonly [number, number, number],
+): { state: [number, number, number]; integralS: number } {
+  if (dt <= 0) return { state: [v[0], v[1], v[2]], integralS: 0 };
   const maxRow = Math.max(Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]), Math.abs(q[3]) + Math.abs(q[4]) + Math.abs(q[5]), Math.abs(q[6]) + Math.abs(q[7]) + Math.abs(q[8]));
-  const norm = maxRow * dt;
-  const s = norm > 0.25 ? Math.min(30, Math.ceil(Math.log2(norm / 0.25))) : 0;
+  const norm = reqFinite(maxRow * dt, 'ctmcNorm');
+  const s = norm > 0.25 ? Math.ceil(Math.log2(norm / 0.25)) : 0;
   const h = dt / Math.pow(2, s);
   const a = [q[0] * h, q[1] * h, q[2] * h, q[3] * h, q[4] * h, q[5] * h, q[6] * h, q[7] * h, q[8] * h];
   const mul3 = (x: number[], y: number[]): number[] => [
@@ -116,51 +119,43 @@ function expMat3MulVec(q: readonly [number, number, number, number, number, numb
     x[3] * y[0] + x[4] * y[3] + x[5] * y[6], x[3] * y[1] + x[4] * y[4] + x[5] * y[7], x[3] * y[2] + x[4] * y[5] + x[5] * y[8],
     x[6] * y[0] + x[7] * y[3] + x[8] * y[6], x[6] * y[1] + x[7] * y[4] + x[8] * y[7], x[6] * y[2] + x[7] * y[5] + x[8] * y[8],
   ];
-  let res = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-  let term = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  let eMat = [1, 0, 0, 0, 1, 0, 0, 0, 1]; let intMat = [1, 0, 0, 0, 1, 0, 0, 0, 1]; let term = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   for (let k = 1; k <= 14; k++) {
     term = mul3(term, a).map(val => val / k);
-    for (let i = 0; i < 9; i++) res[i] += term[i];
+    for (let i = 0; i < 9; i++) { eMat[i] += term[i]; intMat[i] += term[i] / (k + 1); }
   }
-  for (let sq = 0; sq < s; sq++) res = mul3(res, res);
-  const p0 = Math.max(0, v[0] * res[0] + v[1] * res[3] + v[2] * res[6]);
-  const p1 = Math.max(0, v[0] * res[1] + v[1] * res[4] + v[2] * res[7]);
-  const p2 = Math.max(0, v[0] * res[2] + v[1] * res[5] + v[2] * res[8]);
-  return [p0, p1, p2];
+  for (let i = 0; i < 9; i++) eMat[i] = Math.max(0, eMat[i]);
+  let iVec: [number, number, number] = [Math.max(0, h * (intMat[0] + intMat[1] + intMat[2])), Math.max(0, h * (intMat[3] + intMat[4] + intMat[5])), Math.max(0, h * (intMat[6] + intMat[7] + intMat[8]))];
+  for (let sq = 0; sq < s; sq++) {
+    iVec = [iVec[0] + eMat[0] * iVec[0] + eMat[1] * iVec[1] + eMat[2] * iVec[2], iVec[1] + eMat[3] * iVec[0] + eMat[4] * iVec[1] + eMat[5] * iVec[2], iVec[2] + eMat[6] * iVec[0] + eMat[7] * iVec[1] + eMat[8] * iVec[2]];
+    eMat = mul3(eMat, eMat);
+    let maxE = 0;
+    for (let i = 0; i < 9; i++) { eMat[i] = Math.max(0, eMat[i]); if (eMat[i] > maxE) maxE = eMat[i]; }
+    if (maxE === 0) break;
+  }
+  return {
+    state: [Math.max(0, v[0] * eMat[0] + v[1] * eMat[3] + v[2] * eMat[6]), Math.max(0, v[0] * eMat[1] + v[1] * eMat[4] + v[2] * eMat[7]), Math.max(0, v[0] * eMat[2] + v[1] * eMat[5] + v[2] * eMat[8])],
+    integralS: reqFinite(v[0] * iVec[0] + v[1] * iVec[1] + v[2] * iVec[2], 'epoch2IntegralS'),
+  };
+}
+
+function buildQMat(d: ValidatedCobraa, cA: number, cB: number): [number, number, number, number, number, number, number, number, number] {
+  return [-(cA + 2 * d.mAB), 0, 2 * d.mAB, 0, -(cB + 2 * d.mBA), 2 * d.mBA, d.mBA, d.mAB, -(d.mAB + d.mBA)];
 }
 
 function stateAtTime(d: ValidatedCobraa, t: number): { epoch: 1 | 2 | 3; pAA: number; pBB: number; pAB: number; s: number; f: number; h: number; iicr: number } {
-  const c0 = 1 / (2 * d.n0);
-  const cA = 1 / (2 * d.nA);
-  const cB = 1 / (2 * d.nB);
-  const cAnc = 1 / (2 * d.nAnc);
-  if (t < d.t1) {
-    const s = Math.exp(-c0 * t);
-    return { epoch: 1, pAA: s, pBB: 0, pAB: 0, s, f: c0 * s, h: c0, iicr: d.n0 };
-  }
-  const sT1 = Math.exp(-c0 * d.t1);
-  const g1 = 1 - d.gamma;
+  const c0 = 1 / (2 * d.n0); const cA = 1 / (2 * d.nA); const cB = 1 / (2 * d.nB); const cAnc = 1 / (2 * d.nAnc);
+  if (t < d.t1) { const s = Math.exp(-c0 * t); return { epoch: 1, pAA: s, pBB: 0, pAB: 0, s, f: c0 * s, h: c0, iicr: d.n0 }; }
+  const sT1 = Math.exp(-c0 * d.t1); const g1 = 1 - d.gamma;
   const init: [number, number, number] = [sT1 * g1 * g1, sT1 * d.gamma * d.gamma, sT1 * 2 * d.gamma * g1];
   const dt2 = Math.min(t, d.t2) - d.t1;
-  let pAA: number; let pBB: number; let pAB: number;
-  if (d.mAB === 0 && d.mBA === 0) {
-    pAA = init[0] * Math.exp(-cA * dt2);
-    pBB = init[1] * Math.exp(-cB * dt2);
-    pAB = init[2];
-  } else {
-    const qMat: [number, number, number, number, number, number, number, number, number] = [
-      -(cA + 2 * d.mAB), 0, 2 * d.mAB,
-      0, -(cB + 2 * d.mBA), 2 * d.mBA,
-      d.mBA, d.mAB, -(d.mAB + d.mBA),
-    ];
-    [pAA, pBB, pAB] = expMat3MulVec(qMat, dt2, init);
-  }
+  const [pAA, pBB, pAB] = d.mAB === 0 && d.mBA === 0
+    ? [init[0] * Math.exp(-cA * dt2), init[1] * Math.exp(-cB * dt2), init[2]]
+    : expMat3WithIntegral(buildQMat(d, cA, cB), dt2, init).state;
   const s2 = Math.min(1, Math.max(0, pAA + pBB + pAB));
   if (t < d.t2) {
-    const f = cA * pAA + cB * pBB;
-    const h = s2 > 0 ? f / s2 : 0;
-    const iicr = h > 1e-300 ? Math.min(1e12, 1 / (2 * h)) : 1e12;
-    return { epoch: 2, pAA, pBB, pAB, s: s2, f, h, iicr };
+    const f = cA * pAA + cB * pBB; const h = s2 > 0 ? f / s2 : 0;
+    return { epoch: 2, pAA, pBB, pAB, s: s2, f, h, iicr: h > 1e-300 ? Math.min(1e12, 1 / (2 * h)) : 1e12 };
   }
   const s3 = s2 * Math.exp(-cAnc * (t - d.t2));
   return { epoch: 3, pAA: s3, pBB: 0, pAB: 0, s: s3, f: cAnc * s3, h: cAnc, iicr: d.nAnc };
@@ -173,28 +168,27 @@ export function evaluateCobraaIicrAt(input: CobraaDemographyInput, timeGeneratio
   const st = stateAtTime(d, t);
   return Object.freeze({
     timeGenerations: z(t), timeYears: reqFinite(t * d.genYr, 'timeYears'), epoch: st.epoch,
-    pAA: z(st.pAA), pBB: z(st.pBB), pAB: z(st.pAB), pCoalesced: z(Math.max(0, 1 - st.s)),
-    survivalS: z(st.s), coalescenceDensity: z(st.f), hazardRate: z(st.h), iicrNe: reqFinite(st.iicr, 'iicrNe'),
+    pAA: reqFinite(st.pAA, 'pAA'), pBB: reqFinite(st.pBB, 'pBB'), pAB: reqFinite(st.pAB, 'pAB'),
+    pCoalesced: reqFinite(Math.max(0, 1 - st.s), 'pCoalesced'),
+    survivalS: reqFinite(st.s, 'survivalS'), coalescenceDensity: reqFinite(st.f, 'coalescenceDensity'),
+    hazardRate: reqFinite(st.h, 'hazardRate'), iicrNe: reqFinite(st.iicr, 'iicrNe'),
   });
 }
 
 function computeExpectedTmrca(d: ValidatedCobraa): number {
   const c0 = 1 / (2 * d.n0); const cA = 1 / (2 * d.nA); const cB = 1 / (2 * d.nB); const cAnc = 1 / (2 * d.nAnc);
   const e1 = d.t1 > 0 ? -Math.expm1(-c0 * d.t1) / c0 : 0;
-  const sT1 = Math.exp(-c0 * d.t1);
+  const sT1 = Math.exp(-c0 * d.t1); const g1 = 1 - d.gamma;
+  const init: [number, number, number] = [sT1 * g1 * g1, sT1 * d.gamma * d.gamma, sT1 * 2 * d.gamma * g1];
   const delta = d.t2 - d.t1;
-  let e2 = 0;
+  let e2 = 0; let sT2 = 0;
   if (d.mAB === 0 && d.mBA === 0) {
-    const g1 = 1 - d.gamma;
-    e2 = sT1 * (g1 * g1 * (-Math.expm1(-cA * delta) / cA) + d.gamma * d.gamma * (-Math.expm1(-cB * delta) / cB) + 2 * d.gamma * g1 * delta);
+    e2 = init[0] * (-Math.expm1(-cA * delta) / cA) + init[1] * (-Math.expm1(-cB * delta) / cB) + init[2] * delta;
+    sT2 = Math.min(1, Math.max(0, init[0] * Math.exp(-cA * delta) + init[1] * Math.exp(-cB * delta) + init[2]));
   } else {
-    const steps = 64;
-    const h = delta / steps;
-    let sum = stateAtTime(d, d.t1).s + stateAtTime(d, d.t2 - 1e-9 * Math.max(1, delta)).s;
-    for (let i = 1; i < steps; i++) sum += (i % 2 === 0 ? 2 : 4) * stateAtTime(d, d.t1 + i * h).s;
-    e2 = (h / 3) * sum;
+    const r = expMat3WithIntegral(buildQMat(d, cA, cB), delta, init);
+    e2 = r.integralS; sT2 = Math.min(1, Math.max(0, r.state[0] + r.state[1] + r.state[2]));
   }
-  const sT2 = stateAtTime(d, d.t2).s;
   return reqFinite(e1 + e2 + sT2 / cAnc, 'expectedTmrcaGenerations');
 }
 
@@ -218,7 +212,7 @@ export function evaluateCobraaCtmc(input: CobraaDemographyInput): CobraaCtmcResu
   const peakIicr = Math.max(...trajectory.map(pt => pt.iicrNe));
   const minStructNe = Math.min(d.nA, d.nB);
   const expTmrca = computeExpectedTmrca(d);
-  const isPanmictic = d.gamma === 0 || d.gamma === 1;
+  const isPanmictic = (d.gamma === 0 && d.mAB === 0) || (d.gamma === 1 && d.mBA === 0);
   return Object.freeze({
     nePostAdmixture: z(d.n0), nePopA: z(d.nA), nePopB: z(d.nB), neAncestral: z(d.nAnc),
     admixtureTimeT1: z(d.t1), divergenceTimeT2: z(d.t2), admixtureFractionGamma: z(d.gamma),
@@ -400,10 +394,11 @@ export function evaluateSmcPrimeStructuredLrt(input: SmcPrimeLrtInput): SmcPrime
   const dAlt = validateDemography(input.structuredModel);
   const nullNe = input.nullPanmicticNe !== undefined ? reqFinite(input.nullPanmicticNe, 'nullPanmicticNe') : dAlt.n0;
   if (nullNe < 0.5) throw new RangeError('nullPanmicticNe must be >= 0.5.');
+  const usePopBNull = input.nullPanmicticNe === undefined && dAlt.gamma === 1;
   const dNull: ValidatedCobraa = {
-    n0: nullNe, nA: input.nullPanmicticNe !== undefined ? nullNe : dAlt.nA, nB: nullNe,
-    nAnc: input.nullPanmicticNe !== undefined ? nullNe : dAlt.nAnc,
-    t1: dAlt.t1, t2: dAlt.t2, gamma: 0, mAB: 0, mBA: 0, genYr: dAlt.genYr,
+    n0: nullNe, nA: input.nullPanmicticNe !== undefined ? nullNe : dAlt.nA,
+    nB: usePopBNull ? dAlt.nB : nullNe, nAnc: input.nullPanmicticNe !== undefined ? nullNe : dAlt.nAnc,
+    t1: dAlt.t1, t2: dAlt.t2, gamma: usePopBNull ? 1 : 0, mAB: 0, mBA: 0, genYr: dAlt.genYr,
   };
   const edges = buildAutoTimeEdges(dAlt, kBins);
   const structuredFit = runSmcPrimeForwardOrderK(dAlt, edges, obs, winBp, mu, rho, 3 + df);

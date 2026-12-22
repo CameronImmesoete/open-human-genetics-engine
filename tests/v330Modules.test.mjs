@@ -372,6 +372,47 @@ describe('Studio #23 Module 1 (./structured-coalescent-iicr): Cousins 2025 cobra
     assert.throws(() => cobraa.evaluateSmcPrimeStructuredLrt({ observedHets: new Array(2001).fill(1), windowSizeBp: 10000, structuredModel: cousinsModel }), RangeError);
     assert.throws(() => cobraa.evaluateCobraaCtmc({ ...cousinsModel, admixtureTimeT1: 60000, divergenceTimeT2: 50000 }), RangeError);
     assert.throws(() => cobraa.evaluateCobraaCtmc({ ...cousinsModel, nePopA: 0.4 }), RangeError);
+
+    // CRS-R1-01: huge norm (s > 30) with migration never leaks NaN
+    const hugeMig = cobraa.evaluateCobraaIicrAt({
+      nePostAdmixture: 1e10, nePopA: 1e10, nePopB: 1e10, neAncestral: 1e10,
+      admixtureTimeT1: 0, divergenceTimeT2: 4e9, admixtureFractionGamma: 0.5, migrationRateAtoB: 1, migrationRateBtoA: 1,
+    }, 2e9);
+    assertDeepFrozenNoNegZero(hugeMig, 'hugeMig');
+    assert.ok(hugeMig.survivalS > 0.9 && hugeMig.survivalS < 0.99);
+
+    // CRS-R1-02: exact Van Loan migration TMRCA integral (2-deme island Ne=100, m=0.1 -> ~402.50, zero +1194% Simpson blowup)
+    const island = cobraa.evaluateCobraaCtmc({
+      nePostAdmixture: 100, nePopA: 100, nePopB: 100, neAncestral: 100,
+      admixtureTimeT1: 0, divergenceTimeT2: 1_000_000, admixtureFractionGamma: 0.5, migrationRateAtoB: 0.1, migrationRateBtoA: 0.1,
+    });
+    assertDeepFrozenNoNegZero(island, 'islandCtmc');
+    assert.ok(Math.abs(island.expectedTmrcaGenerations - 402.5) < 0.1, `Expected ~402.50, got ${island.expectedTmrcaGenerations}`);
+    const tinyM = cobraa.evaluateCobraaCtmc({
+      nePostAdmixture: 1000, nePopA: 1000, nePopB: 1000, neAncestral: 1000,
+      admixtureTimeT1: 0, divergenceTimeT2: 500_000, admixtureFractionGamma: 0, migrationRateAtoB: 1e-12, migrationRateBtoA: 1e-12,
+    });
+    assert.ok(Math.abs(tinyM.expectedTmrcaGenerations - 2000.002) < 1e-3, `Expected ~2000.002, got ${tinyM.expectedTmrcaGenerations}`);
+
+    // CRS-R1-03: isPanmicticLimit false when migration active, and gamma=1 panmictic null yields exact LRT=0
+    const migNotPan = cobraa.evaluateCobraaCtmc({ ...cousinsModel, admixtureFractionGamma: 0, migrationRateAtoB: 1e-4, migrationRateBtoA: 1e-4 });
+    assert.equal(migNotPan.isPanmicticLimit, false);
+    const gamma1Null = cobraa.evaluateSmcPrimeStructuredLrt({
+      observedHets: sampleHets, windowSizeBp: 10000,
+      structuredModel: { ...cousinsModel, admixtureFractionGamma: 1 }, numTimeBinsK: 10,
+    });
+    assert.equal(gamma1Null.lrtStatistic, 0);
+    assert.equal(gamma1Null.pValue, 1);
+
+    // CRS-R1-04 & CRS-R1-05: extreme-scale finite guards & sparse-array hole RangeError
+    assert.throws(() => qpadmAud.propagateQpAdmResidualCovariance({ weights: [0.5, 0.5], residualVector: [1e200, 1e200], diagonalOmega: [1, 1] }), RangeError);
+    assert.throws(() => cenHor.evaluateHorArrayDiffusion({ initialMonomers: 200, minBarrierMonomers: 200, uxoRatePerGen: 1e-300, stepMonomers: 1e-160, generations: 1 }), RangeError);
+    const sparseLoci = new Array(2);
+    sparseLoci[0] = { pA: 0.5, pB: 0.5, pC: 0.5, pD: 0.5 };
+    assert.throws(() => capBias.decomposeCaptureF4Skew({ loci: sparseLoci, deltaA: 0.01, deltaB: 0, deltaC: 0, deltaD: 0 }), RangeError);
+    const sparsePanels = new Array(2);
+    sparsePanels[0] = { panelId: 'a', sampleWeight: 0.5, withinPanelVariance: 0.001, biasOffset: 0 };
+    assert.throws(() => capBias.computeCrossPanelPoolingVif({ panels: sparsePanels }), RangeError);
   });
 });
 
