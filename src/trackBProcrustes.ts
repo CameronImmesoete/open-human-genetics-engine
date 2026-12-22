@@ -106,6 +106,9 @@ export interface BuildTrackBPaneMetaOptions {
 const z0 = (v: number): number => (v === 0 ? 0 : v);
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 const MAX_DIMS = 64 as const;
+const MAX_ANCHORS = 5_000 as const;
+const MAX_COORD_ABS = 1e6 as const;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function deepFreeze<T>(v: T): Readonly<T> {
   if (v === null || typeof v !== 'object') return v;
@@ -320,15 +323,17 @@ function invertSpdCholesky(A: readonly Float64Array[]): Float64Array[] {
 }
 
 function validateCoordMatrix(mat: readonly (readonly number[])[], label: string): { N: number; D: number } {
-  if (!Array.isArray(mat) || mat.length < 2) throw new RangeError(`${label} must contain at least 2 rows`);
+  if (!Array.isArray(mat) || mat.length < 2 || mat.length > MAX_ANCHORS) {
+    throw new RangeError(`${label} must contain between 2 and ${MAX_ANCHORS} rows`);
+  }
   const N = mat.length;
-  const D = mat[0]?.length ?? 0;
+  const D = Array.isArray(mat[0]) ? mat[0].length : 0;
   if (D < 1 || D > MAX_DIMS) throw new RangeError(`${label} dimension must be in [1, ${MAX_DIMS}]`);
   for (let i = 0; i < N; i++) {
     if (!Array.isArray(mat[i]) || mat[i].length !== D) throw new RangeError(`${label}[${i}] length mismatch`);
     for (let j = 0; j < D; j++) {
-      if (typeof mat[i][j] !== 'number' || !Number.isFinite(mat[i][j])) {
-        throw new RangeError(`Non-finite value in ${label}[${i}][${j}]`);
+      if (typeof mat[i][j] !== 'number' || !Number.isFinite(mat[i][j]) || Math.abs(mat[i][j]) > MAX_COORD_ABS) {
+        throw new RangeError(`Invalid or out-of-range value in ${label}[${i}][${j}]`);
       }
     }
   }
@@ -345,6 +350,13 @@ export function fitOrthogonalProcrustes(
   targetY: readonly (readonly number[])[],
   options: ProcrustesFitOptions = {},
 ): TrackBProcrustesModel {
+  if (options === null || typeof options !== 'object') throw new RangeError('options must be an object');
+  if (options.allowScaling !== undefined && typeof options.allowScaling !== 'boolean') {
+    throw new RangeError('allowScaling must be a boolean');
+  }
+  if (options.allowReflection !== undefined && typeof options.allowReflection !== 'boolean') {
+    throw new RangeError('allowReflection must be a boolean');
+  }
   const sShape = validateCoordMatrix(sourceX, 'sourceX');
   const tShape = validateCoordMatrix(targetY, 'targetY');
   if (sShape.N !== tShape.N || sShape.D !== tShape.D) {
@@ -378,31 +390,41 @@ export function fitOrthogonalProcrustes(
   }
   if (!(xNormSq > 1e-24)) throw new RangeError('Degenerate zero-variance sourceX cloud');
 
-  // G = M^T * M (symmetric PSD) -> right singular vectors V and singular values sigma
+  // Pre-scale M before forming G = M_s^T * M_s to eliminate float64 overflow
+  let maxAbsM = 0;
+  for (let a = 0; a < D; a++) {
+    for (let b = 0; b < D; b++) {
+      const v = Math.abs(M[a][b]);
+      if (v > maxAbsM) maxAbsM = v;
+    }
+  }
+  const mScale = maxAbsM > 0 ? maxAbsM : 1;
+  const Ms = Array.from({ length: D }, (_, a) => Float64Array.from(M[a], v => v / mScale));
   const G = Array.from({ length: D }, () => new Float64Array(D));
   for (let a = 0; a < D; a++) {
     for (let b = a; b < D; b++) {
       let s = 0;
-      for (let k = 0; k < D; k++) s += M[k][a] * M[k][b];
+      for (let k = 0; k < D; k++) s += Ms[k][a] * Ms[k][b];
       G[a][b] = s;
       G[b][a] = s;
     }
   }
   const eig = symmetricJacobiEigen(G);
-  const sigmas = eig.values.map(v => Math.sqrt(Math.max(0, v)));
-  const sigmaMax = sigmas[0];
+  const sigmasScaled = eig.values.map(v => Math.sqrt(Math.max(0, v)));
+  const sigmas = sigmasScaled.map(v => v * mScale);
+  const sigmaMax = sigmasScaled[0];
   const V = eig.vectors; // V[row][col]
 
-  // Build left singular vectors U[row][col] = (M * V[:, col]) / sigma[col], orthonormalized via MGS
+  // Build left singular vectors U[row][col] = (Ms * V[:, col]) / sigmasScaled[col], orthonormalized via MGS
   const U = Array.from({ length: D }, () => new Float64Array(D));
   const validCols: boolean[] = new Array<boolean>(D).fill(false);
   for (let col = 0; col < D; col++) {
-    if (sigmaMax > 0 && sigmas[col] > 1e-11 * sigmaMax) {
+    if (sigmaMax > 0 && sigmasScaled[col] > 1e-11 * sigmaMax) {
       const uCol = new Float64Array(D);
       for (let r = 0; r < D; r++) {
         let s = 0;
-        for (let k = 0; k < D; k++) s += M[r][k] * V[k][col];
-        uCol[r] = s / sigmas[col];
+        for (let k = 0; k < D; k++) s += Ms[r][k] * V[k][col];
+        uCol[r] = s / sigmasScaled[col];
       }
       for (let prev = 0; prev < col; prev++) {
         if (!validCols[prev]) continue;
@@ -464,7 +486,7 @@ export function fitOrthogonalProcrustes(
 
   let sigmaSum = 0;
   for (let k = 0; k < D; k++) sigmaSum += (k === D - 1 ? traceSignLast : 1) * sigmas[k];
-  const scale = allowScaling ? sigmaSum / xNormSq : 1;
+  const scale = allowScaling ? Math.max(0, sigmaSum / xNormSq) : 1;
 
   // Translation b = muY - s * (muX * R)
   const translation = new Array<number>(D);
@@ -571,8 +593,18 @@ export function crossValidateTrackBProcrustes(
   const sampleTh = options.sampleResidualThreshold ?? TRACK_B_PROCRUSTES_CONSTANTS.maxSampleResidual;
   const levMult = options.leverageMultiplier ?? TRACK_B_PROCRUSTES_CONSTANTS.leverageMultiplier;
   if (!Number.isInteger(folds) || folds < 2 || folds > 20) throw new RangeError('folds must be an integer in [2, 20]');
-  if (!Array.isArray(anchors) || anchors.length < folds * 2) {
-    throw new RangeError(`Cross-validation requires at least ${folds * 2} anchors`);
+  if (!Array.isArray(anchors) || anchors.length < folds * 2 || anchors.length > MAX_ANCHORS) {
+    throw new RangeError(`Cross-validation requires between ${folds * 2} and ${MAX_ANCHORS} anchors`);
+  }
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i];
+    if (!a || typeof a !== 'object') throw new RangeError(`anchors[${i}] must be an object`);
+    if (typeof a.id !== 'string' || a.id.trim().length === 0 || FORBIDDEN_KEYS.has(a.id)) {
+      throw new RangeError(`Invalid anchor id at anchors[${i}]`);
+    }
+    if (typeof a.worldScope !== 'string' || a.worldScope.trim().length === 0 || FORBIDDEN_KEYS.has(a.worldScope)) {
+      throw new RangeError(`Invalid anchor worldScope at anchors[${i}]`);
+    }
   }
   for (const t of [globalTh, regionTh, sampleTh, levMult]) {
     if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0) throw new RangeError('CV thresholds must be finite > 0');
@@ -718,13 +750,35 @@ export function buildTrackBProcrustesPaneMeta(
   cvResult: TrackBProcrustesCvResult,
   options: BuildTrackBPaneMetaOptions,
 ): OhgeV2PaneMeta {
+  if (!model || typeof model !== 'object' || !cvResult || typeof cvResult !== 'object' || !options || typeof options !== 'object') {
+    throw new RangeError('model, cvResult, and options must be objects');
+  }
   if (model.basisCode !== 3 || model.basisLabel !== 'open_basis_procrustes_pca') {
     throw new RangeError('m11-7 Gate 0 violation: Track B Procrustes model must carry basisCode=3 (open_basis_procrustes_pca)');
   }
-  if (!options.allowFailingCvForAudit && !cvResult.passesGlobalRmseGate) {
-    throw new RangeError(
-      `Q-11 Procrustes CV gate failed: globalCvRmse=${cvResult.globalCvRmse.toFixed(6)} >= ${cvResult.globalRmseThreshold}`,
-    );
+  if (model.dimensions !== 25 || cvResult.dimensions !== 25) {
+    throw new RangeError('orthogonal_procrustes_25d requires exact 25D Procrustes model and CV result');
+  }
+  if (!cvResult.fullModel || model.transformSha256 !== cvResult.fullModel.transformSha256) {
+    throw new RangeError('Procrustes model transformSha256 does not match cvResult.fullModel.transformSha256');
+  }
+  if (options.allowFailingCvForAudit !== undefined && typeof options.allowFailingCvForAudit !== 'boolean') {
+    throw new RangeError('allowFailingCvForAudit must be a boolean');
+  }
+  if (!options.allowFailingCvForAudit) {
+    const hardGlobalPass =
+      cvResult.passesGlobalRmseGate &&
+      cvResult.globalCvRmse < TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse;
+    const hardRegionPass =
+      cvResult.passesRegionRmseGate &&
+      Object.values(cvResult.regionCvRmse).every(
+        v => typeof v === 'number' && Number.isFinite(v) && v < TRACK_B_PROCRUSTES_CONSTANTS.maxRegionCvRmse,
+      );
+    if (!cvResult.passesQ11Gate || !hardGlobalPass || !hardRegionPass) {
+      throw new RangeError(
+        `Q-11 Procrustes CV gate failed: globalCvRmse=${cvResult.globalCvRmse.toFixed(6)} (max ${TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse}), passesQ11Gate=${String(cvResult.passesQ11Gate)}`,
+      );
+    }
   }
   if (!options.paneReferencePanelId || options.paneReferencePanelId.trim().length === 0) {
     throw new RangeError('paneReferencePanelId must be non-empty');

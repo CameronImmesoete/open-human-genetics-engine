@@ -722,4 +722,89 @@ describe('v3.1.0 CLI (50 commands) & MCP (44 tools) Sub-Router Integration', () 
     });
     assert.equal(nullResp.result.isError, true);
   });
+
+  it('locks Round 1 CRS adversarial hardening regressions across all 5 modules, ohgeV2, CLI, and MCP', async () => {
+    // 1. Radiocarbon Early Holocene auto-window matches full [0, 14000] grid (zero truncation) + log-space reversed chain + bounds
+    const ehAuto = rcBayes.calibrateRadiocarbonDate({ c14Bp: 10_000, c14Sigma: 25, atmosphericCurve: 'intcal20' });
+    const ehFull = rcBayes.calibrateRadiocarbonDate({ c14Bp: 10_000, c14Sigma: 25, atmosphericCurve: 'intcal20', minCalBp: 0, maxCalBp: 14_000 });
+    assertClose(ehAuto.medianCalBp, ehFull.medianCalBp, 1e-6, 'Early Holocene 10000 BP median');
+    assert.ok(ehAuto.medianCalBp >= 11_350 && ehAuto.medianCalBp <= 11_600);
+    assert.throws(() => rcBayes.calibrateRadiocarbonDate({ c14Bp: 13_500, c14Sigma: 25 }), RangeError);
+    assert.throws(() => rcBayes.calibrateRadiocarbonDate({ c14Bp: 1000, c14Sigma: 25, minCalBp: -Infinity }), RangeError);
+    assert.throws(() => rcBayes.calibrateRadiocarbonDate({ c14Bp: 1000, c14Sigma: 25, minCalBp: 0, maxCalBp: 1, gridStepYears: 5 }), RangeError);
+    const revChain = rcBayes.calibrateOrderedStratigraphicChain([
+      { id: 's0', c14Bp: 1000, c14Sigma: 25 },
+      { id: 's1', c14Bp: 2380, c14Sigma: 25 },
+      { id: 's2', c14Bp: 2380, c14Sigma: 25 },
+    ]);
+    assert.ok(revChain.strata[0].medianCalBp > revChain.strata[1].medianCalBp);
+    assert.ok(revChain.strata[1].medianCalBp > revChain.strata[2].medianCalBp);
+
+    // 2. MultiSuSiE bounds, post-ridge singular/non-PSD rejection, LD dim mismatch, |z| cap, exact iterations
+    const R2 = [[1, 0.2], [0.2, 1]];
+    const sing2 = [[1, 1], [1, 1]];
+    assert.throws(() => finemap.runMultiAncestryFinemap({ zScoresByAncestry: [[3, 1]], ldMatrices: [R2], sampleSizes: [1000], maxIterations: 1e9, tolerance: -1 }), RangeError);
+    assert.throws(() => finemap.runMultiAncestryFinemap({ zScoresByAncestry: [[3, 1]], ldMatrices: [R2], sampleSizes: [1000], minAbsCorr: NaN }), RangeError);
+    assert.throws(() => finemap.runMultiAncestryFinemap({ zScoresByAncestry: [[3, 1]], ldMatrices: [sing2], sampleSizes: [1000], ridgeLambda: 1e-300 }), RangeError);
+    assert.throws(() => finemap.runMultiAncestryFinemap({ zScoresByAncestry: [[3, 1, 0, 0]], ldMatrices: [R2], sampleSizes: [1000] }), RangeError);
+    assert.throws(() => finemap.runMultiAncestryFinemap({ zScoresByAncestry: [[1e155, 0]], ldMatrices: [R2], sampleSizes: [1000] }), RangeError);
+    assert.throws(() => finemap.computeMultiPopulationLdFourthMoment([]), RangeError);
+    const nonConv = finemap.runMultiAncestryFinemap({ zScoresByAncestry: [[4, 1]], ldMatrices: [R2], sampleSizes: [1000], maxEffectsL: 1, maxIterations: 1, tolerance: 1e-12 });
+    assert.equal(nonConv.iterations, 1);
+
+    // 3. Imputation Bias Lab quilt2 strict monotonicity across 0.59x -> 0.60x
+    const q59 = impLab.evaluateImputationBias({ coverageX: 0.59, maf: 0.05, macroRegion: 'europe', method: 'quilt2' });
+    const q60 = impLab.evaluateImputationBias({ coverageX: 0.60, maf: 0.05, macroRegion: 'europe', method: 'quilt2' });
+    assert.ok(q60.rSquared > q59.rSquared, `quilt2 rSquared must be monotone across 0.59->0.60 (${q59.rSquared} -> ${q60.rSquared})`);
+
+    // 4. HERV-K log1p half-life, subnormal mu rejection, non-inverting near-saturation CI
+    const tinyExc = hervk.simulateSoloLtrExcisionTrajectory({ initialEmpty: 0.2, initialProvirus: 0.8, initialSoloLtr: 0, excisionRatePerGen: 1e-20, generations: 10 });
+    assert.ok(Number.isFinite(tinyExc.provirusHalfLifeGenerations) && tinyExc.provirusHalfLifeGenerations > 0);
+    assert.throws(() => hervk.estimateLtrInsertionAge({ ltrLengthBp: 968, transitions: 1, transversions: 0, muPerSitePerYear: 1e-320 }), RangeError);
+    const nearSat = hervk.estimateLtrInsertionAge({ ltrLengthBp: 9999, transitions: 5000, transversions: 2499, model: 'jc69' });
+    assert.ok(nearSat.ageCi95Years[1] >= nearSat.ageYears);
+
+    // 5. Track B Procrustes & ohgeV2 fail-closed hardening
+    const oneD = procrustes.fitOrthogonalProcrustes([[0], [1]], [[0], [-1]], { allowReflection: false, allowScaling: true });
+    assert.ok(oneD.scale >= 0);
+    assert.throws(() => procrustes.fitOrthogonalProcrustes([[1e80, 0], [-1e80, 0]], [[1e80, 0], [-1e80, 0]]), RangeError);
+    assert.throws(() => procrustes.fitOrthogonalProcrustes([[0, 1], [1, 0]], [[0, 1], [1, 0]], { allowScaling: 'false' }), RangeError);
+    const row16 = {
+      id: 'tb_16_0', display: 'Germany SiteP Germany_16 (n=4)', epoch: 'medieval', worldScope: 'europe',
+      country: 'Germany', site: 'SiteP', groupId: 'Germany_16', lat: 51.2, lon: 10.4, n: 4, effectiveN: 4,
+      dateMeanCe: 1100, cal14cMinCe: 1020, cal14cMaxCe: 1180, isOutlier: false, excludeFromKde: false,
+      isMinorityDiasporaEnclave: false, primaryDoi: '10.1038/s41597-024-03031-7', dois: ['10.1038/s41597-024-03031-7'],
+      spdx: 'CC0-1.0', m26Horizon: null, m68Subgroup: null, coords: Array(16).fill(0.01),
+    };
+    assert.throws(
+      () => ohgeV2.encodeOhgeV2Shard([row16], {
+        track: 'track_b', basisKind: 'open_pane_16d', epoch: 'medieval', worldScope: 'europe',
+        paneMeta: { paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: 'a'.repeat(64), paneReferencePanelId: 'p', paneSampleCount: 100, basisLabel: 'open_basis_procrustes_pca', procrustesMethod: 'orthogonal_procrustes_25d', procrustesCvFolds: 10, procrustesCvRmse: 0.001, procrustesAnchorCount: 100, procrustesTransformSha256: 'b'.repeat(64) },
+      }),
+      RangeError,
+    );
+    const row25 = { ...row16, coords: Array(25).fill(0.01) };
+    assert.throws(
+      () => ohgeV2.encodeOhgeV2Shard([row25], {
+        track: 'track_b', basisKind: 'open_pane_25d', epoch: 'medieval', worldScope: 'europe',
+        paneMeta: { paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: 'a'.repeat(64), paneReferencePanelId: 'p', paneSampleCount: 100, basisLabel: 'open_basis_procrustes_pca' },
+      }),
+      RangeError,
+    );
+
+    // 6. CLI & MCP hardening: --d13c forwarding, empty-string flag rejection, --ploidy precedence, nested-null & cross-mode MCP rejection
+    const cliD13 = await runCli(['radiocarbon-reservoir-bayes', '--mode', 'calibrate', '--c14-bp', '1000', '--c14-sigma', '25', '--d13c', '-15', '--d15n', '15']);
+    assert.equal(cliD13.exitCode, 0);
+    assert.ok(cliD13.data.marineFraction > 0.5 && cliD13.data.medianCalBp < 700);
+    const cliEmpty = await runCli(['herv-k-phylogeny', '--mode', 'age', '--transitions', '']);
+    assert.equal(cliEmpty.exitCode, 1);
+    assert.equal(cliEmpty.data.code, 'INVALID_ARGUMENT');
+    const cliPloidy = await runCli(['herv-k-phylogeny', '--mode', 'hwe', '--ploidy', 'autosomal', '--counts-json', JSON.stringify({ ploidy: 'x_linked', genotypes: { EE: 160, EP: 240, ES: 240, PP: 90, PS: 180, SS: 90 } })]);
+    assert.equal(cliPloidy.exitCode, 0);
+    assert.equal(cliPloidy.data.ploidy, 'autosomal');
+    const mcpCrossMode = await handleMcpMessage({ jsonrpc: '2.0', id: 'xm', method: 'tools/call', params: { name: 'ohge_herv_k_phylogeny', arguments: { mode: 'catalogue', transitions: 5 } } });
+    assert.equal(mcpCrossMode.result.isError, true);
+    const mcpNestedNull = await handleMcpMessage({ jsonrpc: '2.0', id: 'nn', method: 'tools/call', params: { name: 'ohge_radiocarbon_reservoir_bayes', arguments: { mode: 'chain', strata: [{ c14Bp: 1000, c14Sigma: 25, minCalBp: null }, { c14Bp: 900, c14Sigma: 25 }] } } });
+    assert.equal(mcpNestedNull.result.isError, true);
+  });
 });

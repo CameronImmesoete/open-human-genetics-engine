@@ -295,12 +295,70 @@ function validateDateInput(input: RadiocarbonCalibrationInput, idx = 0): Validat
   const curves = loadRadiocarbonCurves();
   const atmCurve = atmId === 'intcal20' ? curves.intcal20 : curves.shcal20;
   const marCurve = curves.marine20;
-  const estCenter = Math.max(0, Math.min(14_000, c14Bp - fm * (450 + deltaR) - fFresh * freshOffset));
-  const windowHalf = Math.max(900, 10 * (c14Sigma + deltaRSigma + sigmaFm * 600 + 80));
-  const minBp = input.minCalBp !== undefined ? Math.max(0, Math.floor(input.minCalBp)) : Math.max(0, Math.floor((estCenter - windowHalf) / step) * step);
-  const maxBp = input.maxCalBp !== undefined ? Math.min(14_000, Math.ceil(input.maxCalBp)) : Math.min(14_000, Math.ceil((estCenter + windowHalf) / step) * step);
-  if (!Number.isFinite(minBp) || !Number.isFinite(maxBp) || minBp < 0 || maxBp > 14_000 || minBp >= maxBp) {
-    throw new RangeError('Invalid cal BP grid bounds');
+  const fAtm = Math.max(0, 1 - fm - fFresh);
+
+  const mixedMeanAndSigma = (bp: number): { mu: number; sig: number } => {
+    const atm = interpolateCalibrationCurve(atmCurve, bp);
+    const mar = interpolateCalibrationCurve(marCurve, bp);
+    const marAdj = mar.c14Bp + deltaR;
+    const mu = fAtm * atm.c14Bp + fm * marAdj + fFresh * (atm.c14Bp + freshOffset);
+    const diff = marAdj - atm.c14Bp;
+    const v =
+      c14Sigma * c14Sigma +
+      (fAtm + fFresh) * (fAtm + fFresh) * atm.c14Sigma * atm.c14Sigma +
+      fm * fm * (mar.c14Sigma * mar.c14Sigma + deltaRSigma * deltaRSigma) +
+      fFresh * fFresh * freshSigma * freshSigma +
+      sigmaFm * sigmaFm * diff * diff;
+    return { mu, sig: Math.sqrt(Math.max(1e-9, v)) };
+  };
+
+  const end14k = mixedMeanAndSigma(14_000);
+  if (c14Bp > end14k.mu + 4 * end14k.sig) {
+    throw new RangeError(
+      `c14Bp (${c14Bp}) exceeds Holocene calibration curve support at 14,000 cal BP (max ~${Math.round(end14k.mu + 4 * end14k.sig)} 14C BP)`,
+    );
+  }
+
+  let autoMin = 0;
+  let autoMax = 14_000;
+  if (input.minCalBp === undefined || input.maxCalBp === undefined) {
+    let loHit = 14_000;
+    let hiHit = 0;
+    for (let bp = 0; bp <= 14_000; bp += 10) {
+      const { mu, sig } = mixedMeanAndSigma(bp);
+      if (Math.abs(c14Bp - mu) <= 12 * sig) {
+        if (bp < loHit) loHit = bp;
+        if (bp > hiHit) hiHit = bp;
+      }
+    }
+    if (loHit <= hiHit) {
+      const pad = Math.max(400, 6 * c14Sigma);
+      autoMin = Math.max(0, Math.floor((loHit - pad) / step) * step);
+      autoMax = Math.min(14_000, Math.ceil((hiHit + pad) / step) * step);
+    }
+  }
+
+  let minBp: number;
+  if (input.minCalBp !== undefined) {
+    if (typeof input.minCalBp !== 'number' || !Number.isFinite(input.minCalBp) || input.minCalBp < 0 || input.minCalBp > 14_000) {
+      throw new RangeError('minCalBp must be finite in [0, 14000]');
+    }
+    minBp = input.minCalBp;
+  } else {
+    minBp = autoMin;
+  }
+
+  let maxBp: number;
+  if (input.maxCalBp !== undefined) {
+    if (typeof input.maxCalBp !== 'number' || !Number.isFinite(input.maxCalBp) || input.maxCalBp < 0 || input.maxCalBp > 14_000) {
+      throw new RangeError('maxCalBp must be finite in [0, 14000]');
+    }
+    maxBp = input.maxCalBp;
+  } else {
+    maxBp = autoMax;
+  }
+  if (maxBp - minBp < step) {
+    throw new RangeError('Invalid cal BP grid bounds (require maxCalBp - minCalBp >= gridStepYears)');
   }
   return {
     id: input.id ?? `date_${idx}`,
@@ -385,8 +443,8 @@ function extractHpdIntervals(gridBp: Float64Array, probs: Float64Array, targetMa
       i++;
     }
     const end = i - 1;
-    const youngerBp = Math.max(0, gridBp[start] - step * 0.5);
-    const olderBp = Math.min(14_000, gridBp[end] + step * 0.5);
+    const youngerBp = Math.max(gridBp[0], gridBp[start] - step * 0.5);
+    const olderBp = Math.min(gridBp[G - 1], gridBp[end] + step * 0.5);
     intervals.push({
       olderCalBp: z0(olderBp),
       youngerCalBp: z0(youngerBp),
@@ -509,68 +567,76 @@ export function calibrateOrderedStratigraphicChain(
   for (let i = 0; i < G; i++) gridBp[i] = minBp + i * step;
 
   const K = specs.length;
-  // Unconstrained normalized likelihood arrays L[k][g] (grid index g increases with older cal BP)
-  const lik = specs.map(sp => normalizeLogProbs(computeLogLikelihoodOnGrid(sp, gridBp)));
+  const logAdd = (a: number, b: number): number => {
+    if (a === -Infinity) return b;
+    if (b === -Infinity) return a;
+    return a >= b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
+  };
+  const logSumArray = (arr: Float64Array): number => {
+    let m = -Infinity;
+    for (let i = 0; i < arr.length; i++) if (arr[i] > m) m = arr[i];
+    if (m === -Infinity) return -Infinity;
+    let s = 0;
+    for (let i = 0; i < arr.length; i++) if (arr[i] > -Infinity) s += Math.exp(arr[i] - m);
+    return m + Math.log(s);
+  };
+
+  // Normalized log-likelihood arrays logLik[k][g] (grid index g increases with older cal BP)
+  const logLik: Float64Array[] = [];
+  const lik: Float64Array[] = [];
+  for (let k = 0; k < K; k++) {
+    const rawL = computeLogLikelihoodOnGrid(specs[k], gridBp);
+    const lse = logSumArray(rawL);
+    const normLog = new Float64Array(G);
+    const prob = new Float64Array(G);
+    for (let g = 0; g < G; g++) {
+      normLog[g] = rawL[g] - lse;
+      prob[g] = Math.exp(normLog[g]);
+    }
+    logLik.push(normLog);
+    lik.push(prob);
+  }
   const uncMedians = lik.map(p => summarizePosterior(gridBp, p, step).medianCalBp);
 
-  // Forward pass: F[k][g] proportional to P(t_0 > t_1 > ... > t_k = gridBp[g] | data_0..k)
-  // Note: t_{k-1} > t_k corresponds to grid index g_{k-1} > g_k (suffix sum over g' > g)!
-  const fwd: Float64Array[] = Array.from({ length: K }, () => new Float64Array(G));
-  const fwdScale = new Float64Array(K);
-  let z0Sum = 0;
-  for (let g = 0; g < G; g++) {
-    fwd[0][g] = lik[0][g];
-    z0Sum += fwd[0][g];
-  }
-  fwdScale[0] = z0Sum;
-  for (let g = 0; g < G; g++) fwd[0][g] /= z0Sum;
-
+  // Exact log-space forward pass: logFwd[k][g] = log P(t_0 > ... > t_k = gridBp[g] | data_0..k)
+  const logFwd: Float64Array[] = Array.from({ length: K }, () => new Float64Array(G).fill(-Infinity));
+  for (let g = 0; g < G; g++) logFwd[0][g] = logLik[0][g];
   for (let k = 1; k < K; k++) {
-    let suffix = 0;
-    let scale = 0;
+    let logSuffix = -Infinity;
     for (let g = G - 1; g >= 0; g--) {
-      const val = lik[k][g] * suffix;
-      fwd[k][g] = val;
-      scale += val;
-      suffix += fwd[k - 1][g];
+      logFwd[k][g] = logSuffix === -Infinity ? -Infinity : logLik[k][g] + logSuffix;
+      logSuffix = logAdd(logSuffix, logFwd[k - 1][g]);
     }
-    if (!(scale > 0) || !Number.isFinite(scale)) {
+    if (logSumArray(logFwd[k]) === -Infinity) {
       throw new RangeError('Stratigraphic ordering has zero posterior support against radiocarbon likelihoods');
     }
-    fwdScale[k] = scale;
-    for (let g = 0; g < G; g++) fwd[k][g] /= scale;
+  }
+  const logEv = logSumArray(logFwd[K - 1]);
+  if (!Number.isFinite(logEv)) {
+    throw new RangeError('Stratigraphic ordering has zero posterior support against radiocarbon likelihoods');
   }
 
-  // Backward pass: B[k][g] proportional to P(data_{k+1..K-1}, t_k > t_{k+1} > ... > t_{K-1} | t_k = gridBp[g])
-  // Note: t_{k+1} < t_k corresponds to prefix sum over g' < g!
-  const bwd: Float64Array[] = Array.from({ length: K }, () => new Float64Array(G));
-  bwd[K - 1].fill(1);
+  // Exact log-space backward pass: logBwd[k][g] = log P(data_{k+1..K-1}, t_k > ... > t_{K-1} | t_k = gridBp[g])
+  const logBwd: Float64Array[] = Array.from({ length: K }, () => new Float64Array(G).fill(-Infinity));
+  logBwd[K - 1].fill(0);
   for (let k = K - 2; k >= 0; k--) {
-    let prefix = 0;
-    let maxB = 0;
+    let logPrefix = -Infinity;
     for (let g = 0; g < G; g++) {
-      bwd[k][g] = prefix;
-      if (prefix > maxB) maxB = prefix;
-      prefix += lik[k + 1][g] * bwd[k + 1][g];
+      logBwd[k][g] = logPrefix;
+      const term = logBwd[k + 1][g] === -Infinity ? -Infinity : logLik[k + 1][g] + logBwd[k + 1][g];
+      logPrefix = logAdd(logPrefix, term);
     }
-    if (maxB > 0) for (let g = 0; g < G; g++) bwd[k][g] /= maxB;
   }
-
-  let logEv = 0;
-  for (let k = 0; k < K; k++) logEv += Math.log(fwdScale[k]);
 
   const strata: StratigraphicChainStratumResult[] = [];
   let agrProd = 1;
   for (let k = 0; k < K; k++) {
-    const post = new Float64Array(G);
-    let pSum = 0;
+    const logPost = new Float64Array(G);
     for (let g = 0; g < G; g++) {
-      const v = fwd[k][g] * bwd[k][g];
-      post[g] = v;
-      pSum += v;
+      logPost[g] =
+        logFwd[k][g] === -Infinity || logBwd[k][g] === -Infinity ? -Infinity : logFwd[k][g] + logBwd[k][g];
     }
-    if (!(pSum > 0)) throw new RangeError(`Posterior normalization failed at stratum ${k}`);
-    for (let g = 0; g < G; g++) post[g] /= pSum;
+    const post = normalizeLogProbs(logPost);
     const sumry = summarizePosterior(gridBp, post, step);
     let overlap = 0;
     for (let g = 0; g < G; g++) overlap += Math.sqrt(lik[k][g] * post[g]);

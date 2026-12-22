@@ -445,7 +445,7 @@ export function estimateLtrInsertionAge(input: LtrInsertionAgeInput): LtrInserti
     throw new RangeError('transitions and transversions must be non-negative integers');
   }
   if (ti + tv > L) throw new RangeError('transitions + transversions cannot exceed ltrLengthBp');
-  if (!Number.isFinite(mu) || mu <= 0 || mu > 1e-5) throw new RangeError('muPerSitePerYear must be finite in (0, 1e-5]');
+  if (!Number.isFinite(mu) || mu < 1e-15 || mu > 1e-5) throw new RangeError('muPerSitePerYear must be finite in [1e-15, 1e-5]');
 
   const k = ti + tv;
   const p = k / L;
@@ -458,16 +458,16 @@ export function estimateLtrInsertionAge(input: LtrInsertionAgeInput): LtrInserti
   const tiFrac = k > 0 ? ti / k : 2 / 3;
   const tvFrac = k > 0 ? tv / k : 1 / 3;
   const ciDiv = (kVal: number): number => {
-    const pk = Math.min(0.7499, kVal / L);
+    const pk = Math.min(0.749999, kVal / L);
     if (model === 'jc69') return -0.75 * Math.log(1 - (4 / 3) * pk);
     const Pk = pk * tiFrac;
     const Qk = pk * tvFrac;
-    const a1 = Math.max(1e-6, 1 - 2 * Pk - Qk);
-    const a2 = Math.max(1e-6, 1 - 2 * Qk);
+    const a1 = Math.max(1e-7, 1 - 2 * Pk - Qk);
+    const a2 = Math.max(1e-7, 1 - 2 * Qk);
     return -0.5 * Math.log(a1) - 0.25 * Math.log(a2);
   };
-  const ageLo = kLo === 0 ? 0 : ciDiv(kLo) / (2 * mu);
-  const ageHi = ciDiv(kHi) / (2 * mu);
+  const ageLo = kLo === 0 ? 0 : Math.min(ageYears, ciDiv(kLo) / (2 * mu));
+  const ageHi = Math.max(ageYears, ciDiv(kHi) / (2 * mu));
   const gcWarn = input.geneConversionSuspected === true || (k === 0 && L >= 500);
 
   return deepFreeze({
@@ -545,7 +545,7 @@ export function simulateSoloLtrExcisionTrajectory(input: SoloLtrExcisionInput): 
     }
   }
 
-  const halfLife = rExc > 0 ? Math.log(2) / -Math.log(1 - rExc) : null;
+  const halfLife = rExc > 0 ? Math.log(2) / -Math.log1p(-rExc) : null;
   const ratio = p > 1e-15 ? s / p : null;
 
   return deepFreeze({

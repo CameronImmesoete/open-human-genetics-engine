@@ -24,7 +24,7 @@ export const V310_COMMAND_FLAGS = Object.freeze({
   'multi-ancestry-finemap': new Set(['mode', 'preset', 'input-json']),
   'radiocarbon-reservoir-bayes': new Set([
     'mode', 'c14-bp', 'c14-sigma', 'curve', 'marine-fraction', 'marine-sigma',
-    'delta-r', 'delta-r-sigma', 'd13c', 'd15n', 'chain-json',
+    'delta-r', 'delta-r-sigma', 'd13c', 'd15n', 'min-cal-bp', 'max-cal-bp', 'chain-json',
   ]),
   'track-b-procrustes': new Set(['mode', 'anchors-json', 'folds']),
 });
@@ -37,9 +37,38 @@ export const V310_HELP_LINES = Object.freeze([
   '  track-b-procrustes                Lazy Open-Basis Track B orthogonal Procrustes alignment & 10-fold CV RMSE < 0.0040 gate (--mode info|cv ...)',
 ]);
 
-const num = (v, def) => (v === undefined ? def : Number(v));
+const MAX_JSON_FLAG_BYTES = 262_144;
 
-export async function dispatchV310Cli(command, flags, CliError) {
+function parseNum(v, def, flagName, CliError) {
+  if (v === undefined) return def;
+  if (typeof v === 'boolean' || (typeof v === 'string' && v.trim().length === 0)) {
+    throw new CliError(`Flag "--${flagName}" requires a numeric value.`, 'INVALID_ARGUMENT');
+  }
+  const parsed = Number(v);
+  if (!Number.isFinite(parsed)) {
+    throw new CliError(`Flag "--${flagName}" must be a finite number.`, 'INVALID_ARGUMENT');
+  }
+  return parsed;
+}
+
+function parseJsonFlag(raw, flagName, CliError) {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    throw new CliError(`Missing or empty --${flagName}.`, 'INVALID_ARGUMENT');
+  }
+  if (Buffer.byteLength(raw, 'utf8') > MAX_JSON_FLAG_BYTES) {
+    throw new CliError(`Flag "--${flagName}" exceeds ${MAX_JSON_FLAG_BYTES} byte cap.`, 'INVALID_ARGUMENT');
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new CliError(
+      `Invalid JSON for --${flagName}: ${err instanceof Error ? err.message : String(err)}`,
+      'INVALID_ARGUMENT',
+    );
+  }
+}
+
+async function runV310Command(command, flags, CliError) {
   if (command === 'herv-k-phylogeny') {
     const mod = await import('../dist/hervKPhylogeny.js');
     const mode = flags.mode ?? 'catalogue';
@@ -49,28 +78,34 @@ export async function dispatchV310Cli(command, flags, CliError) {
     }
     if (mode === 'age') {
       const data = mod.estimateLtrInsertionAge({
-        ltrLengthBp: num(flags['ltr-length'], 968),
-        transitions: num(flags.transitions, 0),
-        transversions: num(flags.transversions, 0),
+        ltrLengthBp: parseNum(flags['ltr-length'], 968, 'ltr-length', CliError),
+        transitions: parseNum(flags.transitions, 0, 'transitions', CliError),
+        transversions: parseNum(flags.transversions, 0, 'transversions', CliError),
         model: flags.model ?? 'k2p',
-        muPerSitePerYear: num(flags.mu, 1.3e-9),
+        muPerSitePerYear: parseNum(flags.mu, 1.3e-9, 'mu', CliError),
       });
       return { data, text: `LTR insertion age (${data.model}): ${Math.round(data.ageYears)} yr (${data.ageMyr.toFixed(3)} Myr)` };
     }
     if (mode === 'excision') {
       const data = mod.simulateSoloLtrExcisionTrajectory({
-        initialEmpty: num(flags.empty, 0.2),
-        initialProvirus: num(flags.provirus, 0.8),
-        initialSoloLtr: num(flags['solo-ltr'], 0),
-        excisionRatePerGen: num(flags['excision-rate'], 0.001),
-        generations: num(flags.generations, 100),
+        initialEmpty: parseNum(flags.empty, 0.2, 'empty', CliError),
+        initialProvirus: parseNum(flags.provirus, 0.8, 'provirus', CliError),
+        initialSoloLtr: parseNum(flags['solo-ltr'], 0, 'solo-ltr', CliError),
+        excisionRatePerGen: parseNum(flags['excision-rate'], 0.001, 'excision-rate', CliError),
+        generations: parseNum(flags.generations, 100, 'generations', CliError),
       });
       return { data, text: `Final solo-LTR share after ${data.generations} gen: ${data.finalStates.soloLtr.toFixed(4)}` };
     }
     if (mode === 'hwe') {
-      if (!flags['counts-json']) throw new CliError('Missing --counts-json for herv-k-phylogeny --mode hwe', 'INVALID_ARGUMENT');
-      const parsed = JSON.parse(flags['counts-json']);
-      const data = mod.evaluateThreeStateHwe({ ploidy: flags.ploidy ?? 'autosomal', ...parsed });
+      const parsed = parseJsonFlag(flags['counts-json'], 'counts-json', CliError);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new CliError('--counts-json must be a JSON object.', 'INVALID_ARGUMENT');
+      }
+      const data = mod.evaluateThreeStateHwe({
+        ploidy: 'autosomal',
+        ...parsed,
+        ...(flags.ploidy !== undefined ? { ploidy: flags.ploidy } : {}),
+      });
       return { data, text: `3-state HWE (${data.ploidy}): chi2=${data.chiSquare.toFixed(4)}, df=${data.degreesOfFreedom}, p=${data.pValue.toFixed(4)}` };
     }
     throw new CliError(`Invalid mode "${mode}" for herv-k-phylogeny`, 'INVALID_ARGUMENT');
@@ -80,12 +115,14 @@ export async function dispatchV310Cli(command, flags, CliError) {
     const mod = await import('../dist/imputationBiasLab.js');
     const mode = flags.mode ?? 'evaluate';
     const base = {
-      coverageX: num(flags.coverage, 0.5),
-      maf: num(flags.maf, 0.05),
+      coverageX: parseNum(flags.coverage, 0.5, 'coverage', CliError),
+      maf: parseNum(flags.maf, 0.05, 'maf', CliError),
       macroRegion: flags.region ?? 'europe',
-      snpsPer10Mb: num(flags['snps-per-10mb'], 45_000),
-      f3ReferenceOutgroupTarget: num(flags.f3, 0.04),
-      ...(flags['target-freq'] !== undefined ? { targetAlleleFreq: Number(flags['target-freq']) } : {}),
+      snpsPer10Mb: parseNum(flags['snps-per-10mb'], 45_000, 'snps-per-10mb', CliError),
+      f3ReferenceOutgroupTarget: parseNum(flags.f3, 0.04, 'f3', CliError),
+      ...(flags['target-freq'] !== undefined
+        ? { targetAlleleFreq: parseNum(flags['target-freq'], undefined, 'target-freq', CliError) }
+        : {}),
     };
     if (mode === 'evaluate') {
       const data = mod.evaluateImputationBias({ ...base, method: flags.method ?? 'glimpse2' });
@@ -116,8 +153,7 @@ export async function dispatchV310Cli(command, flags, CliError) {
       return { data, text: `MultiSuSiE ${p.id}: CS95 size=${data.multiAncestryPrimaryCsSize}, shrinkage=${data.csShrinkageRatio.toFixed(3)}` };
     }
     if (mode === 'run') {
-      if (!flags['input-json']) throw new CliError('Missing --input-json for multi-ancestry-finemap --mode run', 'INVALID_ARGUMENT');
-      const data = mod.runMultiAncestryFinemap(JSON.parse(flags['input-json']));
+      const data = mod.runMultiAncestryFinemap(parseJsonFlag(flags['input-json'], 'input-json', CliError));
       return { data, text: `MultiSuSiE run: ${data.credibleSets.length} CS95 sets, primary size=${data.multiAncestryPrimaryCsSize}` };
     }
     throw new CliError(`Invalid mode "${mode}" for multi-ancestry-finemap`, 'INVALID_ARGUMENT');
@@ -128,26 +164,33 @@ export async function dispatchV310Cli(command, flags, CliError) {
     const mode = flags.mode ?? 'calibrate';
     if (mode === 'calibrate') {
       const data = mod.calibrateRadiocarbonDate({
-        c14Bp: num(flags['c14-bp'], 1000),
-        c14Sigma: num(flags['c14-sigma'], 25),
+        c14Bp: parseNum(flags['c14-bp'], 1000, 'c14-bp', CliError),
+        c14Sigma: parseNum(flags['c14-sigma'], 25, 'c14-sigma', CliError),
         atmosphericCurve: flags.curve ?? 'intcal20',
-        marineFraction: num(flags['marine-fraction'], 0),
-        marineFractionSigma: num(flags['marine-sigma'], 0),
-        deltaR: num(flags['delta-r'], 0),
-        deltaRSigma: num(flags['delta-r-sigma'], 0),
+        ...(flags['marine-fraction'] !== undefined
+          ? { marineFraction: parseNum(flags['marine-fraction'], undefined, 'marine-fraction', CliError) }
+          : {}),
+        ...(flags['marine-sigma'] !== undefined
+          ? { marineFractionSigma: parseNum(flags['marine-sigma'], undefined, 'marine-sigma', CliError) }
+          : {}),
+        deltaR: parseNum(flags['delta-r'], 0, 'delta-r', CliError),
+        deltaRSigma: parseNum(flags['delta-r-sigma'], 0, 'delta-r-sigma', CliError),
+        ...(flags.d13c !== undefined ? { delta13C: parseNum(flags.d13c, undefined, 'd13c', CliError) } : {}),
+        ...(flags.d15n !== undefined ? { delta15N: parseNum(flags.d15n, undefined, 'd15n', CliError) } : {}),
+        ...(flags['min-cal-bp'] !== undefined ? { minCalBp: parseNum(flags['min-cal-bp'], undefined, 'min-cal-bp', CliError) } : {}),
+        ...(flags['max-cal-bp'] !== undefined ? { maxCalBp: parseNum(flags['max-cal-bp'], undefined, 'max-cal-bp', CliError) } : {}),
       });
       return { data, text: `Calibrated median: ${data.medianCalBp} cal BP (${data.medianYearCe} CE), 95.4% HPD span=${data.hpd95TotalSpanYears} yr` };
     }
     if (mode === 'trophic') {
       const data = mod.estimateDietaryMarineFraction({
-        delta13C: num(flags.d13c, -17.0),
-        ...(flags.d15n !== undefined ? { delta15N: Number(flags.d15n) } : {}),
+        delta13C: parseNum(flags.d13c, -17.0, 'd13c', CliError),
+        ...(flags.d15n !== undefined ? { delta15N: parseNum(flags.d15n, undefined, 'd15n', CliError) } : {}),
       });
       return { data, text: `Estimated marine fraction: ${(data.marineFraction * 100).toFixed(1)}% +/- ${(data.marineFractionSigma * 100).toFixed(1)}%` };
     }
     if (mode === 'chain') {
-      if (!flags['chain-json']) throw new CliError('Missing --chain-json for radiocarbon-reservoir-bayes --mode chain', 'INVALID_ARGUMENT');
-      const data = mod.calibrateOrderedStratigraphicChain(JSON.parse(flags['chain-json']));
+      const data = mod.calibrateOrderedStratigraphicChain(parseJsonFlag(flags['chain-json'], 'chain-json', CliError));
       return { data, text: `Ordered stratigraphic chain (${data.stratumCount} strata): agreement=${data.agreementIndex.toFixed(3)}` };
     }
     throw new CliError(`Invalid mode "${mode}" for radiocarbon-reservoir-bayes`, 'INVALID_ARGUMENT');
@@ -161,9 +204,8 @@ export async function dispatchV310Cli(command, flags, CliError) {
       return { data, text: `Track B Procrustes: basisCode=${data.basisCode} (${data.basisLabel}), Q-11 CV RMSE < ${data.maxGlobalCvRmse}` };
     }
     if (mode === 'cv') {
-      if (!flags['anchors-json']) throw new CliError('Missing --anchors-json for track-b-procrustes --mode cv', 'INVALID_ARGUMENT');
-      const data = mod.crossValidateTrackBProcrustes(JSON.parse(flags['anchors-json']), {
-        folds: num(flags.folds, 10),
+      const data = mod.crossValidateTrackBProcrustes(parseJsonFlag(flags['anchors-json'], 'anchors-json', CliError), {
+        folds: parseNum(flags.folds, 10, 'folds', CliError),
       });
       return { data, text: `Track B Procrustes ${data.folds}-fold CV RMSE=${data.globalCvRmse.toFixed(6)} (Q-11 pass=${data.passesQ11Gate})` };
     }
@@ -171,4 +213,14 @@ export async function dispatchV310Cli(command, flags, CliError) {
   }
 
   throw new CliError(`Unknown v3.1.0 command "${command}"`, 'UNKNOWN_COMMAND');
+}
+
+export async function dispatchV310Cli(command, flags, CliError) {
+  try {
+    return await runV310Command(command, flags, CliError);
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    if (err instanceof RangeError) throw new CliError(err.message, 'INVALID_ARGUMENT');
+    throw err;
+  }
 }

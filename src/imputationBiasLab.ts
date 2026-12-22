@@ -316,10 +316,8 @@ export function evaluateImputationBias(input: ImputationBiasInput): ImputationBi
   // Vi et al. (2025) marker-density cliff below 20,000 SNPs / 10 Mb
   const densityCliff = snpsPer10Mb < IMPUTATION_BIAS_GUARD.densityCliffSnpsPer10Mb;
   const densityFactor = densityCliff ? clamp(0.45 + 0.55 * (snpsPer10Mb / 20_000), 0.25, 0.99) : 1.0;
-  // QUILT2 slight read-aware advantage at ultra-low coverage (< 0.5x), GLIMPSE2 parity at >= 1.0x
-  const methodBonus = method === 'quilt2' && coverageX < 0.6 ? 1.015 : 1.0;
 
-  const rSquared = clamp(bm.panelRepresentationFactor * covTerm * mafFactor * divAtten * densityFactor * methodBonus, 0.01, 0.998);
+  const rSquared = clamp(bm.panelRepresentationFactor * covTerm * mafFactor * divAtten * densityFactor, 0.01, 0.998);
   const hetRetention = clamp(pBoth + (1 - pBoth) * rSquared * mafFactor, 0, 1);
   const hetShrinkage = clamp(1 - hetRetention, 0, 1);
 

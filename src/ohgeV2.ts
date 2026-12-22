@@ -57,11 +57,13 @@ class BR {
   slice(n: number): Uint8Array { if (this.pos + n > this.end) throw new RangeError('EOF slice'); const s = this.b.subarray(this.pos, this.pos + n); this.pos += n; return s; }
 }
 
-function validatePaneMeta(raw: unknown): OhgeV2PaneMeta {
+function validatePaneMeta(raw: unknown, basisCode: number): OhgeV2PaneMeta {
   const m = raw as Record<string, unknown>;
   if (!m || typeof m !== 'object' || Array.isArray(m) || m.paneScaleMode !== 'unit_sum_rms_normalized' || typeof m.paneBasisSha256 !== 'string' || !SHA256_HEX_RE.test(m.paneBasisSha256) || typeof m.paneReferencePanelId !== 'string' || !m.paneReferencePanelId || typeof m.paneSampleCount !== 'number' || !Number.isInteger(m.paneSampleCount) || m.paneSampleCount < 1) throw new RangeError('Invalid v2 paneMeta');
-  if ((m.basisLabel !== undefined && m.basisLabel !== 'open_pane_25d' && m.basisLabel !== 'open_basis_procrustes_pca') || (m.procrustesMethod !== undefined && m.procrustesMethod !== 'orthogonal_procrustes_25d') || (m.procrustesCvFolds !== undefined && (typeof m.procrustesCvFolds !== 'number' || !Number.isInteger(m.procrustesCvFolds) || m.procrustesCvFolds < 2 || m.procrustesCvFolds > 20)) || (m.procrustesCvRmse !== undefined && (typeof m.procrustesCvRmse !== 'number' || !Number.isFinite(m.procrustesCvRmse) || m.procrustesCvRmse < 0 || m.procrustesCvRmse >= 0.004)) || (m.procrustesAnchorCount !== undefined && (typeof m.procrustesAnchorCount !== 'number' || !Number.isInteger(m.procrustesAnchorCount) || m.procrustesAnchorCount < 2)) || (m.procrustesTransformSha256 !== undefined && (typeof m.procrustesTransformSha256 !== 'string' || !SHA256_HEX_RE.test(m.procrustesTransformSha256)))) throw new RangeError('Invalid v2 Procrustes paneMeta (m11-7 Gate 0 / Q-11)');
-  return Object.freeze({ paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: m.paneBasisSha256.toLowerCase(), paneReferencePanelId: m.paneReferencePanelId, paneSampleCount: m.paneSampleCount, ...(m.basisLabel !== undefined ? { basisLabel: m.basisLabel } : {}), ...(m.procrustesMethod !== undefined ? { procrustesMethod: m.procrustesMethod } : {}), ...(m.procrustesCvFolds !== undefined ? { procrustesCvFolds: m.procrustesCvFolds } : {}), ...(m.procrustesCvRmse !== undefined ? { procrustesCvRmse: m.procrustesCvRmse === 0 ? 0 : m.procrustesCvRmse } : {}), ...(m.procrustesAnchorCount !== undefined ? { procrustesAnchorCount: m.procrustesAnchorCount } : {}), ...(m.procrustesTransformSha256 !== undefined ? { procrustesTransformSha256: m.procrustesTransformSha256.toLowerCase() } : {}) });
+  const hasProc = m.basisLabel === 'open_basis_procrustes_pca' || m.procrustesMethod !== undefined || m.procrustesCvFolds !== undefined || m.procrustesCvRmse !== undefined || m.procrustesAnchorCount !== undefined || m.procrustesTransformSha256 !== undefined;
+  if (m.basisLabel !== undefined && m.basisLabel !== 'open_pane_25d' && m.basisLabel !== 'open_basis_procrustes_pca') throw new RangeError('Invalid v2 paneMeta basisLabel (m11-7 Gate 0)');
+  if (hasProc && (basisCode !== 3 || m.basisLabel !== 'open_basis_procrustes_pca' || m.procrustesMethod !== 'orthogonal_procrustes_25d' || typeof m.procrustesCvFolds !== 'number' || !Number.isInteger(m.procrustesCvFolds) || m.procrustesCvFolds < 2 || m.procrustesCvFolds > 20 || typeof m.procrustesCvRmse !== 'number' || !Number.isFinite(m.procrustesCvRmse) || m.procrustesCvRmse < 0 || m.procrustesCvRmse >= 0.004 || typeof m.procrustesAnchorCount !== 'number' || !Number.isInteger(m.procrustesAnchorCount) || m.procrustesAnchorCount < 2 || typeof m.procrustesTransformSha256 !== 'string' || !SHA256_HEX_RE.test(m.procrustesTransformSha256))) throw new RangeError('Invalid or incomplete v2 Procrustes paneMeta (m11-7 Gate 0 / Q-11)');
+  return Object.freeze({ paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: m.paneBasisSha256.toLowerCase(), paneReferencePanelId: m.paneReferencePanelId, paneSampleCount: m.paneSampleCount, ...(m.basisLabel !== undefined ? { basisLabel: m.basisLabel as 'open_pane_25d' | 'open_basis_procrustes_pca' } : {}), ...(hasProc ? { procrustesMethod: 'orthogonal_procrustes_25d' as const, procrustesCvFolds: m.procrustesCvFolds as number, procrustesCvRmse: (m.procrustesCvRmse as number) === 0 ? 0 : (m.procrustesCvRmse as number), procrustesAnchorCount: m.procrustesAnchorCount as number, procrustesTransformSha256: (m.procrustesTransformSha256 as string).toLowerCase() } : {}) });
 }
 const r16 = (b: Uint8Array, o: number): number => b[o] | (b[o + 1] << 8), r32 = (b: Uint8Array, o: number): number => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0, w16 = (b: Uint8Array, o: number, v: number): void => { b[o] = v & 0xff; b[o + 1] = (v >>> 8) & 0xff; }, w32 = (b: Uint8Array, o: number, v: number): void => { b[o] = v & 0xff; b[o + 1] = (v >>> 8) & 0xff; b[o + 2] = (v >>> 16) & 0xff; b[o + 3] = (v >>> 24) & 0xff; };
 
@@ -351,7 +353,7 @@ export function encodeOhgeV2Shard(rows: readonly OhgeV2PooledRow[], options: Enc
   const wM = new BW(nR * 10 + 64); wM.bytes(colF);
   for (const cw of [wLa, wLo, wN, wEf, wDm, wDmn, wDmx, wC, wS, wG, wPd, wSp, wEd, wYs, wMs, wOp]) wM.bytes(cw.out());
   const metaBuf = wM.out(), vecBuf = hasVec ? encodeRiceVecPlane(vecs, dims, scale, spMask) : new Uint8Array(0);
-  const paneBuf = (basisCode === 2 || basisCode === 3) ? (() => { if (!options.paneMeta) throw new RangeError('Missing paneMeta'); return encUtf8(JSON.stringify(validatePaneMeta(options.paneMeta))); })() : new Uint8Array(0);
+  const paneBuf = (basisCode === 2 || basisCode === 3) ? (() => { if (!options.paneMeta) throw new RangeError('Missing paneMeta'); return encUtf8(JSON.stringify(validatePaneMeta(options.paneMeta, basisCode))); })() : new Uint8Array(0);
   const iL = OHGE_V2_INNER_DIR_BYTES + dictBuf.length + metaBuf.length + vecBuf.length + paneBuf.length;
   if (iL > OHGE_V2_MAX_INFLATED_BYTES) throw new RangeError('Inflated v2 frame exceeds cap');
   const inner = new Uint8Array(iL);
@@ -426,7 +428,7 @@ export function decodeOhgeV2Shard(fileBytes: Uint8Array, options: DecodeOhgeV2Op
     if (pL === 0) throw new RangeError('Missing paneMeta');
     let parsed: unknown;
     try { parsed = JSON.parse(decodeUtf8Bytes(inflated.subarray(vOff + vL, vOff + vL + pL))); } catch { throw new RangeError('Invalid v2 paneMeta JSON'); }
-    paneMeta = validatePaneMeta(parsed);
+    paneMeta = validatePaneMeta(parsed, header.basisCode);
   } else if (pL !== 0) throw new RangeError('Unexpected paneMeta');
   if (!implicitIds && tIds.length !== nR) throw new RangeError('ID table length mismatch');
   const pooledRows: OhgeV2PooledRow[] = new Array(nR), seenIds = new Set<string>(), usedDois = new Set<string>(), idPfx = `${header.track === 'track_b' ? 'v2b' : 'v2'}_${header.epoch.slice(0, 3)}_${SCOPE_SLUG[header.worldScope]}_`;

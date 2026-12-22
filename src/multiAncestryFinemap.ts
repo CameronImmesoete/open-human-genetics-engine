@@ -244,7 +244,7 @@ export function validateLdMatrix(
   const evs = symmetricEigenvalues(R);
   const minEv = evs[0];
   const maxEv = evs[p - 1];
-  if (minEv < -1e-4) throw new RangeError(`LD matrix is not positive semi-definite (min eigenvalue = ${minEv})`);
+  if (minEv < -1e-7) throw new RangeError(`LD matrix is not positive semi-definite (min eigenvalue = ${minEv})`);
   const isSingular = minEv < 1e-8;
   const cond = minEv > 1e-12 ? maxEv / minEv : 1e12;
   const maxCond = options.maxConditionNumber ?? 1e6;
@@ -316,13 +316,17 @@ export function computeWoodburySingleEffectLogBf(
   if (wJ.length !== K || priorCovV.length !== K) throw new RangeError('Mismatched K dimensions in Woodbury BF');
   const sqrtW = new Array<number>(K);
   for (let k = 0; k < K; k++) {
-    if (typeof zJ[k] !== 'number' || !Number.isFinite(zJ[k])) throw new RangeError(`Non-finite zJ[${k}]`);
-    if (typeof wJ[k] !== 'number' || !Number.isFinite(wJ[k]) || wJ[k] < 0) throw new RangeError(`Invalid wJ[${k}]`);
+    if (typeof zJ[k] !== 'number' || !Number.isFinite(zJ[k]) || Math.abs(zJ[k]) > 1e6) {
+      throw new RangeError(`Invalid or out-of-range zJ[${k}]`);
+    }
+    if (typeof wJ[k] !== 'number' || !Number.isFinite(wJ[k]) || wJ[k] < 0 || wJ[k] > 1e12) {
+      throw new RangeError(`Invalid or out-of-range wJ[${k}]`);
+    }
     sqrtW[k] = Math.sqrt(wJ[k]);
     if (!Array.isArray(priorCovV[k]) || priorCovV[k].length !== K) throw new RangeError('priorCovV must be KxK');
     for (let m = 0; m < K; m++) {
-      if (typeof priorCovV[k][m] !== 'number' || !Number.isFinite(priorCovV[k][m])) {
-        throw new RangeError(`Non-finite priorCovV[${k}][${m}]`);
+      if (typeof priorCovV[k][m] !== 'number' || !Number.isFinite(priorCovV[k][m]) || Math.abs(priorCovV[k][m]) > 1e6) {
+        throw new RangeError(`Invalid or out-of-range priorCovV[${k}][${m}]`);
       }
     }
   }
@@ -347,6 +351,7 @@ export function computeWoodburySingleEffectLogBf(
   let quad = 0;
   for (let k = 0; k < K; k++) quad += zEff[k] * (zEff[k] - u[k]);
   const logBf = -0.5 * logDet + 0.5 * quad;
+  if (!Number.isFinite(logBf)) throw new RangeError('Woodbury logBf overflowed to non-finite value');
 
   // Posterior mean mu = V * D * A^{-1} * zEff; posterior variance diag = diag(V - V * D * A^{-1} * D * V)
   const du = u.map((v, k) => sqrtW[k] * v);
@@ -369,8 +374,26 @@ export function computeWoodburySingleEffectLogBf(
 export function computeMultiPopulationLdFourthMoment(
   ldMatrices: readonly (readonly (readonly number[])[])[],
 ): LdFourthMomentDiagnostic {
+  if (!Array.isArray(ldMatrices) || ldMatrices.length < 1 || ldMatrices.length > MAX_ANCESTRIES) {
+    throw new RangeError(`ldMatrices must contain between 1 and ${MAX_ANCESTRIES} matrices`);
+  }
   const K = ldMatrices.length;
+  if (!Array.isArray(ldMatrices[0]) || ldMatrices[0].length < 1 || ldMatrices[0].length > MAX_SNPS) {
+    throw new RangeError(`LD matrix dimension must be in [1, ${MAX_SNPS}]`);
+  }
   const p = ldMatrices[0].length;
+  for (let k = 0; k < K; k++) {
+    const Rk = ldMatrices[k];
+    if (!Array.isArray(Rk) || Rk.length !== p) throw new RangeError(`ldMatrices[${k}] dimension mismatch`);
+    for (let i = 0; i < p; i++) {
+      if (!Array.isArray(Rk[i]) || Rk[i].length !== p) throw new RangeError(`ldMatrices[${k}][${i}] must have length ${p}`);
+      for (let j = 0; j < p; j++) {
+        if (typeof Rk[i][j] !== 'number' || !Number.isFinite(Rk[i][j]) || Math.abs(Rk[i][j]) > 1 + 1e-6) {
+          throw new RangeError(`Invalid LD entry in ldMatrices[${k}][${i}][${j}]`);
+        }
+      }
+    }
+  }
   const pairs = (p * (p - 1)) / 2;
   if (pairs === 0) {
     return deepFreeze({ perAncestryMeanR4: new Array<number>(K).fill(0), crossAncestryMinR4: 0, crossAncestryBreakageRatio: 1 });
@@ -434,8 +457,9 @@ function solveIbssCore(
   const totalPred = Array.from({ length: K }, () => new Float64Array(p));
 
   let converged = false;
-  let iter = 0;
-  for (iter = 1; iter <= maxIter; iter++) {
+  let iterations = 0;
+  for (let it = 1; it <= maxIter; it++) {
+    iterations = it;
     let maxDiff = 0;
     for (let l = 0; l < L; l++) {
       // Subtract current effect l from totalPred (R_k * zHat_l)
@@ -539,7 +563,24 @@ function solveIbssCore(
       });
     }
   }
-  return { iterations: iter, converged, pips, alphas: alphas.map(row => row.map(z0)), credibleSets };
+  return { iterations, converged, pips, alphas: alphas.map(row => row.map(z0)), credibleSets };
+}
+
+const FORBIDDEN_LABEL_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function validateLabelArray(arr: unknown, expectedLen: number, name: string): string[] {
+  if (!Array.isArray(arr) || arr.length !== expectedLen) {
+    throw new RangeError(`${name} must be an array of length ${expectedLen}`);
+  }
+  const out: string[] = new Array(expectedLen);
+  for (let i = 0; i < expectedLen; i++) {
+    const v = arr[i];
+    if (typeof v !== 'string' || v.trim().length === 0 || FORBIDDEN_LABEL_KEYS.has(v)) {
+      throw new RangeError(`Invalid ${name}[${i}]`);
+    }
+    out[i] = v;
+  }
+  return out;
 }
 
 /** Run MultiSuSiE Iterative Bayesian Stepwise Selection (`IBSS`) across `K <= 4` ancestries and `p <= 64` SNPs. */
@@ -553,6 +594,7 @@ export function runMultiAncestryFinemap(input: MultiAncestryFinemapInput): Multi
   if (!Array.isArray(ldMatrices) || ldMatrices.length !== K || !Array.isArray(sampleSizes) || sampleSizes.length !== K) {
     throw new RangeError('zScoresByAncestry, ldMatrices, and sampleSizes must all have length K');
   }
+  if (!Array.isArray(zScoresByAncestry[0])) throw new RangeError('zScoresByAncestry[0] must be an array');
   const p = zScoresByAncestry[0].length;
   if (p < 2 || p > MAX_SNPS) throw new RangeError(`SNP count p must be in [2, ${MAX_SNPS}]`);
 
@@ -568,26 +610,36 @@ export function runMultiAncestryFinemap(input: MultiAncestryFinemapInput): Multi
   if (!Number.isInteger(maxEffectsL) || maxEffectsL < 1 || maxEffectsL > MAX_EFFECTS) {
     throw new RangeError(`maxEffectsL must be an integer in [1, ${MAX_EFFECTS}]`);
   }
-  if (!Number.isFinite(priorVariance) || priorVariance <= 0 || priorVariance > 10) {
+  if (typeof priorVariance !== 'number' || !Number.isFinite(priorVariance) || priorVariance <= 0 || priorVariance > 10) {
     throw new RangeError('priorVariance must be finite in (0, 10]');
   }
-  if (!Number.isFinite(priorCorrelation) || priorCorrelation < 0 || priorCorrelation > 0.999) {
+  if (typeof priorCorrelation !== 'number' || !Number.isFinite(priorCorrelation) || priorCorrelation < 0 || priorCorrelation > 0.999) {
     throw new RangeError('priorCorrelation must be finite in [0, 0.999]');
   }
-  if (!Number.isFinite(coverage) || coverage <= 0.5 || coverage >= 1) {
+  if (typeof coverage !== 'number' || !Number.isFinite(coverage) || coverage <= 0.5 || coverage >= 1) {
     throw new RangeError('coverage must be finite in (0.5, 1)');
   }
-  if (!Number.isFinite(ridge) || ridge < 0 || ridge > 0.5) {
+  if (typeof minAbsCorr !== 'number' || !Number.isFinite(minAbsCorr) || minAbsCorr < 0 || minAbsCorr > 1) {
+    throw new RangeError('minAbsCorr must be finite in [0, 1]');
+  }
+  if (typeof maxIterations !== 'number' || !Number.isInteger(maxIterations) || maxIterations < 1 || maxIterations > 500) {
+    throw new RangeError('maxIterations must be an integer in [1, 500]');
+  }
+  if (typeof tolerance !== 'number' || !Number.isFinite(tolerance) || tolerance < 1e-12 || tolerance > 0.5) {
+    throw new RangeError('tolerance must be finite in [1e-12, 0.5]');
+  }
+  if (typeof ridge !== 'number' || !Number.isFinite(ridge) || ridge < 0 || ridge > 0.5) {
     throw new RangeError('ridgeLambda must be finite in [0, 0.5]');
   }
 
-  const ancestryLabels = input.ancestryLabels
-    ? [...input.ancestryLabels]
-    : Array.from({ length: K }, (_, k) => `Ancestry_${k + 1}`);
-  const snpLabels = input.snpLabels ? [...input.snpLabels] : Array.from({ length: p }, (_, j) => `snp_${j}`);
-  if (ancestryLabels.length !== K || snpLabels.length !== p) {
-    throw new RangeError('ancestryLabels / snpLabels length mismatch');
-  }
+  const ancestryLabels =
+    input.ancestryLabels !== undefined
+      ? validateLabelArray(input.ancestryLabels, K, 'ancestryLabels')
+      : Array.from({ length: K }, (_, k) => `Ancestry_${k + 1}`);
+  const snpLabels =
+    input.snpLabels !== undefined
+      ? validateLabelArray(input.snpLabels, p, 'snpLabels')
+      : Array.from({ length: p }, (_, j) => `snp_${j}`);
 
   const ldValidation: LdMatrixValidationResult[] = [];
   const regLd: number[][][] = [];
@@ -597,18 +649,24 @@ export function runMultiAncestryFinemap(input: MultiAncestryFinemapInput): Multi
       throw new RangeError(`zScoresByAncestry[${k}] must have length ${p}`);
     }
     const nk = sampleSizes[k];
-    if (typeof nk !== 'number' || !Number.isFinite(nk) || nk < 10) {
-      throw new RangeError(`sampleSizes[${k}] must be finite >= 10`);
+    if (typeof nk !== 'number' || !Number.isFinite(nk) || nk < 10 || nk > 1e9) {
+      throw new RangeError(`sampleSizes[${k}] must be finite in [10, 1e9]`);
     }
-    const val = validateLdMatrix(ldMatrices[k], { rejectSingular: ridge === 0 });
-    ldValidation.push(val);
-    regLd.push(
-      ldMatrices[k].map((row: readonly number[], i: number) => row.map((v: number, j: number) => (i === j ? 1 : v * (1 - ridge)))),
+    const rawVal = validateLdMatrix(ldMatrices[k], { rejectSingular: false });
+    if (rawVal.dimension !== p) {
+      throw new RangeError(`ldMatrices[${k}] dimension (${rawVal.dimension}) must equal SNP count p (${p})`);
+    }
+    const regularized = ldMatrices[k].map((row: readonly number[], i: number) =>
+      row.map((v: number, j: number) => (i === j ? 1 : v * (1 - ridge))),
     );
+    const postVal = validateLdMatrix(regularized, { rejectSingular: true });
+    ldValidation.push(postVal);
+    regLd.push(regularized);
     const wRow = new Array<number>(p);
     for (let j = 0; j < p; j++) {
-      if (typeof zScoresByAncestry[k][j] !== 'number' || !Number.isFinite(zScoresByAncestry[k][j])) {
-        throw new RangeError(`Non-finite z-score at ancestry ${k}, SNP ${j}`);
+      const zVal = zScoresByAncestry[k][j];
+      if (typeof zVal !== 'number' || !Number.isFinite(zVal) || Math.abs(zVal) > 1e6) {
+        throw new RangeError(`Invalid or out-of-range z-score at ancestry ${k}, SNP ${j}`);
       }
       const isMissing = input.missingMask?.[k]?.[j] === true;
       wRow[j] = isMissing ? 0 : nk;

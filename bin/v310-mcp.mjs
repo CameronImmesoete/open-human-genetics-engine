@@ -87,6 +87,8 @@ export const V310_MCP_TOOLS = Object.freeze([
         deltaRSigma: { type: 'number' },
         delta13C: { type: 'number' },
         delta15N: { type: 'number' },
+        minCalBp: { type: 'number' },
+        maxCalBp: { type: 'number' },
         strata: { type: 'array' },
       },
     },
@@ -123,12 +125,60 @@ export function isV310Tool(name) {
   return V310_TOOL_NAMES.has(name);
 }
 
+const V310_ALLOWED_BY_MODE = Object.freeze({
+  ohge_herv_k_phylogeny: {
+    catalogue: new Set(['mode']),
+    age: new Set(['mode', 'ltrLengthBp', 'transitions', 'transversions', 'model', 'muPerSitePerYear']),
+    excision: new Set(['mode', 'initialEmpty', 'initialProvirus', 'initialSoloLtr', 'excisionRatePerGen', 'generations']),
+    hwe: new Set(['mode', 'ploidy', 'genotypes', 'femaleGenotypes', 'maleGenotypes']),
+  },
+  ohge_imputation_bias_lab: {
+    evaluate: new Set(['mode', 'coverageX', 'maf', 'macroRegion', 'method', 'snpsPer10Mb', 'f3ReferenceOutgroupTarget', 'targetAlleleFreq']),
+    compare: new Set(['mode', 'coverageX', 'maf', 'macroRegion', 'snpsPer10Mb', 'f3ReferenceOutgroupTarget', 'targetAlleleFreq']),
+    curve: new Set(['mode', 'macroRegion', 'maf', 'method']),
+    parse_tsv: new Set(['mode', 'tsvText']),
+  },
+  ohge_multi_ancestry_finemap: {
+    presets: new Set(['mode']),
+    preset: new Set(['mode', 'presetId']),
+    run: new Set(['mode', 'input']),
+  },
+  ohge_radiocarbon_reservoir_bayes: {
+    calibrate: new Set(['mode', 'c14Bp', 'c14Sigma', 'atmosphericCurve', 'marineFraction', 'marineFractionSigma', 'deltaR', 'deltaRSigma', 'delta13C', 'delta15N', 'minCalBp', 'maxCalBp']),
+    trophic: new Set(['mode', 'delta13C', 'delta15N']),
+    chain: new Set(['mode', 'strata']),
+  },
+  ohge_track_b_procrustes: {
+    info: new Set(['mode']),
+    cv: new Set(['mode', 'anchors', 'folds', 'allowScaling']),
+  },
+});
+
+function assertNoNestedNulls(val, pathLabel, toolName, depth = 0) {
+  if (depth > 16) throw new Error(`Argument nesting depth exceeded in tool "${toolName}" at "${pathLabel}".`);
+  if (val === null) throw new Error(`Null value at "${pathLabel}" is not permitted in tool "${toolName}".`);
+  if (typeof val !== 'object') return;
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) assertNoNestedNulls(val[i], `${pathLabel}[${i}]`, toolName, depth + 1);
+    return;
+  }
+  for (const [k, v] of Object.entries(val)) assertNoNestedNulls(v, `${pathLabel}.${k}`, toolName, depth + 1);
+}
+
 export async function executeV310McpTool(name, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     throw new Error(`Tool "${name}" requires an object arguments payload.`);
   }
-  for (const [k, v] of Object.entries(args)) {
-    if (v === null) throw new Error(`Null argument "${k}" is not permitted in tool "${name}".`);
+  assertNoNestedNulls(args, 'arguments', name);
+  const modeMap = V310_ALLOWED_BY_MODE[name];
+  if (!modeMap || typeof args.mode !== 'string' || !Object.hasOwn(modeMap, args.mode)) {
+    throw new Error(`Invalid mode "${String(args.mode)}" in tool "${name}".`);
+  }
+  const allowedKeys = modeMap[args.mode];
+  for (const k of Object.keys(args)) {
+    if (!allowedKeys.has(k)) {
+      throw new Error(`Argument "${k}" is not valid for mode "${args.mode}" in tool "${name}".`);
+    }
   }
 
   if (name === 'ohge_herv_k_phylogeny') {
