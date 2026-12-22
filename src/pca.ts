@@ -108,9 +108,9 @@ export function fitPcaModel(vectors: readonly G25Vector[]): PcaModel10 {
     }
   }
 
-  // Overflow-safe pre-subtraction scaling for extreme finite vectors (|v| > 1e100) with
-  // convex online mean accumulation so even n = 3 exact Number.MAX_VALUE inputs never overflow.
-  const covScale = maxRawAbs > 1e100 ? 1 / maxRawAbs : 1;
+  // Overflow- and underflow-safe pre-subtraction scaling for extreme finite vectors
+  // (|v| > 1e100 or 0 < |v| < 1e-3) with convex online mean accumulation (`H18-B-07`).
+  const covScale = maxRawAbs > 0 && (maxRawAbs > 1e100 || maxRawAbs < 1e-3) ? 1 / maxRawAbs : 1;
   const mean = new Float64Array(d);
   const scaledMean = new Float64Array(d);
   for (let i = 0; i < n; i++) {
@@ -150,7 +150,15 @@ export function fitPcaModel(vectors: readonly G25Vector[]): PcaModel10 {
   const eigVecs = new Float64Array(d * d);
   for (let i = 0; i < d; i++) eigVecs[i * d + i] = 1;
 
-  // Cyclic Jacobi rotations until off-diagonal norm < 1e-13
+  let maxDiag = 0;
+  for (let i = 0; i < d; i++) {
+    const da = Math.abs(cov[i * d + i]);
+    if (da > maxDiag) maxDiag = da;
+  }
+  const rotEps = Math.max(1e-300, maxDiag * 1e-14);
+  const stopEps = Math.max(1e-300, maxDiag * 1e-13);
+
+  // Cyclic Jacobi rotations until off-diagonal norm < relative threshold (`H18-B-07`)
   const maxSweeps = 60;
   for (let sweep = 0; sweep < maxSweeps; sweep++) {
     let maxOff = 0;
@@ -159,7 +167,7 @@ export function fitPcaModel(vectors: readonly G25Vector[]): PcaModel10 {
         const apq = cov[p * d + q];
         const absApq = Math.abs(apq);
         if (absApq > maxOff) maxOff = absApq;
-        if (absApq < 1e-14) continue;
+        if (absApq < rotEps) continue;
 
         const app = cov[p * d + p];
         const aqq = cov[q * d + q];
@@ -196,7 +204,7 @@ export function fitPcaModel(vectors: readonly G25Vector[]): PcaModel10 {
         }
       }
     }
-    if (maxOff < 1e-13) break;
+    if (maxOff < stopEps) break;
   }
 
   const pairs: { value: number; col: number }[] = [];

@@ -113,10 +113,10 @@ const EXCLUDED_SUBGROUPS = new Set([
 const EXCLUDED_RSIDS = new Set([
   'rs7903146','rs1801282','rs738409','rs13266634','rs855791','rs10490770','rs10774671','rs113010081','rs13342232','rs671',
   'rs662799','rs10830963','rs1801133','rs1801131','rs762551','rs16969968','rs2814778','rs601338','rs2549794','rs1050152',
-  'rs6746030','rs8065080','rs12722','rs1800012','rs80356779',
+  'rs6746030','rs8065080','rs12722','rs1800012','rs80356779','rs1042713','rs17602729',
 ]);
 const CLINICAL_TEXT_GUARD_RE =
-  /\b(?:cpic|clinvar|pathogenic|pharmacogenomic|pgx|hemochromatosis|thrombosis|alzheimer|type\s+2\s+diabetes|celiac|masld|hiv-?1|oncology|toxicity|hypersensitivity|hereditary\s+blind-spot|consent-gated|esophageal|cancer|triglyceride|homocysteine|fasting\s+glucose|glucose\s+tolerance|autoimmune|ibd|osteoarthritis|tendinopathy|neutropenia|neutrophil|malaria|norovirus|cigarette|smoking|smokers|bone\s+mineral|bmd|ketogenesis|hypoglyc\w*|clinical\s+pain|surgical|cruciate\s+ligament\s+rupture|severe\s+aldh2\s+deficiency|mthfr|abo\s+secretor)\b/i;
+  /\b(?:cpic|clinvar|pathogenic|pharmacogenomic|pgx|hemochromatosis|thrombosis|alzheimer|type\s+2\s+diabetes|celiac|masld|hiv-?1|oncology|toxicity|hypersensitivity|hereditary\s+blind-spot|consent-gated|esophageal|cancer|triglyceride|homocysteine|fasting\s+glucose|glucose\s+tolerance|autoimmune|ibd|osteoarthritis|tendinopathy|neutropenia|neutrophil|malaria|norovirus|cigarette|smoking|smokers|bone\s+mineral|bmd|ketogenesis|hypoglyc\w*|clinical\s+pain|surgical|cruciate\s+ligament\s+rupture|severe\s+aldh2\s+deficiency|mthfr|abo\s+secretor|bronchodilation|beta-2\s+agonist|amp\s+deaminase\s+deficiency|myoadenylate|nonsense\s+mutation)\b/i;
 
 function isNonClinicalRsidEntry(entry) {
   if (!entry || typeof entry !== 'object') return false;
@@ -150,12 +150,12 @@ async function main() {
   const nonClinicalSet = new Set(
     fullCatalog.markers.filter(m => isNonClinicalRsidEntry(m)).map(m => m.rsid),
   );
-  if (nonClinicalSet.size !== 91) {
-    throw new Error(`Expected strictly 91 non-clinical SNPs, got ${nonClinicalSet.size}`);
+  if (nonClinicalSet.size !== 89) {
+    throw new Error(`Expected strictly 89 non-clinical SNPs, got ${nonClinicalSet.size}`);
   }
   const clinicalCount = fullCatalog.markers.length - nonClinicalSet.size;
-  if (clinicalCount !== 103) {
-    throw new Error(`Expected strictly 103 clinical/consent-gated SNPs, got ${clinicalCount}`);
+  if (clinicalCount !== 105) {
+    throw new Error(`Expected strictly 105 clinical/consent-gated SNPs, got ${clinicalCount}`);
   }
 
   // 1) Patch and re-encode full RSID shard (src/rsidExplorerShard.ts)
@@ -195,8 +195,8 @@ async function main() {
       return cols.join('\t');
     }
   });
-  if (syncedGated !== 103) {
-    throw new Error(`Expected 103 synced clinicalConsentGate flags, got ${syncedGated}`);
+  if (syncedGated !== 105) {
+    throw new Error(`Expected 105 synced clinicalConsentGate flags, got ${syncedGated}`);
   }
 
   const newMetaBuf = Buffer.from(JSON.stringify(meta), 'utf8');
@@ -228,7 +228,19 @@ async function main() {
   // 2) Build standalone zero-clinical RSNC shard (src/rsidExplorerNonClinicalShard.ts)
   const ncMarkers = fullCatalog.markers
     .filter(m => nonClinicalSet.has(m.rsid))
-    .map(m => ({ ...m, mechanism: sanitizeBrandText(m.mechanism) }));
+    .map(m => {
+      const genotypes = Object.fromEntries(
+        Object.entries(m.genotypes).map(([k, ann]) => [
+          k,
+          {
+            ...ann,
+            label: String(ann.label).replace(/BMI-risk/gi, 'BMI-associated'),
+            summary: String(ann.summary).replace(/BMI-risk/gi, 'BMI-associated'),
+          },
+        ]),
+      );
+      return { ...m, mechanism: sanitizeBrandText(m.mechanism), genotypes };
+    });
 
   const ncDomains = fullCatalog.domains.filter(d =>
     ['pigmentation_morphology', 'sensory_taste_olfaction', 'athletics_circadian_sleep', 'nutrigenomics_metabolism', 'ancient_selection', 'array_qc_diagnostics'].includes(d.id),

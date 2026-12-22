@@ -152,6 +152,27 @@ describe('m60-2: Permanent M60 Balanced Terminology & Scientific-Truth Gate (dec
     assert.equal(samaritan.subgroup, 'Levantine');
     assert.equal(samaritan.country, 'Levant');
 
+    // H19-B-09: Verify M64, M73, and M89 .ohge shards also preserve Levant labeling for Mount Gerizim / Samaritan / Druze
+    const { readFileSync } = await import('node:fs');
+    const ohge = await importDist('ohgeDecode.js');
+    const m64Loader = await importDist('m64Loader.js');
+    const m73Loader = await importDist('m73Loader.js');
+    const m89Loader = await importDist('m89Loader.js');
+    const readRel = root => async rel => new Uint8Array(readFileSync(path.join(REPO_ROOT, 'shards', root, ...rel.split('/'))));
+    for (const dec of [
+      await m64Loader.loadM64ShardWithReader('track_b', 'modern', 'mena', readRel('m64')),
+      await m73Loader.loadM73ShardWithReader('track_b', 'modern', 'mena', readRel('m73')),
+      await m89Loader.loadM89ShardWithReader('track_b', 'modern', 'mena', readRel('m89')),
+    ]) {
+      for (const r of dec.pooledRows) {
+        assert.equal(FORBIDDEN_DISPLAY_RE.test(`${r.display} ${r.country} ${r.site} ${r.groupId}`), false, `.ohge M60 ${r.id}`);
+        if (/Gerizim|Samaritan|Druze/i.test(`${r.site} ${r.groupId} ${r.display}`)) {
+          assert.equal(r.country, 'Levant', `.ohge H19-B-09 Levantine label on ${r.id}`);
+        }
+      }
+    }
+    void ohge;
+
     // Decoded rsID Explorer user-facing prose (titles, mechanisms, selectionContext, genotypes)
     const catalog = rsidExplorer.loadRsidExplorerCatalog();
     for (const mk of catalog.markers) {

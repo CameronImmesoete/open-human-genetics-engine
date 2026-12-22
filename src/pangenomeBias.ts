@@ -68,13 +68,13 @@ function cit(
 
 export const PANGENOME_BIAS_CITATIONS: Readonly<Record<string, CitationRecord>> = (() => {
   const rec = Object.create(null) as Record<string, CitationRecord>;
-  rec.hprc2026r2 = cit(
-    'hprc2026r2',
-    'Human Pangenome Reference Consortium',
-    2026,
-    'Human Pangenome Reference Release 2 (460 Haplotypes)',
-    'HPRC Release 2 (CC0-1.0)',
-    '10.64898/2026.07.21.739710',
+  rec.allofus2024genomics = cit(
+    'allofus2024genomics',
+    'All of Us Research Program Genomics Investigators',
+    2024,
+    'Genomic data in the All of Us Research Program',
+    'Nature 627:340-346',
+    '10.1038/s41586-023-06957-x',
   );
   rec.liao2023hprc1 = cit(
     'liao2023hprc1',

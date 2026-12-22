@@ -322,7 +322,7 @@ describe('v2.9.0 M73 Phase B Unified Shards (94 Shards, 17,756 Unique Cohorts, 8
 
   it('registers both H17-A-10 DOIs and verifies all 94 M73 Phase B .ohge v1 shards with 0 orphans, 0 C14-epoch violations, and 0.000000 n=1 KDE delta', async () => {
     m73Loader.clearM73ShardCache();
-    assert.equal(m64Cit.M64_CITATION_COUNT, 345);
+    assert.equal(m64Cit.M64_CITATION_COUNT, 343);
     assert.equal(m64Cit.M64_NET_NEW_DOI_COUNT, 60);
     const fu2015 = m64Cit.resolveM64CitationByDoi('10.1038/nature14558');
     const gerber2023 = m64Cit.resolveM64CitationByDoi('10.1093/molbev/msad182');
@@ -330,15 +330,15 @@ describe('v2.9.0 M73 Phase B Unified Shards (94 Shards, 17,756 Unique Cohorts, 8
     assert.ok(gerber2023 && gerber2023.year === 2023 && gerber2023.journal === 'Molecular Biology and Evolution');
 
     const manifest = m73Manifest.M73_SHARD_MANIFEST;
-    assert.equal(manifest.version, '2.9.0');
+    assert.equal(manifest.version, '3.0.0');
     assert.equal(manifest.totalShards, 94);
     assert.equal(manifest.trackA.shardCount, 48);
     assert.equal(manifest.trackA.totalRows, 15548);
     assert.equal(manifest.trackB.shardCount, 46);
-    assert.equal(manifest.trackB.totalRows, 2208);
-    assert.equal(manifest.totalUniqueCohorts, 17756);
+    assert.equal(manifest.trackB.totalRows, 2115);
+    assert.equal(manifest.totalUniqueCohorts, 17663);
     assert.equal(manifest.totalUniqueIndividuals, manifest.trackA.totalIndividuals + manifest.trackB.totalIndividuals);
-    assert.equal(manifest.totalUniqueIndividuals, 87236);
+    assert.equal(manifest.totalUniqueIndividuals, 86900);
     assert.ok(manifest.totalOhgeBytes <= 1_200_000, `M73 bytes ${manifest.totalOhgeBytes} exceeds 1,200,000 B`);
     assert.equal(Object.getPrototypeOf(m73Manifest.M73_SHARD_INTEGRITY_MANIFEST), null);
     assert.equal(m73Manifest.listM73Shards({ track: 'track_a' }).length, 48);
@@ -397,8 +397,8 @@ describe('v2.9.0 M73 Phase B Unified Shards (94 Shards, 17,756 Unique Cohorts, 8
       maxN1Delta = Math.max(maxN1Delta, Math.abs(wAll - wGt1));
     }
     assert.equal(diskTotal, manifest.totalOhgeBytes);
-    assert.equal(totalRows, 17756);
-    assert.equal(totalInds, 87236);
+    assert.equal(totalRows, 17663);
+    assert.equal(totalInds, 86900);
     assert.equal(maxN1Delta, 0);
     assert.ok(occitanieActive >= 1);
     assert.equal(tbKeys.filter(k => taKeys.has(k)).length, 0, 'H19-B-V29-04: 0 Track B-in-Track A duplicates');
@@ -564,8 +564,8 @@ describe('v2.9.0 Pre-Flight Adversarial Hardening Regressions (H19-B-V29-01..07)
     const rSea = v2.encodeOhgeV2Shard([makeSampleRow({ id: 'b', coords: null })], { track: 'track_b', epoch: 'modern', worldScope: 'southeast_asia', implicitRowIds: true });
     const dSas = ohge.decodeOhgeShard(rSas);
     const dSea = ohge.decodeOhgeShard(rSea);
-    assert.equal(dSas.pooledRows[0].id, 'v2_mod_sas_0');
-    assert.equal(dSea.pooledRows[0].id, 'v2_mod_sea_0');
+    assert.equal(dSas.pooledRows[0].id, 'v2b_mod_sas_0');
+    assert.equal(dSea.pooledRows[0].id, 'v2b_mod_sea_0');
     assert.notEqual(dSas.pooledRows[0].id, dSea.pooledRows[0].id);
 
     // Exact q / scale (3 / 10000 === 0.0003 without 1-ULP drift) & frozen decoded shard

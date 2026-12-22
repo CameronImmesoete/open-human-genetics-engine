@@ -60,13 +60,13 @@ function cit(
 
 export const GHOST_ANCESTORS_CITATIONS: Readonly<Record<string, CitationRecord>> = (() => {
   const rec = Object.create(null) as Record<string, CitationRecord>;
-  rec.luiselli2025superghosts = cit(
-    'luiselli2025superghosts',
-    'Luiselli, A., & Lafond, M.',
-    2025,
-    'Super-ghost ancestors in diploid populations with recombination',
-    'arXiv:2506.15764v1',
-    '10.48550/arXiv.2506.15764',
+  rec.gravel2015ghost = cit(
+    'gravel2015ghost',
+    'Gravel, S., & Steel, M.',
+    2015,
+    'The existence and abundance of ghost ancestors in biparental populations',
+    'Theoretical Population Biology 103:11-22',
+    '10.1016/j.tpb.2015.02.002',
   );
   rec.chang1999recent = cit(
     'chang1999recent',

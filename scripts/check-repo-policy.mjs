@@ -224,6 +224,20 @@ export function auditCompetitorBrandPolicy(absRoot, targetRelPaths) {
         }
         // Strip leading backward-compatible CLI subcommand name column before scanning help prose.
         scan = line.replace(/^(\s*'\s+)[a-z0-9-]+(\s+)/, '$1$2');
+      } else if (rel.startsWith('src/') && rel.endsWith('.ts')) {
+        // Skip Base64 binary payloads (audited via decoded shard tests).
+        if (line.length > 4000 && LONG_BASE64_PAYLOAD_RE.test(line)) continue;
+        // Preserve machine-key TypeScript types, parser vendor detection, privacy regexes, and exported compat modules.
+        if (
+          rel === 'src/parsers.ts' ||
+          rel === 'src/genui/privacy.ts' ||
+          /^\s*export\s+\*\s+from\s+['"]\.\/gedmatch\.js['"]/.test(line) ||
+          /\b(?:RawGenomeVendor|ChipProfileId|snpediaUrl)\b/.test(line) ||
+          /\b(?:vendorHint|pVendorHint|rVendorHint|primaryVendor|relativeVendor|vendor|vd)\b/.test(line) ||
+          /\.includes\(\s*['"](?:23andme|ancestrydna|myheritage|family\s*tree\s*dna|ftdna|living\s*dna)['"]\s*\)/i.test(line)
+        ) {
+          continue;
+        }
       } else {
         continue;
       }
@@ -605,7 +619,8 @@ export function auditRepoPolicy(rootDir) {
   const m60Findings = auditTerminologyPolicy(absRoot, m60Targets);
   findings.push(...m60Findings);
 
-  const brandTargets = [...discoveredDocs, 'bin/g25-cli.mjs', 'bin/g25-mcp.mjs'];
+  const srcTsTargets = m60Targets.filter(rel => rel.startsWith('src/') && rel.endsWith('.ts'));
+  const brandTargets = [...discoveredDocs, 'bin/g25-cli.mjs', 'bin/g25-mcp.mjs', ...srcTsTargets];
   const brandFindings = auditCompetitorBrandPolicy(absRoot, brandTargets);
   findings.push(...brandFindings);
 

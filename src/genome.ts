@@ -488,8 +488,8 @@ export function toGenotypeMap(parsed: ParsedRawGenome): Map<string, string> {
 }
 
 /**
- * Linear-time, zero-per-line-allocation parser for direct-to-consumer raw DNA text exports
- * (23andMe, AncestryDNA, MyHeritage / FTDNA CSV, `.vcf`, and generic TSV).
+ * Linear-time, zero-per-line-allocation parser for local raw DNA microarray exports
+ * (4-column TSV, 5-column split-allele TSV, quoted CSV, `.vcf`, and generic TSV).
  * Retains only panel rsIDs in RAM so 800,000-line microarrays parse rapidly under 1 MB.
  */
 export function parseRawGenomeText(
@@ -608,7 +608,7 @@ export function parseRawGenomeText(
           }
         }
       } else {
-        // Fast path for tab-separated lines (23andMe / AncestryDNA / generic TSV) using native indexOf('\t')
+        // Fast path for tab-separated lines (4-column / 5-column / generic TSV) using native indexOf('\t')
         let s0 = 0;
         let e0 = 0;
         let s1 = 0;
@@ -1699,7 +1699,7 @@ function selectDemoAncestryForLocus(
 }
 
 /**
- * Deterministically generate a realistic synthetic 23andMe v5 raw genome file containing
+ * Deterministically generate a realistic synthetic 4-column TSV raw genome file containing
  * all AIM, Y-DNA, and trait/health panel markers for local testing without personal DNA.
  */
 export function generateSyntheticDemoGenome(profile: SyntheticDemoProfile): string {
@@ -1774,7 +1774,7 @@ export function generateSyntheticDemoGenome(profile: SyntheticDemoProfile): stri
   rows.sort((a, b) => a.chromRank - b.chromRank || a.pos - b.pos || a.rsid.localeCompare(b.rsid));
 
   const lines: string[] = [
-    '# This synthetic demo file simulates a 23andMe v5 raw genome export for local client-side testing.',
+    '# This synthetic demo file simulates a 4-column TSV raw genome export for local client-side testing.',
     `# Synthetic profile: ${safeProfile} (build GRCh37 / hg19; zero real human DNA).`,
     '# rsid\tchromosome\tposition\tgenotype',
   ];

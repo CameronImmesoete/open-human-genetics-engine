@@ -140,7 +140,7 @@ describe('v2.4.1 Lazy .ohge v1 Architecture, 0 B Eager Root FLJS, Pure ESM, & By
     assert.ok(m64RuntimeJsBytes <= 110_000, `M64 lazy runtime JS (${m64RuntimeJsBytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.9.0');
+    assert.equal(pkg.version, '3.0.0');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(pkg.scripts.prepack, 'npm run build', 'H7-A-04: prepack must run npm run build');
     assert.ok(pkg.files.includes('dist'));
@@ -357,14 +357,14 @@ describe('v2.4.0 .ohge v1 Binary Codec: 16+ Adversarial Fail-Closed Tests & Sync
         mt: ['H1a'],
         or: ['tag_outlier_migrant'],
         kc: ['kin_01'],
-        gs: ['Eurogenes_Davidski_Official'],
+        gs: ['Official_Calibrated_25D'],
       },
       tsvLines: ['ind_0\tVK001\tVK001.SG\t\t0\t0\t0\t55680\t12570\t950\t900\t1000\t3\t650000\t100\t0\t50\t0\t0\t0\t0\t0\t0\t\t\t0\tDenmark_VK001'],
       vectors: [new Array(25).fill(0.02)],
     });
     const decIndA = ohge.decodeOhgeShard(indA);
     assert.equal(decIndA.individualRows.length, 1);
-    assert.equal(decIndA.individualRows[0].g25Source, 'Eurogenes_Davidski_Official');
+    assert.equal(decIndA.individualRows[0].g25Source, 'Official_Calibrated_25D');
     assert.equal(decIndA.individualRows[0].kinshipWeight, 0.5);
 
     const indB = buildSyntheticOhge({
@@ -620,7 +620,7 @@ describe('v2.4.0 .ohge v1 Binary Codec: 16+ Adversarial Fail-Closed Tests & Sync
               ohge.OHGE_FLAG_AXIS_TRANSPOSED_ZIGZAG,
             tablesObj: {
               s: ['A'], c: ['Italy'], g: ['G'], d: ['10.7910/DVN/FFIDCW'], l: ['CC0-1.0'], a: ['AADR_v66.p1'],
-              gs: ['Eurogenes_Davidski_Official'],
+              gs: ['Official_Calibrated_25D'],
             },
             tsvLines: ['__proto__\tM0\tM0\t\t0\t0\t0\t45000\t12000\t-500\t\t\t0\t500000\t100\t\t100\t\t\t\t0\t0\t0\t\t\t0\tG'],
           }),
@@ -637,7 +637,7 @@ describe('v2.4.0 .ohge v1 Binary Codec: 16+ Adversarial Fail-Closed Tests & Sync
               ohge.OHGE_FLAG_AXIS_TRANSPOSED_ZIGZAG,
             tablesObj: {
               s: ['A'], c: ['Italy'], g: ['G'], d: ['10.7910/DVN/FFIDCW'], l: ['CC0-1.0'], a: ['AADR_v66.p1'],
-              gs: ['Eurogenes_Davidski_Official'],
+              gs: ['Official_Calibrated_25D'],
             },
             tsvLines: ['i0\tM0\tM0\t\t0\t0\t0\t45000\t12000\t-500\t\t\t0\t500000\t100\t\t100\t\t\t\t0\t0\t0\t\t\t0\t'],
           }),
@@ -667,7 +667,7 @@ describe('v2.4.0 .ohge v1 Binary Codec: 16+ Adversarial Fail-Closed Tests & Sync
                 ohge.OHGE_FLAG_AXIS_TRANSPOSED_ZIGZAG,
               tablesObj: {
                 s: ['A'], c: ['Italy'], g: ['G'], d: ['10.7910/DVN/FFIDCW'], l: ['CC0-1.0'], a: ['AADR_v66.p1'],
-                gs: ['Eurogenes_Davidski_Official'],
+                gs: ['Official_Calibrated_25D'],
               },
               tsvLines: [`i0\tM0\tM0\t\t0\t0\t0\t45000\t12000\t-500\t\t\t${badIndFlags}\t500000\t100\t\t100\t\t\t\t0\t0\t0\t\t\t0\tG`],
             }),
@@ -692,7 +692,7 @@ describe('v2.4.0 .ohge v1 Binary Codec: 16+ Adversarial Fail-Closed Tests & Sync
                 ohge.OHGE_FLAG_AXIS_TRANSPOSED_ZIGZAG,
               tablesObj: {
                 s: ['A'], c: ['Italy'], g: ['G'], d: ['10.7910/DVN/FFIDCW'], l: ['CC0-1.0'], a: ['AADR_v66.p1'],
-                gs: ['Eurogenes_Davidski_Official'],
+                gs: ['Official_Calibrated_25D'],
               },
               tsvLines: [`i0\tM0\tM0\t\t0\t0\t0\t45000\t12000\t-500\t\t\t0\t500000\t${q100}\t\t${k100}\t\t\t\t0\t0\t0\t\t\t0\tG`],
             }),
@@ -726,7 +726,7 @@ describe('v2.4.0 .ohge v1 Binary Codec: 16+ Adversarial Fail-Closed Tests & Sync
             rowCount: 2,
             tablesObj: {
               s: ['A'], c: ['Italy'], g: ['G'], d: ['10.7910/DVN/FFIDCW'], l: ['CC0-1.0'], a: ['AADR_v66.p1'],
-              gs: ['Eurogenes_Davidski_Official'],
+              gs: ['Official_Calibrated_25D'],
             },
             tsvLines: [
               'dup_ind\tM0\tM0\t\t0\t0\t0\t45000\t12000\t-500\t\t\t0\t500000\t100\t\t100\t\t\t\t0\t0\t0\t\t\t0\tG',
@@ -796,23 +796,23 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
   it('decodes and SHA-256-verifies all 94 committed .ohge shards with H7-A-01 25D dedup, H7-A-02 diaspora quarantine, H7-A-05 zero preprints, and H7-A-07 exact effectiveN + whitespace', async () => {
     m64Loader.clearM64ShardCache();
     const manifest = m64Manifest.M64_SHARD_MANIFEST;
-    assert.equal(manifest.version, '2.8.2');
+    assert.equal(manifest.version, '3.0.0');
     assert.equal(manifest.totalShards, 96);
     assert.equal(manifest.trackA.shardCount, 48);
     assert.equal(manifest.trackA.totalRows, 2897);
     assert.equal(manifest.trackA.totalIndividuals, 7226);
     assert.equal(manifest.trackA.totalEffectiveN, 6684.35);
     assert.equal(manifest.trackB.shardCount, 48);
-    assert.equal(manifest.trackB.totalRows, 7116);
-    assert.equal(manifest.trackB.totalIndividuals, 24066);
-    assert.equal(manifest.trackB.totalEffectiveN, 22305.77);
-    assert.equal(manifest.combinedUniqueDois, 343);
+    assert.equal(manifest.trackB.totalRows, 7023);
+    assert.equal(manifest.trackB.totalIndividuals, 23730);
+    assert.equal(manifest.trackB.totalEffectiveN, 21976.71);
+    assert.equal(manifest.combinedUniqueDois, 341);
 
     // Null-prototype hardening on integrity manifest and M64_CITATIONS
     assert.equal(Object.getPrototypeOf(m64Manifest.OHGE_SHARD_INTEGRITY_MANIFEST), null);
     assert.equal(Object.getPrototypeOf(m64Citations.M64_CITATIONS), null);
-    assert.equal(Object.keys(m64Citations.M64_CITATIONS).length, 345);
-    assert.equal(m64Citations.M64_CITATION_COUNT, 345);
+    assert.equal(Object.keys(m64Citations.M64_CITATIONS).length, 343);
+    assert.equal(m64Citations.M64_CITATION_COUNT, 343);
     assert.equal(m64Citations.M64_NET_NEW_DOI_COUNT, 60);
     assert.equal(m64Citations.resolveM64CitationByDoi('10.1038/s41586-026-10358-1'), undefined);
     assert.ok(m64Citations.resolveM64CitationByDoi('10.1016/j.cell.2021.03.039'));
@@ -847,7 +847,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
     ];
     const legacyIds = new Set(v232All.map(c => c.id));
     const v232Coords = v232All.map(c => c.coords);
-    assert.equal(v232Coords.length, 13238);
+    assert.equal(v232Coords.length, 13213);
 
     const m60CompoundRe = new RegExp(
       [
@@ -983,15 +983,15 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
     }
 
     assert.equal(taRows, 2897);
-    assert.equal(tbRows, 7116);
+    assert.equal(tbRows, 7023);
     assert.equal(taEff100Total / 100, manifest.trackA.totalEffectiveN);
     assert.equal(tbEff100Total / 100, manifest.trackB.totalEffectiveN);
     assert.ok(roopkundFound >= 1, 'Expected Roopkund-B cohorts present and quarantined');
     assert.equal(dunganTashkentChecked, 1, 'Expected Uzbekistan Tashkent Dungan quarantined');
-    assert.equal(hawaiianChecked, 1, 'Expected GenomeAsia_USA_Hawaiian re-geocoded and quarantined');
+    assert.equal(hawaiianChecked, 0, 'H19-B-03: GenomeAsia_USA_Hawaiian purged');
     assert.equal(saintMartinChecked, 1, 'Expected unified SaintMartin_Colonial_African quarantined');
-    assert.equal(singaporeDiasporaChecked, 3, 'Expected all 3 Singapore diaspora panels quarantined');
-    assert.equal(usedDois.size, 343, 'All 343 M64 citations must be actively referenced across the 96 shards (0 orphans)');
+    assert.equal(singaporeDiasporaChecked, 0, 'H19-B-03: GenomeAsia Singapore rows purged');
+    assert.equal(usedDois.size, 341, 'All 341 M64 citations must be actively referenced across the 96 shards (0 orphans)');
 
     // H7-A-03: Per-caller AbortSignal isolation on loadM64ShardWithReader (both signal option and independent abortable readers)
     m64Loader.clearM64ShardCache();
@@ -1192,7 +1192,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
 
     const cliCit = await runCli(['m64-shards', '--mode', 'citations', '--query', '10.1016/j.cell.2021.03.039', '--json']);
     assert.equal(cliCit.exitCode, 0, cliCit.stderr);
-    assert.equal(cliCit.data.totalCitations, 345);
+    assert.equal(cliCit.data.totalCitations, 343);
     assert.ok(cliCit.data.matchedCount >= 1);
 
     const cliCat = await runCli(['catalog', '--kind', 'm64-shards', '--json']);
@@ -1219,7 +1219,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
       jsonrpc: '2.0', id: 303, method: 'tools/call',
       params: { name: 'ohge_m64_shards', arguments: { mode: 'citations', query: '10.1016/j.cell.2021.03.039' } },
     });
-    assert.equal(JSON.parse(mcpCit.result.content[0].text).totalCitations, 345);
+    assert.equal(JSON.parse(mcpCit.result.content[0].text).totalCitations, 343);
     assert.ok(JSON.parse(mcpCit.result.content[0].text).matchedCount >= 1);
 
     const mcpCat = await handleMcpMessage({

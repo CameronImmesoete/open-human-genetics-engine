@@ -825,7 +825,7 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
 
     assert.equal(
       sha256(g25.G25_CITATIONS),
-      'dab2b1fa769f8a91dcf513088c7249a972aa1f0cf7f37280aa11957efc275c7c',
+      '729cf758d51b79cd089a121c4e9a262bb41da2827d7fa6b636208d23994e242b',
     );
     assert.equal(
       sha256({
@@ -951,6 +951,11 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
       'ohgeV2.js',
       'm73Manifest.js',
       'm73Loader.js',
+      'mtdnaMacroClade.js',
+      'deltaZigZagCodec.js',
+      'm89Manifest.js',
+      'm89Citations.js',
+      'm89Loader.js',
     ]);
     let coreAndPriorJsBytes = 0;
     for (const f of jsFiles) {

@@ -11,6 +11,7 @@ import {
 } from './m73Manifest.js';
 import {
   assertMatchingPaneBasis,
+  cloneDecodedOhgeShard,
   decodeOhgeShard,
   verifyOhgeFileSha256,
   type DecodedOhgeShard,
@@ -194,7 +195,7 @@ export async function loadM73ShardWithReader(
       const cached = M73_SHARD_CACHE.get(entry.shardPath);
       if (!cached) break;
       try {
-        return await raceWithAbortSignal(cached.promise, signal);
+        return cloneDecodedOhgeShard(await raceWithAbortSignal(cached.promise, signal));
       } catch (err) {
         const peerAborted = cached.ownerSignal?.aborted === true || isAbortLikeError(err);
         if (signal?.aborted || !peerAborted || cached.reader === readBytes) {
@@ -223,7 +224,7 @@ export async function loadM73ShardWithReader(
       if (M73_SHARD_CACHE.get(entry.shardPath) === record) M73_SHARD_CACHE.delete(entry.shardPath);
     });
   }
-  return raceWithAbortSignal(work, signal);
+  return cloneDecodedOhgeShard(await raceWithAbortSignal(work, signal));
 }
 
 /** Load multiple M73 shards and enforce identical `paneBasisSha256` across any Open-Basis PANE shards. */

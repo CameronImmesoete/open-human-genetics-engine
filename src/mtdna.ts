@@ -17,6 +17,14 @@ import { G25_CITATIONS } from './citations.js';
 import { MODERN_POPULATIONS } from './datasets.js';
 import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
 import {
+  MTDNA_MACRO_CLADES,
+  MTDNA_SUBCLADE_TO_MACRO,
+  normalizeMtDnaMacroClade,
+  normalizeMtDnaSubclade,
+  type MtDnaMacroClade,
+} from './mtdnaMacroClade.js';
+export { MTDNA_MACRO_CLADES, normalizeMtDnaMacroClade, normalizeMtDnaSubclade, type MtDnaMacroClade };
+import {
   computeMultiHaplogroupKriging,
   resolveHaplogroupCladeIds,
   type ScopedHaplogroupKeyEntry,
@@ -55,42 +63,6 @@ function nowMs(): number {
 /** Mandatory scientific caveat for uniparental maternal mtDNA geographic distributions. */
 export const MTDNA_INTERPRETIVE_CAVEAT =
   'Mitochondrial DNA traces only a single direct maternal line (one ancestor out of 2^n biological ancestors n generations ago). Macro-clade and subclade maps summarize historical matrilineal continuity and female-mediated gene flow, never deterministic language, nationality, or ethnicity.';
-
-/** Canonical macro-clade union covering PhyloTree Build 17 maternal roots across all 7 world regions. */
-export const MTDNA_MACRO_CLADES = [
-  'H',
-  'HV',
-  'V',
-  'U',
-  'K',
-  'J',
-  'T',
-  'I',
-  'W',
-  'X',
-  'N',
-  'R',
-  'L0',
-  'L1',
-  'L2',
-  'L3',
-  'M',
-  'D',
-  'C',
-  'G',
-  'Z',
-  'A',
-  'B',
-  'F',
-  'E',
-  'P',
-  'Q',
-  'O',
-  'S',
-  'Other',
-] as const;
-
-export type MtDnaMacroClade = (typeof MTDNA_MACRO_CLADES)[number];
 
 /**
  * Crossref-verified peer-reviewed mtDNA phylogeny, modern frequency, and sex-biased migration
@@ -594,9 +566,7 @@ export const MTDNA_SUBCLADE_KEY: readonly ScopedHaplogroupKeyEntry[] = RAW_SUBCL
   worldScopes: s[8],
 }));
 
-const SUBCLADE_TO_MACRO_MAP = new Map<string, MtDnaMacroClade>(
-  RAW_SUBCLADE_SPECS.map(s => [s[0], s[2]]),
-);
+const SUBCLADE_TO_MACRO_MAP = MTDNA_SUBCLADE_TO_MACRO;
 const SUBCLADE_TO_ANCESTRAL_MAP = new Map<string, string>(
   RAW_SUBCLADE_SPECS.map(s => [s[0], s[3]]),
 );
@@ -661,179 +631,6 @@ export function getPeripheryMtDnaKey(
   if (worldScope === 'global') return [];
   const coreIds = new Set(getMtDnaKey(granularity, worldScope, false).map(e => e.id));
   return getMtDnaKey(granularity, worldScope, true).filter(e => !coreIds.has(e.id));
-}
-
-const VALID_PHYLOTREE_TOKEN_RE = /^(?:HV|JT|[A-Z])(?:\d+[a-z0-9]*)?$/i;
-
-const MACRO_BASAL_SUBCLADE_MAP: Readonly<Partial<Record<MtDnaMacroClade, string>>> = {
-  H: 'H-Other',
-  HV: 'HV',
-  T: 'T2-Other',
-  N: 'N-Other',
-  R: 'R-Other',
-  M: 'M-Other',
-  L2: 'L2-Other',
-  L3: 'L3-Other',
-};
-
-function normalizeSingleTokenToSubclade(rawTok: string): string | null {
-  let t = rawTok.trim();
-  if (!t || t === '..' || /^n\/?a$/i.test(t) || t === '-' || t.includes('?')) return null;
-  // Fail closed on PhyloTree Build 17 multi-clade union apostrophe notation (e.g. L2'3'4'6, U2'3'4'7'8'9, H1'3, R9'F).
-  if (t.includes("'")) return null;
-  if (SUBCLADE_TO_MACRO_MAP.has(t)) return t;
-  if (/^(?:r?CRS)$/i.test(t)) return 'H2';
-  if (/^pre[- ]?hv/i.test(t)) return 'HV';
-  if (/^pre[- ]?v(?:$|\d|\W)/i.test(t)) return 'HV0';
-  if (/^pre[- ]?jt/i.test(t)) return 'Other';
-  t = t.replace(/(?:[+(@*!]|_\d).*$/, '').trim();
-  if (!t || !VALID_PHYLOTREE_TOKEN_RE.test(t)) return null;
-  if (/^hv/i.test(t)) t = 'HV' + t.slice(2);
-  else if (/^jt/i.test(t)) t = 'JT' + t.slice(2);
-  else t = t[0].toUpperCase() + t.slice(1);
-
-  if (/^JT/i.test(t)) return 'Other';
-  if (/^HV0(?!\d)/i.test(t)) return 'HV0';
-  if (/^HV/i.test(t)) return 'HV';
-  if (/^V(?:\d|$)/i.test(t)) return 'V';
-  if (/^H1(?!\d)/i.test(t)) return 'H1';
-  if (/^H2(?!\d)/i.test(t)) return 'H2';
-  if (/^H3(?!\d)/i.test(t)) return 'H3';
-  if (/^H5(?!\d)/i.test(t)) return 'H5';
-  if (/^H6(?!\d)/i.test(t)) return 'H6';
-  if (/^H7(?!\d)/i.test(t)) return 'H7';
-  if (/^H(?:\d|$)/i.test(t)) return 'H-Other';
-
-  if (/^U5a/i.test(t)) return 'U5a';
-  if (/^U5b/i.test(t)) return 'U5b';
-  if (/^U5(?!\d)/i.test(t)) return 'U5a';
-  if (/^U4(?!\d)/i.test(t)) return 'U4';
-  if (/^U2e/i.test(t)) return 'U2e';
-  if (/^U2[abc]/i.test(t)) return 'U2-SAS';
-  if (/^U2(?!\d)/i.test(t)) return 'U2e';
-  if (/^U3(?!\d)/i.test(t)) return 'U3';
-  if (/^U6(?!\d)/i.test(t)) return 'U6';
-  if (/^U7(?!\d)/i.test(t)) return 'U7';
-  // Under PhyloTree Build 17, only U8b1b equates to haplogroup K; U8b and U8b1a remain non-K U8.
-  if (/^U8b1b/i.test(t)) return 'K1a';
-  if (/^U(?:\d|$)/i.test(t)) return 'U8';
-
-  if (/^K1a/i.test(t)) return 'K1a';
-  if (/^K1b/i.test(t)) return 'K1b';
-  if (/^K1c/i.test(t)) return 'K1c';
-  if (/^K2(?!\d)/i.test(t)) return 'K2';
-  if (/^K(?:\d|$)/i.test(t)) return 'K1a';
-
-  if (/^J1c/i.test(t)) return 'J1c';
-  if (/^J1b/i.test(t)) return 'J1b';
-  if (/^J2(?!\d)/i.test(t)) return 'J2';
-  if (/^J(?:\d|$)/i.test(t)) return 'J1c';
-
-  if (/^T1(?!\d)/i.test(t)) return 'T1a';
-  if (/^T2b/i.test(t)) return 'T2b';
-  if (/^T2c/i.test(t)) return 'T2c';
-  if (/^T(?:\d|$)/i.test(t)) return 'T2-Other';
-
-  if (/^I(?:\d|$)/i.test(t)) return 'I';
-  if (/^W(?:\d|$)/i.test(t)) return 'W';
-  if (/^X2a/i.test(t)) return 'X2a';
-  if (/^X(?:\d|$)/i.test(t)) return 'X2';
-
-  if (/^N9(?!\d)|^Y(?:\d|$)/i.test(t)) return 'N9-Y';
-  if (/^N1(?:[ab]|(?!\d))/i.test(t)) return 'N1a';
-  if (/^N(?:\d|$)/i.test(t)) return 'N-Other';
-
-  if (/^R0(?!\d)/i.test(t)) return 'R0a';
-  if (/^R(?:[5678]|3[012])(?!\d)/i.test(t)) return 'R-SAS';
-  if (/^R(?:\d|$)/i.test(t)) return 'R-Other';
-
-  if (/^L0[dk]/i.test(t)) return 'L0d-k';
-  if (/^L0(?!\d)/i.test(t)) return 'L0a-f';
-  if (/^L1b/i.test(t)) return 'L1b';
-  if (/^L1c/i.test(t)) return 'L1c';
-  if (/^L1(?!\d)/i.test(t)) return 'L1b';
-  if (/^L2a/i.test(t)) return 'L2a';
-  if (/^L2(?!\d)/i.test(t)) return 'L2-Other';
-  if (/^L3e/i.test(t)) return 'L3e';
-  if (/^L3(?!\d)/i.test(t)) return 'L3-Other';
-  if (/^L[456](?!\d)/i.test(t)) return 'L4-L6';
-  if (/^L(?:\d|$)/i.test(t)) return 'Other';
-
-  if (/^M1(?!\d)/i.test(t)) return 'M1';
-  if (/^M7(?!\d)/i.test(t)) return 'M7';
-  if (/^M[89](?!\d)/i.test(t)) return 'M8-M9';
-  if (/^M(?:[23456]|18|3[0-9]|4[019]|5[02378]|65)(?!\d)/i.test(t)) return 'M2-M6';
-  if (/^M(?:\d|$)/i.test(t)) return 'M-Other';
-
-  if (/^D1(?!\d)/i.test(t)) return 'D1';
-  if (/^D4h3a/i.test(t)) return 'D4h3a';
-  if (/^D5(?!\d)/i.test(t)) return 'D5';
-  if (/^D(?:\d|$)/i.test(t)) return 'D4';
-
-  if (/^C1(?!\d)/i.test(t)) return 'C1';
-  if (/^C(?:\d|$)/i.test(t)) return 'C4-C5';
-
-  if (/^G(?:\d|$)/i.test(t)) return 'G2';
-  if (/^Z(?:\d|$)/i.test(t)) return 'Z';
-
-  if (/^A2(?!\d)/i.test(t)) return 'A2';
-  if (/^A(?:\d|$)/i.test(t)) return 'A-EAS';
-
-  if (/^B2(?!\d)/i.test(t)) return 'B2';
-  if (/^B5(?!\d)/i.test(t)) return 'B5';
-  if (/^B(?:\d|$)/i.test(t)) return 'B4';
-
-  if (/^F(?:\d|$)/i.test(t)) return 'F1';
-  if (/^E(?:\d|$)/i.test(t)) return 'E1';
-  if (/^P(?:\d|$)/i.test(t)) return 'P';
-  if (/^Q(?:\d|$)/i.test(t)) return 'Q';
-  if (/^O(?:\d|$)/i.test(t)) return 'O';
-  if (/^S(?:\d|$)/i.test(t)) return 'S';
-
-  return null;
-}
-
-function parseRawMtDnaTokens(rawCall: string): readonly string[] | null {
-  if (!rawCall || typeof rawCall !== 'string') return null;
-  const trimmed = rawCall.trim();
-  if (!trimmed || trimmed === '..' || /^n\/?a\b/i.test(trimmed) || trimmed.includes('?')) return null;
-  const cleaned = trimmed.replace(/\s+\(\d+[^)]*\)/g, '').replace(/\s+or\s+/gi, '/');
-  const tokens = cleaned
-    .split(/[;/,]+/)
-    .map(s => s.trim())
-    .filter(Boolean);
-  if (tokens.length === 0) return null;
-
-  const resolved: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const words = tokens[i].split(/\s+/);
-    // Reject multi-word prose like "no data" or "not called"; only allow trailing parenthetical qualifiers.
-    if (words.length > 1 && !words[1].startsWith('(')) return null;
-    const sub = normalizeSingleTokenToSubclade(words[0]);
-    if (!sub) return null;
-    resolved.push(sub);
-  }
-  return resolved;
-}
-
-/**
- * Normalize a raw PhyloTree / AADR mtDNA call string (e.g. "rCRS", "U5a2+16294", "HV0+195", "L0d1a")
- * into its canonical PhyloTree Build 17 deep subclade ID, failing closed to `null` on invalid,
- * union-apostrophe, or conflicting calls (and falling back to basal macro-star rather than picking
- * `resolved[0]` on multi-subclade ambiguity such as `H1/H3`).
- */
-export function normalizeMtDnaSubclade(rawCall: string): string | null {
-  const resolved = parseRawMtDnaTokens(rawCall);
-  if (!resolved || resolved.length === 0) return null;
-  const firstMacro = SUBCLADE_TO_MACRO_MAP.get(resolved[0]);
-  if (!firstMacro) return null;
-  let allSameSub = true;
-  for (let i = 1; i < resolved.length; i++) {
-    if (SUBCLADE_TO_MACRO_MAP.get(resolved[i]) !== firstMacro) return null;
-    if (resolved[i] !== resolved[0]) allSameSub = false;
-  }
-  if (allSameSub) return resolved[0];
-  return MACRO_BASAL_SUBCLADE_MAP[firstMacro] ?? null;
 }
 
 /**
@@ -948,22 +745,6 @@ export function resolveMtDnaCladeIdsForGranularity(
   }
 
   return out;
-}
-
-/**
- * Normalize any raw mtDNA haplogroup call string into one of the 30 canonical macro-clades
- * (L0-L3, M, N, R, H, V, U, K, J, T, HV, W, X, I, A, B, C, D, F, G, Z, P, Q, E, O, S, Other),
- * or `null` when missing, uncertain, union-apostrophe, or macro-conflicting.
- */
-export function normalizeMtDnaMacroClade(rawCall: string): MtDnaMacroClade | null {
-  const resolved = parseRawMtDnaTokens(rawCall);
-  if (!resolved || resolved.length === 0) return null;
-  const firstMacro = SUBCLADE_TO_MACRO_MAP.get(resolved[0]);
-  if (!firstMacro) return null;
-  for (let i = 1; i < resolved.length; i++) {
-    if (SUBCLADE_TO_MACRO_MAP.get(resolved[i]) !== firstMacro) return null;
-  }
-  return firstMacro;
 }
 
 /** Roll up canonical mtDNA subclade shares into normalized macro-haplogroup shares summing to 1. */

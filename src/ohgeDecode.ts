@@ -3,6 +3,7 @@
  * Pure ES2022 TypeScript: zero Node/DOM/network globals, synchronous CRC-32 + SHA-256 verification.
  */
 
+import { decodeDeltaZigZagVectors } from './deltaZigZagCodec.js';
 import { decodeBase64ToBytes, decodeUtf8Bytes, inflateRaw } from './inflateRaw.js';
 import { COMMERCIAL_SAFE_SPDX_ALLOWLIST, type CommercialSafeSpdxId } from './licenseMeta.js';
 import {
@@ -20,7 +21,6 @@ import {
   type OhgeV2SharedDictionary,
 } from './ohgeV2.js';
 import type { MapEpoch, RegionalWorldScopeId, WorldScopeId } from './types.js';
-import { decodeDeltaZigZagVectors, G25_MAX_ABS_COORD } from './vectorCodec.js';
 
 export {
   bytesToHex,
@@ -58,10 +58,12 @@ export const MAX_OHGE_POOLED_INFLATED_BYTES = 2 * 1024 * 1024;
 export const MAX_OHGE_ROW_COUNT = 100_000 as const;
 export const MAX_OHGE_VECTOR_DIMS = 64 as const;
 export const OHGE_PANE_MAX_ABS_COORD = 3.2767 as const;
+export const OHGE_TRACK_A_MAX_ABS_COORD = 0.8 as const;
 export const OHGE_MAX_YEAR_CE = 2026 as const;
+export const OHGE_MIN_YEAR_CE = -500_000 as const;
 
 export const OHGE_G25_SOURCE_ENUM = Object.freeze([
-  'Eurogenes_Davidski_Official',
+  'Official_Calibrated_25D',
   'Ajeje_Official_Calibrated',
   'Akbari2026_Published_Official',
   'Moriopoulos_2026_NoSims',
@@ -225,7 +227,7 @@ export interface OhgeIndividualRow {
   readonly g25Source?: OhgeG25Source;
   readonly g25Label?: string;
   readonly enaAccession?: string | null;
-  readonly hasDavidskiOfficialG25?: boolean;
+  readonly hasCalibratedOfficial25D?: boolean;
   readonly hasOfficialG25?: boolean;
   readonly coords: readonly number[] | null;
 }
@@ -254,13 +256,13 @@ function parseUInt(tok: string, label: string): number {
   if (!UINT_RE.test(tok)) throw new RangeError(`Invalid unsigned integer "${tok}" for ${label}`);
   const v = Number(tok);
   if (!Number.isSafeInteger(v) || v < 0) throw new RangeError(`Invalid unsigned integer "${tok}" for ${label}`);
-  return v;
+  return v === 0 ? 0 : v;
 }
 function parseIntStrict(tok: string, label: string): number {
   if (!INT_RE.test(tok)) throw new RangeError(`Invalid integer "${tok}" for ${label}`);
   const v = Number(tok);
   if (!Number.isSafeInteger(v)) throw new RangeError(`Invalid integer "${tok}" for ${label}`);
-  return v;
+  return v === 0 ? 0 : v;
 }
 function pickIdx<T>(tok: string, tbl: readonly T[], label: string): T {
   const idx = parseUInt(tok, label);
@@ -274,7 +276,7 @@ export function isHaplogroupPlaceholder(token: string): boolean {
   return t.length === 0 || HAPLO_PLACEHOLDER_RE.test(t);
 }
 
-/** Fail-closed date sanity and opposite-sign radiocarbon guard (`H6-A-04`). */
+/** Fail-closed date sanity and opposite-sign radiocarbon guard (`H6-A-04`, `H19-B-10`). */
 export function validateOhgeRowDates(dateMeanCe: number, cal14cMinCe: number, cal14cMaxCe: number): void {
   if (!Number.isInteger(dateMeanCe) || !Number.isInteger(cal14cMinCe) || !Number.isInteger(cal14cMaxCe)) {
     throw new RangeError('Non-integer radiocarbon date fields');
@@ -286,6 +288,9 @@ export function validateOhgeRowDates(dateMeanCe: number, cal14cMinCe: number, ca
     throw new RangeError(
       `Fail-closed H6-A-04: opposite-sign dateMeanCe=${dateMeanCe} vs cal14c=[${cal14cMinCe},${cal14cMaxCe}]`,
     );
+  }
+  if (cal14cMinCe < OHGE_MIN_YEAR_CE) {
+    throw new RangeError(`Out-of-range cal14cMinCe=${cal14cMinCe} (< ${OHGE_MIN_YEAR_CE})`);
   }
   if (cal14cMinCe > cal14cMaxCe) {
     throw new RangeError(`Inverted radiocarbon interval [${cal14cMinCe}, ${cal14cMaxCe}]`);
@@ -554,7 +559,7 @@ export function decodeOhgeShard(fileBytes: Uint8Array, options: DecodeOhgeOption
   if (!hasVec) {
     if (vecLen !== 0) throw new RangeError(`Non-zero vectorSectionByteLen ${vecLen} when vectorDims === 0`);
   } else {
-    const coordCap = header.basisCode === 1 ? G25_MAX_ABS_COORD + 1e-9 : OHGE_PANE_MAX_ABS_COORD + 1e-9;
+    const coordCap = header.basisCode === 1 ? OHGE_TRACK_A_MAX_ABS_COORD + 1e-9 : OHGE_PANE_MAX_ABS_COORD + 1e-9;
     let decodedVecs: number[][];
     let mask: Uint8Array | null = null;
     if (hasSparse) {
@@ -739,7 +744,7 @@ export function decodeOhgeShard(fileBytes: Uint8Array, options: DecodeOhgeOption
         coords: rowVecs[i],
       };
     }
-    return { header, paneMeta, pooledRows, individualRows: [], uniqueDois: tDoi };
+    return freezeOhgeShard({ header, paneMeta, pooledRows, individualRows: [], uniqueDois: [...tDoi] });
   }
 
   // Individual granularity (27-col Track A, 26-col Track B)
@@ -849,13 +854,69 @@ export function decodeOhgeShard(fileBytes: Uint8Array, options: DecodeOhgeOption
         ? trackAFields
         : {
             enaAccession: f[25].length === 0 ? null : pickIdx(f[25], tEna, 'e'),
-            hasDavidskiOfficialG25: (rFlags & 16) !== 0,
+            hasCalibratedOfficial25D: (rFlags & 16) !== 0,
             hasOfficialG25: (rFlags & 32) !== 0,
           }),
       coords: rowVecs[i],
     };
   }
-  return { header, paneMeta, pooledRows: [], individualRows, uniqueDois: tDoi };
+  return freezeOhgeShard({ header, paneMeta, pooledRows: [], individualRows, uniqueDois: [...tDoi] });
+}
+
+function freezeShareMap(m: Readonly<Record<string, number>> | undefined): Readonly<Record<string, number>> | undefined {
+  if (!m) return undefined;
+  return Object.isFrozen(m) ? m : Object.freeze(m);
+}
+
+function freezeOhgeShard(shard: DecodedOhgeShard): DecodedOhgeShard {
+  Object.freeze(shard.header);
+  if (shard.paneMeta) Object.freeze(shard.paneMeta);
+  for (let i = 0; i < shard.pooledRows.length; i++) {
+    const r = shard.pooledRows[i];
+    Object.freeze(r.dois);
+    if (r.coords) Object.freeze(r.coords);
+    freezeShareMap(r.ySubcladeShares);
+    freezeShareMap(r.mtSubcladeShares);
+    Object.freeze(r);
+  }
+  for (let i = 0; i < shard.individualRows.length; i++) {
+    const r = shard.individualRows[i];
+    Object.freeze(r.outlierReasons);
+    if (r.coords) Object.freeze(r.coords);
+    Object.freeze(r);
+  }
+  Object.freeze(shard.pooledRows);
+  Object.freeze(shard.individualRows);
+  Object.freeze(shard.uniqueDois);
+  return Object.freeze(shard);
+}
+
+/** Return a fresh deeply frozen defensive clone of a decoded `.ohge` shard (`H19-B-10`). */
+export function cloneDecodedOhgeShard(shard: DecodedOhgeShard): DecodedOhgeShard {
+  const header = Object.freeze({ ...shard.header });
+  const paneMeta = shard.paneMeta ? Object.freeze({ ...shard.paneMeta }) : null;
+  const pooledRows = Object.freeze(
+    shard.pooledRows.map(r =>
+      Object.freeze({
+        ...r,
+        dois: Object.freeze([...r.dois]),
+        ...(r.ySubcladeShares ? { ySubcladeShares: Object.freeze({ ...r.ySubcladeShares }) } : {}),
+        ...(r.mtSubcladeShares ? { mtSubcladeShares: Object.freeze({ ...r.mtSubcladeShares }) } : {}),
+        coords: r.coords ? Object.freeze([...r.coords]) : null,
+      }),
+    ),
+  );
+  const individualRows = Object.freeze(
+    shard.individualRows.map(r =>
+      Object.freeze({
+        ...r,
+        outlierReasons: Object.freeze([...r.outlierReasons]),
+        coords: r.coords ? Object.freeze([...r.coords]) : null,
+      }),
+    ),
+  );
+  const uniqueDois = Object.freeze([...shard.uniqueDois]);
+  return Object.freeze({ header, paneMeta, pooledRows, individualRows, uniqueDois });
 }
 
 /** Decode a Base64-encoded `.ohge` v1 shard synchronously with full CRC-32 and SHA-256 verification. */

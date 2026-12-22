@@ -1,0 +1,721 @@
+#!/usr/bin/env node
+/**
+ * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3A (`v3.0.0`).
+ *
+ * Compiles verified Q-01..Q-16 quarantined Wave 3A cohorts:
+ *  - Track A (`49` shards, `19,427` official calibrated 25D G25 cohorts / `83,354` individuals)
+ *  - Track B (`47` shards, `3,420` metadata-only open cohorts / `12,595` individuals, `coords: null`)
+ *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`22,847` cohorts, `95,949` exact unique individuals,
+ *    `431` canonical lowercase-deduped peer-reviewed DOIs, `<= 1,150,000 B` total payload,
+ *    exact 25D quantization RMSE `<= 0.00015`, `0.000000` `n < 3` & outlier KDE delta).
+ *
+ * Emits:
+ *  - `shards/m89/shared-dict.ohge`
+ *  - `shards/m89/track-a-g25-pooled/<epoch>/<scope>.ohge` (`49` shards)
+ *  - `shards/m89/track-b-open-pooled/<epoch>/<scope>.ohge` (`47` shards)
+ *  - `src/m89Citations.ts` (`431` canonical peer-reviewed DOIs, strictly lazy)
+ *  - `src/m89Manifest.ts` (strictly lazy manifest + SHA-256 SRI integrity table)
+ *
+ * Usage:
+ *   node scripts/build-m89-ohge-v2-shards.mjs --input-dir <staged_wave3a_dir>
+ *   (or set M89_WAVE3A_STAGED_DIR env var)
+ */
+
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
+const DIST_DIR = path.join(REPO_ROOT, 'dist');
+
+const EPOCH_ORDER = [
+  'prehistoric',
+  'copper_bronze',
+  'iron_age',
+  'migration',
+  'medieval',
+  'early_modern',
+  'modern',
+];
+const SCOPE_ORDER = [
+  'europe',
+  'mena',
+  'south_asia',
+  'east_asia',
+  'southeast_asia',
+  'sub_saharan_africa',
+  'americas',
+];
+const CANONICAL_EPOCH_BOUNDS = Object.freeze({
+  prehistoric: [-100000, -3001],
+  copper_bronze: [-3000, -801],
+  iron_age: [-800, 249],
+  migration: [250, 849],
+  medieval: [850, 1499],
+  early_modern: [1500, 1850],
+  modern: [1851, 2026],
+});
+
+const PREPRINT_DOI_RE =
+  /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.64898\/|10\.21203\/rs\.|10\.48550\/arXiv|10\.31219\/|10\.2139\/ssrn|10\.20944\/)/i;
+const EMBARGOED_DOIS = new Set(['10.1038/s41586-026-10358-1']);
+const VALID_DOI_RE = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/;
+const HAPLO_PH_RE =
+  /^(?:n\/?a(?:\s*\(.*\))?|na|none|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$/i;
+const MAX_TOTAL_BYTES = 1_150_000;
+const MAX_RMSE = 0.00015;
+
+function cleanShareMap(rawShares) {
+  if (!rawShares || typeof rawShares !== 'object') return undefined;
+  const acc = new Map();
+  let total = 0;
+  for (const [k, v] of Object.entries(rawShares)) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue;
+    const cleaned = String(k).trim().replace(/\.+$/, '');
+    if (!cleaned || HAPLO_PH_RE.test(cleaned)) continue;
+    acc.set(cleaned, (acc.get(cleaned) ?? 0) + v);
+    total += v;
+  }
+  if (acc.size === 0 || total <= 0) return undefined;
+  const out = {};
+  for (const [k, v] of [...acc.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const norm = Math.round((v / total) * 10_000) / 10_000;
+    if (norm > 0) out[k] = norm;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseArgs(argv) {
+  let inputDir = process.env.M89_WAVE3A_STAGED_DIR ?? '';
+  let implicitRowIds = false;
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] === '--input-dir' && i + 1 < argv.length) {
+      inputDir = argv[++i];
+    } else if (argv[i] === '--implicit-row-ids') {
+      implicitRowIds = true;
+    }
+  }
+  if (!inputDir) {
+    throw new Error('Missing --input-dir <staged_wave3a_dir> (or M89_WAVE3A_STAGED_DIR env var)');
+  }
+  return { inputDir: path.resolve(inputDir), implicitRowIds };
+}
+
+function align4KiB(bytes, factor = 1.25) {
+  return Math.ceil((bytes * factor) / 4096) * 4096;
+}
+
+function compressL9(buf) {
+  return new Uint8Array(deflateRawSync(buf, { level: 9 }));
+}
+
+function sha256Hex(buf) {
+  return createHash('sha256').update(buf).digest('hex');
+}
+
+function normalizeRow(raw, expectedTrack, citLowerSet) {
+  if (raw.track !== expectedTrack) {
+    throw new RangeError(`Track mismatch on ${raw.id}: got ${raw.track}, expected ${expectedTrack}`);
+  }
+  if (!EPOCH_ORDER.includes(raw.epoch) || !SCOPE_ORDER.includes(raw.worldScope)) {
+    throw new RangeError(`Invalid epoch/scope on ${raw.id}: ${raw.epoch}/${raw.worldScope}`);
+  }
+  const bounds = CANONICAL_EPOCH_BOUNDS[raw.epoch];
+  const dm = Math.round(raw.dateMeanCe);
+  const dmn = Math.round(raw.cal14cMinCe);
+  const dmx = Math.round(raw.cal14cMaxCe);
+  if (dm < bounds[0] || dm > bounds[1]) {
+    throw new RangeError(`C14 dateMeanCe=${dm} outside ${raw.epoch} bounds [${bounds[0]}, ${bounds[1]}] on ${raw.id}`);
+  }
+  if (/^GenomeAsia_/i.test(raw.groupId)) {
+    throw new RangeError(`Forbidden GenomeAsia centroid row on ${raw.id}`);
+  }
+  if (raw.country === 'Israel' && /Gerizim|Samaritan|Druze/i.test(`${raw.site} ${raw.groupId} ${raw.display}`)) {
+    throw new RangeError(`M60 Levantine flattening violation on ${raw.id}`);
+  }
+  const primaryDoi = String(raw.primaryDoi).trim().toLowerCase();
+  const dois = [...new Set([primaryDoi, ...(raw.dois ?? []).map(d => String(d).trim().toLowerCase())])];
+  for (const d of dois) {
+    if (!VALID_DOI_RE.test(d) || PREPRINT_DOI_RE.test(d) || EMBARGOED_DOIS.has(d)) {
+      throw new RangeError(`Invalid/preprint/embargoed DOI "${d}" on ${raw.id}`);
+    }
+    if (!citLowerSet.has(d)) {
+      throw new RangeError(`Orphan DOI "${d}" not present in citations table on ${raw.id}`);
+    }
+  }
+  const n = Number(raw.n);
+  const effectiveN = Number(raw.effectiveN);
+  const isOutlier = Boolean(raw.isOutlier);
+  const isDiaspora = Boolean(raw.isMinorityDiasporaEnclave);
+  const excludeFromKde = Boolean(raw.excludeFromKde);
+  if ((n < 3 || effectiveN < 3.0 || isOutlier || isDiaspora) && !excludeFromKde) {
+    throw new RangeError(`Row ${raw.id} (n=${n}, eff=${effectiveN}, out=${isOutlier}, diasp=${isDiaspora}) must be excludeFromKde=true`);
+  }
+  const coords = expectedTrack === 'track_a' ? raw.coords : null;
+  if (expectedTrack === 'track_a') {
+    if (!Array.isArray(coords) || coords.length !== 25) {
+      throw new RangeError(`Track A row ${raw.id} missing 25D coords`);
+    }
+  } else if (raw.coords !== null) {
+    throw new RangeError(`Track B row ${raw.id} must have coords: null (zero fabricated G25)`);
+  }
+
+  const ySubcladeShares = cleanShareMap(raw.ySubcladeShares);
+  const mtSubcladeShares = cleanShareMap(raw.mtSubcladeShares);
+
+  return {
+    id: String(raw.id),
+    display: String(raw.display),
+    epoch: raw.epoch,
+    worldScope: raw.worldScope,
+    country: String(raw.country),
+    site: String(raw.site),
+    groupId: String(raw.groupId),
+    lat: Number(raw.lat),
+    lon: Number(raw.lon),
+    n,
+    effectiveN,
+    dateMeanCe: dm,
+    cal14cMinCe: dmn,
+    cal14cMaxCe: dmx,
+    isOutlier,
+    excludeFromKde,
+    isMinorityDiasporaEnclave: isDiaspora,
+    primaryDoi,
+    dois,
+    spdx: raw.spdx,
+    ...(ySubcladeShares ? { ySubcladeShares } : {}),
+    ...(mtSubcladeShares ? { mtSubcladeShares } : {}),
+    m26Horizon: raw.m26Horizon ?? null,
+    m68Subgroup: raw.m68Subgroup ?? null,
+    coords,
+  };
+}
+
+function emitM89CitationsTs(citRows) {
+  const buf = Buffer.from(JSON.stringify(citRows), 'utf8');
+  const cap = align4KiB(buf.length, 1.25);
+  const b64 = deflateRawSync(buf, { level: 9 }).toString('base64');
+  return [
+    "import type { CitationRecord } from './types.js';",
+    "import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';",
+    '',
+    '/** Tight 4 KiB-aligned fail-closed output ceiling guarding M89 Wave 3A citations raw-DEFLATE decoding. */',
+    `export const M89_CITATIONS_MAX_INFLATED_BYTES = ${cap} as const;`,
+    '',
+    '/** Total canonical lowercase-deduped peer-reviewed primary DOIs across M89 Wave 3A `.ohge v2` shards. */',
+    `export const M89_CITATION_COUNT = ${citRows.length} as const;`,
+    '',
+    'type CompactM89CitRow = readonly [doi: string, authors: string, year: number, title: string, journal: string];',
+    '',
+    `const M89_CITATIONS_Z64 = '${b64}';`,
+    '',
+    "const FORBIDDEN_KEYS = new Set<string>(['__proto__', 'constructor', 'prototype']);",
+    '',
+    '/** Decode a raw-DEFLATE Base64 M89 Wave 3A primary DOI registry under a strict fail-closed byte cap. */',
+    'export function decodeM89CitationsPayload(',
+    '  payloadZ64: string,',
+    '  maxOutputBytes: number = M89_CITATIONS_MAX_INFLATED_BYTES,',
+    '): Readonly<Record<string, CitationRecord>> {',
+    '  if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < 0 || maxOutputBytes > M89_CITATIONS_MAX_INFLATED_BYTES) {',
+    '    throw new RangeError(`Invalid M89 citations maxOutputBytes ${String(maxOutputBytes)}`);',
+    '  }',
+    '  const parsed: unknown = JSON.parse(decodeUtf8Bytes(inflateRawBase64(payloadZ64, maxOutputBytes)));',
+    "  if (!Array.isArray(parsed)) throw new RangeError('Invalid M89 citations JSON payload');",
+    '  const out = Object.create(null) as Record<string, CitationRecord>;',
+    '  for (let i = 0; i < parsed.length; i++) {',
+    '    const raw: unknown = parsed[i];',
+    '    if (!Array.isArray(raw) || raw.length !== 5) throw new RangeError(`Malformed M89 citation row ${i}`);',
+    '    const r = raw as unknown as CompactM89CitRow;',
+    '    const doi = r[0];',
+    "    if (typeof doi !== 'string' || doi.length === 0 || FORBIDDEN_KEYS.has(doi)) {",
+    '      throw new RangeError(`Invalid M89 citation DOI at index ${i}`);',
+    '    }',
+    '    out[doi] = Object.freeze({',
+    '      id: doi,',
+    '      authors: r[1],',
+    '      year: r[2],',
+    '      title: r[3],',
+    '      journal: r[4],',
+    '      doi,',
+    '      url: `https://doi.org/${doi}`,',
+    '    });',
+    '  }',
+    '  return Object.freeze(out);',
+    '}',
+    '',
+    `/** Null-prototype registry of all ${citRows.length} canonical peer-reviewed DOIs backing M89 Wave 3A shards (strictly lazy). */`,
+    'export const M89_CITATIONS: Readonly<Record<string, CitationRecord>> = decodeM89CitationsPayload(M89_CITATIONS_Z64);',
+    '',
+    '/** Look up an M89 Wave 3A primary citation by exact or case-insensitive DOI. */',
+    'export function resolveM89CitationByDoi(doi: string): CitationRecord | undefined {',
+    "  if (typeof doi !== 'string' || doi.length === 0) return undefined;",
+    '  const lower = doi.trim().toLowerCase();',
+    '  if (Object.hasOwn(M89_CITATIONS, lower)) return M89_CITATIONS[lower];',
+    '  return undefined;',
+    '}',
+    '',
+  ].join('\n');
+}
+
+function emitM89ManifestTs(manifestObj) {
+  const buf = Buffer.from(JSON.stringify(manifestObj), 'utf8');
+  const cap = align4KiB(buf.length, 1.25);
+  const b64 = deflateRawSync(buf, { level: 9 }).toString('base64');
+  return [
+    "import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';",
+    "import type { OhgeV2BasisKind, OhgeV2Epoch } from './ohgeV2.js';",
+    "import type { RegionalWorldScopeId } from './types.js';",
+    '',
+    '/** Tight 4 KiB-aligned fail-closed output ceiling guarding M89 Wave 3A manifest raw-DEFLATE decoding. */',
+    `export const M89_MANIFEST_MAX_INFLATED_BYTES = ${cap} as const;`,
+    '',
+    'export type M89Epoch = Exclude<OhgeV2Epoch, \'multi_epoch\'>;',
+    '',
+    'export interface M89SharedDictIntegrity {',
+    "  readonly shardPath: 'shared-dict.ohge';",
+    "  readonly subpath: './m89-shards/shared-dict.ohge';",
+    '  readonly dictHash32: number;',
+    '  readonly ohgeFileBytes: number;',
+    '  readonly inflatedBytes: number;',
+    '  readonly crc32Compressed: string;',
+    '  readonly sha256Inflated: string;',
+    '  readonly sha256File: string;',
+    '}',
+    '',
+    'export interface M89ShardManifestEntry {',
+    '  readonly shardPath: string;',
+    '  readonly subpath: string;',
+    "  readonly track: 'track_a' | 'track_b';",
+    "  readonly granularity: 'pooled';",
+    '  readonly formatVersion: 2;',
+    '  readonly epoch: M89Epoch;',
+    '  readonly worldScope: RegionalWorldScopeId;',
+    '  readonly basisKind: OhgeV2BasisKind;',
+    '  readonly vectorDims: number;',
+    '  readonly vectorScale: number;',
+    '  readonly rows: number;',
+    '  readonly individuals: number;',
+    '  readonly effectiveN: number;',
+    '  readonly kdeQuarantinedRows: number;',
+    '  readonly diasporaRows: number;',
+    '  readonly inflatedBytes: number;',
+    '  readonly ohgeFileBytes: number;',
+    '  readonly compressedBodyBytes: number;',
+    '  readonly maxOutputLengthCap: number;',
+    '  readonly crc32Compressed: string;',
+    '  readonly sha256Inflated: string;',
+    '  readonly sha256File: string;',
+    '  readonly uniqueDoiCount: number;',
+    '}',
+    '',
+    'export interface M89TrackSummary {',
+    '  readonly shardCount: number;',
+    '  readonly totalRows: number;',
+    '  readonly totalIndividuals: number;',
+    '  readonly totalEffectiveN: number;',
+    '  readonly totalOhgeBytes: number;',
+    '  readonly totalInflatedBytes: number;',
+    '  readonly uniqueDois: number;',
+    '}',
+    '',
+    'export interface M89ShardManifest {',
+    '  readonly schemaVersion: string;',
+    '  readonly version: string;',
+    "  readonly formatVersion: 2;",
+    "  readonly deliveryTier: 'wave3a_ohge_v2_pooled';",
+    '  readonly totalShards: number;',
+    '  readonly totalUniqueCohorts: number;',
+    '  readonly totalUniqueIndividuals: number;',
+    '  readonly totalOhgeBytes: number;',
+    '  readonly sharedDictBytes: number;',
+    '  readonly combinedUniqueDois: number;',
+    '  readonly vectorRmse25d: number;',
+    '  readonly sharedDict: M89SharedDictIntegrity;',
+    '  readonly byEpoch: Readonly<Record<M89Epoch, number>>;',
+    '  readonly trackA: M89TrackSummary;',
+    '  readonly trackB: M89TrackSummary;',
+    '  readonly shards: readonly M89ShardManifestEntry[];',
+    '}',
+    '',
+    'export interface M89ShardIntegrityEntry {',
+    '  readonly sha256File: string;',
+    '  readonly sha256Inflated: string;',
+    '  readonly crc32Compressed: string;',
+    '  readonly ohgeFileBytes: number;',
+    '  readonly inflatedBytes: number;',
+    '  readonly maxOutputLengthCap: number;',
+    '}',
+    '',
+    `const M89_MANIFEST_Z64 = '${b64}';`,
+    '',
+    'function decodeM89Manifest(z64: string): M89ShardManifest {',
+    '  const raw = JSON.parse(',
+    '    decodeUtf8Bytes(inflateRawBase64(z64, M89_MANIFEST_MAX_INFLATED_BYTES)),',
+    '  ) as M89ShardManifest;',
+    '  Object.freeze(raw.sharedDict);',
+    '  Object.freeze(raw.byEpoch);',
+    '  Object.freeze(raw.trackA);',
+    '  Object.freeze(raw.trackB);',
+    '  for (let i = 0; i < raw.shards.length; i++) Object.freeze(raw.shards[i]);',
+    '  Object.freeze(raw.shards);',
+    '  return Object.freeze(raw);',
+    '}',
+    '',
+    '/** Complete M89 Wave 3A `.ohge v2` manifest across all 96 shards + shared dictionary (strictly lazy). */',
+    'export const M89_SHARD_MANIFEST: M89ShardManifest = decodeM89Manifest(M89_MANIFEST_Z64);',
+    '',
+    '/** Authoritative SRI metadata for `shards/m89/shared-dict.ohge`. */',
+    'export const M89_SHARED_DICT_INTEGRITY: M89SharedDictIntegrity = M89_SHARD_MANIFEST.sharedDict;',
+    '',
+    '/** Authoritative SHA-256 SRI and DEFLATE-cap integrity map keyed by canonical `shardPath`. */',
+    'export const M89_SHARD_INTEGRITY_MANIFEST: Readonly<Record<string, M89ShardIntegrityEntry>> = (() => {',
+    '  const rec = Object.create(null) as Record<string, M89ShardIntegrityEntry>;',
+    '  for (let i = 0; i < M89_SHARD_MANIFEST.shards.length; i++) {',
+    '    const s = M89_SHARD_MANIFEST.shards[i];',
+    '    rec[s.shardPath] = Object.freeze({',
+    '      sha256File: s.sha256File,',
+    '      sha256Inflated: s.sha256Inflated,',
+    '      crc32Compressed: s.crc32Compressed,',
+    '      ohgeFileBytes: s.ohgeFileBytes,',
+    '      inflatedBytes: s.inflatedBytes,',
+    '      maxOutputLengthCap: s.maxOutputLengthCap,',
+    '    });',
+    '  }',
+    '  return Object.freeze(rec);',
+    '})();',
+    '',
+    'const ENTRY_BY_KEY = new Map<string, M89ShardManifestEntry>(',
+    '  M89_SHARD_MANIFEST.shards.map(s => [`${s.track}|${s.epoch}|${s.worldScope}`, s]),',
+    ');',
+    '',
+    '/** Look up the manifest entry for a specific `(track, epoch, worldScope)` M89 `.ohge v2` shard. */',
+    'export function getM89ShardEntry(',
+    "  track: 'track_a' | 'track_b',",
+    '  epoch: M89Epoch,',
+    '  worldScope: RegionalWorldScopeId,',
+    '): M89ShardManifestEntry | undefined {',
+    '  return ENTRY_BY_KEY.get(`${track}|${epoch}|${worldScope}`);',
+    '}',
+    '',
+  ].join('\n');
+}
+
+async function main() {
+  const { inputDir, implicitRowIds } = parseArgs(process.argv);
+  const v2 = await import(pathToFileURL(path.join(DIST_DIR, 'ohgeV2.js')).href);
+
+  const citJson = JSON.parse(readFileSync(path.join(inputDir, 'm89-wave3a-citations.json'), 'utf8'));
+  const citMap = new Map();
+  for (const [k, rec] of Object.entries(citJson.citations)) {
+    const lo = String(rec.doi ?? k).trim().toLowerCase();
+    if (!VALID_DOI_RE.test(lo) || PREPRINT_DOI_RE.test(lo) || EMBARGOED_DOIS.has(lo)) {
+      throw new RangeError(`Forbidden citation DOI in staged citations: ${lo}`);
+    }
+    if (citMap.has(lo)) {
+      throw new RangeError(`Duplicate DOI casing in staged citations: ${lo}`);
+    }
+    citMap.set(lo, [lo, String(rec.authors), Number(rec.year), String(rec.title), String(rec.journal)]);
+  }
+  const citLowerSet = new Set(citMap.keys());
+
+  const parseJsonl = (fileName, track) =>
+    readFileSync(path.join(inputDir, fileName), 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map(l => normalizeRow(JSON.parse(l), track, citLowerSet));
+
+  const trackARows = parseJsonl('m89-wave3a-track-a.jsonl', 'track_a');
+  const trackBRows = parseJsonl('m89-wave3a-track-b.jsonl', 'track_b');
+  const allRows = [...trackARows, ...trackBRows];
+
+  // Cross-track duplicate check
+  const taKeys = new Set(
+    trackARows.map(r => `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`),
+  );
+  for (const r of trackBRows) {
+    const k = `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`;
+    if (taKeys.has(k)) throw new RangeError(`Track B-in-Track A duplicate detected: ${k}`);
+  }
+
+  // Build shared dictionary across all 22,847 rows
+  const sharedDict = v2.buildOhgeV2SharedDictionary(allRows);
+  const sharedDictBytes = v2.encodeOhgeV2SharedDictionary(sharedDict, compressL9);
+  const decodedDict = v2.decodeOhgeV2SharedDictionary(sharedDictBytes);
+  if (decodedDict.dictHash32 !== sharedDict.dictHash32) {
+    throw new Error('Shared dictionary round-trip dictHash32 mismatch');
+  }
+  const dictInflatedLen =
+    (sharedDictBytes[4] | (sharedDictBytes[5] << 8) | (sharedDictBytes[6] << 16) | (sharedDictBytes[7] << 24)) >>> 0;
+  const dictCrc =
+    ((sharedDictBytes[12] | (sharedDictBytes[13] << 8) | (sharedDictBytes[14] << 16) | (sharedDictBytes[15] << 24)) >>> 0)
+      .toString(16)
+      .padStart(8, '0');
+  const dictShaInflated = Buffer.from(sharedDictBytes.subarray(16, 48)).toString('hex');
+  const dictShaFile = sha256Hex(sharedDictBytes);
+
+  const outRoot = path.join(REPO_ROOT, 'shards', 'm89');
+  if (existsSync(outRoot)) rmSync(outRoot, { recursive: true, force: true });
+  mkdirSync(outRoot, { recursive: true });
+  writeFileSync(path.join(outRoot, 'shared-dict.ohge'), sharedDictBytes);
+
+  const shardEntries = [];
+  const usedDoisTa = new Set();
+  const usedDoisTb = new Set();
+  const byEpoch = Object.fromEntries(EPOCH_ORDER.map(e => [e, 0]));
+  let sqErrSum = 0;
+  let coordCount = 0;
+  let maxCoordErr = 0;
+  let maxKdeDelta = 0;
+
+  // Test implicitRowIds=false first; if total payload exceeds MAX_TOTAL_BYTES, auto-select implicitRowIds=true
+  const compileAll = (useImplicitTrackAIds) => {
+    const entries = [];
+    const taDois = new Set();
+    const tbDois = new Set();
+    const epCounts = Object.fromEntries(EPOCH_ORDER.map(e => [e, 0]));
+    const globalSeenIds = new Set();
+    let sErr = 0;
+    let cCnt = 0;
+    let mErr = 0;
+    let mDelta = 0;
+    const files = [];
+
+    for (const [track, list] of [['track_a', trackARows], ['track_b', trackBRows]]) {
+      const byCell = new Map();
+      for (const r of list) {
+        const k = `${r.epoch}|${r.worldScope}`;
+        let arr = byCell.get(k);
+        if (!arr) { arr = []; byCell.set(k, arr); }
+        arr.push(r);
+      }
+      const trackDir = track === 'track_a' ? 'track-a-g25-pooled' : 'track-b-open-pooled';
+      const basisKind = track === 'track_a' ? 'official_g25_25d' : 'metadata_only';
+      const useImplicitForTrack = useImplicitTrackAIds;
+      for (const epoch of EPOCH_ORDER) {
+        for (const scope of SCOPE_ORDER) {
+          const rows = byCell.get(`${epoch}|${scope}`);
+          if (!rows || rows.length === 0) continue;
+          const fileBytes = v2.encodeOhgeV2Shard(rows, {
+            track,
+            basisKind,
+            epoch,
+            worldScope: scope,
+            vectorScale: 10_000,
+            sharedDict,
+            implicitRowIds: useImplicitForTrack,
+            compressRaw: compressL9,
+          });
+          const fileSha = sha256Hex(fileBytes);
+          const decoded = v2.decodeOhgeV2Shard(fileBytes, {
+            expectedFileSha256: fileSha,
+            sharedDict: decodedDict,
+          });
+          if (decoded.pooledRows.length !== rows.length) {
+            throw new Error(`Row count mismatch on ${trackDir}/${epoch}/${scope}`);
+          }
+          // Map input rows by (country, site, groupId, lat4, lon4, dateMeanCe, n) for exact RMSE check
+          const origById = new Map(rows.map(r => [r.id, r]));
+          const origByKey = new Map();
+          for (const r of rows) {
+            const key = `${r.country}|${r.site}|${r.groupId}|${Math.round(r.lat * 10000)}|${Math.round(r.lon * 10000)}|${r.dateMeanCe}|${r.n}`;
+            let q = origByKey.get(key);
+            if (!q) { q = []; origByKey.set(key, q); }
+            q.push(r);
+          }
+
+          let inds = 0;
+          let eff100 = 0;
+          let kdeQ = 0;
+          let diasp = 0;
+          let activeAllW = 0;
+          let activeValidW = 0;
+          for (const got of decoded.pooledRows) {
+            if (globalSeenIds.has(got.id)) {
+              throw new Error(`Global cross-shard row ID collision: ${got.id}`);
+            }
+            globalSeenIds.add(got.id);
+            if (Object.is(got.lat, -0) || Object.is(got.lon, -0)) {
+              throw new Error(`Negative zero coordinate in ${got.id}`);
+            }
+            inds += got.n;
+            eff100 += Math.round(got.effectiveN * 100);
+            if (got.excludeFromKde) kdeQ++;
+            if (got.isMinorityDiasporaEnclave) diasp++;
+            if ((got.n < 3 || got.effectiveN < 3.0 || got.isOutlier || got.isMinorityDiasporaEnclave) && !got.excludeFromKde) {
+              throw new Error(`KDE quarantine violation on ${got.id}`);
+            }
+            if (!got.excludeFromKde) {
+              activeAllW += got.effectiveN;
+              if (got.n >= 3 && got.effectiveN >= 3.0 && !got.isOutlier && !got.isMinorityDiasporaEnclave) {
+                activeValidW += got.effectiveN;
+              }
+            }
+            for (const d of got.dois) (track === 'track_a' ? taDois : tbDois).add(d);
+            if (track === 'track_a') {
+              const exp = !useImplicitForTrack
+                ? origById.get(got.id)
+                : origByKey.get(`${got.country}|${got.site}|${got.groupId}|${Math.round(got.lat * 10000)}|${Math.round(got.lon * 10000)}|${got.dateMeanCe}|${got.n}`)?.shift();
+              if (!exp) throw new Error(`Unable to match decoded Track A row ${got.id}`);
+              for (let k = 0; k < 25; k++) {
+                if (Object.is(got.coords[k], -0)) throw new Error(`Negative zero coord on ${got.id}[${k}]`);
+                const e = Math.abs(got.coords[k] - exp.coords[k]);
+                sErr += e * e;
+                cCnt++;
+                if (e > mErr) mErr = e;
+              }
+            }
+          }
+          const delta = Math.abs(activeAllW - activeValidW);
+          if (delta > mDelta) mDelta = delta;
+
+          const shardPath = `${trackDir}/${epoch}/${scope}.ohge`;
+          epCounts[epoch] += decoded.pooledRows.length;
+          files.push({ shardPath, fileBytes });
+          entries.push({
+            shardPath,
+            subpath: `./m89-shards/${shardPath}`,
+            track,
+            granularity: 'pooled',
+            formatVersion: 2,
+            epoch,
+            worldScope: scope,
+            basisKind,
+            vectorDims: decoded.header.vectorDims,
+            vectorScale: decoded.header.vectorScale,
+            rows: decoded.pooledRows.length,
+            individuals: inds,
+            effectiveN: eff100 / 100,
+            kdeQuarantinedRows: kdeQ,
+            diasporaRows: diasp,
+            inflatedBytes: decoded.header.inflatedByteLength,
+            ohgeFileBytes: fileBytes.length,
+            compressedBodyBytes: decoded.header.compressedByteLength,
+            maxOutputLengthCap: Math.min(4 * 1024 * 1024, align4KiB(decoded.header.inflatedByteLength, 1.25)),
+            crc32Compressed: decoded.header.crc32Compressed.toString(16).padStart(8, '0'),
+            sha256Inflated: decoded.header.sha256InflatedHex,
+            sha256File: fileSha,
+            uniqueDoiCount: decoded.uniqueDois.length,
+          });
+        }
+      }
+    }
+    const totalPayload = sharedDictBytes.length + entries.reduce((a, s) => a + s.ohgeFileBytes, 0);
+    return { entries, files, taDois, tbDois, epCounts, sErr, cCnt, mErr, mDelta, totalPayload };
+  };
+
+  let res = compileAll(implicitRowIds);
+  if (!implicitRowIds && res.totalPayload > MAX_TOTAL_BYTES) {
+    console.log(`[build-m89] explicit IDs total=${res.totalPayload} B > ${MAX_TOTAL_BYTES} B; switching to implicitRowIds=true`);
+    res = compileAll(true);
+  }
+  if (res.totalPayload > MAX_TOTAL_BYTES) {
+    throw new RangeError(`M89 Wave 3A payload ${res.totalPayload} B exceeds ${MAX_TOTAL_BYTES} B ceiling`);
+  }
+  const rmse = Math.sqrt(res.sErr / Math.max(1, res.cCnt));
+  if (rmse > MAX_RMSE) {
+    throw new RangeError(`M89 Wave 3A 25D RMSE ${rmse.toFixed(7)} exceeds ${MAX_RMSE}`);
+  }
+  if (res.mDelta !== 0) {
+    throw new RangeError(`M89 Wave 3A n<3/outlier KDE delta ${res.mDelta} !== 0`);
+  }
+
+  for (const { shardPath, fileBytes } of res.files) {
+    const abs = path.join(outRoot, ...shardPath.split('/'));
+    mkdirSync(path.dirname(abs), { recursive: true });
+    writeFileSync(abs, fileBytes);
+  }
+
+  const usedAllDois = new Set([...res.taDois, ...res.tbDois]);
+  // Zero orphan DOIs check
+  for (const d of citMap.keys()) {
+    if (!usedAllDois.has(d)) {
+      throw new RangeError(`Orphan DOI in staged citations not used by any M89 shard: ${d}`);
+    }
+  }
+  const sortedCitRows = [...citMap.values()].sort((a, b) => a[0].localeCompare(b[0]));
+  writeFileSync(path.join(REPO_ROOT, 'src', 'm89Citations.ts'), emitM89CitationsTs(sortedCitRows), 'utf8');
+
+  const ta = res.entries.filter(s => s.track === 'track_a');
+  const tb = res.entries.filter(s => s.track === 'track_b');
+  const sum = (arr, fn) => arr.reduce((a, x) => a + fn(x), 0);
+  const trackASummary = {
+    shardCount: ta.length,
+    totalRows: sum(ta, s => s.rows),
+    totalIndividuals: sum(ta, s => s.individuals),
+    totalEffectiveN: sum(ta, s => Math.round(s.effectiveN * 100)) / 100,
+    totalOhgeBytes: sum(ta, s => s.ohgeFileBytes),
+    totalInflatedBytes: sum(ta, s => s.inflatedBytes),
+    uniqueDois: res.taDois.size,
+  };
+  const trackBSummary = {
+    shardCount: tb.length,
+    totalRows: sum(tb, s => s.rows),
+    totalIndividuals: sum(tb, s => s.individuals),
+    totalEffectiveN: sum(tb, s => Math.round(s.effectiveN * 100)) / 100,
+    totalOhgeBytes: sum(tb, s => s.ohgeFileBytes),
+    totalInflatedBytes: sum(tb, s => s.inflatedBytes),
+    uniqueDois: res.tbDois.size,
+  };
+
+  const manifestObj = {
+    schemaVersion: 'ohge-v2-m89-wave3a-manifest-3.0.0',
+    version: '3.0.0',
+    formatVersion: 2,
+    deliveryTier: 'wave3a_ohge_v2_pooled',
+    totalShards: res.entries.length,
+    totalUniqueCohorts: trackASummary.totalRows + trackBSummary.totalRows,
+    totalUniqueIndividuals: trackASummary.totalIndividuals + trackBSummary.totalIndividuals,
+    totalOhgeBytes: res.totalPayload,
+    sharedDictBytes: sharedDictBytes.length,
+    combinedUniqueDois: usedAllDois.size,
+    vectorRmse25d: Number(rmse.toFixed(7)),
+    sharedDict: {
+      shardPath: 'shared-dict.ohge',
+      subpath: './m89-shards/shared-dict.ohge',
+      dictHash32: sharedDict.dictHash32,
+      ohgeFileBytes: sharedDictBytes.length,
+      inflatedBytes: dictInflatedLen,
+      crc32Compressed: dictCrc,
+      sha256Inflated: dictShaInflated,
+      sha256File: dictShaFile,
+    },
+    byEpoch: res.epCounts,
+    trackA: trackASummary,
+    trackB: trackBSummary,
+    shards: res.entries,
+  };
+
+  writeFileSync(path.join(REPO_ROOT, 'src', 'm89Manifest.ts'), emitM89ManifestTs(manifestObj), 'utf8');
+
+  console.log(
+    JSON.stringify(
+      {
+        shards: manifestObj.totalShards,
+        totalUniqueCohorts: manifestObj.totalUniqueCohorts,
+        totalUniqueIndividuals: manifestObj.totalUniqueIndividuals,
+        trackA: trackASummary,
+        trackB: trackBSummary,
+        sharedDictBytes: sharedDictBytes.length,
+        totalOhgeBytes: manifestObj.totalOhgeBytes,
+        bytesPerCohort: Number((manifestObj.totalOhgeBytes / manifestObj.totalUniqueCohorts).toFixed(2)),
+        combinedUniqueDois: manifestObj.combinedUniqueDois,
+        vectorRmse25d: manifestObj.vectorRmse25d,
+        maxCoordErr: Number(res.mErr.toFixed(7)),
+        maxKdeDelta: res.mDelta,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

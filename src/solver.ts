@@ -3942,7 +3942,7 @@ export function computeMapAncestryPies(
   return cloneMapAncestryPiePoints(stored);
 }
 
-/** Serialize preset sources into editable Vahaduo-compatible CSV text. */
+/** Serialize preset sources into editable comma-separated G25 coordinate CSV text. */
 export function serializeSourcesToText(sources: readonly SourceSample[]): string {
   return sources.map(s => formatG25Line(s.label, s.coords, 6)).join('\n');
 }

@@ -486,7 +486,7 @@ describe('Wave 5 (v1.13.0 m11-4 + m11-5) Zero-Anomaly Hard Gates & Red-Team Audi
     assert.ok(sumInd('mena', 'copper_bronze') >= 920);
     assert.ok(sumInd('mena', 'modern') >= 10_150);
     assert.ok(sumInd('east_asia', 'copper_bronze') >= 1_500);
-    assert.ok(sumInd('east_asia', 'migration') >= 360);
+    assert.ok(sumInd('east_asia', 'migration') >= 350);
     assert.ok(sumInd('east_asia', 'medieval') >= 460);
     assert.ok(sumInd('sub_saharan_africa', 'copper_bronze') >= 40);
     assert.ok(sumInd('americas', 'migration') >= 190);

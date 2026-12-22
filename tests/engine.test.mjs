@@ -46,8 +46,8 @@ describe('Contract & schema invariants (manifest, corpus, citations, exports)', 
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.name, 'open-human-genetics-engine');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '2.9.0');
-    assert.equal(pkg.version, '2.9.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.0.0');
+    assert.equal(pkg.version, '3.0.0');
     assert.equal(g25.ALTERNATIVE_MODERN_ERAS_MAX_INFLATED_BYTES, 81_920);
     assert.throws(() => g25.buildAlternativeModernPopulations('invalid_era', g25.MODERN_POPULATIONS), RangeError);
     assert.equal(pkg.license, 'Apache-2.0');
@@ -228,7 +228,7 @@ describe('Contract & schema invariants (manifest, corpus, citations, exports)', 
     }
 
     const definedCitations = Object.keys(g25.G25_CITATIONS);
-    assert.equal(definedCitations.length, 380);
+    assert.equal(definedCitations.length, 376);
     assert.deepEqual([...usedCitations].sort(), [...definedCitations].sort(), 'zero orphan G25_CITATIONS');
 
     // H8-B-01: Permanent fail-closed EMBARGOED_DOI_SET gate across all 6 core exported citation tables
@@ -1358,7 +1358,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     const cliVer = await runCli(['--version', '--json']);
     assert.equal(cliVer.exitCode, 0);
     assert.equal(cliVer.data.name, 'open-human-genetics-engine');
-    assert.equal(cliVer.data.version, '2.9.0');
+    assert.equal(cliVer.data.version, '3.0.0');
 
     for (const v2Argv of [
       ['ydna', '--granularity', 'ancestral', '--region', 'europe', '--json'],
@@ -1412,7 +1412,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     // MCP JSON-RPC 2.0 protocol + all 21 tools
     const initResp = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     assert.equal(initResp.result.serverInfo.name, 'open-human-genetics-engine');
-    assert.equal(initResp.result.serverInfo.version, '2.9.0');
+    assert.equal(initResp.result.serverInfo.version, '3.0.0');
     assert.equal(await handleMcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
     assert.deepEqual((await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'ping' })).result, {});
 
@@ -1702,7 +1702,7 @@ describe('v1.5.0 Extended Corpus Scale-Up, Progressive Kriging Coarsening, Extra
         ...Object.values(g25.HISTORICAL_FIGURE_CITATIONS),
       ].map(c => c.doi.toLowerCase()),
     );
-    assert.equal(allUniqueDois.size, 532, `expected 532 deduplicated unique DOIs across 6 tables, got ${allUniqueDois.size}`);
+    assert.equal(allUniqueDois.size, 527, `expected 527 deduplicated unique DOIs across 6 tables, got ${allUniqueDois.size}`);
     const usedTraitMapCits = new Set(g25.TRAIT_MAP_CATALOG.flatMap(t => t.citationIds));
     for (const cid of Object.keys(g25.TRAIT_MAP_CITATIONS)) {
       assert.ok(usedTraitMapCits.has(cid), `orphan citation in TRAIT_MAP_CITATIONS: ${cid}`);
@@ -2538,15 +2538,15 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     assert.ok(totalGzipBytes <= 1_310_720, `Combined gzipped dist/shard*.js is ${totalGzipBytes} bytes (ceiling 1,310,720 / 1.25 MiB)`);
 
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '2.9.0');
+    assert.equal(manifest.version, '3.0.0');
     assert.equal(manifest.totalCoreCount, 701);
-    assert.equal(manifest.totalShardCount, 11_211);
+    assert.equal(manifest.totalShardCount, 11_186);
     assert.equal(manifest.totalCombinedCount, extCorpus.EXTENDED_CORPUS_STATS.totalCombinedCount);
-    assert.equal(manifest.totalCombinedCount, 11_912);
-    assert.equal(manifest.totalIndividuals, 70_139);
+    assert.equal(manifest.totalCombinedCount, 11_887);
+    assert.equal(manifest.totalIndividuals, 69_619);
     assert.equal(manifest.totalYDnaEnrichedAncient, 2_648);
     assert.equal(manifest.totalYDnaEnrichedModern, 323);
-    assert.equal(manifest.uniqueCitationCount, 348);
+    assert.equal(manifest.uniqueCitationCount, 344);
 
     const validSubclades = new Set(g25.HAPLOGROUP_SUBCLADE_KEY.map(k => k.id));
     const validParents = new Set(g25.MODERN_PARENT_GROUP_ORDER);
@@ -2712,8 +2712,8 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     // Scope-targeted shard loading in CLI and MCP
     const cliStats = await runCli(['catalog', '--kind', 'stats', '--json']);
     assert.equal(cliStats.exitCode, 0);
-    assert.equal(cliStats.data.manifest.version, '2.9.0');
-    assert.equal(cliStats.data.stats.totalCombinedCount, 11_912);
+    assert.equal(cliStats.data.manifest.version, '3.0.0');
+    assert.equal(cliStats.data.stats.totalCombinedCount, 11_887);
 
     const cliScopesExt = await runCli(['catalog', '--kind', 'scopes', '--extended', '--json']);
     assert.equal(cliScopesExt.exitCode, 0);
@@ -2881,7 +2881,7 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     }
     assert.equal(Object.hasOwn(g25.G25_CITATIONS, 'aadr_gerber2024'), false, 'bioRxiv duplicate aadr_gerber2024 must be removed');
     assert.equal(g25.G25_CITATIONS.aadr_gerber2024_2?.doi, '10.1126/sciadv.adq5864');
-    assert.equal(g25.G25_CITATIONS.aadr_nedoluzhko2022?.journal, 'Research Square Preprint');
+    assert.equal(Object.hasOwn(g25.G25_CITATIONS, 'aadr_nedoluzhko2022'), false, 'H19-B-06: Research Square preprint must be removed');
 
     // Fix #9: Iran_ShahriSokhta_BA2 routes to south_asia and south_asia_bronze (Indus Periphery)
     const sisBa2 = extCorpus.EXTENDED_ANCIENT_COHORTS.filter(c => /shahr[_-]?i[_-]?sokhta.*ba2/i.test(c.rawKey));
@@ -2937,8 +2937,8 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     // Fix #10: MCP tools/list descriptions dynamically reflect the exact v1.14.0 folded corpus counts
     const mcpToolsResp = await handleMcpMessage({ jsonrpc: '2.0', id: 961, method: 'tools/list', params: {} });
     const toolsByName = new Map(mcpToolsResp.result.tools.map(t => [t.name, t]));
-    assert.match(toolsByName.get('g25_catalog').inputSchema.properties.extended.description, /11,912/);
-    assert.match(toolsByName.get('g25_closest').inputSchema.properties.extended.description, /11,912/);
+    assert.match(toolsByName.get('g25_catalog').inputSchema.properties.extended.description, /11,887/);
+    assert.match(toolsByName.get('g25_closest').inputSchema.properties.extended.description, /11,887/);
     assert.doesNotMatch(toolsByName.get('g25_catalog').inputSchema.properties.extended.description, /18,500/);
     assert.doesNotMatch(toolsByName.get('g25_closest').inputSchema.properties.extended.description, /18,500/);
     assert.doesNotMatch(toolsByName.get('g25_catalog').inputSchema.properties.extended.description, /4,800/);
@@ -3399,9 +3399,9 @@ describe('v1.8.0 180 Traits, 15 Trait Maps, Migration & Iron Age Refinements, Ne
 
   it('verifies v2.9.0 Wave 5A+5B+5C & m35-2 folded corpus across all 35 cells with zero orphans and < 900 KiB combined RFC 1951 deflate ceiling', () => {
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '2.9.0');
-    assert.equal(manifest.totalCombinedCount, 11_912, `expected 11,912 combined folded cohorts, got ${manifest.totalCombinedCount}`);
-    assert.equal(manifest.totalIndividuals, 70_139, `expected 70,139 individuals, got ${manifest.totalIndividuals}`);
+    assert.equal(manifest.version, '3.0.0');
+    assert.equal(manifest.totalCombinedCount, 11_887, `expected 11,912 combined folded cohorts, got ${manifest.totalCombinedCount}`);
+    assert.equal(manifest.totalIndividuals, 69_619, `expected 69,619 individuals, got ${manifest.totalIndividuals}`);
     assert.ok(manifest.regions.europe.totalByEpoch.copper_bronze >= 1_600);
     assert.ok(manifest.regions.europe.totalByEpoch.iron_age >= 1_150);
     assert.ok(manifest.regions.europe.totalByEpoch.migration >= 1_050);
@@ -5354,8 +5354,8 @@ describe('v1.10.0 Europe Epoch Sub-Shards, Epoch-Filtered Viewport Bucketing, St
     assert.equal(mig.epoch, 'migration');
     assert.equal(mig.modernPopulations.length, 0);
     assert.equal(mig.ancientCohorts.length, euEntry.byEpoch.migration);
-    assert.equal(mig.ancientCohorts.length, 958);
-    assert.equal(mig.stats.byEpoch.migration, 958);
+    assert.equal(mig.ancientCohorts.length, 957);
+    assert.equal(mig.stats.byEpoch.migration, 957);
     assert.equal(mig.stats.byEpoch.medieval, 0);
     assert.equal(mig.stats.byEpoch.iron_age, 0);
     assert.equal(mig.stats.byEpoch.copper_bronze, 0);

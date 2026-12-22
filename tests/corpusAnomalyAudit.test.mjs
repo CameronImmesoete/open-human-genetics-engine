@@ -494,7 +494,7 @@ describe('Hunter Cycle #1 & Cycle #2 Engine Regressions (v1.13.0)', () => {
   });
 
   it('H2-B-02: verifies typed-array two-pointer analyzeDuoGenomes correctness on unsorted/duplicate positions and 60k-SNP speed', () => {
-    // Unsorted + duplicate-position tie semantics (primary last-write-wins, relative first-write-wins)
+    // Unsorted + discordant duplicate-position tie semantics (`H18-B-06`: symmetric exclusion of discordant probes)
     const pUnsorted = [
       '# 23andMe',
       'rs2\t1\t2000000\tAA',
@@ -508,9 +508,9 @@ describe('Hunter Cycle #1 & Cycle #2 Engine Regressions (v1.13.0)', () => {
       'rs2\t1\t2000000\tAA',
     ].join('\n');
     const dupRes = g25.analyzeDuoGenomes(pUnsorted, rUnsorted);
-    assert.equal(dupRes.kinship.overlapSnps, 2);
+    assert.equal(dupRes.kinship.overlapSnps, 1);
     assert.equal(dupRes.kinship.ibs0Count, 0);
-    assert.equal(dupRes.kinship.ibs2Count, 2);
+    assert.equal(dupRes.kinship.ibs2Count, 1);
 
     // 10-digit bp > 2^31-1 must not wrap signed Int32Array or corrupt sorted detection
     const highBpText = [
@@ -791,7 +791,7 @@ describe('Hunter Cycle #1 & Cycle #2 Engine Regressions (v1.13.0)', () => {
     assert.equal(CLI_VERSION, g25.G25_ENGINE_MANIFEST.version);
     assert.equal(SERVER_INFO.version, g25.G25_ENGINE_MANIFEST.version);
     assert.equal(SERVER_INFO.name, g25.G25_ENGINE_MANIFEST.packageName);
-    assert.equal(CLI_VERSION, '2.9.0');
+    assert.equal(CLI_VERSION, '3.0.0');
     assert.equal(SERVER_INFO.name, 'open-human-genetics-engine');
     const estTool = MCP_TOOLS.find(t => t.name === 'g25_estimate_ancestry');
     assert.ok(estTool);
