@@ -26,14 +26,11 @@ const M60_RE = new RegExp(['(?:sub[-\\s_]?s', 'ah|SSA-Mix', 'ed|cauca', 'soid|mo
 const BASIS_BY_CODE: Readonly<Record<number, OhgeV2BasisKind>> = Object.freeze({ 0: 'metadata_only', 1: 'official_g25_25d', 2: 'open_pane_16d', 3: 'open_pane_25d' });
 const EPOCH_BY_CODE: Readonly<Record<number, OhgeV2Epoch>> = Object.freeze({ 0: 'prehistoric', 1: 'copper_bronze', 2: 'iron_age', 3: 'migration', 4: 'medieval', 5: 'early_modern', 6: 'modern', 255: 'multi_epoch' });
 const SCOPE_BY_CODE: Readonly<Record<number, WorldScopeId>> = Object.freeze({ 0: 'europe', 1: 'mena', 2: 'south_asia', 3: 'east_asia', 4: 'southeast_asia', 5: 'sub_saharan_africa', 6: 'americas', 255: 'global' });
-const revMap = <T extends string>(m: Readonly<Record<number, T>>): Readonly<Record<T, number>> =>
-  Object.freeze(Object.fromEntries(Object.entries(m).map(([k, v]) => [v, Number(k)])) as Record<T, number>);
-const CODE_BY_BASIS = revMap(BASIS_BY_CODE) as Readonly<Record<OhgeV2BasisKind, 0 | 1 | 2 | 3>>;
-const CODE_BY_EPOCH = revMap(EPOCH_BY_CODE);
-const CODE_BY_SCOPE = revMap(SCOPE_BY_CODE);
+const revMap = <T extends string>(m: Readonly<Record<number, T>>): Readonly<Record<T, number>> => Object.freeze(Object.fromEntries(Object.entries(m).map(([k, v]) => [v, Number(k)])) as Record<T, number>);
+const CODE_BY_BASIS = revMap(BASIS_BY_CODE) as Readonly<Record<OhgeV2BasisKind, 0 | 1 | 2 | 3>>, CODE_BY_EPOCH = revMap(EPOCH_BY_CODE), CODE_BY_SCOPE = revMap(SCOPE_BY_CODE);
 
 export interface OhgeV2Header { readonly formatVersion: 2; readonly headerFlags: number; readonly track: 'track_a' | 'track_b'; readonly granularity: 'pooled'; readonly basisCode: 0 | 1 | 2 | 3; readonly basisKind: OhgeV2BasisKind; readonly epochCode: number; readonly epoch: OhgeV2Epoch; readonly scopeCode: number; readonly worldScope: WorldScopeId; readonly vectorDims: number; readonly vectorScale: number; readonly rowCount: number; readonly inflatedByteLength: number; readonly compressedByteLength: number; readonly crc32Compressed: number; readonly sha256InflatedHex: string; }
-export interface OhgeV2PaneMeta { readonly paneScaleMode: 'unit_sum_rms_normalized'; readonly paneBasisSha256: string; readonly paneReferencePanelId: string; readonly paneSampleCount: number; }
+export interface OhgeV2PaneMeta { readonly paneScaleMode: 'unit_sum_rms_normalized'; readonly paneBasisSha256: string; readonly paneReferencePanelId: string; readonly paneSampleCount: number; readonly basisLabel?: 'open_pane_25d' | 'open_basis_procrustes_pca'; readonly procrustesMethod?: 'orthogonal_procrustes_25d'; readonly procrustesCvFolds?: number; readonly procrustesCvRmse?: number; readonly procrustesAnchorCount?: number; readonly procrustesTransformSha256?: string; }
 export interface OhgeV2PooledRow { readonly id: string; readonly display: string; readonly epoch: OhgeV2Epoch; readonly worldScope: RegionalWorldScopeId | 'global'; readonly country: string; readonly site: string; readonly groupId: string; readonly lat: number; readonly lon: number; readonly n: number; readonly effectiveN: number; readonly dateMeanCe: number; readonly cal14cMinCe: number; readonly cal14cMaxCe: number; readonly isOutlier: boolean; readonly excludeFromKde: boolean; readonly isMinorityDiasporaEnclave: boolean; readonly primaryDoi: string; readonly dois: readonly string[]; readonly spdx: CommercialSafeSpdxId; readonly ySubcladeShares?: Readonly<Record<string, number>>; readonly mtSubcladeShares?: Readonly<Record<string, number>>; readonly m26Horizon: string | null; readonly m68Subgroup: string | null; readonly coords: readonly number[] | null; }
 export interface OhgeV2SharedDictionary { readonly dictHash32: number; readonly countries: readonly string[]; readonly dois: readonly string[]; readonly spdx: readonly CommercialSafeSpdxId[]; readonly yShares: readonly Readonly<Record<string, number>>[]; readonly mtShares: readonly Readonly<Record<string, number>>[]; readonly m26Horizons: readonly string[]; readonly m68Subgroups: readonly string[]; }
 export interface EncodeOhgeV2Options { readonly track: 'track_a' | 'track_b'; readonly basisKind?: OhgeV2BasisKind; readonly epoch: OhgeV2Epoch; readonly worldScope: WorldScopeId; readonly vectorScale?: number; readonly paneMeta?: OhgeV2PaneMeta | null; readonly sharedDict?: OhgeV2SharedDictionary | null; readonly implicitRowIds?: boolean; readonly compressRaw?: (inflated: Uint8Array) => Uint8Array; }
@@ -60,10 +57,13 @@ class BR {
   slice(n: number): Uint8Array { if (this.pos + n > this.end) throw new RangeError('EOF slice'); const s = this.b.subarray(this.pos, this.pos + n); this.pos += n; return s; }
 }
 
-const r16 = (b: Uint8Array, o: number): number => b[o] | (b[o + 1] << 8);
-const r32 = (b: Uint8Array, o: number): number => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
-const w16 = (b: Uint8Array, o: number, v: number): void => { b[o] = v & 0xff; b[o + 1] = (v >>> 8) & 0xff; };
-const w32 = (b: Uint8Array, o: number, v: number): void => { b[o] = v & 0xff; b[o + 1] = (v >>> 8) & 0xff; b[o + 2] = (v >>> 16) & 0xff; b[o + 3] = (v >>> 24) & 0xff; };
+function validatePaneMeta(raw: unknown): OhgeV2PaneMeta {
+  const m = raw as Record<string, unknown>;
+  if (!m || typeof m !== 'object' || Array.isArray(m) || m.paneScaleMode !== 'unit_sum_rms_normalized' || typeof m.paneBasisSha256 !== 'string' || !SHA256_HEX_RE.test(m.paneBasisSha256) || typeof m.paneReferencePanelId !== 'string' || !m.paneReferencePanelId || typeof m.paneSampleCount !== 'number' || !Number.isInteger(m.paneSampleCount) || m.paneSampleCount < 1) throw new RangeError('Invalid v2 paneMeta');
+  if ((m.basisLabel !== undefined && m.basisLabel !== 'open_pane_25d' && m.basisLabel !== 'open_basis_procrustes_pca') || (m.procrustesMethod !== undefined && m.procrustesMethod !== 'orthogonal_procrustes_25d') || (m.procrustesCvFolds !== undefined && (typeof m.procrustesCvFolds !== 'number' || !Number.isInteger(m.procrustesCvFolds) || m.procrustesCvFolds < 2 || m.procrustesCvFolds > 20)) || (m.procrustesCvRmse !== undefined && (typeof m.procrustesCvRmse !== 'number' || !Number.isFinite(m.procrustesCvRmse) || m.procrustesCvRmse < 0 || m.procrustesCvRmse >= 0.004)) || (m.procrustesAnchorCount !== undefined && (typeof m.procrustesAnchorCount !== 'number' || !Number.isInteger(m.procrustesAnchorCount) || m.procrustesAnchorCount < 2)) || (m.procrustesTransformSha256 !== undefined && (typeof m.procrustesTransformSha256 !== 'string' || !SHA256_HEX_RE.test(m.procrustesTransformSha256)))) throw new RangeError('Invalid v2 Procrustes paneMeta (m11-7 Gate 0 / Q-11)');
+  return Object.freeze({ paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: m.paneBasisSha256.toLowerCase(), paneReferencePanelId: m.paneReferencePanelId, paneSampleCount: m.paneSampleCount, ...(m.basisLabel !== undefined ? { basisLabel: m.basisLabel } : {}), ...(m.procrustesMethod !== undefined ? { procrustesMethod: m.procrustesMethod } : {}), ...(m.procrustesCvFolds !== undefined ? { procrustesCvFolds: m.procrustesCvFolds } : {}), ...(m.procrustesCvRmse !== undefined ? { procrustesCvRmse: m.procrustesCvRmse === 0 ? 0 : m.procrustesCvRmse } : {}), ...(m.procrustesAnchorCount !== undefined ? { procrustesAnchorCount: m.procrustesAnchorCount } : {}), ...(m.procrustesTransformSha256 !== undefined ? { procrustesTransformSha256: m.procrustesTransformSha256.toLowerCase() } : {}) });
+}
+const r16 = (b: Uint8Array, o: number): number => b[o] | (b[o + 1] << 8), r32 = (b: Uint8Array, o: number): number => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0, w16 = (b: Uint8Array, o: number, v: number): void => { b[o] = v & 0xff; b[o + 1] = (v >>> 8) & 0xff; }, w32 = (b: Uint8Array, o: number, v: number): void => { b[o] = v & 0xff; b[o + 1] = (v >>> 8) & 0xff; b[o + 2] = (v >>> 16) & 0xff; b[o + 3] = (v >>> 24) & 0xff; };
 
 function encUtf8(str: string): Uint8Array {
   const w = new BW(str.length + 8);
@@ -351,7 +351,7 @@ export function encodeOhgeV2Shard(rows: readonly OhgeV2PooledRow[], options: Enc
   const wM = new BW(nR * 10 + 64); wM.bytes(colF);
   for (const cw of [wLa, wLo, wN, wEf, wDm, wDmn, wDmx, wC, wS, wG, wPd, wSp, wEd, wYs, wMs, wOp]) wM.bytes(cw.out());
   const metaBuf = wM.out(), vecBuf = hasVec ? encodeRiceVecPlane(vecs, dims, scale, spMask) : new Uint8Array(0);
-  const paneBuf = (basisCode === 2 || basisCode === 3) ? (() => { if (!options.paneMeta) throw new RangeError('Missing paneMeta'); return encUtf8(JSON.stringify(options.paneMeta)); })() : new Uint8Array(0);
+  const paneBuf = (basisCode === 2 || basisCode === 3) ? (() => { if (!options.paneMeta) throw new RangeError('Missing paneMeta'); return encUtf8(JSON.stringify(validatePaneMeta(options.paneMeta))); })() : new Uint8Array(0);
   const iL = OHGE_V2_INNER_DIR_BYTES + dictBuf.length + metaBuf.length + vecBuf.length + paneBuf.length;
   if (iL > OHGE_V2_MAX_INFLATED_BYTES) throw new RangeError('Inflated v2 frame exceeds cap');
   const inner = new Uint8Array(iL);
@@ -424,11 +424,9 @@ export function decodeOhgeV2Shard(fileBytes: Uint8Array, options: DecodeOhgeV2Op
   let paneMeta: OhgeV2PaneMeta | null = null;
   if (header.basisCode === 2 || header.basisCode === 3) {
     if (pL === 0) throw new RangeError('Missing paneMeta');
-    let m: Record<string, unknown>;
-    try { m = JSON.parse(decodeUtf8Bytes(inflated.subarray(vOff + vL, vOff + vL + pL))) as Record<string, unknown>; }
-    catch { throw new RangeError('Invalid v2 paneMeta JSON'); }
-    if (!m || typeof m !== 'object' || Array.isArray(m) || m.paneScaleMode !== 'unit_sum_rms_normalized' || typeof m.paneBasisSha256 !== 'string' || !SHA256_HEX_RE.test(m.paneBasisSha256) || typeof m.paneReferencePanelId !== 'string' || !m.paneReferencePanelId || typeof m.paneSampleCount !== 'number' || !Number.isInteger(m.paneSampleCount) || m.paneSampleCount < 1) throw new RangeError('Invalid v2 paneMeta');
-    paneMeta = Object.freeze({ paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: m.paneBasisSha256.toLowerCase(), paneReferencePanelId: m.paneReferencePanelId, paneSampleCount: m.paneSampleCount });
+    let parsed: unknown;
+    try { parsed = JSON.parse(decodeUtf8Bytes(inflated.subarray(vOff + vL, vOff + vL + pL))); } catch { throw new RangeError('Invalid v2 paneMeta JSON'); }
+    paneMeta = validatePaneMeta(parsed);
   } else if (pL !== 0) throw new RangeError('Unexpected paneMeta');
   if (!implicitIds && tIds.length !== nR) throw new RangeError('ID table length mismatch');
   const pooledRows: OhgeV2PooledRow[] = new Array(nR), seenIds = new Set<string>(), usedDois = new Set<string>(), idPfx = `${header.track === 'track_b' ? 'v2b' : 'v2'}_${header.epoch.slice(0, 3)}_${SCOPE_SLUG[header.worldScope]}_`;

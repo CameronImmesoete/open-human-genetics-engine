@@ -529,7 +529,7 @@ describe('v2.8.2 H13-A-01..04 & m28-35 Hardening Regressions', () => {
     );
 
     // #5: licenseMeta explicit registration for both new subpaths
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 37);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 42);
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./rsid-explorer/non-clinical-shard')?.datasetId, 'rsidExplorer');
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./multi-component-affinity')?.datasetId, 'multiComponentAffinity');
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./multiComponentAffinity')?.spdx, 'Apache-2.0');

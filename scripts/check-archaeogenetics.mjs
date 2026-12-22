@@ -484,6 +484,11 @@ export async function runArchaeogeneticsChecks() {
   const openBasis = await imp('openBasisPane.js');
   const frameMig = await imp('frameMigration.js');
   const sexMob = await imp('sexBiasedMobility.js');
+  const hervK = await imp('hervKPhylogeny.js');
+  const impBias = await imp('imputationBiasLab.js');
+  const finemap = await imp('multiAncestryFinemap.js');
+  const rcBayes = await imp('radiocarbonReservoirBayes.js');
+  const tbProc = await imp('trackBProcrustes.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -509,6 +514,11 @@ export async function runArchaeogeneticsChecks() {
     ['OPEN_BASIS_PANE_CITATIONS', openBasis.OPEN_BASIS_PANE_CITATIONS],
     ['FRAME_MIGRATION_CITATIONS', frameMig.FRAME_MIGRATION_CITATIONS],
     ['SEX_BIASED_MOBILITY_CITATIONS', sexMob.SEX_BIASED_MOBILITY_CITATIONS],
+    ['HERV_K_PHYLOGENY_CITATIONS', hervK.HERV_K_PHYLOGENY_CITATIONS],
+    ['IMPUTATION_BIAS_CITATIONS', impBias.IMPUTATION_BIAS_CITATIONS],
+    ['MULTI_ANCESTRY_FINEMAP_CITATIONS', finemap.MULTI_ANCESTRY_FINEMAP_CITATIONS],
+    ['RADIOCARBON_RESERVOIR_CITATIONS', rcBayes.RADIOCARBON_RESERVOIR_CITATIONS],
+    ['TRACK_B_PROCRUSTES_CITATIONS', tbProc.TRACK_B_PROCRUSTES_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {
