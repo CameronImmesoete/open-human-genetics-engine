@@ -232,7 +232,7 @@ export function validateLdMatrix(
     for (let j = 0; j < p; j++) {
       const v = R[i][j];
       if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`Non-finite LD entry at (${i}, ${j})`);
-      if (Math.abs(v) > 1 + 1e-6) throw new RangeError(`LD entry (${i}, ${j}) = ${v} outside [-1, 1]`);
+      if (Math.abs(v) > 1) throw new RangeError(`LD entry (${i}, ${j}) = ${v} outside [-1, 1]`);
     }
     if (Math.abs(R[i][i] - 1) > 1e-6) throw new RangeError(`LD diagonal (${i}, ${i}) must equal 1`);
   }
@@ -244,7 +244,7 @@ export function validateLdMatrix(
   const evs = symmetricEigenvalues(R);
   const minEv = evs[0];
   const maxEv = evs[p - 1];
-  if (minEv < -1e-7) throw new RangeError(`LD matrix is not positive semi-definite (min eigenvalue = ${minEv})`);
+  if (minEv < -1e-12) throw new RangeError(`LD matrix is not positive semi-definite (min eigenvalue = ${minEv})`);
   const isSingular = minEv < 1e-8;
   const cond = minEv > 1e-12 ? maxEv / minEv : 1e12;
   const maxCond = options.maxConditionNumber ?? 1e6;
@@ -257,7 +257,7 @@ export function validateLdMatrix(
     minEigenvalue: z0(minEv),
     maxEigenvalue: z0(maxEv),
     conditionNumber: z0(cond),
-    isPositiveSemiDefinite: minEv >= -1e-7,
+    isPositiveSemiDefinite: minEv >= -1e-12,
     isSingular,
     isIllConditioned,
   });
@@ -331,16 +331,17 @@ export function computeWoodburySingleEffectLogBf(
     }
   }
   for (let k = 0; k < K; k++) {
+    if (priorCovV[k][k] < 0) throw new RangeError(`priorCovV[${k}][${k}] diagonal variance must be >= 0`);
     for (let m = k + 1; m < K; m++) {
       if (Math.abs(priorCovV[k][m] - priorCovV[m][k]) > 1e-8) throw new RangeError('priorCovV must be symmetric');
     }
   }
   const evV = symmetricEigenvalues(priorCovV);
-  if (evV[0] < -1e-8) throw new RangeError('priorCovV must be positive semi-definite');
+  if (evV[0] < -1e-12 * Math.max(1e-12, evV[K - 1])) throw new RangeError('priorCovV must be positive semi-definite');
 
   // A = I_K + D * V * D, strictly SPD (all eigenvalues >= 1)
   const A: number[][] = Array.from({ length: K }, (_, i) =>
-    Array.from({ length: K }, (_, j) => (i === j ? 1 : 0) + sqrtW[i] * priorCovV[i][j] * sqrtW[j]),
+    Array.from({ length: K }, (_, j) => (i === j ? Math.max(1, 1 + sqrtW[i] * priorCovV[i][i] * sqrtW[i]) : sqrtW[i] * priorCovV[i][j] * sqrtW[j])),
   );
   const L = choleskySpd(A);
   let logDet = 0;
@@ -452,9 +453,23 @@ function solveIbssCore(
 } {
   const K = zMat.length;
   const p = zMat[0].length;
-  const alphas = Array.from({ length: L }, () => new Array<number>(p).fill(1 / p));
+  const observed = new Uint8Array(p);
+  let observedCount = 0;
+  for (let j = 0; j < p; j++) {
+    let wSum = 0;
+    for (let k = 0; k < K; k++) wSum += wMat[k][j];
+    if (wSum > 0) {
+      observed[j] = 1;
+      observedCount++;
+    }
+  }
+  if (observedCount === 0) throw new RangeError('At least one SNP must be observed in at least one ancestry');
+
+  const alphas = Array.from({ length: L }, () => new Array<number>(p).fill(0));
   const zHat = Array.from({ length: L }, () => Array.from({ length: K }, () => new Float64Array(p)));
   const totalPred = Array.from({ length: K }, () => new Float64Array(p));
+  const effectLbfs = new Float64Array(L).fill(-Infinity);
+  const effectActive = new Uint8Array(L);
 
   let converged = false;
   let iterations = 0;
@@ -476,10 +491,11 @@ function solveIbssCore(
         return out;
       });
 
-      const logBfs = new Array<number>(p);
+      const logBfs = new Array<number>(p).fill(-Infinity);
       const postMeans: (readonly number[])[] = new Array<readonly number[]>(p);
       let maxLogBf = -Infinity;
       for (let j = 0; j < p; j++) {
+        if (observed[j] === 0) continue;
         const zj = Array.from({ length: K }, (_, k) => zRes[k][j]);
         const wj = Array.from({ length: K }, (_, k) => wMat[k][j]);
         const res = computeWoodburySingleEffectLogBf(zj, wj, V);
@@ -489,14 +505,31 @@ function solveIbssCore(
       }
 
       let sumExp = 0;
-      const nextAlpha = new Array<number>(p);
+      const nextAlpha = new Array<number>(p).fill(0);
       for (let j = 0; j < p; j++) {
+        if (observed[j] === 0) continue;
         const e = Math.exp(logBfs[j] - maxLogBf);
         nextAlpha[j] = e;
         sumExp += e;
       }
+      // Marginal log Bayes factor of effect l under uniform prior over observed SNPs (Wang 2020 / Rossen 2026 EB shrinkage)
+      const lbfEffect = maxLogBf + Math.log(sumExp / observedCount);
+      effectLbfs[l] = lbfEffect;
+
+      if (lbfEffect <= 0) {
+        effectActive[l] = 0;
+        for (let j = 0; j < p; j++) {
+          const d = Math.abs(alphas[l][j]);
+          if (d > maxDiff) maxDiff = d;
+          alphas[l][j] = 0;
+        }
+        for (let k = 0; k < K; k++) zHat[l][k].fill(0);
+        continue;
+      }
+
+      effectActive[l] = 1;
       for (let j = 0; j < p; j++) {
-        nextAlpha[j] /= sumExp;
+        if (observed[j] === 1) nextAlpha[j] /= sumExp;
         const d = Math.abs(nextAlpha[j] - alphas[l][j]);
         if (d > maxDiff) maxDiff = d;
         alphas[l][j] = nextAlpha[j];
@@ -506,7 +539,7 @@ function solveIbssCore(
       for (let k = 0; k < K; k++) {
         const zh = zHat[l][k];
         for (let j = 0; j < p; j++) {
-          zh[j] = nextAlpha[j] * Math.sqrt(wMat[k][j]) * postMeans[j][k];
+          zh[j] = observed[j] === 1 ? nextAlpha[j] * Math.sqrt(wMat[k][j]) * postMeans[j][k] : 0;
         }
         const Rk = ldList[k];
         for (let i = 0; i < p; i++) {
@@ -530,8 +563,12 @@ function solveIbssCore(
   }
 
   const credibleSets: CredibleSetResult[] = [];
+  const seenCsKeys = new Set<string>();
   for (let l = 0; l < L; l++) {
-    const order = Array.from({ length: p }, (_, j) => j).sort((a, b) => alphas[l][b] - alphas[l][a]);
+    if (effectActive[l] === 0 || !(effectLbfs[l] > 0)) continue;
+    const order = Array.from({ length: p }, (_, j) => j)
+      .filter(j => observed[j] === 1 && alphas[l][j] > 0)
+      .sort((a, b) => alphas[l][b] - alphas[l][a]);
     const picked: number[] = [];
     let cum = 0;
     for (const j of order) {
@@ -539,11 +576,13 @@ function solveIbssCore(
       cum += alphas[l][j];
       if (cum >= coverage) break;
     }
+    if (picked.length === 0) continue;
     let minCor = 1;
     for (let a = 0; a < picked.length; a++) {
       for (let b = a + 1; b < picked.length; b++) {
         let maxAcrossK = 0;
         for (let k = 0; k < K; k++) {
+          if (wMat[k][picked[a]] <= 0 || wMat[k][picked[b]] <= 0) continue;
           const ac = Math.abs(ldList[k][picked[a]][picked[b]]);
           if (ac > maxAcrossK) maxAcrossK = ac;
         }
@@ -551,7 +590,9 @@ function solveIbssCore(
       }
     }
     const purityPassed = picked.length <= 1 || minCor >= minAbsCorr;
-    if (purityPassed && picked.length < p) {
+    const sig = [...picked].sort((a, b) => a - b).join(',');
+    if (purityPassed && !seenCsKeys.has(sig)) {
+      seenCsKeys.add(sig);
       credibleSets.push({
         effectIndex: l,
         snpIndices: picked,
@@ -640,6 +681,22 @@ export function runMultiAncestryFinemap(input: MultiAncestryFinemapInput): Multi
     input.snpLabels !== undefined
       ? validateLabelArray(input.snpLabels, p, 'snpLabels')
       : Array.from({ length: p }, (_, j) => `snp_${j}`);
+
+  if (input.missingMask !== undefined) {
+    if (!Array.isArray(input.missingMask) || input.missingMask.length !== K) {
+      throw new RangeError(`missingMask must be a ${K}x${p} boolean matrix`);
+    }
+    for (let k = 0; k < K; k++) {
+      if (!Array.isArray(input.missingMask[k]) || input.missingMask[k].length !== p) {
+        throw new RangeError(`missingMask[${k}] must have length ${p}`);
+      }
+      for (let j = 0; j < p; j++) {
+        if (typeof input.missingMask[k][j] !== 'boolean') {
+          throw new RangeError(`missingMask[${k}][${j}] must be a boolean`);
+        }
+      }
+    }
+  }
 
   const ldValidation: LdMatrixValidationResult[] = [];
   const regLd: number[][][] = [];

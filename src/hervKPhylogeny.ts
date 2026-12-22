@@ -545,7 +545,8 @@ export function simulateSoloLtrExcisionTrajectory(input: SoloLtrExcisionInput): 
     }
   }
 
-  const halfLife = rExc > 0 ? Math.log(2) / -Math.log1p(-rExc) : null;
+  const rawHalfLife = rExc > 0 ? Math.log(2) / -Math.log1p(-rExc) : null;
+  const halfLife = rawHalfLife !== null && Number.isFinite(rawHalfLife) ? rawHalfLife : null;
   const ratio = p > 1e-15 ? s / p : null;
 
   return deepFreeze({

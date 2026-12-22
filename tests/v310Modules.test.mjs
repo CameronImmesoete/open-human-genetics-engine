@@ -806,5 +806,108 @@ describe('v3.1.0 CLI (50 commands) & MCP (44 tools) Sub-Router Integration', () 
     assert.equal(mcpCrossMode.result.isError, true);
     const mcpNestedNull = await handleMcpMessage({ jsonrpc: '2.0', id: 'nn', method: 'tools/call', params: { name: 'ohge_radiocarbon_reservoir_bayes', arguments: { mode: 'chain', strata: [{ c14Bp: 1000, c14Sigma: 25, minCalBp: null }, { c14Bp: 900, c14Sigma: 25 }] } } });
     assert.equal(mcpNestedNull.result.isError, true);
+
+    // 7. Round 2 adversarial regressions (R2B-01..05)
+    assert.throws(
+      () => ohgeV2.encodeOhgeV2Shard([row16], {
+        track: 'track_b', basisKind: 'open_pane_16d', epoch: 'medieval', worldScope: 'europe',
+        paneMeta: { paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: 'a'.repeat(64), paneReferencePanelId: 'p', paneSampleCount: 100, basisLabel: 'open_pane_25d' },
+      }),
+      RangeError,
+    );
+    const subExc = hervk.simulateSoloLtrExcisionTrajectory({ initialEmpty: 0.2, initialProvirus: 0.8, initialSoloLtr: 0, excisionRatePerGen: 1e-320, generations: 10 });
+    assert.equal(subExc.provirusHalfLifeGenerations, null);
+    assert.throws(() => procrustes.projectTrackBProcrustes([1e308], oneD), RangeError);
+    assert.throws(
+      () => procrustes.buildTrackBProcrustesPaneMeta(
+        { basisCode: 3, basisLabel: 'open_basis_procrustes_pca', dimensions: 25, transformSha256: 'c'.repeat(64) },
+        { basisCode: 3, basisLabel: 'open_basis_procrustes_pca', dimensions: 25, folds: 10, anchorCount: 20, globalCvRmse: -Infinity, regionCvRmse: {}, passesGlobalRmseGate: true, passesRegionRmseGate: true, passesQ11Gate: true, fullModel: { transformSha256: 'c'.repeat(64) } },
+        { paneReferencePanelId: 'p', paneBasisSha256: 'a'.repeat(64), paneSampleCount: 100 },
+      ),
+      RangeError,
+    );
+    assert.throws(() => finemap.runMultiAncestryFinemap({ zScoresByAncestry: [[3, 1]], ldMatrices: [R2], sampleSizes: [1000], missingMask: [[1, 0]] }), RangeError);
+
+    // 8. Cycle #20 pre-flight adversarial regressions (H20-A-V31-01..07)
+    // H20-A-V31-01: Unobserved SNP (sum_k w = 0) gets exact PIP === 0 and never emits CS_95
+    const I4 = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (_, j) => (i === j ? 1 : 0)));
+    const unobsRes = finemap.runMultiAncestryFinemap({
+      zScoresByAncestry: [[0, 0, 0, 0], [0, 0, 0, 0]],
+      ldMatrices: [I4, I4],
+      sampleSizes: [25_000, 25_000],
+      missingMask: [[true, false, false, false], [true, false, false, false]],
+      maxEffectsL: 1,
+    });
+    assert.equal(unobsRes.pips[0], 0);
+    assert.equal(unobsRes.credibleSets.length, 0);
+
+    // H20-A-V31-02: Pure-null z=0 gets PIP === 0; OCA2_HERC2 null SNPs < 0.01; no duplicate CS95; p=2 high-LD valid CS95 retained
+    const nullRes = finemap.runMultiAncestryFinemap({
+      zScoresByAncestry: [Array(8).fill(0), Array(8).fill(0)],
+      ldMatrices: [finemap.EVOLUTIONARY_FINEMAP_PRESETS[0].input.ldMatrices[0], finemap.EVOLUTIONARY_FINEMAP_PRESETS[0].input.ldMatrices[1]],
+      sampleSizes: [10_000, 10_000],
+      maxEffectsL: 5,
+    });
+    assert.deepEqual(nullRes.pips, Array(8).fill(0));
+    assert.equal(nullRes.credibleSets.length, 0);
+    const ocaL5 = finemap.runMultiAncestryFinemap({ ...finemap.EVOLUTIONARY_FINEMAP_PRESETS[0].input, maxEffectsL: 5 });
+    assert.ok(ocaL5.pips[0] < 0.01 && ocaL5.pips[7] < 0.01, `Null SNPs inflated: ${ocaL5.pips}`);
+    const dupCheck = finemap.runMultiAncestryFinemap({ ...finemap.EVOLUTIONARY_FINEMAP_PRESETS[0].input, priorVariance: 0.0001, maxEffectsL: 3 });
+    const sigs = dupCheck.credibleSets.map(c => [...c.snpIndices].sort((a, b) => a - b).join(','));
+    assert.equal(new Set(sigs).size, sigs.length, 'Duplicate credible sets detected');
+    const p2HighLd = finemap.runMultiAncestryFinemap({
+      zScoresByAncestry: [[8, 7.9]],
+      ldMatrices: [[[1, 0.99], [0.99, 1]]],
+      sampleSizes: [10_000],
+      maxEffectsL: 1,
+    });
+    assert.equal(p2HighLd.credibleSets.length, 1);
+    assert.equal(p2HighLd.credibleSets[0].size, 2);
+
+    // H20-A-V31-03: Scale-invariant leverage 0 <= h_ii <= 1 (1e4 rank-3 25D & 1e-5 3D) + one-sided Jacobi SVD preserving 1e-8 singular axis reflection
+    const rank3Anchors = Array.from({ length: 20 }, (_, i) => {
+      const a = ((i % 5) - 2) * 1e4;
+      const b = (Math.floor(i / 5) - 1.5) * 1e4;
+      const c = ((i % 3) - 1) * 1e4;
+      const openCoords = Array.from({ length: 25 }, (_, k) => (k === 0 ? a : k === 1 ? b : k === 2 ? c : 0));
+      return { id: `r3_${i}`, worldScope: 'europe', openCoords, targetCoords: openCoords };
+    });
+    const r3Cv = procrustes.crossValidateTrackBProcrustes(rank3Anchors, { folds: 5 });
+    let sumLevR3 = 0;
+    for (const d of r3Cv.sampleDiagnostics) {
+      assert.ok(d.leverage >= 0 && d.leverage <= 1 + 1e-12, `Leverage OOB: ${d.leverage}`);
+      sumLevR3 += d.leverage;
+    }
+    assertClose(sumLevR3, 4.0, 1e-6, 'rank-3 + intercept leverage sum === 4');
+    const tiny3d = Array.from({ length: 20 }, (_, i) => {
+      const x = [((i % 5) - 2) * 1e-5, (Math.floor(i / 5) - 1.5) * 1e-5, ((i % 3) - 1) * 1e-5];
+      return { id: `t3_${i}`, worldScope: 'europe', openCoords: x, targetCoords: x };
+    });
+    const t3Cv = procrustes.crossValidateTrackBProcrustes(tiny3d, { folds: 5 });
+    assertClose(t3Cv.sampleDiagnostics.reduce((s, d) => s + d.leverage, 0), 4.0, 1e-6, '1e-5 full-rank 3D + intercept leverage sum === 4');
+    const svdX = Array.from({ length: 30 }, (_, i) => [Math.cos(i), Math.sin(i), Math.cos(2 * i) * 0.5, Math.sin(3 * i) * 1e-8]);
+    const svdY = svdX.map(v => [v[0], v[1], v[2], -v[3]]);
+    const svdM = procrustes.fitOrthogonalProcrustes(svdX, svdY, { allowScaling: false, allowReflection: true });
+    assertClose(svdM.rotationMatrix[3][3], -1.0, 1e-6, 'One-sided Jacobi SVD preserves 1e-8 singular-axis reflection');
+
+    // H20-A-V31-04: Lower-bound radiocarbon support guard (> 5 sigma rejected)
+    assert.throws(() => rcBayes.calibrateRadiocarbonDate({ c14Bp: 0, c14Sigma: 10, marineFraction: 1.0, deltaR: 1500 }), RangeError);
+    assert.throws(() => rcBayes.calibrateRadiocarbonDate({ c14Bp: 0, c14Sigma: 10, atmosphericCurve: 'intcal20' }), RangeError);
+
+    // H20-A-V31-05: Negative diagonal variance in priorCovV & |r| > 1 in LD matrix rejected
+    assert.throws(() => finemap.computeWoodburySingleEffectLogBf([2, 2], [1e5, 1e5], [[1e-6, 0], [0, -5e-9]]), RangeError);
+    assert.throws(() => finemap.validateLdMatrix([[1, 1 + 5e-8], [1 + 5e-8, 1]]), RangeError);
+
+    // H20-A-V31-06: ohgeV2 basisCode=2 allows open_pane_16d, projectTrackBProcrustes rejects official_g25_25d model
+    const enc16Ok = ohgeV2.encodeOhgeV2Shard([row16], {
+      track: 'track_b', basisKind: 'open_pane_16d', epoch: 'medieval', worldScope: 'europe',
+      paneMeta: { paneScaleMode: 'unit_sum_rms_normalized', paneBasisSha256: 'a'.repeat(64), paneReferencePanelId: 'p', paneSampleCount: 100, basisLabel: 'open_pane_16d' },
+    });
+    assert.equal(ohgeV2.decodeOhgeV2Shard(enc16Ok).paneMeta?.basisLabel, 'open_pane_16d');
+    assert.throws(() => procrustes.projectTrackBProcrustes([0.1, 0.2], { basisCode: 1, basisLabel: 'official_g25_25d', dimensions: 2, scale: 1, translation: [0, 0], rotationMatrix: [[1, 0], [0, 1]] }), RangeError);
+
+    // H20-A-V31-07: UTF-8 byte cap (3-byte EUR chars) & sampleId length/control-char cap
+    assert.throws(() => impLab.parseImputationQcTsv(`sample_id\tcoverage_x\n${'€'.repeat(25_000)}\t1.0`), RangeError);
+    assert.throws(() => impLab.parseImputationQcTsv(`sample_id\tcoverage_x\n${'a'.repeat(129)}\t1.0`), RangeError);
   });
 });

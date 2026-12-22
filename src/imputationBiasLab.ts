@@ -396,14 +396,31 @@ export function buildCoverageCliffCurve(
   return deepFreeze({ macroRegion, maf: z0(maf), method, points, firstPassCoverageX: firstPass });
 }
 
+function utf8ByteLength(str: string): number {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+      const lo = str.charCodeAt(i + 1);
+      if (lo >= 0xdc00 && lo <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else bytes += 3;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
 /**
  * Fail-closed local TSV audit parser evaluating pasted ancient DNA coverage/MAF QC tables
- * (`<= 64 KiB`, `<= 500` rows, rejecting non-finite numbers and prototype-pollution IDs).
+ * (`<= 64 KiB` UTF-8 bytes, `<= 500` rows, rejecting non-finite numbers and prototype-pollution IDs).
  */
 export function parseImputationQcTsv(tsvText: string): ParsedImputationQcTsvResult {
   if (typeof tsvText !== 'string' || tsvText.length === 0) throw new RangeError('tsvText must be a non-empty string');
-  if (tsvText.length > IMPUTATION_BIAS_GUARD.maxTsvBytes) {
-    throw new RangeError(`tsvText exceeds ${IMPUTATION_BIAS_GUARD.maxTsvBytes} byte cap`);
+  if (utf8ByteLength(tsvText) > IMPUTATION_BIAS_GUARD.maxTsvBytes) {
+    throw new RangeError(`tsvText exceeds ${IMPUTATION_BIAS_GUARD.maxTsvBytes} UTF-8 byte cap`);
   }
   const lines = tsvText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0 && !l.startsWith('#'));
   if (lines.length < 2) throw new RangeError('TSV must contain a header row and at least one sample row');
@@ -429,7 +446,9 @@ export function parseImputationQcTsv(tsvText: string): ParsedImputationQcTsvResu
   for (let r = 1; r < lines.length; r++) {
     const cols = lines[r].split(sep).map(c => c.trim());
     const sampleId = cols[iId] ?? '';
-    if (!sampleId || FORBIDDEN_KEYS.has(sampleId)) throw new RangeError(`Invalid sample_id "${sampleId}" on row ${r}`);
+    if (!sampleId || sampleId.length > 128 || /[\u0000-\u001f\u007f]/.test(sampleId) || FORBIDDEN_KEYS.has(sampleId)) {
+      throw new RangeError(`Invalid sample_id "${sampleId.slice(0, 32)}" on row ${r}`);
+    }
     const coverageX = Number(cols[iCov]);
     const maf = iMaf >= 0 && cols[iMaf] ? Number(cols[iMaf]) : 0.05;
     const rawReg = (iReg >= 0 && cols[iReg] ? cols[iReg].toLowerCase() : 'europe') as ImputationMacroRegion;

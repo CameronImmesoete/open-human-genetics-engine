@@ -321,16 +321,24 @@ function validateDateInput(input: RadiocarbonCalibrationInput, idx = 0): Validat
 
   let autoMin = 0;
   let autoMax = 14_000;
-  if (input.minCalBp === undefined || input.maxCalBp === undefined) {
-    let loHit = 14_000;
-    let hiHit = 0;
-    for (let bp = 0; bp <= 14_000; bp += 10) {
-      const { mu, sig } = mixedMeanAndSigma(bp);
-      if (Math.abs(c14Bp - mu) <= 12 * sig) {
-        if (bp < loHit) loHit = bp;
-        if (bp > hiHit) hiHit = bp;
-      }
+  let fullMinAbsZ = Infinity;
+  let loHit = 14_000;
+  let hiHit = 0;
+  for (let bp = 0; bp <= 14_000; bp += 10) {
+    const { mu, sig } = mixedMeanAndSigma(bp);
+    const absZ = Math.abs(c14Bp - mu) / sig;
+    if (absZ < fullMinAbsZ) fullMinAbsZ = absZ;
+    if (absZ <= 12) {
+      if (bp < loHit) loHit = bp;
+      if (bp > hiHit) hiHit = bp;
     }
+  }
+  if (fullMinAbsZ > 5) {
+    throw new RangeError(
+      `c14Bp (${c14Bp}) falls outside Holocene calibration curve support (min |z| = ${fullMinAbsZ.toFixed(2)} > 5)`,
+    );
+  }
+  if (input.minCalBp === undefined || input.maxCalBp === undefined) {
     if (loHit <= hiHit) {
       const pad = Math.max(400, 6 * c14Sigma);
       autoMin = Math.max(0, Math.floor((loHit - pad) / step) * step);
@@ -359,6 +367,19 @@ function validateDateInput(input: RadiocarbonCalibrationInput, idx = 0): Validat
   }
   if (maxBp - minBp < step) {
     throw new RangeError('Invalid cal BP grid bounds (require maxCalBp - minCalBp >= gridStepYears)');
+  }
+  if (input.minCalBp !== undefined || input.maxCalBp !== undefined) {
+    let winMinZ = Infinity;
+    for (let bp = minBp; bp <= maxBp; bp += step) {
+      const { mu, sig } = mixedMeanAndSigma(bp);
+      const absZ = Math.abs(c14Bp - mu) / sig;
+      if (absZ < winMinZ) winMinZ = absZ;
+    }
+    if (winMinZ > 5) {
+      throw new RangeError(
+        `c14Bp (${c14Bp}) falls outside requested [${minBp}, ${maxBp}] cal BP support (min |z| = ${winMinZ.toFixed(2)} > 5)`,
+      );
+    }
   }
   return {
     id: input.id ?? `date_${idx}`,

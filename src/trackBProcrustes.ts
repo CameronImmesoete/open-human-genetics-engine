@@ -293,33 +293,111 @@ function matrixDeterminant(M: readonly (readonly number[])[]): number {
   return det;
 }
 
-/** Invert a small D x D SPD matrix via Cholesky decomposition for exact hat-matrix leverage. */
-function invertSpdCholesky(A: readonly Float64Array[]): Float64Array[] {
-  const n = A.length;
-  const L = Array.from({ length: n }, () => new Float64Array(n));
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j <= i; j++) {
-      let s = A[i][j];
-      for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k];
-      if (i === j) L[i][j] = Math.sqrt(Math.max(1e-15, s));
-      else L[i][j] = s / L[j][j];
+/** One-sided Jacobi SVD on D x D matrix Ms without normal-equation squaring (preserves 1e-15 singular values). */
+function oneSidedJacobiSvd(Ms: readonly Float64Array[]): { sigmas: number[]; U: Float64Array[]; V: Float64Array[] } {
+  const D = Ms.length;
+  const B = Ms.map(row => Float64Array.from(row));
+  const Vraw = Array.from({ length: D }, (_, i) => {
+    const row = new Float64Array(D);
+    row[i] = 1;
+    return row;
+  });
+  const maxSweeps = Math.max(60, D * 6);
+  for (let sw = 0; sw < maxSweeps; sw++) {
+    let maxRel = 0;
+    for (let p = 0; p < D; p++) {
+      for (let q = p + 1; q < D; q++) {
+        let a = 0;
+        let b = 0;
+        let c = 0;
+        for (let r = 0; r < D; r++) {
+          const bp = B[r][p];
+          const bq = B[r][q];
+          a += bp * bp;
+          b += bq * bq;
+          c += bp * bq;
+        }
+        const denom = Math.sqrt(a * b);
+        if (!(denom > 0)) continue;
+        const rel = Math.abs(c) / denom;
+        if (rel > maxRel) maxRel = rel;
+        if (rel <= 1e-15) continue;
+        const zeta = (b - a) / (2 * c);
+        const t = zeta >= 0 ? 1 / (zeta + Math.hypot(1, zeta)) : -1 / (-zeta + Math.hypot(1, zeta));
+        const cs = 1 / Math.hypot(1, t);
+        const sn = t * cs;
+        for (let r = 0; r < D; r++) {
+          const bp = B[r][p];
+          const bq = B[r][q];
+          B[r][p] = cs * bp - sn * bq;
+          B[r][q] = sn * bp + cs * bq;
+          const vp = Vraw[r][p];
+          const vq = Vraw[r][q];
+          Vraw[r][p] = cs * vp - sn * vq;
+          Vraw[r][q] = sn * vp + cs * vq;
+        }
+      }
+    }
+    if (maxRel <= 1e-14) break;
+  }
+  const rawSig = new Array<number>(D);
+  for (let col = 0; col < D; col++) {
+    let sq = 0;
+    for (let r = 0; r < D; r++) sq += B[r][col] * B[r][col];
+    rawSig[col] = Math.sqrt(sq);
+  }
+  const order = Array.from({ length: D }, (_, i) => i).sort((a, b) => rawSig[b] - rawSig[a]);
+  const sigmas = order.map(idx => rawSig[idx]);
+  const V = Array.from({ length: D }, (_, r) => {
+    const row = new Float64Array(D);
+    for (let c = 0; c < D; c++) row[c] = Vraw[r][order[c]];
+    return row;
+  });
+  const sigmaMax = sigmas[0];
+  const U = Array.from({ length: D }, () => new Float64Array(D));
+  const validCols: boolean[] = new Array<boolean>(D).fill(false);
+  for (let col = 0; col < D; col++) {
+    const srcCol = order[col];
+    if (sigmaMax > 0 && sigmas[col] > 1e-30 * sigmaMax) {
+      const uCol = new Float64Array(D);
+      for (let r = 0; r < D; r++) uCol[r] = B[r][srcCol] / sigmas[col];
+      for (let prev = 0; prev < col; prev++) {
+        if (!validCols[prev]) continue;
+        let dot = 0;
+        for (let r = 0; r < D; r++) dot += uCol[r] * U[r][prev];
+        for (let r = 0; r < D; r++) uCol[r] -= dot * U[r][prev];
+      }
+      let norm = 0;
+      for (let r = 0; r < D; r++) norm += uCol[r] * uCol[r];
+      norm = Math.sqrt(norm);
+      if (norm > 1e-10) {
+        for (let r = 0; r < D; r++) U[r][col] = uCol[r] / norm;
+        validCols[col] = true;
+      }
     }
   }
-  const inv = Array.from({ length: n }, () => new Float64Array(n));
-  for (let col = 0; col < n; col++) {
-    const y = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      let s = i === col ? 1 : 0;
-      for (let k = 0; k < i; k++) s -= L[i][k] * y[k];
-      y[i] = s / L[i][i];
-    }
-    for (let i = n - 1; i >= 0; i--) {
-      let s = y[i];
-      for (let k = i + 1; k < n; k++) s -= L[k][i] * inv[k][col];
-      inv[i][col] = s / L[i][i];
+  for (let col = 0; col < D; col++) {
+    if (validCols[col]) continue;
+    for (let cand = 0; cand < D; cand++) {
+      const e = new Float64Array(D);
+      e[cand] = 1;
+      for (let prev = 0; prev < D; prev++) {
+        if (!validCols[prev]) continue;
+        let dot = 0;
+        for (let r = 0; r < D; r++) dot += e[r] * U[r][prev];
+        for (let r = 0; r < D; r++) e[r] -= dot * U[r][prev];
+      }
+      let norm = 0;
+      for (let r = 0; r < D; r++) norm += e[r] * e[r];
+      norm = Math.sqrt(norm);
+      if (norm > 1e-8) {
+        for (let r = 0; r < D; r++) U[r][col] = e[r] / norm;
+        validCols[col] = true;
+        break;
+      }
     }
   }
-  return inv;
+  return { sigmas, U, V };
 }
 
 function validateCoordMatrix(mat: readonly (readonly number[])[], label: string): { N: number; D: number } {
@@ -390,7 +468,7 @@ export function fitOrthogonalProcrustes(
   }
   if (!(xNormSq > 1e-24)) throw new RangeError('Degenerate zero-variance sourceX cloud');
 
-  // Pre-scale M before forming G = M_s^T * M_s to eliminate float64 overflow
+  // Pre-scale M and compute direct one-sided Jacobi SVD (no normal-equation squaring)
   let maxAbsM = 0;
   for (let a = 0; a < D; a++) {
     for (let b = 0; b < D; b++) {
@@ -400,69 +478,10 @@ export function fitOrthogonalProcrustes(
   }
   const mScale = maxAbsM > 0 ? maxAbsM : 1;
   const Ms = Array.from({ length: D }, (_, a) => Float64Array.from(M[a], v => v / mScale));
-  const G = Array.from({ length: D }, () => new Float64Array(D));
-  for (let a = 0; a < D; a++) {
-    for (let b = a; b < D; b++) {
-      let s = 0;
-      for (let k = 0; k < D; k++) s += Ms[k][a] * Ms[k][b];
-      G[a][b] = s;
-      G[b][a] = s;
-    }
-  }
-  const eig = symmetricJacobiEigen(G);
-  const sigmasScaled = eig.values.map(v => Math.sqrt(Math.max(0, v)));
-  const sigmas = sigmasScaled.map(v => v * mScale);
-  const sigmaMax = sigmasScaled[0];
-  const V = eig.vectors; // V[row][col]
-
-  // Build left singular vectors U[row][col] = (Ms * V[:, col]) / sigmasScaled[col], orthonormalized via MGS
-  const U = Array.from({ length: D }, () => new Float64Array(D));
-  const validCols: boolean[] = new Array<boolean>(D).fill(false);
-  for (let col = 0; col < D; col++) {
-    if (sigmaMax > 0 && sigmasScaled[col] > 1e-11 * sigmaMax) {
-      const uCol = new Float64Array(D);
-      for (let r = 0; r < D; r++) {
-        let s = 0;
-        for (let k = 0; k < D; k++) s += Ms[r][k] * V[k][col];
-        uCol[r] = s / sigmasScaled[col];
-      }
-      for (let prev = 0; prev < col; prev++) {
-        if (!validCols[prev]) continue;
-        let dot = 0;
-        for (let r = 0; r < D; r++) dot += uCol[r] * U[r][prev];
-        for (let r = 0; r < D; r++) uCol[r] -= dot * U[r][prev];
-      }
-      let norm = 0;
-      for (let r = 0; r < D; r++) norm += uCol[r] * uCol[r];
-      norm = Math.sqrt(norm);
-      if (norm > 1e-10) {
-        for (let r = 0; r < D; r++) U[r][col] = uCol[r] / norm;
-        validCols[col] = true;
-      }
-    }
-  }
-  // Complete any nullspace columns deterministically via MGS on canonical basis
-  for (let col = 0; col < D; col++) {
-    if (validCols[col]) continue;
-    for (let cand = 0; cand < D; cand++) {
-      const e = new Float64Array(D);
-      e[cand] = 1;
-      for (let prev = 0; prev < D; prev++) {
-        if (!validCols[prev]) continue;
-        let dot = 0;
-        for (let r = 0; r < D; r++) dot += e[r] * U[r][prev];
-        for (let r = 0; r < D; r++) e[r] -= dot * U[r][prev];
-      }
-      let norm = 0;
-      for (let r = 0; r < D; r++) norm += e[r] * e[r];
-      norm = Math.sqrt(norm);
-      if (norm > 1e-8) {
-        for (let r = 0; r < D; r++) U[r][col] = e[r] / norm;
-        validCols[col] = true;
-        break;
-      }
-    }
-  }
+  const svd = oneSidedJacobiSvd(Ms);
+  const sigmas = svd.sigmas.map(v => v * mScale);
+  const U = svd.U;
+  const V = svd.V;
 
   // R = U * V^T
   const buildR = (): number[][] =>
@@ -556,19 +575,27 @@ export function projectTrackBProcrustes(
   openCoords: readonly number[],
   model: TrackBProcrustesModel,
 ): TrackBProcrustesProjection {
-  if (!Array.isArray(openCoords) || openCoords.length !== model.dimensions) {
-    throw new RangeError(`Expected ${model.dimensions}D openCoords vector`);
+  if (!model || typeof model !== 'object' || model.basisCode !== 3 || model.basisLabel !== 'open_basis_procrustes_pca') {
+    throw new RangeError('Invalid TrackBProcrustesModel');
   }
   const D = model.dimensions;
+  if (!Number.isInteger(D) || D < 1 || D > MAX_DIMS) throw new RangeError('Invalid model dimensions');
+  if (!Number.isFinite(model.scale) || !Array.isArray(model.translation) || model.translation.length !== D || !Array.isArray(model.rotationMatrix) || model.rotationMatrix.length !== D) {
+    throw new RangeError('Malformed TrackBProcrustesModel matrices');
+  }
+  if (!Array.isArray(openCoords) || openCoords.length !== D) {
+    throw new RangeError(`Expected ${D}D openCoords vector`);
+  }
   for (let k = 0; k < D; k++) {
-    if (typeof openCoords[k] !== 'number' || !Number.isFinite(openCoords[k])) {
-      throw new RangeError(`Non-finite openCoords[${k}]`);
+    if (typeof openCoords[k] !== 'number' || !Number.isFinite(openCoords[k]) || Math.abs(openCoords[k]) > MAX_COORD_ABS) {
+      throw new RangeError(`Invalid or out-of-range openCoords[${k}]`);
     }
   }
   const out = new Array<number>(D);
   for (let j = 0; j < D; j++) {
     let acc = model.translation[j];
     for (let k = 0; k < D; k++) acc += openCoords[k] * model.rotationMatrix[k][j] * model.scale;
+    if (!Number.isFinite(acc)) throw new RangeError(`Projected coordinate [${j}] overflowed to non-finite value`);
     out[j] = z0(acc);
   }
   return deepFreeze({
@@ -623,12 +650,8 @@ export function crossValidateTrackBProcrustes(
   const foldOf = new Int32Array(N);
   for (let i = 0; i < N; i++) foldOf[i] = i % folds;
 
-  // Hat-matrix leverage h_ii = x_c_i^T (X_c^T X_c + 1e-10 I)^{-1} x_c_i
-  const xtx = Array.from({ length: D }, (_, r) => {
-    const row = new Float64Array(D);
-    row[r] = 1e-10;
-    return row;
-  });
+  // Scale-invariant spectral hat-matrix leverage h_ii = 1/N + sum_{k: active} (x_c_i . v_k)^2 / lambda_k in [0, 1]
+  const xtx = Array.from({ length: D }, () => new Float64Array(D));
   for (let i = 0; i < N; i++) {
     for (let a = 0; a < D; a++) {
       const xa = allX[i][a] - fullModel.sourceMean[a];
@@ -639,8 +662,13 @@ export function crossValidateTrackBProcrustes(
       }
     }
   }
-  const xtxInv = invertSpdCholesky(xtx);
-  const levThreshold = (levMult * D) / N;
+  const xEig = symmetricJacobiEigen(xtx);
+  const lamMax = xEig.values[0];
+  const activeModes: number[] = [];
+  for (let k = 0; k < D; k++) {
+    if (lamMax > 0 && xEig.values[k] > 1e-10 * lamMax) activeModes.push(k);
+  }
+  const levThreshold = (levMult * (activeModes.length + 1)) / N;
 
   const residuals = new Float64Array(N);
   for (let f = 0; f < folds; f++) {
@@ -684,13 +712,13 @@ export function crossValidateTrackBProcrustes(
     regSq[sc].sq += r * r;
     regSq[sc].n += 1;
 
-    let h = 0;
-    for (let a = 0; a < D; a++) {
-      const xa = allX[i][a] - fullModel.sourceMean[a];
-      let inner = 0;
-      for (let b = 0; b < D; b++) inner += xtxInv[a][b] * (allX[i][b] - fullModel.sourceMean[b]);
-      h += xa * inner;
+    let h = 1 / N;
+    for (const m of activeModes) {
+      let proj = 0;
+      for (let a = 0; a < D; a++) proj += (allX[i][a] - fullModel.sourceMean[a]) * xEig.vectors[a][m];
+      h += (proj * proj) / xEig.values[m];
     }
+    h = Math.max(0, Math.min(1, h));
     const qRes = r > sampleTh;
     const hiLev = h > levThreshold;
     if (qRes) quarantinedIds.push(sorted[i].id);
@@ -700,7 +728,7 @@ export function crossValidateTrackBProcrustes(
       worldScope: sc,
       fold: foldOf[i],
       euclideanResidual: z0(r),
-      leverage: z0(Math.max(0, h)),
+      leverage: z0(h),
       quarantinedResidual: qRes,
       highLeverage: hiLev,
     });
@@ -733,7 +761,7 @@ export function crossValidateTrackBProcrustes(
     leverageThreshold: z0(levThreshold),
     passesGlobalRmseGate: passesGlobal,
     passesRegionRmseGate: passesRegion,
-    passesQ11Gate: passesGlobal && passesRegion,
+    passesQ11Gate: passesGlobal && passesRegion && quarantinedIds.length === 0,
     quarantinedSampleIds: quarantinedIds,
     highLeverageSampleIds: highLevIds,
     sampleDiagnostics: diagnostics,
@@ -756,37 +784,58 @@ export function buildTrackBProcrustesPaneMeta(
   if (model.basisCode !== 3 || model.basisLabel !== 'open_basis_procrustes_pca') {
     throw new RangeError('m11-7 Gate 0 violation: Track B Procrustes model must carry basisCode=3 (open_basis_procrustes_pca)');
   }
+  if (cvResult.basisCode !== 3 || cvResult.basisLabel !== 'open_basis_procrustes_pca') {
+    throw new RangeError('m11-7 Gate 0 violation: Track B Procrustes CV result must carry basisCode=3 (open_basis_procrustes_pca)');
+  }
   if (model.dimensions !== 25 || cvResult.dimensions !== 25) {
     throw new RangeError('orthogonal_procrustes_25d requires exact 25D Procrustes model and CV result');
   }
+  if (typeof model.transformSha256 !== 'string' || !SHA256_HEX_RE.test(model.transformSha256)) {
+    throw new RangeError('model.transformSha256 must be a 64-char hex SHA-256');
+  }
   if (!cvResult.fullModel || model.transformSha256 !== cvResult.fullModel.transformSha256) {
     throw new RangeError('Procrustes model transformSha256 does not match cvResult.fullModel.transformSha256');
+  }
+  if (typeof cvResult.folds !== 'number' || !Number.isInteger(cvResult.folds) || cvResult.folds < 2 || cvResult.folds > 20) {
+    throw new RangeError('cvResult.folds must be an integer in [2, 20]');
+  }
+  if (typeof cvResult.anchorCount !== 'number' || !Number.isInteger(cvResult.anchorCount) || cvResult.anchorCount < cvResult.folds * 2) {
+    throw new RangeError('cvResult.anchorCount must be an integer >= folds * 2');
+  }
+  if (typeof cvResult.globalCvRmse !== 'number' || !Number.isFinite(cvResult.globalCvRmse) || cvResult.globalCvRmse < 0) {
+    throw new RangeError('cvResult.globalCvRmse must be a finite number >= 0');
+  }
+  if (!cvResult.regionCvRmse || typeof cvResult.regionCvRmse !== 'object' || Array.isArray(cvResult.regionCvRmse)) {
+    throw new RangeError('cvResult.regionCvRmse must be a non-empty object');
+  }
+  const regionVals = Object.values(cvResult.regionCvRmse);
+  if (regionVals.length === 0 || !regionVals.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0)) {
+    throw new RangeError('cvResult.regionCvRmse must contain >= 1 finite non-negative regional RMSE');
   }
   if (options.allowFailingCvForAudit !== undefined && typeof options.allowFailingCvForAudit !== 'boolean') {
     throw new RangeError('allowFailingCvForAudit must be a boolean');
   }
   if (!options.allowFailingCvForAudit) {
     const hardGlobalPass =
-      cvResult.passesGlobalRmseGate &&
+      cvResult.passesGlobalRmseGate === true &&
       cvResult.globalCvRmse < TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse;
     const hardRegionPass =
-      cvResult.passesRegionRmseGate &&
-      Object.values(cvResult.regionCvRmse).every(
-        v => typeof v === 'number' && Number.isFinite(v) && v < TRACK_B_PROCRUSTES_CONSTANTS.maxRegionCvRmse,
-      );
-    if (!cvResult.passesQ11Gate || !hardGlobalPass || !hardRegionPass) {
+      cvResult.passesRegionRmseGate === true &&
+      regionVals.every(v => v < TRACK_B_PROCRUSTES_CONSTANTS.maxRegionCvRmse);
+    const noQuarantined = Array.isArray(cvResult.quarantinedSampleIds) && cvResult.quarantinedSampleIds.length === 0;
+    if (cvResult.passesQ11Gate !== true || !hardGlobalPass || !hardRegionPass || !noQuarantined) {
       throw new RangeError(
         `Q-11 Procrustes CV gate failed: globalCvRmse=${cvResult.globalCvRmse.toFixed(6)} (max ${TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse}), passesQ11Gate=${String(cvResult.passesQ11Gate)}`,
       );
     }
   }
-  if (!options.paneReferencePanelId || options.paneReferencePanelId.trim().length === 0) {
-    throw new RangeError('paneReferencePanelId must be non-empty');
+  if (typeof options.paneReferencePanelId !== 'string' || options.paneReferencePanelId.trim().length === 0) {
+    throw new RangeError('paneReferencePanelId must be a non-empty string');
   }
-  if (!SHA256_HEX_RE.test(options.paneBasisSha256)) {
+  if (typeof options.paneBasisSha256 !== 'string' || !SHA256_HEX_RE.test(options.paneBasisSha256)) {
     throw new RangeError('paneBasisSha256 must be a 64-char hex SHA-256');
   }
-  if (!Number.isInteger(options.paneSampleCount) || options.paneSampleCount < 1) {
+  if (typeof options.paneSampleCount !== 'number' || !Number.isInteger(options.paneSampleCount) || options.paneSampleCount < 1) {
     throw new RangeError('paneSampleCount must be a positive integer');
   }
   return Object.freeze({
@@ -799,6 +848,6 @@ export function buildTrackBProcrustesPaneMeta(
     procrustesCvFolds: cvResult.folds,
     procrustesCvRmse: z0(cvResult.globalCvRmse),
     procrustesAnchorCount: cvResult.anchorCount,
-    procrustesTransformSha256: model.transformSha256,
+    procrustesTransformSha256: model.transformSha256.toLowerCase(),
   });
 }
