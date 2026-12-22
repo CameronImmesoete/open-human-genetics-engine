@@ -22,6 +22,7 @@ import {
   renderGenUiForSource,
 } from './genui-runner.mjs';
 import { V310_COMMAND_FLAGS, V310_COMMAND_NAMES, V310_HELP_LINES, dispatchV310Cli } from './v310-cli.mjs';
+import { V320_COMMAND_FLAGS, V320_COMMAND_NAMES, V320_HELP_LINES, dispatchV320Cli } from './v320-cli.mjs';
 import {
   ensureMtDnaBaselinesLoaded,
   foldOpenBasisSourcesByGroup,
@@ -512,6 +513,7 @@ const COMMAND_ALLOWED_FLAGS = Object.freeze({
     'preset',
   ]),
   ...V310_COMMAND_FLAGS,
+  ...V320_COMMAND_FLAGS,
 });
 
 const ALL_KNOWN_FLAGS = new Set([
@@ -1002,6 +1004,7 @@ function buildUsageText() {
     '  archaic-deserts                   Compute lazy Studio 14 Pleistocene archaic tract decay, 45..49 ka pulse dating, purifying-selection ODE, & 5-desert catalog (--mode tract|pulse|ode|catalog ...)',
     '  selection-sv-lab                  Integrate lazy Studio 14 diploid time-variant selection s(t) trajectories & Schloissnig 2025 SV/VNTR blind spots (--mode selection|sv-blindspot|sv-classes|presets ...)',
     ...V310_HELP_LINES,
+    ...V320_HELP_LINES,
     '',
     'Global flags:',
     '  --json                            Emit structured JSON output',
@@ -4616,6 +4619,7 @@ export async function runCli(argv = []) {
           'archaic-deserts',
           'selection-sv-lab',
           ...V310_COMMAND_NAMES,
+          ...V320_COMMAND_NAMES,
         ],
       };
       return {
@@ -4765,6 +4769,10 @@ export async function runCli(argv = []) {
       default:
         if (V310_COMMAND_NAMES.includes(command)) {
           result = await dispatchV310Cli(command, flags, CliError);
+          break;
+        }
+        if (V320_COMMAND_NAMES.includes(command)) {
+          result = await dispatchV320Cli(command, flags, CliError);
           break;
         }
         throw new CliError(

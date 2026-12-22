@@ -1,129 +1,19 @@
-/**
- * Modular v3.1.0 MCP tool definitions and executor for the 5 strictly lazy G25-free modules:
- * ohge_herv_k_phylogeny, ohge_imputation_bias_lab, ohge_multi_ancestry_finemap,
- * ohge_radiocarbon_reservoir_bayes, and ohge_track_b_procrustes.
- */
+/** Modular v3.1.0 MCP tool definitions and executor for the 5 strictly lazy G25-free modules. */
+
+const mkSchema = (modes, props) => ({ type: 'object', additionalProperties: false, required: ['mode'], properties: { mode: { type: 'string', enum: modes }, ...props } });
+const N = { type: 'number' }; const I = { type: 'integer' }; const A = { type: 'array' }; const O = { type: 'object' }; const S = { type: 'string' }; const B = { type: 'boolean' };
 
 export const V310_MCP_TOOLS = Object.freeze([
-  {
-    name: 'ohge_herv_k_phylogeny',
-    description:
-      'Query the peer-reviewed 99-provirus HERV-K (HML-2) catalogue (5q11.2 marked unconfirmed), compute JC69/K2P 5-prime/3-prime LTR insertion age with exact 95% Poisson CI, simulate 3-state solo-LTR excision trajectories, and test autosomal (df=3) or X-linked De9 (df=5) 3-state HWE (non-clinical evolutionary paleovirology).',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['mode'],
-      properties: {
-        mode: { type: 'string', enum: ['catalogue', 'age', 'excision', 'hwe'] },
-        ltrLengthBp: { type: 'integer' },
-        transitions: { type: 'integer' },
-        transversions: { type: 'integer' },
-        model: { type: 'string', enum: ['jc69', 'k2p'] },
-        muPerSitePerYear: { type: 'number' },
-        initialEmpty: { type: 'number' },
-        initialProvirus: { type: 'number' },
-        initialSoloLtr: { type: 'number' },
-        excisionRatePerGen: { type: 'number' },
-        generations: { type: 'integer' },
-        ploidy: { type: 'string', enum: ['autosomal', 'x_linked'] },
-        genotypes: { type: 'object' },
-        femaleGenotypes: { type: 'object' },
-        maleGenotypes: { type: 'object' },
-      },
-    },
-  },
-  {
-    name: 'ohge_imputation_bias_lab',
-    description:
-      'Estimate low-coverage ancient DNA (0.05x..4.0x) GLIMPSE2/QUILT2 imputation r2, heterozygosity shrinkage, <20k SNPs/10Mb density cliff, and exact -alpha_pull*f3 reference-attraction vs p_T(1-p_T) pseudo-haploid variance trade-offs (non-clinical aDNA QC).',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['mode'],
-      properties: {
-        mode: { type: 'string', enum: ['evaluate', 'compare', 'curve', 'parse_tsv'] },
-        coverageX: { type: 'number' },
-        maf: { type: 'number' },
-        macroRegion: { type: 'string', enum: ['europe', 'mena', 'south_asia', 'east_asia', 'southeast_asia', 'africa', 'americas'] },
-        method: { type: 'string', enum: ['glimpse2', 'quilt2'] },
-        snpsPer10Mb: { type: 'number' },
-        f3ReferenceOutgroupTarget: { type: 'number' },
-        targetAlleleFreq: { type: 'number' },
-        tsvText: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'ohge_multi_ancestry_finemap',
-    description:
-      'Run exact nonsingular Woodbury z_j-form MultiSuSiE IBSS multi-ancestry fine-mapping with CS95 shrinkage and LD 4th-moment breakage diagnostics on strictly non-clinical evolutionary cis-regulatory loci.',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['mode'],
-      properties: {
-        mode: { type: 'string', enum: ['presets', 'preset', 'run'] },
-        presetId: { type: 'string', enum: ['OCA2_HERC2', 'SLC24A5', 'EDAR', 'DARC_ACKR1'] },
-        input: { type: 'object' },
-      },
-    },
-  },
-  {
-    name: 'ohge_radiocarbon_reservoir_bayes',
-    description:
-      'Calibrate uncalibrated 14C BP dates against lazy CC-BY-4.0 IntCal20/Marine20/SHCal20 Holocene curves with Delta R, %Marine, trophic d13C/d15N mixing, sigma_fm uncertainty propagation, multi-modal 68.3%/95.4% HPD intervals, and exact O(k*G) ordered stratigraphic chains.',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['mode'],
-      properties: {
-        mode: { type: 'string', enum: ['calibrate', 'trophic', 'chain'] },
-        c14Bp: { type: 'number' },
-        c14Sigma: { type: 'number' },
-        atmosphericCurve: { type: 'string', enum: ['intcal20', 'shcal20'] },
-        marineFraction: { type: 'number' },
-        marineFractionSigma: { type: 'number' },
-        deltaR: { type: 'number' },
-        deltaRSigma: { type: 'number' },
-        delta13C: { type: 'number' },
-        delta15N: { type: 'number' },
-        minCalBp: { type: 'number' },
-        maxCalBp: { type: 'number' },
-        strata: { type: 'array' },
-      },
-    },
-  },
-  {
-    name: 'ohge_track_b_procrustes',
-    description:
-      'Fit pure-TS orthogonal Procrustes alignment and deterministic stratified K-fold cross-validation (Q-11 10-fold CV RMSE < 0.0040 gate) for Open-Basis Track B PCA coordinates strictly labeled basisCode=3 (open_basis_procrustes_pca, never official_g25_25d).',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['mode'],
-      properties: {
-        mode: { type: 'string', enum: ['info', 'cv'] },
-        anchors: { type: 'array' },
-        folds: { type: 'integer' },
-        allowScaling: { type: 'boolean' },
-      },
-    },
-  },
+  { name: 'ohge_herv_k_phylogeny', description: 'Query the peer-reviewed 99-provirus HERV-K (HML-2) catalogue (5q11.2 marked unconfirmed), compute JC69/K2P 5-prime/3-prime LTR insertion age with exact 95% Poisson CI, simulate 3-state solo-LTR excision trajectories, and test autosomal (df=3) or X-linked De9 (df=5) 3-state HWE (non-clinical evolutionary paleovirology).', inputSchema: mkSchema(['catalogue', 'age', 'excision', 'hwe'], { ltrLengthBp: I, transitions: I, transversions: I, model: { type: 'string', enum: ['jc69', 'k2p'] }, muPerSitePerYear: N, initialEmpty: N, initialProvirus: N, initialSoloLtr: N, excisionRatePerGen: N, generations: I, ploidy: { type: 'string', enum: ['autosomal', 'x_linked'] }, genotypes: O, femaleGenotypes: O, maleGenotypes: O }) },
+  { name: 'ohge_imputation_bias_lab', description: 'Estimate low-coverage ancient DNA (0.05x..4.0x) GLIMPSE2/QUILT2 imputation r2, heterozygosity shrinkage, <20k SNPs/10Mb density cliff, and exact -alpha_pull*f3 reference-attraction vs p_T(1-p_T) pseudo-haploid variance trade-offs (non-clinical aDNA QC).', inputSchema: mkSchema(['evaluate', 'compare', 'curve', 'parse_tsv'], { coverageX: N, maf: N, macroRegion: { type: 'string', enum: ['europe', 'mena', 'south_asia', 'east_asia', 'southeast_asia', 'africa', 'americas'] }, method: { type: 'string', enum: ['glimpse2', 'quilt2'] }, snpsPer10Mb: N, f3ReferenceOutgroupTarget: N, targetAlleleFreq: N, tsvText: S }) },
+  { name: 'ohge_multi_ancestry_finemap', description: 'Run exact nonsingular Woodbury z_j-form MultiSuSiE IBSS multi-ancestry fine-mapping with CS95 shrinkage and LD 4th-moment breakage diagnostics on strictly non-clinical evolutionary cis-regulatory loci.', inputSchema: mkSchema(['presets', 'preset', 'run'], { presetId: { type: 'string', enum: ['OCA2_HERC2', 'SLC24A5', 'EDAR', 'DARC_ACKR1'] }, input: O }) },
+  { name: 'ohge_radiocarbon_reservoir_bayes', description: 'Calibrate uncalibrated 14C BP dates against lazy CC-BY-4.0 IntCal20/Marine20/SHCal20 Holocene curves with Delta R, %Marine, trophic d13C/d15N mixing, sigma_fm uncertainty propagation, multi-modal 68.3%/95.4% HPD intervals, and exact O(k*G) ordered stratigraphic chains.', inputSchema: mkSchema(['calibrate', 'trophic', 'chain'], { c14Bp: N, c14Sigma: N, atmosphericCurve: { type: 'string', enum: ['intcal20', 'shcal20'] }, marineFraction: N, marineFractionSigma: N, deltaR: N, deltaRSigma: N, delta13C: N, delta15N: N, minCalBp: N, maxCalBp: N, strata: A }) },
+  { name: 'ohge_track_b_procrustes', description: 'Fit pure-TS orthogonal Procrustes alignment and deterministic stratified K-fold cross-validation (Q-11 10-fold CV RMSE < 0.0040 gate) for Open-Basis Track B PCA coordinates strictly labeled basisCode=3 (open_basis_procrustes_pca, never official_g25_25d).', inputSchema: mkSchema(['info', 'cv'], { anchors: A, folds: I, allowScaling: B }) },
 ]);
 
-export const V310_LEGACY_ALIASES = Object.freeze([
-  ['g25_herv_k_phylogeny', 'ohge_herv_k_phylogeny'],
-  ['g25_imputation_bias_lab', 'ohge_imputation_bias_lab'],
-  ['g25_multi_ancestry_finemap', 'ohge_multi_ancestry_finemap'],
-  ['g25_radiocarbon_reservoir_bayes', 'ohge_radiocarbon_reservoir_bayes'],
-  ['g25_track_b_procrustes', 'ohge_track_b_procrustes'],
-]);
-
+export const V310_LEGACY_ALIASES = Object.freeze(V310_MCP_TOOLS.map(t => [`g25_${t.name.slice(5)}`, t.name]));
 const V310_TOOL_NAMES = new Set(V310_MCP_TOOLS.map(t => t.name));
-
-export function isV310Tool(name) {
-  return V310_TOOL_NAMES.has(name);
-}
+export const isV310Tool = name => V310_TOOL_NAMES.has(name);
 
 const V310_ALLOWED_BY_MODE = Object.freeze({
   ohge_herv_k_phylogeny: {
