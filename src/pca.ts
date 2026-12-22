@@ -109,8 +109,9 @@ export function fitPcaModel(vectors: readonly G25Vector[]): PcaModel10 {
   }
 
   // Overflow- and underflow-safe pre-subtraction scaling for extreme finite vectors
-  // (|v| > 1e100 or 0 < |v| < 1e-3) with convex online mean accumulation (`H18-B-07`).
-  const covScale = maxRawAbs > 0 && (maxRawAbs > 1e100 || maxRawAbs < 1e-3) ? 1 / maxRawAbs : 1;
+  // (|v| > 1e100 or 1e-300 <= |v| < 1e-3, guarding subnormal 1/maxRawAbs -> Infinity) (`H18-B-07`).
+  const covScale =
+    maxRawAbs >= 1e-300 && (maxRawAbs > 1e100 || maxRawAbs < 1e-3) ? 1 / maxRawAbs : 1;
   const mean = new Float64Array(d);
   const scaledMean = new Float64Array(d);
   for (let i = 0; i < n; i++) {

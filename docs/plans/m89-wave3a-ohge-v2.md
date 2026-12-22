@@ -22,7 +22,7 @@ owner: CameronImmesoete
 | Track A 25D quantization RMSE (`scale = 10,000`) | `<= 0.00015` | **`0.0000298`** (max axis error `0.00005`) |
 | M89 canonical peer-reviewed DOIs | `431`, `0` preprints, `0` embargoed, `0` orphans | **`431`** (`0` preprints, `0` embargoed, `0` duplicate casings, `0` orphans) |
 | `n < 3` / outlier / diaspora KDE delta | `0.000000` | **`0.000000`** |
-| `./phylotree-auditor` transitive closure (`H19-B-01`) | `< 100 KB`, 100% G25-free | **`4` modules (`~66 KB`)**, zero G25 imports (down from `1.09 MB`) |
+| `./phylotree-auditor` transitive closure (`H19-B-01`) | `< 100 KB`, 100% G25-free | **`4` modules (`73,412 B` / `73.4 KB`)**, zero G25 imports (down from `1.09 MB`) |
 | Firewalled G25-free subpaths (`H19-B-01`, `H19-B-05`) | `13` subpaths, zero G25 runtime imports | **`13/13` verified clean** by transitive-AST closure test |
 | `./rsid-explorer/non-clinical` (`H19-B-02`) | `rs1042713` and `rs17602729` excluded | **`89` non-clinical / `105` clinical-gated SNPs** |
 | Eager root FLJS (`dist/index.js`) & `prior59` | `<= 1,500 B` / `<= 2,875,391 B` | **`1,176 B` / PASS** (`0 B` eager delta) |

@@ -280,6 +280,15 @@ export async function loadM89ShardWithReader(
   }
   const signal = options?.signal;
   if (signal?.aborted) throw createAbortError(signal.reason);
+  if (options?.sharedDict !== undefined) {
+    if (
+      typeof options.sharedDict !== 'object' ||
+      options.sharedDict === null ||
+      options.sharedDict.dictHash32 !== M89_SHARED_DICT_INTEGRITY.dictHash32
+    ) {
+      throw new RangeError('M89 sharedDict dictHash32 disagrees with manifest');
+    }
+  }
   const useCache = options?.cache !== false;
   if (useCache) {
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -296,7 +305,10 @@ export async function loadM89ShardWithReader(
   const work = (async (): Promise<DecodedOhgeV2Shard> => {
     const dict =
       options?.sharedDict ??
-      (await loadM89SharedDictWithReader(readBytes, { cache: useCache, ...(signal ? { signal } : {}) }));
+      (await loadM89SharedDictWithReader(readBytes, {
+        cache: useCache,
+        ...(!useCache && signal ? { signal } : {}),
+      }));
     const bytes = toUint8Array(await readBytes(entry.shardPath));
     if (bytes.length !== entry.ohgeFileBytes) {
       throw new RangeError(

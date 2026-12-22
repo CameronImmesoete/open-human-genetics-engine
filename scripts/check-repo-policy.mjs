@@ -227,17 +227,22 @@ export function auditCompetitorBrandPolicy(absRoot, targetRelPaths) {
       } else if (rel.startsWith('src/') && rel.endsWith('.ts')) {
         // Skip Base64 binary payloads (audited via decoded shard tests).
         if (line.length > 4000 && LONG_BASE64_PAYLOAD_RE.test(line)) continue;
-        // Preserve machine-key TypeScript types, parser vendor detection, privacy regexes, and exported compat modules.
+        // Preserve machine-key TypeScript types, parser format-sniffer modules, privacy regexes, and compat exports.
         if (
           rel === 'src/parsers.ts' ||
           rel === 'src/genui/privacy.ts' ||
           /^\s*export\s+\*\s+from\s+['"]\.\/gedmatch\.js['"]/.test(line) ||
-          /\b(?:RawGenomeVendor|ChipProfileId|snpediaUrl)\b/.test(line) ||
-          /\b(?:vendorHint|pVendorHint|rVendorHint|primaryVendor|relativeVendor|vendor|vd)\b/.test(line) ||
-          /\.includes\(\s*['"](?:23andme|ancestrydna|myheritage|family\s*tree\s*dna|ftdna|living\s*dna)['"]\s*\)/i.test(line)
+          /^\s*(?:export\s+)?type\s+(?:RawGenomeVendor|ChipProfileId)\b/.test(line) ||
+          /^\s*(?:readonly\s+)?snpediaUrl\s*:/.test(line)
         ) {
           continue;
         }
+        // Strip only exact machine-key vendor literal assignments/comparisons and format-sniffer .includes(...) calls
+        // without skipping arbitrary comments or prose lines that happen to contain the word "vendor" (`F-04`).
+        scan = scan
+          .replace(/\.includes\(\s*['"](?:23andme|ancestrydna|myheritage|family\s*tree\s*dna|ftdna|living\s*dna)['"]\s*\)/gi, ' ')
+          .replace(/\b(?:vendorHint|pVendorHint|rVendorHint|primaryVendor|relativeVendor|vendor|vd)\s*(?:===?|!==?|=|:)\s*['"](?:23andme|ancestrydna|myheritage_ftdna|myheritage|ftdna|livingdna)['"]/gi, ' ')
+          .replace(/(?:\?|:)\s*['"](?:23andme|ancestrydna|myheritage_ftdna|myheritage|ftdna|livingdna)['"]/gi, ' ');
       } else {
         continue;
       }

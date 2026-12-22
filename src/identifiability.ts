@@ -135,7 +135,7 @@ function symmetricEigenvaluesDesc(matrix: Float64Array, dim: number): number[] {
   if (maxDiag === 0) {
     return new Array<number>(dim).fill(0);
   }
-  const scale = maxDiag < 1e-10 || maxDiag > 1e100 ? 1 / maxDiag : 1;
+  const scale = maxDiag >= 1e-300 && (maxDiag < 1e-10 || maxDiag > 1e100) ? 1 / maxDiag : 1;
   if (scale !== 1) {
     for (let i = 0; i < a.length; i++) a[i] *= scale;
   }

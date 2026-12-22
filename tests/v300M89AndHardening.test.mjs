@@ -187,13 +187,42 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
     assert.equal(Object.isFrozen(a), true);
     assert.equal(Object.isFrozen(b.pooledRows[0]), true);
 
-    // AbortSignal rejection
+    // AbortSignal rejection (pre-aborted)
     const preAborted = new AbortController();
     preAborted.abort('cancelled');
     await assert.rejects(
       () => m89Loader.loadM89ShardWithReader('track_b', 'early_modern', 'europe', readDiskM89, { signal: preAborted.signal }),
       err => err && err.name === 'AbortError',
     );
+
+    // F-01: Concurrent two-caller AbortSignal isolation during delayed shared-dict.ohge load
+    m89Loader.clearM89ShardCache();
+    let releaseDict;
+    const dictGate = new Promise(r => { releaseDict = r; });
+    const delayedReader = async rel => {
+      if (rel === 'shared-dict.ohge') await dictGate;
+      return readDiskM89(rel);
+    };
+    const ac1 = new AbortController();
+    const ac2 = new AbortController();
+    const p1 = m89Loader.loadM89ShardWithReader('track_a', 'early_modern', 'europe', delayedReader, { signal: ac1.signal });
+    const p2 = m89Loader.loadM89ShardWithReader('track_a', 'early_modern', 'europe', delayedReader, { signal: ac2.signal });
+    ac1.abort('caller1_cancel');
+    await assert.rejects(() => p1, err => err && err.name === 'AbortError');
+    releaseDict();
+    const ok2 = await p2;
+    assert.ok(ok2.pooledRows.length > 0, 'Caller 2 must succeed when Caller 1 aborts during shared-dict load');
+
+    // F-02: Unvalidated caller-supplied sharedDict fails synchronously without poisoning cache for concurrent callers
+    const realDict = await m89Loader.loadM89SharedDictWithReader(readDiskM89);
+    m89Loader.clearM89ShardCache();
+    const badDict = { ...realDict, dictHash32: 12345 };
+    await assert.rejects(
+      () => m89Loader.loadM89ShardWithReader('track_a', 'early_modern', 'europe', readDiskM89, { sharedDict: badDict }),
+      RangeError,
+    );
+    const cleanAfterBad = await m89Loader.loadM89ShardWithReader('track_a', 'early_modern', 'europe', readDiskM89);
+    assert.ok(cleanAfterBad.pooledRows.length > 0);
 
     // Tampered SRI fails closed
     const validBytes = await readDiskM89('track-a-g25-pooled/early_modern/europe.ohge');
@@ -260,8 +289,13 @@ describe('v3.0.0 Deliverable B (m28-44): Cycle 18 & 19 Engine Hardening Regressi
     const s1 = { group: 'S1', coords: Array(25).fill(5e-8) };
     const s2 = { group: 'S2', coords: Array(25).fill(5e-8) };
     const idAudit = g25.computeSourceIdentifiability([s1, s2], Array(25).fill(5e-8));
-    assert.ok(idAudit.conditionNumber > 1e6 || !Number.isFinite(idAudit.conditionNumber));
+    assert.ok(idAudit.conditionNumber >= 1e6 || !Number.isFinite(idAudit.conditionNumber));
     assert.equal(idAudit.effectiveRank, 1);
+
+    // F-03: Subnormal finite vectors (1e-310) must not overflow 1/maxRawAbs into NaN
+    const subPca = g25.fitPcaModel([Array(25).fill(-1e-310), Array(25).fill(1e-310)]);
+    assert.equal(Number.isFinite(subPca.varianceExplained10[0]), true);
+    assert.equal(Number.isFinite(subPca.components10[0][0]), true);
   });
 
   it('H18-B-08: estimateAdmixtureClock never inverts confidenceInterval95 or places point estimate outside CI', () => {
@@ -493,11 +527,11 @@ describe('v3.0.0 Deliverable B (m28-44): Cycle 18 & 19 Engine Hardening Regressi
       writeFileSync(path.join(tmp, 'dummy.md'), '', 'utf8');
       const fsMod = await import('node:fs');
       fsMod.mkdirSync(fakeSrc, { recursive: true });
-      writeFileSync(path.join(fakeSrc, 'bad.ts'), '// Download from Vahaduo or 23andMe\nexport const x = 1;\n', 'utf8');
-      writeFileSync(path.join(fakeSrc, 'ok.ts'), "export type RawGenomeVendor = '23andme' | 'ancestrydna';\nexport const snpediaUrl = 'https://www.snpedia.com/index.php/rs1';\n", 'utf8');
+      writeFileSync(path.join(fakeSrc, 'bad.ts'), '// Supports 23andMe, AncestryDNA, and Vahaduo vendor exports\nexport const x = 1;\n', 'utf8');
+      writeFileSync(path.join(fakeSrc, 'ok.ts'), "export type RawGenomeVendor = '23andme' | 'ancestrydna';\nexport const x = {\n  snpediaUrl: 'https://www.snpedia.com/index.php/rs1',\n};\n", 'utf8');
       const badFindings = auditCompetitorBrandPolicy(tmp, ['src/bad.ts']);
       const okFindings = auditCompetitorBrandPolicy(tmp, ['src/ok.ts']);
-      assert.ok(badFindings.length >= 2, 'Must flag brand prose in src/bad.ts');
+      assert.ok(badFindings.length >= 3, 'F-04: Must flag brand prose even on lines containing the word vendor');
       assert.equal(okFindings.length, 0, 'Must preserve machine keys in src/ok.ts');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
