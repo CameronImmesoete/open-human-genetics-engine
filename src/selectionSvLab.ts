@@ -232,25 +232,28 @@ export function simulateTimeVariantSelection(
   let minP = p;
   let minGen = 0;
   let curGen = 0;
-  let hasPos = false;
-  let hasNeg = false;
+  let hasIncrease = false;
+  let hasDecrease = false;
   const epochSummaries: SelectionEpochSummary[] = [];
 
   for (let i = 0; i < epochs.length; i++) {
     const ep = epochs[i];
     const s = ep.s;
-    if (s > 0) hasPos = true; else if (s < 0) hasNeg = true;
     const startGen = curGen;
     const startP = p;
-    let wBar = 1;
     for (let step = 0; step < ep.generations; step++) {
       const q = 1 - p;
-      wBar = 1 + s * p * (p + 2 * h * q);
-      p = zeroNorm(Math.min(1, Math.max(0, p + (p * q * s * (p + h * (1 - 2 * p))) / wBar)));
+      const wBar = 1 + s * p * (p + 2 * h * q);
+      const nextP = zeroNorm(Math.min(1, Math.max(0, p + (p * q * s * (p + h * (1 - 2 * p))) / wBar)));
+      if (nextP > p) hasIncrease = true;
+      else if (nextP < p) hasDecrease = true;
+      p = nextP;
       curGen += 1;
       if (p > peakP) { peakP = p; peakGen = curGen; }
       if (p < minP) { minP = p; minGen = curGen; }
     }
+    const endQ = 1 - p;
+    const endWBar = 1 + s * p * (p + 2 * h * endQ);
     const summary: SelectionEpochSummary = {
       label: typeof ep.label === 'string' && ep.label.trim().length > 0 ? ep.label : `epoch_${i + 1}`,
       startGen,
@@ -259,7 +262,7 @@ export function simulateTimeVariantSelection(
       startP: zeroNorm(startP),
       endP: zeroNorm(p),
       deltaP: zeroNorm(p - startP),
-      meanFitnessAtEnd: zeroNorm(wBar),
+      meanFitnessAtEnd: zeroNorm(endWBar),
     };
     reqFin(summary as unknown as Record<string, unknown>, 'simulateTimeVariantSelection');
     epochSummaries.push(summary);
@@ -274,7 +277,7 @@ export function simulateTimeVariantSelection(
     minFrequency: zeroNorm(minP),
     minGeneration: minGen,
     totalGenerations: curGen,
-    reversedDirection: hasPos && hasNeg,
+    reversedDirection: hasIncrease && hasDecrease,
     epochSummaries,
   };
   reqFin(result as unknown as Record<string, unknown>, 'simulateTimeVariantSelection');
@@ -301,6 +304,37 @@ export function computeSvBlindSpotMetrics(
   return deepFreeze(result);
 }
 
+const VALID_SV_CLASS_SET: ReadonlySet<string> = new Set<SvClassId>([
+  'deletion_50bp_plus',
+  'insertion_50bp_plus',
+  'vntr_tandem_repeat',
+  'mobile_element_insertion',
+  'inversion_complex',
+]);
+const VALID_DOI_RE = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/;
+const EMBARGOED_DOI_LOWER_SET: ReadonlySet<string> = new Set<string>(['10.1038/s41586-026-10358-1']);
+const UNSAFE_SCHEME_OR_CTRL_RE = /(?:javascript|vbscript|data)\s*:|[\r\n\t\x00-\x1f]/i;
+
+function assertValidUnembargoedDoi(raw: unknown, idx: number): string {
+  if (typeof raw !== 'string' || UNSAFE_SCHEME_OR_CTRL_RE.test(raw) || !VALID_DOI_RE.test(raw)) {
+    throw new RangeError(`benchmarks[${idx}].primaryDoi invalid`);
+  }
+  if (raw.endsWith('/') || raw.includes('//') || /(?:^|\/)\.\.?(?:\/|$)/.test(raw)) {
+    throw new RangeError(`benchmarks[${idx}].primaryDoi non-canonical path`);
+  }
+  const lower = raw.toLowerCase();
+  const baseDoi = lower.split(/[;?#]/)[0];
+  if (EMBARGOED_DOI_LOWER_SET.has(lower) || EMBARGOED_DOI_LOWER_SET.has(baseDoi)) {
+    throw new RangeError(`benchmarks[${idx}].primaryDoi is embargoed (H8-B-01)`);
+  }
+  for (const emb of EMBARGOED_DOI_LOWER_SET) {
+    if (lower.startsWith(`${emb}/`)) {
+      throw new RangeError(`benchmarks[${idx}].primaryDoi is embargoed (H8-B-01)`);
+    }
+  }
+  return raw;
+}
+
 export function summarizeSvClassBlindSpots(
   benchmarks: readonly SvClassRecallBenchmark[] = SV_CLASS_RECALL_BENCHMARKS,
 ): readonly SvClassBlindSpotSummary[] {
@@ -310,12 +344,20 @@ export function summarizeSvClassBlindSpots(
   return deepFreeze(
     benchmarks.map((e, i) => {
       if (e === null || typeof e !== 'object' || Array.isArray(e)) throw new RangeError(`benchmarks[${i}] must be an object`);
-      if (typeof e.svClass !== 'string' || e.svClass.trim().length === 0) throw new RangeError(`benchmarks[${i}].svClass invalid`);
-      if (typeof e.label !== 'string' || e.label.trim().length === 0) throw new RangeError(`benchmarks[${i}].label invalid`);
+      if (typeof e.svClass !== 'string' || !VALID_SV_CLASS_SET.has(e.svClass)) {
+        throw new RangeError(`benchmarks[${i}].svClass invalid: ${String(e.svClass)}`);
+      }
+      if (typeof e.label !== 'string' || e.label.trim().length === 0 || UNSAFE_SCHEME_OR_CTRL_RE.test(e.label)) {
+        throw new RangeError(`benchmarks[${i}].label invalid`);
+      }
       const sr = e.illustrativeShortReadRecallRate;
       const arr = e.illustrativeSnpArrayTagRate;
       if (!isFin(sr) || sr < 1e-6 || sr > 1) throw new RangeError(`benchmarks[${i}] shortReadRecall invalid`);
       if (!isFin(arr) || arr < 0 || arr > sr) throw new RangeError(`benchmarks[${i}] snpArrayTagRate invalid`);
+      const primaryDoi =
+        e.primaryDoi !== undefined
+          ? assertValidUnembargoedDoi(e.primaryDoi, i)
+          : '10.1038/s41586-025-09290-7';
       const row: SvClassBlindSpotSummary = {
         svClass: e.svClass,
         label: e.label,
@@ -324,9 +366,7 @@ export function summarizeSvClassBlindSpots(
         snpArrayTagRate: zeroNorm(arr),
         snpArrayBlindSpotFraction: zeroNorm(1 - arr),
         longReadDiscoveryGainVsShortRead: zeroNorm(1 / sr),
-        primaryDoi: (typeof e.primaryDoi === 'string' && e.primaryDoi.trim().length > 0
-          ? e.primaryDoi
-          : '10.1038/s41586-025-09290-7') as '10.1038/s41586-025-09290-7',
+        primaryDoi: primaryDoi as '10.1038/s41586-025-09290-7',
       };
       reqFin(row as unknown as Record<string, unknown>, 'summarizeSvClassBlindSpots');
       return row;

@@ -140,7 +140,7 @@ describe('v2.4.1 Lazy .ohge v1 Architecture, 0 B Eager Root FLJS, Pure ESM, & By
     assert.ok(m64RuntimeJsBytes <= 110_000, `M64 lazy runtime JS (${m64RuntimeJsBytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.8.1');
+    assert.equal(pkg.version, '2.8.2');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(pkg.scripts.prepack, 'npm run build', 'H7-A-04: prepack must run npm run build');
     assert.ok(pkg.files.includes('dist'));
@@ -796,24 +796,24 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
   it('decodes and SHA-256-verifies all 94 committed .ohge shards with H7-A-01 25D dedup, H7-A-02 diaspora quarantine, H7-A-05 zero preprints, and H7-A-07 exact effectiveN + whitespace', async () => {
     m64Loader.clearM64ShardCache();
     const manifest = m64Manifest.M64_SHARD_MANIFEST;
-    assert.equal(manifest.version, '2.4.1');
-    assert.equal(manifest.totalShards, 94);
-    assert.equal(manifest.trackA.shardCount, 46);
-    assert.equal(manifest.trackA.totalRows, 3029);
-    assert.equal(manifest.trackA.totalIndividuals, 7363);
-    assert.equal(manifest.trackA.totalEffectiveN, 6775.96);
+    assert.equal(manifest.version, '2.8.2');
+    assert.equal(manifest.totalShards, 96);
+    assert.equal(manifest.trackA.shardCount, 48);
+    assert.equal(manifest.trackA.totalRows, 2897);
+    assert.equal(manifest.trackA.totalIndividuals, 7226);
+    assert.equal(manifest.trackA.totalEffectiveN, 6684.35);
     assert.equal(manifest.trackB.shardCount, 48);
-    assert.equal(manifest.trackB.totalRows, 7391);
-    assert.equal(manifest.trackB.totalIndividuals, 24446);
-    assert.equal(manifest.trackB.totalEffectiveN, 22631.13);
-    assert.equal(manifest.combinedUniqueDois, 344);
+    assert.equal(manifest.trackB.totalRows, 7116);
+    assert.equal(manifest.trackB.totalIndividuals, 24066);
+    assert.equal(manifest.trackB.totalEffectiveN, 22305.77);
+    assert.equal(manifest.combinedUniqueDois, 343);
 
     // Null-prototype hardening on integrity manifest and M64_CITATIONS
     assert.equal(Object.getPrototypeOf(m64Manifest.OHGE_SHARD_INTEGRITY_MANIFEST), null);
     assert.equal(Object.getPrototypeOf(m64Citations.M64_CITATIONS), null);
-    assert.equal(Object.keys(m64Citations.M64_CITATIONS).length, 344);
-    assert.equal(m64Citations.M64_CITATION_COUNT, 344);
-    assert.equal(m64Citations.M64_NET_NEW_DOI_COUNT, 60);
+    assert.equal(Object.keys(m64Citations.M64_CITATIONS).length, 343);
+    assert.equal(m64Citations.M64_CITATION_COUNT, 343);
+    assert.equal(m64Citations.M64_NET_NEW_DOI_COUNT, 58);
     assert.equal(m64Citations.resolveM64CitationByDoi('10.1038/s41586-026-10358-1'), undefined);
     assert.ok(m64Citations.resolveM64CitationByDoi('10.1016/j.cell.2021.03.039'));
     assert.ok(m64Citations.resolveM64CitationByDoi('10.1016/J.CELL.2021.03.039'));
@@ -982,8 +982,8 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
       else tbEff100Total += shardEff100;
     }
 
-    assert.equal(taRows, 3029);
-    assert.equal(tbRows, 7391);
+    assert.equal(taRows, 2897);
+    assert.equal(tbRows, 7116);
     assert.equal(taEff100Total / 100, manifest.trackA.totalEffectiveN);
     assert.equal(tbEff100Total / 100, manifest.trackB.totalEffectiveN);
     assert.ok(roopkundFound >= 1, 'Expected Roopkund-B cohorts present and quarantined');
@@ -991,7 +991,7 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
     assert.equal(hawaiianChecked, 1, 'Expected GenomeAsia_USA_Hawaiian re-geocoded and quarantined');
     assert.equal(saintMartinChecked, 1, 'Expected unified SaintMartin_Colonial_African quarantined');
     assert.equal(singaporeDiasporaChecked, 3, 'Expected all 3 Singapore diaspora panels quarantined');
-    assert.equal(usedDois.size, 344, 'All 344 M64 citations must be actively referenced across the 94 shards (0 orphans)');
+    assert.equal(usedDois.size, 343, 'All 343 M64 citations must be actively referenced across the 96 shards (0 orphans)');
 
     // H7-A-03: Per-caller AbortSignal isolation on loadM64ShardWithReader (both signal option and independent abortable readers)
     m64Loader.clearM64ShardCache();
@@ -1180,8 +1180,8 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
     assert.equal(cliEmptyTrack.exitCode, 1);
     const cliMan = await runCli(['m64-shards', '--mode', 'manifest', '--track', 'track_a', '--json']);
     assert.equal(cliMan.exitCode, 0, cliMan.stderr);
-    assert.equal(cliMan.data.matchedShards, 46);
-    assert.equal(cliMan.data.totalShards, 94);
+    assert.equal(cliMan.data.matchedShards, 48);
+    assert.equal(cliMan.data.totalShards, 96);
 
     const cliShard = await runCli([
       'm64-shards', '--mode', 'shard', '--track', 'track_a', '--epoch', 'early_modern', '--scope', 'europe', '--limit', '5', '--json',
@@ -1192,12 +1192,12 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
 
     const cliCit = await runCli(['m64-shards', '--mode', 'citations', '--query', '10.1016/j.cell.2021.03.039', '--json']);
     assert.equal(cliCit.exitCode, 0, cliCit.stderr);
-    assert.equal(cliCit.data.totalCitations, 344);
+    assert.equal(cliCit.data.totalCitations, 343);
     assert.ok(cliCit.data.matchedCount >= 1);
 
     const cliCat = await runCli(['catalog', '--kind', 'm64-shards', '--json']);
     assert.equal(cliCat.exitCode, 0, cliCat.stderr);
-    assert.equal(cliCat.data.manifest.totalShards, 94);
+    assert.equal(cliCat.data.manifest.totalShards, 96);
 
     // MCP read-only ohge_m64_shards + g25_m64_shards alias + g25_catalog m64_shards
     const mcpMan = await handleMcpMessage({
@@ -1219,13 +1219,13 @@ describe('v2.4.1 M64 Full 94-Shard Corpus Cross-Check, H7-A-01..07 Gates, H6-A-1
       jsonrpc: '2.0', id: 303, method: 'tools/call',
       params: { name: 'ohge_m64_shards', arguments: { mode: 'citations', query: '10.1016/j.cell.2021.03.039' } },
     });
-    assert.equal(JSON.parse(mcpCit.result.content[0].text).totalCitations, 344);
+    assert.equal(JSON.parse(mcpCit.result.content[0].text).totalCitations, 343);
     assert.ok(JSON.parse(mcpCit.result.content[0].text).matchedCount >= 1);
 
     const mcpCat = await handleMcpMessage({
       jsonrpc: '2.0', id: 304, method: 'tools/call',
       params: { name: 'g25_catalog', arguments: { kind: 'm64_shards' } },
     });
-    assert.equal(JSON.parse(mcpCat.result.content[0].text).manifest.totalShards, 94);
+    assert.equal(JSON.parse(mcpCat.result.content[0].text).manifest.totalShards, 96);
   });
 });

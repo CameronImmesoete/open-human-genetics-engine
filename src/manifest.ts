@@ -34,11 +34,11 @@ export type OhgeEngineManifest = G25EngineManifest;
 
 export const G25_ENGINE_MANIFEST: G25EngineManifest = {
   packageName: 'open-human-genetics-engine',
-  version: '2.8.1',
+  version: '2.8.2',
   mode: 'external-package',
   targetRepositorySlug: 'CameronImmesoete/open-human-genetics-engine',
   targetRepositoryUrl: 'https://github.com/CameronImmesoete/open-human-genetics-engine',
-  liveWorkbenchUrl: 'https://immesoete.cam/tools/g25/',
+  liveWorkbenchUrl: 'https://immesoete.cam/genetics/',
   executionModel: '100-percent-client-side-pure-typescript',
   upstreamReference: {
     repositoryName: 'MAKEDONAS/MAKEDONAS-G25',

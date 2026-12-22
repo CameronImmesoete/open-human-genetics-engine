@@ -724,7 +724,7 @@ export interface GedmatchParseResult {
 
 export interface GedmatchParseError {
   readonly ok: false;
-  readonly reason: 'empty' | 'unrecognized_format' | 'invalid_sum';
+  readonly reason: 'empty' | 'unrecognized_format' | 'invalid_sum' | 'input_too_large';
   readonly detail: string;
 }
 

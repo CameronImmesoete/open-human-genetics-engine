@@ -10,8 +10,13 @@ import {
 import { MODERN_POPULATIONS } from './datasets.js';
 import { averageVectors, formatG25Line } from './parser.js';
 
-export const GEDMATCH_DISCLAIMER =
-  'GEDmatch does not expose an unauthenticated public API and prohibits automated kit scraping; this workbench never connects to GEDmatch or transmits your kit number. Paste your Eurogenes K13, K15, or K36 output table from GEDmatch to compute a 100% local simulated G25 approximation (exploratory educational estimate, not identical to official Eurogenes Global25 coordinates).';
+export const ADMIXTURE_PARSER_MAX_INPUT_BYTES = 262_144 as const;
+export const ADMIXTURE_PARSER_MAX_LINES = 4_096 as const;
+
+export const ADMIXTURE_CONVERTER_DISCLAIMER =
+  'This workbench runs 100% locally and never connects to third-party heritage admixture services or transmits kit identifiers. Paste a local K13, K15, or K36 component percentage table or delimited CSV line to compute a deterministic simulated 25D coordinate approximation (exploratory educational estimate, not identical to official calibrated 25D coordinates).';
+
+export const GEDMATCH_DISCLAIMER = ADMIXTURE_CONVERTER_DISCLAIMER;
 
 export const EUROGENES_K13_COMPONENTS: readonly string[] = [
   'North_Atlantic',
@@ -103,27 +108,17 @@ const K13_KEY_MAP = new Map(EUROGENES_K13_COMPONENTS.map(c => [normalizeCompKey(
 const K15_KEY_MAP = new Map(EUROGENES_K15_COMPONENTS.map(c => [normalizeCompKey(c), c]));
 const K36_KEY_MAP = new Map(EUROGENES_K36_COMPONENTS.map(c => [normalizeCompKey(c), c]));
 
-/**
- * Parse GEDmatch Eurogenes K13, K15, or K36 admixture output pasted directly from GEDmatch's
- * "Admixture (heritage)" page OR as single-line Vahaduo CSV (e.g. `A123456,44.12,25.43,...`).
- */
-export function parseGedmatchAdmixture(
-  rawText: string,
-  kitNumberInput?: string,
-): GedmatchParseOutcome {
+export function parseGedmatchAdmixture(rawText: string, kitNumberInput?: string): GedmatchParseOutcome {
+  if (typeof rawText !== 'string') return { ok: false, reason: 'empty', detail: 'Paste K13, K15, or K36 output.' };
+  if (rawText.length > ADMIXTURE_PARSER_MAX_INPUT_BYTES) return { ok: false, reason: 'input_too_large', detail: 'Input exceeds 256 KiB cap.' };
   const trimmed = rawText.trim();
-  if (!trimmed) {
-    return { ok: false, reason: 'empty', detail: 'Paste Eurogenes K13, K15, or K36 output text.' };
-  }
-
+  if (!trimmed) return { ok: false, reason: 'empty', detail: 'Paste K13, K15, or K36 output.' };
   let detectedKit = sanitizeKitNumber(kitNumberInput);
   const kitMatch = trimmed.match(/kit(?:\s*(?:number|#|no\.?))?\s*[:=]?\s*([A-Za-z]{1,3}\d{4,10})/i);
-  if (!detectedKit && kitMatch) {
-    detectedKit = sanitizeKitNumber(kitMatch[1]);
-  }
-
-  // Path 1: Named rows from GEDmatch copy-paste table (e.g. "North_Atlantic 44.12 Pct" or "North_Atlantic: 44.12%")
-  const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (!detectedKit && kitMatch) detectedKit = sanitizeKitNumber(kitMatch[1]);
+  const rawLines = trimmed.split(/\r?\n/);
+  if (rawLines.length > ADMIXTURE_PARSER_MAX_LINES) return { ok: false, reason: 'input_too_large', detail: 'Input exceeds 4,096 line cap.' };
+  const lines = rawLines.map(l => l.trim()).filter(Boolean);
   const namedValues = new Map<string, number>();
   for (const line of lines) {
     const m = line.match(/^([A-Za-z][A-Za-z0-9 _-]{1,36}?)[\s,:;\t]+([0-9]+(?:[.,][0-9]+)?|-)\s*(?:Pct|%)?$/i);
@@ -180,7 +175,7 @@ export function parseGedmatchAdmixture(
       chosen.list.forEach((name, idx) => {
         normRec[name] = Number(normVals[idx].toFixed(2));
       });
-      const label = detectedKit ? `GEDmatch_${detectedKit}_${chosen.id.toUpperCase()}` : `GEDmatch_${chosen.id.toUpperCase()}`;
+      const label = detectedKit ? `Admixture_${detectedKit}_${chosen.id.toUpperCase()}` : `Admixture_${chosen.id.toUpperCase()}`;
       return {
         ok: true,
         calculator: chosen.id,
@@ -235,7 +230,7 @@ export function parseGedmatchAdmixture(
           normRec[name] = Number(normVals[idx].toFixed(2));
         });
         const kit = sanitizeKitNumber(csvLabel);
-        const label = kit ? `GEDmatch_${kit}_${calc.id.toUpperCase()}` : `GEDmatch_${calc.id.toUpperCase()}`;
+        const label = kit ? `Admixture_${kit}_${calc.id.toUpperCase()}` : `Admixture_${calc.id.toUpperCase()}`;
         return {
           ok: true,
           calculator: calc.id,
@@ -252,9 +247,11 @@ export function parseGedmatchAdmixture(
   return {
     ok: false,
     reason: 'unrecognized_format',
-    detail: 'Could not recognize Eurogenes K13 (13), K15 (15), or K36 (36) components. Paste either the GEDmatch table or Vahaduo CSV line.',
+    detail: 'Could not recognize K13 (13), K15 (15), or K36 (36) component percentages. Paste either a named component table or a delimited CSV line.',
   };
 }
+
+export const parseLegacyAdmixtureOutput = parseGedmatchAdmixture;
 
 // Component-to-modern-G25 regional anchor mapping for deterministic client-side G25 simulation
 const COMPONENT_ANCHOR_IDS: Readonly<Record<string, readonly string[]>> = {
@@ -356,6 +353,8 @@ export function convertGedmatchToSimulatedG25(
     coords,
     g25Line: formatG25Line(parsed.label, coords, 6),
     topComponents,
-    disclaimer: GEDMATCH_DISCLAIMER,
+    disclaimer: ADMIXTURE_CONVERTER_DISCLAIMER,
   };
 }
+
+export const convertLegacyAdmixtureToSimulatedG25 = convertGedmatchToSimulatedG25;

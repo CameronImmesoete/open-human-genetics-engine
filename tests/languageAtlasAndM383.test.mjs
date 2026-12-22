@@ -198,9 +198,9 @@ describe('v2.6.0 m55-2 Lazy Architecture, 0 B Eager Root FLJS, Subpaths, Attribu
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B cap`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.8.1');
+    assert.equal(pkg.version, '2.8.2');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 128);
+    assert.equal(Object.keys(pkg.exports).length, 131);
     for (const sp of ['./language-atlas', './languageAtlas', './language-atlas-shard', './languageAtlasShard']) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing package.json export ${sp}`);
     }
@@ -208,7 +208,7 @@ describe('v2.6.0 m55-2 Lazy Architecture, 0 B Eager Root FLJS, Subpaths, Attribu
     // Strict CC-BY-4.0 Glottolog 5.4 attribution in licenseMeta & NOTICE
     assert.equal(licenseMeta.LANGUAGE_ATLAS_DATASET_IDS.length, 1);
     assert.equal(licenseMeta.LANGUAGE_ATLAS_LICENSE_ENTRIES.length, 1);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 33);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 34);
     const meta = licenseMeta.getDatasetLicenseMeta('languageAtlas');
     assert.equal(meta.spdx, 'CC-BY-4.0');
     assert.equal(meta.commercialSafe, true);

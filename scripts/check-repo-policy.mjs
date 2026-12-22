@@ -33,6 +33,7 @@ export const REQUIRED_CHECK_ALL_GATES = [
   'npm run build',
   'npm run test:coverage',
   'npm run check:policy',
+  'npm run check:archaeogenetics',
   'npm run check:leaks',
 ];
 
@@ -153,6 +154,89 @@ function prepareM60ScanLine(relPath, rawLine) {
 }
 
 const LONG_BASE64_PAYLOAD_RE = /[A-Za-z0-9+/=]{2000,}/;
+
+const COMPETITOR_BRAND_RE = new RegExp(
+  [
+    '\\b(?:',
+    '23and', 'Me',
+    '|Ancestry', 'DNA',
+    '|My', 'Heritage',
+    '|Family', 'TreeDNA',
+    '|FT', 'DNA',
+    '|Living\\s?', 'DNA',
+    '|GED', 'match',
+    '|Eu', 'pedia',
+    '|SN', 'Pedia',
+    '|Nebula\\s+', 'Genomics',
+    '|Illustrative\\s*', 'DNA',
+    '|Vaha', 'duo',
+    '|Tellme', 'Gen',
+    '|24', 'Genetics',
+    '|MyTrue', 'Ancestry',
+    '|Prome', 'thease',
+    '|Sequencing\\.com',
+    ')\\b',
+  ].join(''),
+  'gi',
+);
+
+const COMPETITOR_BRAND_SKIP_DOCS = new Set(['CHANGELOG.md']);
+
+export function auditCompetitorBrandPolicy(absRoot, targetRelPaths) {
+  const findings = [];
+  for (const rel of targetRelPaths) {
+    if (COMPETITOR_BRAND_SKIP_DOCS.has(rel) || rel.startsWith('docs/plans/')) continue;
+    const full = path.join(absRoot, rel);
+    if (!existsSync(full) || !statSync(full).isFile()) continue;
+    const rawLines = readFileSync(full, 'utf8').split(/\r?\n/);
+    let inFence = false;
+    let inMultilineDesc = false;
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i];
+      if (rel.endsWith('.md') && /^\s*```/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      if (line.includes('brand-allow:')) continue;
+      let scan = line;
+      if (rel.endsWith('.md')) {
+        scan = scan.replace(/`[^`]*`/g, ' ');
+      } else if (rel.startsWith('bin/')) {
+        if (/\bdescription:\s*$/.test(line)) {
+          inMultilineDesc = true;
+          continue;
+        }
+        if (inMultilineDesc) {
+          if (/^\s*(?:\+\s*)?['"`]/.test(line)) {
+            if (!/\+\s*$/.test(line)) inMultilineDesc = false;
+          } else {
+            inMultilineDesc = false;
+            continue;
+          }
+        } else if (/\bdescription:\s*['"`]/.test(line)) {
+          if (/\+\s*$/.test(line)) inMultilineDesc = true;
+        } else if (!/^\s*'\s+[a-z0-9-]+\s+/.test(line)) {
+          continue;
+        }
+        // Strip leading backward-compatible CLI subcommand name column before scanning help prose.
+        scan = line.replace(/^(\s*'\s+)[a-z0-9-]+(\s+)/, '$1$2');
+      } else {
+        continue;
+      }
+      COMPETITOR_BRAND_RE.lastIndex = 0;
+      let m;
+      while ((m = COMPETITOR_BRAND_RE.exec(scan)) !== null) {
+        findings.push({
+          rule: 'competitor-brand-prose',
+          file: rel,
+          detail: `Line ${i + 1}: use neutral format/genetics naming instead of competitor brand "${m[0]}"`,
+        });
+      }
+    }
+  }
+  return findings;
+}
 
 export function auditTerminologyPolicy(absRoot, targetRelPaths) {
   const findings = [];
@@ -517,6 +601,10 @@ export function auditRepoPolicy(rootDir) {
   }
   const m60Findings = auditTerminologyPolicy(absRoot, m60Targets);
   findings.push(...m60Findings);
+
+  const brandTargets = [...discoveredDocs, 'bin/g25-cli.mjs', 'bin/g25-mcp.mjs'];
+  const brandFindings = auditCompetitorBrandPolicy(absRoot, brandTargets);
+  findings.push(...brandFindings);
 
   return { ok: findings.length === 0, findings, docsChecked: discoveredDocs.length };
 }

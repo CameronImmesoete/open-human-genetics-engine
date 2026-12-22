@@ -970,7 +970,7 @@ function buildUsageText() {
     '  ydna                              Compute single/multi-clade Net Greater Y-DNA heatmap ([--clades I1-M253,R1b-U106] [--epoch modern] [--granularity macro|subclade|ancestral] [--region europe] [--scope ...] [--include-periphery] [--extended])',
     '  migration                         Compute temporal migration flow (--from <epoch> --to <epoch> (--group <name> [--basis <epoch>] [--adc 0] | --clades <csv>) [--region europe] [--scope ...] [--include-periphery])',
     '  trait-map                         Compute geographic & temporal Trait Map Kriging surface and group breakdown ([--trait slc24a5_light_skin] [--epoch modern] [--region europe] [--scope ...] [--granularity parent|subgroup] [--include-periphery] [--include-grid] [--extended] [--limit 15])',
-    '  gedmatch                          Convert GEDmatch Eurogenes K13/K15/K36 to simulated G25 ((--input <text> | --file <path>) [--kit A123456])',
+    '  gedmatch                          Convert local K13/K15/K36 admixture tables or CSV lines to simulated G25 ((--input <text> | --file <path>) [--kit A123456])',
     '  estimate-ancestry                 Estimate weighted-average G25 from known ancestry percentages (--input <text> [--label <name>] [--extended])',
     '  genome                            Run 100% local full-genome analysis ((--file <path> | --demo nw_european_m223|balkan_ev13|admixed_eur_eas|admixed_eur_afr))',
     '  identifiability                   Compute Gram kappa(A), collinear pairs, 5-pt ADC sparkline, Frank-Wolfe missing ghosts, and qpAdm R script (--target <id|g25> [--preset ...] [--granularity ...] [--adc 0] [--max-ghosts 5])',
@@ -985,7 +985,7 @@ function buildUsageText() {
     '  frame-migration                   Run lazy FRAME-Lite (d<=12) directed structured-coalescent asymmetric migration estimator ([--source prehistoric|ancient|modern] [--slice ...] [--epoch ...] [--max-demes 8])',
     '  sex-biased-mobility               Run lazy macro F_ST^Y vs F_ST^mt patrilocality/matrilocality & m_f/m_m lab ([--source prehistoric|corpus] [--slice ...] [--epoch ...] [--estimator weir_cockerham|hudson])',
     '  phylotree-audit                   Run lazy MIT PhyloTree 17.3 rCRS Kulczynski & back-mutation/aDNA-damage auditor (--variants "<list>" | --file <genome> | --demo <p> [--range full|hvr1|hvr1_hvr2])',
-    '  m64-shards                        Inspect lazy M64 .ohge v1 Tier 1B pooled shards, SHA-256 SRI manifest, and 344 verified peer-reviewed DOIs ([--mode manifest|shard|citations] [--track track_a|track_b] [--epoch ...] [--scope ...] [--query ...] [--limit 25])',
+    '  m64-shards                        Inspect lazy M64 .ohge v1 Tier 1B pooled shards (96), SHA-256 SRI manifest, and 343 verified peer-reviewed DOIs ([--mode manifest|shard|citations] [--track track_a|track_b] [--epoch ...] [--scope ...] [--query ...] [--limit 25])',
     '  ancient-pathogens                 Query lazy Studio 12 ancient Eurasian paleopathology atlas (OD-N12-04 historical-only) ([--region all|...] [--years-bp <n>] [--hits <k> --skeletons <n>])',
     '  gene-language-entropy             Compute lazy Studio 12 gene-language structural entropy & D_GL discordance ([--scope all|eu|mn|sa|ec|so|af|am] [--dg <0..1> --dl <0..1>] [--baseline-entropy <0..1> --delta-z <n>])',
     '  ghost-ancestors                   Compute lazy Studio 12 genealogical vs genetic ancestors (3,537 cM) & Chang super-ghost equilibrium ([--max-gen 25] [--pop-n 1000000] [--autosomes 22] [--map-morgans 35.37])',
@@ -2103,7 +2103,7 @@ function cmdGedmatch(flags) {
   }
 
   const rawText = hasFile
-    ? readLocalFileSafe(flags.file, MAX_TEXT_FILE_BYTES, 'GEDmatch admixture', flags).text
+    ? readLocalFileSafe(flags.file, MAX_TEXT_FILE_BYTES, 'admixture component table', flags).text
     : flags.input;
   const kitNumber = typeof flags.kit === 'string' ? flags.kit : undefined;
 
@@ -4499,6 +4499,26 @@ async function cmdSelectionSvLab(flags = {}) {
       epochs = JSON.parse(flags['epochs-json']);
     } catch {
       throw new CliError('Invalid JSON for --epochs-json.', 'INVALID_ARGUMENT');
+    }
+    if (!Array.isArray(epochs)) {
+      throw new CliError('--epochs-json must decode to a JSON array.', 'INVALID_ARGUMENT');
+    }
+    for (let i = 0; i < epochs.length; i++) {
+      const ep = epochs[i];
+      if (!ep || typeof ep !== 'object' || Array.isArray(ep)) {
+        throw new CliError(`epochs[${i}] must be a JSON object.`, 'INVALID_ARGUMENT');
+      }
+      for (const k of Object.keys(ep)) {
+        if (k !== 'label' && k !== 'generations' && k !== 's') {
+          throw new CliError(`Unknown property "${k}" in epochs[${i}].`, 'INVALID_ARGUMENT');
+        }
+        if (ep[k] === null) {
+          throw new CliError(`Invalid null value for epochs[${i}].${k}.`, 'INVALID_ARGUMENT');
+        }
+      }
+      if (ep.label !== undefined && typeof ep.label !== 'string') {
+        throw new CliError(`Invalid type for epochs[${i}].label: expected string.`, 'INVALID_ARGUMENT');
+      }
     }
     const result = mod.simulateTimeVariantSelection({
       p0,

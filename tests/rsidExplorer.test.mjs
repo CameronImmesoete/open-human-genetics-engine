@@ -160,7 +160,7 @@ describe('m30-1: Clean-Room Local Zero-Upload rsID Explorer (./rsid-explorer)', 
     }
 
     assert.equal(overlapCount, 116);
-    assert.equal(consentGatedCount, 50);
+    assert.equal(consentGatedCount, 103);
     assert.equal(palindromicCount, 28);
     assert.equal(ancientMapCount, 22);
     const orphans = citationKeys.filter(id => !referenced.has(id));
@@ -407,7 +407,7 @@ describe('m30-1: Clean-Room Local Zero-Upload rsID Explorer (./rsid-explorer)', 
     assert.equal(pCollision.panelGenotypes.rs4988235, undefined);
   });
 
-  it('enforces 50-marker opt-in consent gate with zero search side-channel leakage and single-locus unlock', () => {
+  it('enforces 103-marker opt-in consent gate with zero search side-channel leakage and single-locus unlock', () => {
     const gtMap = new Map([
       ['rs429358', 'CC'], // APOE e4/e4 (consent-gated)
       ['rs7412', 'CC'], // APOE (consent-gated)
@@ -417,7 +417,7 @@ describe('m30-1: Clean-Room Local Zero-Upload rsID Explorer (./rsid-explorer)', 
 
     // Locked default: consent-gated genotypes concealed, search cannot leak them
     const locked = explorer.analyzeRsidExplorer(gtMap);
-    assert.equal(locked.consentGatedTotalCount, 50);
+    assert.equal(locked.consentGatedTotalCount, 103);
     assert.equal(locked.consentGatedMatchedCount, 3);
     assert.equal(locked.consentGatedHiddenCount, 3);
 

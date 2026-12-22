@@ -10,7 +10,7 @@ owner: CameronImmesoete
 
 ## Motivation
 
-The Global25 population genetics engine, curated 135-cohort ancient reference corpus (`42` peer-reviewed studies), 94 geographically anchored modern averages, 25D cyclic Jacobi PCA solver, and pure-TypeScript Ordinary Kriging contour renderer have zero React, Next.js, or DOM dependencies. Publishing the computational engine as its own standalone, agentic-first repository (`CameronImmesoete/g25-ancestry-engine`) cleanly separates reusable population-genetics computation from website UI presentation while allowing [immesoete.cam](https://immesoete.cam/tools/g25/) to invoke a pinned revision directly.
+The Global25 population genetics engine, curated 135-cohort ancient reference corpus (`42` peer-reviewed studies), 94 geographically anchored modern averages, 25D cyclic Jacobi PCA solver, and pure-TypeScript Ordinary Kriging contour renderer have zero React, Next.js, or DOM dependencies. Publishing the computational engine as its own standalone, agentic-first repository (`CameronImmesoete/g25-ancestry-engine`) cleanly separates reusable population-genetics computation from website UI presentation while allowing [immesoete.cam](https://immesoete.cam/genetics/) to invoke a pinned revision directly.
 
 ## Architecture Decisions
 

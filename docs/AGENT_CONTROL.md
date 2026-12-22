@@ -1,7 +1,7 @@
 ---
 title: Agent Control, CLI, and Local MCP Server Guide
 audience: both
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-21
 review_cadence_days: 90
 owner: CameronImmesoete
 ---
@@ -10,9 +10,9 @@ owner: CameronImmesoete
 
 `open-human-genetics-engine` (formerly `g25-ancestry-engine`) exposes three local-first control surfaces for operators, researchers, and AI coding agents:
 
-1. **Zero-Dependency Node CLI (`bin/g25-cli.mjs` / `open-human-genetics`, backwards-compatible alias `g25-engine`):** deterministic command-line access (`45` commands, sharing `bin/shard-loader.mjs`, `bin/genui-runner.mjs`, and `bin/path-jail.mjs`, with fail-closed rejection of unknown short flags, stray positionals, and missing flag values before `--json`, `--allowed-root` / dual `OHGE_ALLOWED_ROOT` or `G25_ALLOWED_ROOT` Windows-safe `fs.realpathSync.native` path jail, `--scope <worldScope>` across all `8` World Scopes, `--era indigenous|modern_1900|modern_2026`, `--include-periphery`, `'ancestral'` Y-DNA granularity, `demographics`, `mtdna`, `prehistoric-atlas`, `rsid-explorer`, `open-basis-pane`, `frame-migration`, `sex-biased-mobility`, `phylotree-audit`, `m64-shards`, `ancient-pathogens`, `gene-language-entropy`, `ghost-ancestors`, `paleodiet-cnv`, `recombination-atlas`, `pangenome-bias`, `domesticate-comigration`, `adna-taphonomy`, `language-atlas`, `genui`, `arg-tree-explorer`, `archaic-deserts`, `selection-sv-lab`, `identifiability`, `chronology`, `duo-phase`, `atlas`, `trait-map`, and lazy `--extended` viewport-aware regional and Europe epoch sub-shard loading across `11,912` combined folded cohorts and `70,139` core-epoch individuals plus `94` Tier 1B `.ohge` v1 M64 pooled shards).
+1. **Zero-Dependency Node CLI (`bin/g25-cli.mjs` / `open-human-genetics`, backwards-compatible alias `g25-engine`):** deterministic command-line access (`45` commands, sharing `bin/shard-loader.mjs`, `bin/genui-runner.mjs`, and `bin/path-jail.mjs`, with fail-closed rejection of unknown short flags, stray positionals, and missing flag values before `--json`, `--allowed-root` / dual `OHGE_ALLOWED_ROOT` or `G25_ALLOWED_ROOT` Windows-safe `fs.realpathSync.native` path jail, `--scope <worldScope>` across all `8` World Scopes, `--era indigenous|modern_1900|modern_2026`, `--include-periphery`, `'ancestral'` Y-DNA granularity, `demographics`, `mtdna`, `prehistoric-atlas`, `rsid-explorer`, `open-basis-pane`, `frame-migration`, `sex-biased-mobility`, `phylotree-audit`, `m64-shards`, `ancient-pathogens`, `gene-language-entropy`, `ghost-ancestors`, `paleodiet-cnv`, `recombination-atlas`, `pangenome-bias`, `domesticate-comigration`, `adna-taphonomy`, `language-atlas`, `genui`, `arg-tree-explorer`, `archaic-deserts`, `selection-sv-lab`, `identifiability`, `chronology`, `duo-phase`, `atlas`, `trait-map`, and lazy `--extended` viewport-aware regional and Europe epoch sub-shard loading across `11,912` combined folded cohorts and `70,139` core-epoch individuals plus `96` cleaned Tier 1B `.ohge` v1 M64 pooled shards).
 2. **Zero-Dependency Local STDIO MCP Server (`bin/g25-mcp.mjs` / `ohge-mcp`, backwards-compatible alias `g25-mcp`):** JSON-RPC 2.0 Model Context Protocol (`2024-11-05`) server exposing `39` typed tools over STDIO (supporting both strictly `O(N)` chunked NDJSON and multi-header `Content-Length:` framing rejecting duplicate headers with `-32600` and preserving exact `MAX_RPC_FRAME_BYTES` bodies across header overhead, uniform fail-closed `null` rejection on non-nullable JSON Schema properties and top-level `arguments: null`, `MAX_PENDING_REQUESTS = 64` `stdin.pause()`/`resume()` backpressure, fail-closed dual `OHGE_ALLOWED_ROOT` / `G25_ALLOWED_ROOT` native realpath path jail rejecting unset roots or external paths with `PATH_OUTSIDE_ALLOWED_ROOT` and single-fd `O_NOFOLLOW` bounded file reads, `ohge_modern_demographics`, `ohge_mtdna`, `ohge_prehistoric_atlas`, `ohge_rsid_explorer`, `ohge_open_basis_pane`, `ohge_frame_migration`, `ohge_sex_biased_mobility`, `ohge_phylotree_audit`, `ohge_m64_shards`, `ohge_ancient_pathogens`, `ohge_gene_language_entropy`, `ohge_ghost_ancestors`, `ohge_paleodiet_cnv`, `ohge_recombination_atlas`, `ohge_pangenome_bias`, `ohge_domesticate_comigration`, `ohge_adna_taphonomy`, `ohge_language_atlas`, `ohge_render_genui`, `ohge_arg_tree_explorer`, `ohge_archaic_deserts`, `ohge_selection_sv_lab` plus transparent `g25_*` / `ohge_*` alias resolution, and lazy shard/baseline loading) with zero external npm dependencies.
-3. **Browser Agent Mode (`immesoete.cam/tools/g25/`):** structured in-tab control via `window.__G25_AGENT__`, WebMCP (`navigator.modelContext`), and a client-side Bring Your Own Key (BYOK) agent console running on the visitor's own credentials.
+3. **Browser Agent Mode (`immesoete.cam/genetics/`):** structured in-tab control via `window.__G25_AGENT__`, WebMCP (`navigator.modelContext`), and a client-side Bring Your Own Key (BYOK) agent console running on the visitor's own credentials.
 
 ## 1. Local Installation and Build
 
@@ -64,9 +64,9 @@ Every command accepts `--json` for structured JSON output and returns exit code 
 | `ydna` | Single- or multi-clade Net Greater global Y-DNA Kriging frequency summary | `--clades`, `--epoch`, `--granularity macro\|subclade\|ancestral`, `--region`, `--scope`, `--include-periphery`, `--extended` |
 | `migration` | First-derivative temporal migration flow (`t1 -> t2`) | `--from`, `--to`, `--group` + `--basis` + `--adc` OR `--clades`, `--granularity`, `--region`, `--scope`, `--include-periphery` |
 | `trait-map` | Geographic & temporal Trait Map Kriging surface and group breakdown (`15` traits) | `--trait`, `--epoch`, `--region`, `--scope`, `--granularity`, `--include-periphery`, `--include-grid`, `--extended`, `--limit` |
-| `gedmatch` | Convert pasted Eurogenes K13/K15/K36 output to simulated G25 | `--input` OR `--file`, `--kit`, `--allowed-root` |
+| `gedmatch` | Convert pasted K13/K15/K36 admixture output to simulated G25 | `--input` OR `--file`, `--kit`, `--allowed-root` |
 | `estimate-ancestry` | Estimate weighted-average G25 from known ancestry percentages or dialects | `--input`, `--label`, `--extended` |
-| `genome` | Local 23andMe/AncestryDNA/MyHeritage genome analysis (40 MB cap) | `--file` OR `--demo`, `--allowed-root` |
+| `genome` | Local 4-column TSV / 5-column split-allele / CSV / VCF genome analysis (40 MB cap) | `--file` OR `--demo`, `--allowed-root` |
 | `identifiability` | Gram `kappa(A)`, collinear pairs, 5-pt ADC sparkline, Frank-Wolfe missing ghosts, and `qpAdm` R script | `--target`, `--preset`, `--granularity`, `--adc`, `--exclude`, `--add`, `--max-ghosts`, `--right-outgroups`, `--extended` |
 | `chronology` | IntCal20 radiocarbon window (`61`-bin histogram + Urnfield/Hallstatt notes) and optional `12`-bin burial timeline | `--center-year`, `--half-window`, `--target`, `--top-k`, `--scope`, `--region`, `--limit`, `--extended` |
 | `duo-phase` | Local 2-file KING kinship, shared IBS segments, Mendelian duo phasing + parental G25 ghosts, mtDNA macro scan, admixture clock, and sex-bias index | `--primary` OR `--primary-demo`, `--relative` OR `--relative-demo`, `--primary-label`, `--relative-label`, `--allowed-root` |
@@ -79,7 +79,7 @@ Every command accepts `--json` for structured JSON output and returns exit code 
 | `frame-migration` | Run lazy `FRAME-Lite` (`2 <= d <= 12`) directed structured-coalescent asymmetric migration estimator | `--source prehistoric\|ancient\|modern`, `--slice`, `--epoch`, `--scope`, `--group-by`, `--max-demes`, `--bootstraps`, `--enforce-chronology` |
 | `sex-biased-mobility` | Run lazy macro `F_ST^Y` vs `F_ST^mt` patrilocality/matrilocality & `m_f/m_m` mobility lab | `--source prehistoric\|corpus`, `--slice`, `--epoch`, `--scope`, `--estimator weir_cockerham\|hudson`, `--min-site-n`, `--permutations` |
 | `phylotree-audit` | Run lazy MIT-licensed PhyloTree `17.3` rCRS Kulczynski & back-mutation/aDNA-damage auditor | `--variants` OR `--file` OR `--demo`, `--range full\|hvr1\|hvr1_hvr2`, `--max-candidates`, `--allowed-root` |
-| `m64-shards` | Inspect lazy M64 `.ohge` v1 Tier 1B pooled shards (`94`), SHA-256 SRI manifest, and `344` verified peer-reviewed primary DOIs | `--mode manifest\|shard\|citations`, `--track track_a\|track_b`, `--epoch`, `--scope`, `--query`, `--include-quarantined`, `--limit` |
+| `m64-shards` | Inspect lazy M64 `.ohge` v1 Tier 1B pooled shards (`96`), SHA-256 SRI manifest, and `343` verified peer-reviewed primary DOIs | `--mode manifest\|shard\|citations`, `--track track_a\|track_b`, `--epoch`, `--scope`, `--query`, `--include-quarantined`, `--limit` |
 | `ancient-pathogens` | Query lazy Studio 12 ancient Eurasian paleopathology atlas (`OD-N12-04` historical-only), Wilson 95% CIs, and logistic emergence curve | `--region`, `--years-bp`, `--hits`, `--skeletons` |
 | `gene-language-entropy` | Compute lazy Studio 12 gene-language normalized Shannon entropy, isolation logit shift, and `D_GL` discordance (`12` Glottolog `5.4` cases) | `--scope`, `--dg`, `--dl`, `--baseline-entropy`, `--delta-z` |
 | `ghost-ancestors` | Compute lazy Studio 12 genealogical vs genetic ancestors (`3,537 cM`, `g = 1..50`), Fibonacci X-ancestors, and Chang super-ghost equilibrium | `--max-gen`, `--pop-n`, `--autosomes`, `--map-morgans`, `--gen-years` |
@@ -169,19 +169,19 @@ node bin/g25-cli.mjs migration \
   --json
 ```
 
-### GEDmatch Eurogenes K13 / K15 / K36 Simulated G25 Conversion
+### Legacy K13 / K15 / K36 Simulated G25 Conversion
 
-GEDmatch does not expose an unauthenticated public API and prohibits automated kit scraping. Paste your own exported K13, K15, or K36 output table or Vahaduo CSV line locally:
+All component conversions run strictly locally with zero outbound network calls. Paste a local K13, K15, or K36 component percentage table or delimited CSV line:
 
 ```bash
-# Convert a single-line Eurogenes K13 CSV locally
+# Convert a single-line K13 CSV locally
 node bin/g25-cli.mjs gedmatch \
   --input "A123456,44.12,25.43,12.10,6.55,6.20,1.10,1.20,0.80,0.90,0.60,0.40,0.30,0.30" \
   --kit A123456 \
   --json
 
 # Or read a saved local text export
-node bin/g25-cli.mjs gedmatch --file ./eurogenes-k13.txt --kit A123456 --json
+node bin/g25-cli.mjs gedmatch --file ./k13-components.txt --kit A123456 --json
 ```
 
 ### Local Raw Genome Painting, Y-DNA Scan, and Trait Calls
@@ -192,7 +192,7 @@ All raw DNA parsing runs strictly in local memory with zero network calls and a 
 # Run a synthetic demo profile (nw_european_m223 | balkan_ev13 | admixed_eur_eas | admixed_eur_afr)
 node bin/g25-cli.mjs genome --demo nw_european_m223 --json
 
-# Analyze a local 23andMe, AncestryDNA, MyHeritage, or generic TSV export on your machine
+# Analyze a local 4-column TSV, 5-column split-allele TSV, 4-column CSV, or VCF export on your machine
 node bin/g25-cli.mjs genome --file ./raw-dna-export.txt --json
 
 # Inspect available verified trait markers
@@ -229,12 +229,12 @@ All `39` tools support transparent `ohge_*` and `g25_*` alias resolution so lega
 | `ohge_modern_demographics` | Inspect simulated `modern_1900` (`47`) or `modern_2026` (`136` total-resident regions covering `30/30` Top-30 UN WPP countries / `54` cosmopolitan hubs) demographic composites backed by `77` primary statistical sources (`g25_modern_demographics` alias supported) |
 | `ohge_mtdna` | Lazy-loaded 5-mode maternal mtDNA (`haplogroups`, `subclades`, `diversity`, `era_shift`, `dominance`) + `sex_bias` Y-DNA vs mtDNA turnover contrast (`g25_mtdna` alias supported) |
 | `ohge_prehistoric_atlas` | Lazy-loaded M26-2 6-slice `S1..S5` Prehistoric Atlas (`manifest`, `horizon_table`, `support_mask`, `contact_grid`, `lineage_vectors`, `full_timeline`, `g25_prehistoric_atlas` alias supported) |
-| `ohge_rsid_explorer` | Lazy-loaded clean-room local `194`-SNP rsID Explorer across `8` domains with `50`-locus opt-in consent gating, `22` Ancient DNA links, `7` haplotype interpreters, and `18` `PHARMWATCH` panels (`OHGE_ALLOWED_ROOT` / `G25_ALLOWED_ROOT` jailed; `g25_rsid_explorer` alias supported) |
+| `ohge_rsid_explorer` | Lazy-loaded clean-room local `194`-SNP rsID Explorer across `8` domains with `103`-locus opt-in consent gating (plus standalone zero-clinical `91`-SNP `./rsid-explorer/non-clinical`), `22` Ancient DNA links, `7` haplotype interpreters, and `18` `PHARMWATCH` panels (`OHGE_ALLOWED_ROOT` / `G25_ALLOWED_ROOT` jailed; `g25_rsid_explorer` alias supported) |
 | `ohge_open_basis_pane` | Lazy-loaded `smartpca` `.evec`/`.eval` bridge (`2 MB` cap, `OHGE_ALLOWED_ROOT` / `G25_ALLOWED_ROOT` jailed for `evecFilePath`/`evalFilePath`), exact `K = 2..25` NNLS weight-trajectory stability and Gram condition-number sweep, PANE split-time bounds, and `M`-SNP floor (`g25_open_basis_pane` alias supported) |
 | `ohge_frame_migration` | Lazy-loaded `FRAME-Lite` (`2 <= d <= 12`) directed structured-coalescent asymmetric migration estimator (`M[source -> sink] != M[sink -> source]`, asymmetry indices, identifiability status, bootstrap 95% CIs; `g25_frame_migration` alias supported) |
 | `ohge_sex_biased_mobility` | Lazy-loaded matched-resolution macro `F_ST^Y` vs `F_ST^mt` (Weir-Cockerham and Hudson), Nei `H_mt / H_Y`, Wright-Seielstad `m_f / m_m`, and permutation `p`-values + 95% CIs across M26-2 `S1..S5` and AADR corpora (`g25_sex_biased_mobility` alias supported) |
 | `ohge_phylotree_audit` | Lazy-loaded MIT-licensed PhyloTree `17.3` rCRS mitochondrial Kulczynski, hotspot/back-mutation, and ancient-DNA `C -> T` / `G -> A` cytosine deamination auditor on variant lists, demo profiles, or jailed `filePath` raw genomes (`g25_phylotree_audit` alias supported) |
-| `ohge_m64_shards` | Read-only lazy inspection of all `94` Tier 1B `.ohge` v1 M64 pooled shards (`manifest`, `shard`, `citations`), SHA-256 SRI integrity manifest, and `344` verified peer-reviewed primary DOIs (`g25_m64_shards` alias supported) |
+| `ohge_m64_shards` | Read-only lazy inspection of all `96` Tier 1B `.ohge` v1 M64 pooled shards (`manifest`, `shard`, `citations`), SHA-256 SRI integrity manifest, and `343` verified peer-reviewed primary DOIs (`g25_m64_shards` alias supported) |
 | `ohge_ancient_pathogens` | Read-only lazy Studio 12 ancient Eurasian paleopathology atlas (`OD-N12-04` non-medical historical framing), Wilson 95% CIs, and zoonotic inflection curve (`g25_ancient_pathogens` alias supported) |
 | `ohge_gene_language_entropy` | Read-only lazy Studio 12 gene-language structural entropy, homozygosity logit shift, and `D_GL` discordance (`g25_gene_language_entropy` alias supported) |
 | `ohge_ghost_ancestors` | Read-only lazy Studio 12 `3,537 cM` genealogical vs genetic ancestors, Fibonacci X-ancestors, and Chang super-ghost equilibrium (`g25_ghost_ancestors` alias supported) |
@@ -319,9 +319,9 @@ Or add it via the Codex CLI:
 codex mcp add open_human_genetics_engine -- node /path/to/open-human-genetics-engine/bin/g25-mcp.mjs
 ```
 
-## 4. Browser Agent Mode on `immesoete.cam/tools/g25/`
+## 4. Browser Agent Mode on `immesoete.cam/genetics/`
 
-When using the hosted workbench at `https://immesoete.cam/tools/g25/`, browser-based agents can drive the interactive app without fragile DOM scraping through three client-side layers:
+When using the hosted workbench at `https://immesoete.cam/genetics/`, browser-based agents can drive the interactive app without fragile DOM scraping through three client-side layers:
 
 - **`window.__G25_AGENT__` JavaScript Control Surface:** exposes deterministic methods on the page window to inspect active workbench state, load a target population or G25 vector, adjust preset/granularity/ADC/group exclusions, switch map epochs or multi-selected Y-DNA clades, run migration flows, and read structured JSON results directly from the live React state.
 - **WebMCP (`navigator.modelContext`):** registers browser-native tool schemas matching the local MCP tools so WebMCP-capable browser assistants can discover and execute workbench operations in-tab.
@@ -333,6 +333,6 @@ When using the hosted workbench at `https://immesoete.cam/tools/g25/`, browser-b
 - **Copyright and License:** Licensed under **Apache-2.0** (`LICENSE`) with mandatory Section 4(d) attribution preserved in `NOTICE` (crediting Cam Immesoete and `https://immesoete.cam`) and software citation metadata in `CITATION.cff`.
 - **Scientific and Non-Medical Boundaries:**
   - Global25 admixture models, ghost profiles, Ordinary Kriging heatmaps, and migration vectors are exploratory population-genetics summaries of cited reference averages.
-  - GEDmatch K13/K15/K36 conversions yield deterministic **simulated G25** approximations and are not identical to official Eurogenes Global25 coordinates.
+  - Legacy K13/K15/K36 component conversions yield deterministic **simulated G25** approximations and are not identical to official calibrated Global25 coordinates.
   - Y-DNA subclade maps trace only a single direct paternal line and never define nationality, language, or total ancestry.
   - Raw genome chromosome painting and SNP trait/pharmacogenomics annotations are educational literature summaries only. They are not clinical genetic tests, medical diagnoses, or treatment advice. Consult a qualified clinician or genetic counselor for medical decisions.

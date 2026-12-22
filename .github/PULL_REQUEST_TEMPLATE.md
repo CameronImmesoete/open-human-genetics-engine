@@ -14,7 +14,8 @@ GitHub Actions is disabled for this personal repository; all local gates on Node
 - [ ] `npm run typecheck` (`tsc --noEmit` clean in strict `NodeNext` mode)
 - [ ] `npm run build` (`dist/*.js` and `dist/*.d.ts` emitted cleanly with zero source maps)
 - [ ] `npm run test:coverage` (unit, integration, empirical benchmark, schema/contract, `tests/mapMatrixAudit.test.mjs` every-map matrix invariants, property/fuzz, performance budgets, determinism, mutation, and `>= 85%` coverage thresholds)
-- [ ] `npm run check:policy` (governance files, YAML frontmatter, writing style, safe-if-public doc rules, Apache-2.0/NOTICE/CITATION parity, zero runtime dependencies, `check:all` ratchet)
+- [ ] `npm run check:policy` (governance files, YAML frontmatter, writing style, safe-if-public doc rules, competitor-brand policy, Apache-2.0/NOTICE/CITATION parity, zero runtime dependencies, `check:all` ratchet)
+- [ ] `npm run check:archaeogenetics` (`scripts/check-archaeogenetics.mjs`: 1900 CE Prussia `< 5%` Gothic, Polish Thracian `< 3%`, non-Lusatian Slavic territories, Roopkund-B 100% `excludeFromKde`, Morocco-in-Spain `= 0`, Sudan `<= 22.5 N`, exact `0.000000` `n = 1` KDE delta)
 - [ ] `npm run check:leaks` (tracked and untracked repo files, zero secrets/OS paths/personal emails/source maps, `100%` `https://registry.npmjs.org/` lockfile provenance with integrity hashes)
 - [ ] `gitleaks protect --staged --no-banner` (`0` findings)
 

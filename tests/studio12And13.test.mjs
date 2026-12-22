@@ -106,6 +106,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
       'phylotreeAuditorShard.js',
       'parsers.js',
       'rsidExplorerNonClinical.js',
+      'rsidExplorerNonClinicalShard.js',
       'licenseMeta.js',
       'ohgeCrypto.js',
       'ohgeDecode.js',
@@ -117,6 +118,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
       'argTreeExplorer.js',
       'archaicDeserts.js',
       'selectionSvLab.js',
+      'multiComponentAffinity.js',
     ]);
     const allDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = allDistJs.filter(f => !nonPriorSet.has(f));
@@ -137,9 +139,9 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     assert.ok(m64Bytes <= 110_000, `m64 (${m64Bytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '2.8.1');
+    assert.equal(pkg.version, '2.8.2');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 128, 'Expected exact 128 subpath exports (122 + 6)');
+    assert.equal(Object.keys(pkg.exports).length, 131, 'Expected exact 131 subpath exports');
     for (const sp of STUDIO_12_13_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
@@ -168,7 +170,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
   it('verifies commercial-safe licenseMeta registration, null-prototype citation maps, zero embargoed DOIs, and M60 terminology', () => {
     assert.equal(licenseMeta.STUDIO_12_13_DATASET_IDS.length, 8);
     assert.equal(licenseMeta.STUDIO_12_13_LICENSE_ENTRIES.length, 8);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 33);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 34);
 
     for (const id of licenseMeta.STUDIO_12_13_DATASET_IDS) {
       const meta = licenseMeta.getDatasetLicenseMeta(id);
