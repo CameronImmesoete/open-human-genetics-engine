@@ -2,6 +2,17 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [3.4.0] - 2026-12-22
+
+### Changed
+
+- **M89 Wave 3B High-Density Multi-Epoch `.ohge v2` Columnar Shards (`scripts/build-m89-ohge-v2-shards.mjs`, `shards/m89/`, `src/m89Manifest.ts`, `src/m89Citations.ts`, `src/m89Loader.ts`, `src/licenseMeta.ts`, `scripts/check-archaeogenetics.mjs`, `0 B` eager root FLJS):**
+  - Upgrades the bundled strictly lazy `shards/m89/` `.ohge v2` atlas from Wave 3A (`22,847` cohorts / `95,949` individuals / `431` DOIs) to verified Wave 3B: **`26,100` cohorts** (`20,522` Track A calibrated 25D G25 cohorts / `85,576` individuals across `49` shards + `5,578` deduplicated Track B metadata-only open cohorts / `18,755` individuals across `47` shards, `coords: null`, zero synthetic G25) covering **`104,331` exact deduplicated unique individuals** across all `7` epochs and `7` world regions.
+  - Compiles all `96` `.ohge v2` shards (`1,009,290 B` Track A + `157,645 B` Track B) plus `shards/m89/shared-dict.ohge` (`63,147 B`) to **`1,230,082 B <= 1,250,000 B`** (`47.13 B/cohort`), with 25D quantization RMSE `0.0000298 <= 0.00015` (max coordinate error `0.00005`), exact `0.000000` `n < 3` and outlier KDE surface delta, and `26,100/26,100` globally unique row IDs.
+  - Enforces compiler-level archaeogenetic hygiene during `.ohge v2` packing: prunes `110` cross-track individual sample-ID duplicates between Track B and Track A, expands `823` truncated 3-letter country prefixes (`Aus`, `Bul`, `Cro`, `Fra`, `Tur`, etc.), quarantines placeholder `ND` labels out of active KDE, repairs `12` sign-flipped Cuban/Mexican Eastern-Hemisphere longitudes back into `americas`, and re-routes misrouted Indian (`Nakatsuka 2017`), West/Horn-of-Africa, Anatolian/Lebanese, and Madeiran cohorts into their true regional shards.
+  - Lifts South Asia to `1,161` cohorts (`+426` vs Wave 3A, zero `GenomeAsia_*` or capital centroid dumps), Africa (`sub_saharan_africa` scope) to `889`, Americas to `1,873`, Bronze Age (`copper_bronze`) to `6,148`, Migration Period (`migration`) to `2,867`, and Medieval (`medieval`) to `3,424`.
+  - Updates `src/m89Citations.ts` to `432` canonical lowercase-deduped peer-reviewed DOIs (`0` preprints, `0` embargoed, `0` duplicate casings, `0` orphans), widens `M89ShardManifest.deliveryTier` to `'wave3a_ohge_v2_pooled' | 'wave3b_ohge_v2_pooled'` with frozen optional `byScope` counts in `src/m89Manifest.ts` for `3.x` SemVer compatibility, updates `m89Wave3aShards` metadata in `src/licenseMeta.ts` (`50` datasets, `175` exports, `26/26` G25-free firewalled subpaths, `0 B` eager root FLJS), codifies the standing `code-review-swarm` PR gate in `AGENTS.md`, and locks all Wave 3B invariants in `scripts/check-archaeogenetics.mjs` and `tests/v300M89AndHardening.test.mjs`.
+
 ## [3.3.0] - 2026-12-22
 
 ### Added

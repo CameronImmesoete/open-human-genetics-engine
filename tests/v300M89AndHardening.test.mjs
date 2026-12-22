@@ -53,7 +53,7 @@ function traceTransitiveDistClosure(entryFile) {
   return [...visited].map(p => path.relative(REPO_ROOT, p).replace(/\\/g, '/')).sort();
 }
 
-describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,847 Cohorts / 95,949 Individuals)', () => {
+describe('v3.4.0 M89 Wave 3B Multi-Epoch .ohge v2 Shards (26,100 Cohorts / 104,331 Individuals / 432 DOIs)', () => {
   it('enforces 0 B eager root FLJS, pure browser-ESM, package.json subpath parity, and licenseMeta registration', () => {
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'deltaZigZagCodec']) {
@@ -68,8 +68,8 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.3.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.3.0');
+    assert.equal(pkg.version, '3.4.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.4.0');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -86,6 +86,8 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
     const m89Meta = licenseMeta.getDatasetLicenseMeta('m89Wave3aShards');
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
+    assert.equal(m89Meta.version, '3.4.0');
+    assert.ok(m89Meta.title.includes('26,100 Cohorts') && m89Meta.title.includes('104,331 Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -94,21 +96,32 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
     assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
   });
 
-  it('decodes all 96 .ohge v2 shards + shared-dict.ohge with exact counts, RMSE <= 0.00015, 0.000000 KDE delta, and 431 zero-orphan DOIs', async () => {
+  it('decodes all 96 .ohge v2 shards + shared-dict.ohge with exact Wave 3B counts, RMSE <= 0.00015, 0.000000 KDE delta, and 432 zero-orphan DOIs', async () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
+    assert.equal(Object.isFrozen(manifest), true);
+    assert.equal(Object.isFrozen(manifest.byEpoch), true);
+    assert.equal(Object.isFrozen(manifest.byScope), true);
+    assert.equal(manifest.version, '3.4.0');
+    assert.equal(manifest.deliveryTier, 'wave3b_ohge_v2_pooled');
     assert.equal(manifest.shards.length, 96);
     assert.equal(manifest.trackA.shardCount, 49);
     assert.equal(manifest.trackB.shardCount, 47);
-    assert.equal(manifest.totalUniqueCohorts, 22847);
-    assert.equal(manifest.totalUniqueIndividuals, 95949);
-    assert.equal(manifest.trackA.totalRows, 19427);
-    assert.equal(manifest.trackA.totalIndividuals, 83354);
-    assert.equal(manifest.trackB.totalRows, 3420);
-    assert.equal(manifest.trackB.totalIndividuals, 12595);
-    assert.ok(manifest.totalOhgeBytes <= 1_150_000, `M89 bytes ${manifest.totalOhgeBytes} > 1,150,000`);
+    assert.equal(manifest.totalUniqueCohorts, 26100);
+    assert.equal(manifest.totalUniqueIndividuals, 104331);
+    assert.equal(manifest.trackA.totalRows, 20522);
+    assert.equal(manifest.trackA.totalIndividuals, 85576);
+    assert.equal(manifest.trackB.totalRows, 5578);
+    assert.equal(manifest.trackB.totalIndividuals, 18755);
+    assert.equal(manifest.byScope?.south_asia, 1161);
+    assert.equal(manifest.byScope?.sub_saharan_africa, 889);
+    assert.equal(manifest.byScope?.americas, 1873);
+    assert.equal(manifest.byEpoch.copper_bronze, 6148);
+    assert.equal(manifest.byEpoch.migration, 2867);
+    assert.equal(manifest.byEpoch.medieval, 3424);
+    assert.ok(manifest.totalOhgeBytes <= 1_250_000, `M89 bytes ${manifest.totalOhgeBytes} > 1,250,000`);
     assert.ok(manifest.vectorRmse25d <= 0.00015, `M89 25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
-    assert.equal(m89Citations.M89_CITATION_COUNT, 431);
-    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 431);
+    assert.equal(m89Citations.M89_CITATION_COUNT, 432);
+    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 432);
 
     const readDiskM89 = async rel => new Uint8Array(readFileSync(path.join(M89_DIR, ...rel.split('/'))));
     m89Loader.clearM89ShardCache();
@@ -117,6 +130,11 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
 
     const seenIds = new Set();
     const usedDois = new Set();
+    const taSampleIds = new Set();
+    const tbSampleIds = [];
+    const sampleIdRe = /(?<![A-Za-z0-9])(i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4})(?![A-Za-z0-9])/gi;
+    const byScope = {};
+    const byEpoch = {};
     let totalRows = 0;
     let totalInds = 0;
     let totalBytes = statSync(path.join(M89_DIR, 'shared-dict.ohge')).size;
@@ -135,8 +153,24 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
       for (const r of dec.pooledRows) {
         totalRows++;
         totalInds += r.n;
+        byScope[entry.worldScope] = (byScope[entry.worldScope] ?? 0) + 1;
+        byEpoch[entry.epoch] = (byEpoch[entry.epoch] ?? 0) + 1;
         assert.equal(seenIds.has(r.id), false, `Duplicate global ID ${r.id}`);
         seenIds.add(r.id);
+        assert.equal(/^GenomeAsia_/i.test(r.groupId), false, `Forbidden GenomeAsia row ${r.id}`);
+        assert.equal(r.country.length <= 3 && r.country !== 'UAE', false, `Truncated country ${r.country} on ${r.id}`);
+        assert.equal(/^(?:ND|NA|N\/A|NONE|UNKNOWN)$/i.test(r.groupId), false, `Placeholder groupId ${r.groupId} on ${r.id}`);
+        assert.equal(r.lon > 0 && /\b(?:Cuba|Mexico)\b/i.test(r.country), false, `Sign-flipped Americas row ${r.id}`);
+        const sTxt = `${r.id} ${r.groupId} ${r.display} ${r.site}`;
+        const toks = [];
+        sampleIdRe.lastIndex = 0;
+        let sm;
+        while ((sm = sampleIdRe.exec(sTxt)) !== null) toks.push(sm[1].toLowerCase());
+        if (entry.track === 'track_a') {
+          for (const t of toks) taSampleIds.add(t);
+        } else if (toks.length > 0) {
+          tbSampleIds.push([r.id, toks]);
+        }
         assert.equal(Object.is(r.lat, -0), false);
         assert.equal(Object.is(r.lon, -0), false);
         if (entry.track === 'track_a') {
@@ -157,6 +191,7 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
         for (const d of r.dois) {
           assert.equal(d, d.toLowerCase(), `Non-lowercase DOI ${d}`);
           assert.equal(PREPRINT_DOI_RE.test(d), false, `Preprint DOI ${d}`);
+          assert.equal(ohge.EMBARGOED_DOI_SET.has(d), false, `Embargoed DOI ${d}`);
           assert.ok(m89Citations.resolveM89CitationByDoi(d), `Orphan DOI ${d}`);
           usedDois.add(d);
         }
@@ -164,10 +199,22 @@ describe('v3.0.0 Deliverable A (m89-2): Wave 3A Multi-Epoch .ohge v2 Shards (22,
       assert.equal(Math.abs(activeAll - activeValid), 0, `Non-zero KDE delta on ${entry.shardPath}`);
     }
 
-    assert.equal(totalRows, 22847);
-    assert.equal(totalInds, 95949);
+    for (const [tbId, toks] of tbSampleIds) {
+      assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
+    }
+
+    assert.equal(totalRows, 26100);
+    assert.equal(totalInds, 104331);
+    assert.deepEqual(byScope, manifest.byScope);
+    assert.deepEqual(byEpoch, manifest.byEpoch);
+    assert.equal(byScope.south_asia, 1161);
+    assert.equal(byScope.sub_saharan_africa, 889);
+    assert.equal(byScope.americas, 1873);
+    assert.equal(byEpoch.copper_bronze, 6148);
+    assert.equal(byEpoch.migration, 2867);
+    assert.equal(byEpoch.medieval, 3424);
     assert.equal(totalBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 431);
+    assert.equal(usedDois.size, 432);
   });
 
   it('returns immutable defensive clones from cached loadM89ShardWithReader and enforces AbortSignal isolation + fail-closed SRI', async () => {
