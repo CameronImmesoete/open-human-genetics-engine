@@ -19,6 +19,7 @@ import {
   GENUI_THEME_LIST,
   renderGenUiForSource,
 } from './genui-runner.mjs';
+import { V310_LEGACY_ALIASES, V310_MCP_TOOLS, executeV310McpTool, isV310Tool } from './v310-mcp.mjs';
 import {
   ensureMtDnaBaselinesLoaded,
   foldOpenBasisSourcesByGroup,
@@ -1679,6 +1680,7 @@ export const MCP_TOOLS = Object.freeze([
       },
     },
   },
+  ...V310_MCP_TOOLS,
 ]);
 
 const TOOL_BY_NAME = new Map(MCP_TOOLS.map(t => [t.name, t]));
@@ -1705,6 +1707,7 @@ const TOOL_ALIASES = new Map([
   ['g25_arg_tree_explorer', 'ohge_arg_tree_explorer'],
   ['g25_archaic_deserts', 'ohge_archaic_deserts'],
   ['g25_selection_sv_lab', 'ohge_selection_sv_lab'],
+  ...V310_LEGACY_ALIASES,
   ...MCP_TOOLS.filter(t => t.name.startsWith('g25_')).map(t => [`ohge_${t.name.slice(4)}`, t.name]),
 ]);
 
@@ -4906,6 +4909,7 @@ async function executeTool(rawName, rawArgs) {
     }
 
     default:
+      if (isV310Tool(name)) return executeV310McpTool(name, args);
       throw new Error(`Unknown tool: "${name}". Call "tools/list" to inspect available tools.`);
   }
 }

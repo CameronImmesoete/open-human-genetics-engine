@@ -21,6 +21,7 @@ import {
   VALID_GENUI_THEMES,
   renderGenUiForSource,
 } from './genui-runner.mjs';
+import { V310_COMMAND_FLAGS, V310_COMMAND_NAMES, V310_HELP_LINES, dispatchV310Cli } from './v310-cli.mjs';
 import {
   ensureMtDnaBaselinesLoaded,
   foldOpenBasisSourcesByGroup,
@@ -510,6 +511,7 @@ const COMMAND_ALLOWED_FLAGS = Object.freeze({
     'snp-array',
     'preset',
   ]),
+  ...V310_COMMAND_FLAGS,
 });
 
 const ALL_KNOWN_FLAGS = new Set([
@@ -999,6 +1001,7 @@ function buildUsageText() {
     '  arg-tree-explorer                 Simulate lazy Studio 14 deterministic Hudson coalescent-with-recombination ARG & succinct edge table (--n <2..12> --length-bp <100..10000000> --rho <0..50> --seed <uint32> [--include-edges])',
     '  archaic-deserts                   Compute lazy Studio 14 Pleistocene archaic tract decay, 45..49 ka pulse dating, purifying-selection ODE, & 5-desert catalog (--mode tract|pulse|ode|catalog ...)',
     '  selection-sv-lab                  Integrate lazy Studio 14 diploid time-variant selection s(t) trajectories & Schloissnig 2025 SV/VNTR blind spots (--mode selection|sv-blindspot|sv-classes|presets ...)',
+    ...V310_HELP_LINES,
     '',
     'Global flags:',
     '  --json                            Emit structured JSON output',
@@ -4612,6 +4615,7 @@ export async function runCli(argv = []) {
           'arg-tree-explorer',
           'archaic-deserts',
           'selection-sv-lab',
+          ...V310_COMMAND_NAMES,
         ],
       };
       return {
@@ -4759,6 +4763,10 @@ export async function runCli(argv = []) {
         result = await cmdSelectionSvLab(flags);
         break;
       default:
+        if (V310_COMMAND_NAMES.includes(command)) {
+          result = await dispatchV310Cli(command, flags, CliError);
+          break;
+        }
         throw new CliError(
           `Unknown command "${command}". Run "help" to see available commands.`,
           'UNKNOWN_COMMAND',

@@ -1,27 +1,9 @@
-/**
- * Structured `DatasetLicenseMeta` provenance registry across all exported datasets and lazy shards
- * (`./license-meta`, `m59-3`).
- *
- * Strictly lazy (0 B eager root First-Load JS), zero runtime dependencies, commercial-safe SPDX
- * verification guarding against non-commercial (`CC-BY-NC*`) or copyleft (`GPL*`/`AGPL*`) leakage.
- */
-
+/** Commercial-safe SPDX DatasetLicenseMeta registry (`./license-meta`, 0 B eager FLJS). */
 import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
 
-export const COMMERCIAL_SAFE_SPDX_IDS = [
-  'MIT',
-  'Apache-2.0',
-  'BSD-3-Clause',
-  'ISC',
-  'CC0-1.0',
-  'CC-BY-4.0',
-] as const;
-
+export const COMMERCIAL_SAFE_SPDX_IDS = ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'ISC', 'CC0-1.0', 'CC-BY-4.0'] as const;
 export type CommercialSafeSpdxId = (typeof COMMERCIAL_SAFE_SPDX_IDS)[number];
-
-export const COMMERCIAL_SAFE_SPDX_ALLOWLIST: ReadonlySet<string> = new Set<string>(
-  COMMERCIAL_SAFE_SPDX_IDS,
-);
+export const COMMERCIAL_SAFE_SPDX_ALLOWLIST: ReadonlySet<string> = new Set<string>(COMMERCIAL_SAFE_SPDX_IDS);
 
 export type CanonicalDatasetId =
   | 'datasets'
@@ -74,6 +56,13 @@ export type M73DatasetId = 'ohgeV2Codec' | 'm73PhaseBShards';
 
 export type M89DatasetId = 'm89Wave3aShards';
 
+export type V310DatasetId =
+  | 'hervKPhylogeny'
+  | 'imputationBiasLab'
+  | 'multiAncestryFinemap'
+  | 'radiocarbonReservoirBayes'
+  | 'trackBProcrustes';
+
 export type DatasetId =
   | CanonicalDatasetId
   | SupplementaryDatasetId
@@ -84,7 +73,8 @@ export type DatasetId =
   | Studio14CanonicalDatasetId
   | MultiComponentAffinityDatasetId
   | M73DatasetId
-  | M89DatasetId;
+  | M89DatasetId
+  | V310DatasetId;
 
 export interface DatasetLicenseMeta {
   readonly datasetId: DatasetId;
@@ -106,75 +96,44 @@ const PREPRINT_DOI_RE =
 const VALID_HTTPS_URL_RE =
   /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+(?::\d{1,5})?(?:\/[^\s]*)?$/;
 
-/** Check whether an SPDX identifier belongs to the verified commercial-safe allowlist. */
 export function isCommercialSafeSpdx(spdx: string): spdx is CommercialSafeSpdxId {
-  if (typeof spdx !== 'string' || spdx.length === 0) return false;
-  if (FORBIDDEN_LICENSE_RE.test(spdx)) return false;
-  return COMMERCIAL_SAFE_SPDX_ALLOWLIST.has(spdx);
+  return typeof spdx === 'string' && spdx.length > 0 && !FORBIDDEN_LICENSE_RE.test(spdx) && COMMERCIAL_SAFE_SPDX_ALLOWLIST.has(spdx);
 }
 
-/** Check whether an SPDX string carries a non-commercial or copyleft restriction. */
 export function isForbiddenLicenseSpdx(spdx: string): boolean {
   return typeof spdx !== 'string' || FORBIDDEN_LICENSE_RE.test(spdx);
 }
 
-/**
- * Validate a `DatasetLicenseMeta` record against the commercial-safe SPDX allowlist,
- * required attribution, HTTPS URL, version, and Crossref DOI formatting rules.
- */
 export function validateDatasetLicenseMeta(meta: DatasetLicenseMeta): readonly string[] {
   const issues: string[] = [];
   if (!meta || typeof meta !== 'object') return ['Metadata record must be an object'];
   if (!meta.datasetId) issues.push('Missing datasetId');
   if (!meta.title || meta.title.trim().length === 0) issues.push(`${meta.datasetId}: missing title`);
-  if (!isCommercialSafeSpdx(meta.spdx)) {
-    issues.push(`${meta.datasetId}: SPDX "${String(meta.spdx)}" is not in the commercial-safe allowlist`);
-  }
-  if (meta.commercialSafe !== true) {
-    issues.push(`${meta.datasetId}: commercialSafe must be true`);
-  }
-  if (!meta.attribution || meta.attribution.trim().length < 10) {
-    issues.push(`${meta.datasetId}: attribution must be a non-empty attribution string`);
-  }
-  if (typeof meta.sourceUrl !== 'string' || !VALID_HTTPS_URL_RE.test(meta.sourceUrl)) {
-    issues.push(`${meta.datasetId}: sourceUrl must be a valid HTTPS URL`);
-  }
-  if (!meta.version || meta.version.trim().length === 0) {
-    issues.push(`${meta.datasetId}: missing version`);
-  }
+  if (!isCommercialSafeSpdx(meta.spdx)) issues.push(`${meta.datasetId}: SPDX "${String(meta.spdx)}" is not in the commercial-safe allowlist`);
+  if (meta.commercialSafe !== true) issues.push(`${meta.datasetId}: commercialSafe must be true`);
+  if (!meta.attribution || meta.attribution.trim().length < 10) issues.push(`${meta.datasetId}: attribution must be a non-empty attribution string`);
+  if (typeof meta.sourceUrl !== 'string' || !VALID_HTTPS_URL_RE.test(meta.sourceUrl)) issues.push(`${meta.datasetId}: sourceUrl must be a valid HTTPS URL`);
+  if (!meta.version || meta.version.trim().length === 0) issues.push(`${meta.datasetId}: missing version`);
   if (!Array.isArray(meta.primaryDois)) {
     issues.push(`${meta.datasetId}: primaryDois must be an array`);
   } else {
-    if (
-      ((CANONICAL_DATASET_IDS as readonly string[]).includes(meta.datasetId) ||
-        (STUDIO_12_13_DATASET_IDS as readonly string[]).includes(meta.datasetId) ||
-        (LANGUAGE_ATLAS_DATASET_IDS as readonly string[]).includes(meta.datasetId) ||
-        (STUDIO_14_DATASET_IDS as readonly string[]).includes(meta.datasetId)) &&
-      meta.primaryDois.length === 0
-    ) {
-      issues.push(`${meta.datasetId}: canonical dataset must include at least one verified DOI`);
-    }
+    const req = (CANONICAL_DATASET_IDS as readonly string[]).includes(meta.datasetId) || (STUDIO_12_13_DATASET_IDS as readonly string[]).includes(meta.datasetId) || (LANGUAGE_ATLAS_DATASET_IDS as readonly string[]).includes(meta.datasetId) || (STUDIO_14_DATASET_IDS as readonly string[]).includes(meta.datasetId);
+    if (req && meta.primaryDois.length === 0) issues.push(`${meta.datasetId}: canonical dataset must include at least one verified DOI`);
     for (let i = 0; i < meta.primaryDois.length; i++) {
-      if (!VALID_DOI_RE.test(meta.primaryDois[i])) {
-        issues.push(`${meta.datasetId}: malformed primary DOI "${meta.primaryDois[i]}"`);
-      } else if (PREPRINT_DOI_RE.test(meta.primaryDois[i])) {
-        issues.push(`${meta.datasetId}: unrefereed preprint DOI forbidden "${meta.primaryDois[i]}"`);
-      }
+      if (!VALID_DOI_RE.test(meta.primaryDois[i])) issues.push(`${meta.datasetId}: malformed primary DOI "${meta.primaryDois[i]}"`);
+      else if (PREPRINT_DOI_RE.test(meta.primaryDois[i])) issues.push(`${meta.datasetId}: unrefereed preprint DOI forbidden "${meta.primaryDois[i]}"`);
     }
   }
   return issues;
 }
 
-/** Throw a `RangeError` if a `DatasetLicenseMeta` record violates commercial-safe provenance rules. */
 export function assertCommercialSafeLicenseMeta(meta: DatasetLicenseMeta): void {
   const issues = validateDatasetLicenseMeta(meta);
-  if (issues.length > 0) {
-    throw new RangeError(`Invalid DatasetLicenseMeta: ${issues.join('; ')}`);
-  }
+  if (issues.length > 0) throw new RangeError(`Invalid DatasetLicenseMeta: ${issues.join('; ')}`);
 }
 
 const LICENSE_META_MAX_INFLATED_BYTES = 24576 as const;
-const LICENSE_META_Z64 = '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';
+const LICENSE_META_Z64 = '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';
 
 type RawMetaTuple = readonly [
   DatasetId,
@@ -197,6 +156,7 @@ interface RawLicenseMetaBundle {
   readonly m84: readonly RawMetaTuple[];
   readonly m73: readonly RawMetaTuple[];
   readonly m89: readonly RawMetaTuple[];
+  readonly v31: readonly RawMetaTuple[];
 }
 
 function thawEntry(t: RawMetaTuple): DatasetLicenseMeta {
@@ -213,146 +173,49 @@ function thawEntry(t: RawMetaTuple): DatasetLicenseMeta {
   });
 }
 
-const DECODED_BUNDLE = JSON.parse(
-  decodeUtf8Bytes(inflateRawBase64(LICENSE_META_Z64, LICENSE_META_MAX_INFLATED_BYTES)),
-) as RawLicenseMetaBundle;
-
+const DECODED_BUNDLE = JSON.parse(decodeUtf8Bytes(inflateRawBase64(LICENSE_META_Z64, LICENSE_META_MAX_INFLATED_BYTES))) as RawLicenseMetaBundle;
 const CORE_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.c.map(thawEntry));
-
 export const M64_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.m.map(thawEntry));
-
-export const STUDIO_12_13_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(
-  DECODED_BUNDLE.s.map(thawEntry),
-);
-
-export const LANGUAGE_ATLAS_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(
-  DECODED_BUNDLE.l.map(thawEntry),
-);
-
-export const GENUI_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(
-  DECODED_BUNDLE.g.map(thawEntry),
-);
-
-export const STUDIO_14_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(
-  DECODED_BUNDLE.s14.map(thawEntry),
-);
-
-export const MULTI_COMPONENT_AFFINITY_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(
-  DECODED_BUNDLE.m84.map(thawEntry),
-);
-
-export const M73_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(
-  DECODED_BUNDLE.m73.map(thawEntry),
-);
-
-export const M89_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(
-  DECODED_BUNDLE.m89.map(thawEntry),
-);
+export const STUDIO_12_13_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.s.map(thawEntry));
+export const LANGUAGE_ATLAS_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.l.map(thawEntry));
+export const GENUI_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.g.map(thawEntry));
+export const STUDIO_14_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.s14.map(thawEntry));
+export const MULTI_COMPONENT_AFFINITY_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.m84.map(thawEntry));
+export const M73_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.m73.map(thawEntry));
+export const M89_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.m89.map(thawEntry));
+export const V310_LICENSE_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze(DECODED_BUNDLE.v31.map(thawEntry));
 
 const REGISTRY_ENTRIES: readonly DatasetLicenseMeta[] = Object.freeze([
-  ...CORE_LICENSE_ENTRIES,
-  ...M64_LICENSE_ENTRIES,
-  ...STUDIO_12_13_LICENSE_ENTRIES,
-  ...LANGUAGE_ATLAS_LICENSE_ENTRIES,
-  ...GENUI_LICENSE_ENTRIES,
-  ...STUDIO_14_LICENSE_ENTRIES,
-  ...MULTI_COMPONENT_AFFINITY_LICENSE_ENTRIES,
-  ...M73_LICENSE_ENTRIES,
-  ...M89_LICENSE_ENTRIES,
+  ...CORE_LICENSE_ENTRIES, ...M64_LICENSE_ENTRIES, ...STUDIO_12_13_LICENSE_ENTRIES, ...LANGUAGE_ATLAS_LICENSE_ENTRIES,
+  ...GENUI_LICENSE_ENTRIES, ...STUDIO_14_LICENSE_ENTRIES, ...MULTI_COMPONENT_AFFINITY_LICENSE_ENTRIES,
+  ...M73_LICENSE_ENTRIES, ...M89_LICENSE_ENTRIES, ...V310_LICENSE_ENTRIES,
 ]);
 
-/** M89 Wave 3A `.ohge v2` dataset keys registered in v3.0.0. */
-export const M89_DATASET_IDS: readonly M89DatasetId[] = Object.freeze([
-  'm89Wave3aShards',
-]);
+export const V310_DATASET_IDS: readonly V310DatasetId[] = Object.freeze(['hervKPhylogeny', 'imputationBiasLab', 'multiAncestryFinemap', 'radiocarbonReservoirBayes', 'trackBProcrustes']);
+export const M89_DATASET_IDS: readonly M89DatasetId[] = Object.freeze(['m89Wave3aShards']);
+export const M73_DATASET_IDS: readonly M73DatasetId[] = Object.freeze(['ohgeV2Codec', 'm73PhaseBShards']);
+export const STUDIO_14_DATASET_IDS: readonly Studio14CanonicalDatasetId[] = Object.freeze(['argTreeExplorer', 'archaicDeserts', 'selectionSvLab']);
+export const GENUI_DATASET_IDS: readonly GenUiDatasetId[] = Object.freeze(['genuiRuntime']);
+export const M64_DATASET_IDS: readonly M64DatasetId[] = Object.freeze(['m64OhgeFormatCodec', 'm64TrackACalibratedG25', 'm64TrackBAadrCore', 'm64TrackBPoseidonAndPrimaryCcBy', 'm64EarlyModernCorpus', 'm64PrehistoricExpansion']);
+export const STUDIO_12_13_DATASET_IDS: readonly Studio1213CanonicalDatasetId[] = Object.freeze(['ancientPathogens', 'geneLanguageEntropy', 'ghostAncestors', 'paleodietCnv', 'recombinationAtlas', 'pangenomeBias', 'domesticateComigration', 'adnaTaphonomy']);
+export const LANGUAGE_ATLAS_DATASET_IDS: readonly LanguageAtlasDatasetId[] = Object.freeze(['languageAtlas']);
 
-/** M73 Phase B & M89 `.ohge v2` dataset keys registered in v2.9.0. */
-export const M73_DATASET_IDS: readonly M73DatasetId[] = Object.freeze([
-  'ohgeV2Codec',
-  'm73PhaseBShards',
-]);
-
-/** Studio 14 frontier genetics dataset keys registered in v2.8.0 (m70-2, Apache-2.0 / CC-BY-4.0). */
-export const STUDIO_14_DATASET_IDS: readonly Studio14CanonicalDatasetId[] = Object.freeze([
-  'argTreeExplorer',
-  'archaicDeserts',
-  'selectionSvLab',
-]);
-
-/** GenUI declarative runtime dataset keys registered in v2.7.0 (m13-2, Apache-2.0). */
-export const GENUI_DATASET_IDS: readonly GenUiDatasetId[] = Object.freeze([
-  'genuiRuntime',
-]);
-
-/** The 6 M64 v2.4.0+ dataset keys registered for .ohge v1 shards and codec provenance. */
-export const M64_DATASET_IDS: readonly M64DatasetId[] = Object.freeze([
-  'm64OhgeFormatCodec',
-  'm64TrackACalibratedG25',
-  'm64TrackBAadrCore',
-  'm64TrackBPoseidonAndPrimaryCcBy',
-  'm64EarlyModernCorpus',
-  'm64PrehistoricExpansion',
-]);
-
-/** The 8 Studio 12 and 13 frontier module dataset keys registered in v2.5.0. */
-export const STUDIO_12_13_DATASET_IDS: readonly Studio1213CanonicalDatasetId[] = Object.freeze([
-  'ancientPathogens',
-  'geneLanguageEntropy',
-  'ghostAncestors',
-  'paleodietCnv',
-  'recombinationAtlas',
-  'pangenomeBias',
-  'domesticateComigration',
-  'adnaTaphonomy',
-]);
-
-/** Language Atlas dataset keys registered in v2.6.0 (m55-2, Glottolog 5.4 CC-BY-4.0). */
-export const LANGUAGE_ATLAS_DATASET_IDS: readonly LanguageAtlasDatasetId[] = Object.freeze([
-  'languageAtlas',
-]);
-
-/** Canonical null-prototype registry mapping every dataset/shard ID to its `DatasetLicenseMeta`. */
 export const DATASET_LICENSE_REGISTRY: Readonly<Record<DatasetId, DatasetLicenseMeta>> = (() => {
   const rec = Object.create(null) as Record<DatasetId, DatasetLicenseMeta>;
-  for (let i = 0; i < REGISTRY_ENTRIES.length; i++) {
-    const entry = REGISTRY_ENTRIES[i];
-    rec[entry.datasetId] = entry;
-  }
+  for (let i = 0; i < REGISTRY_ENTRIES.length; i++) rec[REGISTRY_ENTRIES[i].datasetId] = REGISTRY_ENTRIES[i];
   return Object.freeze(rec);
 })();
-
-/** Ordered list of all `DatasetLicenseMeta` records in the engine. */
 export const DATASET_LICENSE_LIST: readonly DatasetLicenseMeta[] = REGISTRY_ENTRIES;
+export const CANONICAL_DATASET_IDS: readonly CanonicalDatasetId[] = Object.freeze(['datasets', 'extendedCorpus', 'mtdnaBaselines', 'prehistoricAtlas', 'rsidExplorer', 'phylotreeAuditor', 'openBasisPane', 'frameMigration', 'sexBiasedMobility']);
 
-/** The 9 core canonical dataset/shard keys required across cross-app platform consumers. */
-export const CANONICAL_DATASET_IDS: readonly CanonicalDatasetId[] = Object.freeze([
-  'datasets',
-  'extendedCorpus',
-  'mtdnaBaselines',
-  'prehistoricAtlas',
-  'rsidExplorer',
-  'phylotreeAuditor',
-  'openBasisPane',
-  'frameMigration',
-  'sexBiasedMobility',
-]);
-
-/** Look up `DatasetLicenseMeta` by exact `DatasetId` (throws `RangeError` on unknown keys). */
 export function getDatasetLicenseMeta(datasetId: DatasetId): DatasetLicenseMeta {
-  if (typeof datasetId !== 'string' || !Object.hasOwn(DATASET_LICENSE_REGISTRY, datasetId)) {
-    throw new RangeError(`Unknown datasetId "${String(datasetId)}"`);
-  }
+  if (typeof datasetId !== 'string' || !Object.hasOwn(DATASET_LICENSE_REGISTRY, datasetId)) throw new RangeError(`Unknown datasetId "${String(datasetId)}"`);
   return DATASET_LICENSE_REGISTRY[datasetId];
 }
 
-/** Look up `DatasetLicenseMeta` by package export subpath (e.g., `'./phylotree-auditor'`). */
 export function getDatasetLicenseMetaBySubpath(subpath: string): DatasetLicenseMeta | undefined {
   if (typeof subpath !== 'string' || subpath.length === 0) return undefined;
-  for (let i = 0; i < REGISTRY_ENTRIES.length; i++) {
-    if (REGISTRY_ENTRIES[i].subpaths.includes(subpath)) {
-      return REGISTRY_ENTRIES[i];
-    }
-  }
+  for (let i = 0; i < REGISTRY_ENTRIES.length; i++) if (REGISTRY_ENTRIES[i].subpaths.includes(subpath)) return REGISTRY_ENTRIES[i];
   if (subpath.includes('..') || subpath.includes('\\')) return undefined;
   let best: DatasetLicenseMeta | undefined;
   let bestLen = -1;
@@ -361,10 +224,7 @@ export function getDatasetLicenseMetaBySubpath(subpath: string): DatasetLicenseM
     for (let j = 0; j < sps.length; j++) {
       if (sps[j].endsWith('/*')) {
         const prefix = sps[j].slice(0, -1);
-        if (subpath.startsWith(prefix) && subpath.length > prefix.length && prefix.length > bestLen) {
-          bestLen = prefix.length;
-          best = REGISTRY_ENTRIES[i];
-        }
+        if (subpath.startsWith(prefix) && subpath.length > prefix.length && prefix.length > bestLen) { bestLen = prefix.length; best = REGISTRY_ENTRIES[i]; }
       }
     }
   }
