@@ -2,7 +2,7 @@
  * Release v3.5.0 (`m89-5`, `H22-A-06`) M89 Wave 3C Individual-Level & Multi-Archive Scaling Regression Suite.
  * Locks all 49 epoch-by-region coverage floors (all 6 ancient/early-modern epochs expanded after purging 1-LSB clones,
  * superseded placeholder-site legacy pools, and pooled placeholder duplicates), exact cohort/individual/DOI totals,
- * `.ohge v2` compression efficiency (<= 1,850,000 B, <= 45.5 B/cohort), 25D quantization RMSE <= 0.00015,
+ * `.ohge v2` compression efficiency (<= 1,850,000 B, <= 46.5 B/cohort), 25D quantization RMSE <= 0.00015,
  * exact 0.000000 KDE delta, and zero-anomaly invariants using single-source-of-truth `scripts/m89-dedup-helpers.mjs`.
  */
 
@@ -22,7 +22,10 @@ import {
   hasNear25dVec,
   hasSampleSuffix,
   indexNear25dVec,
+  isCoveredByAncientPool,
   isLegacyPoolSuperseded,
+  isW5PoolSuperseded,
+  pooledDatesCollide,
   isPrefixSupersededN1,
   isSameOrPlaceholderSite,
   normBasePrefix,
@@ -74,51 +77,51 @@ const DOI_SLUG_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
 const CGG_RE = /(?<![A-Za-z0-9])cgg(?:_\d_)?(\d{5,6})(?![A-Za-z0-9])/gi;
 
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 3405,
-  'prehistoric|mena': 535,
+  'prehistoric|europe': 3312,
+  'prehistoric|mena': 488,
   'prehistoric|south_asia': 0,
-  'prehistoric|east_asia': 671,
+  'prehistoric|east_asia': 627,
   'prehistoric|southeast_asia': 4,
   'prehistoric|sub_saharan_africa': 40,
-  'prehistoric|americas': 138,
-  'copper_bronze|europe': 3849,
-  'copper_bronze|mena': 662,
-  'copper_bronze|south_asia': 81,
-  'copper_bronze|east_asia': 1447,
-  'copper_bronze|southeast_asia': 30,
+  'prehistoric|americas': 125,
+  'copper_bronze|europe': 3636,
+  'copper_bronze|mena': 621,
+  'copper_bronze|south_asia': 75,
+  'copper_bronze|east_asia': 1378,
+  'copper_bronze|southeast_asia': 29,
   'copper_bronze|sub_saharan_africa': 37,
   'copper_bronze|americas': 129,
-  'iron_age|europe': 3043,
-  'iron_age|mena': 455,
-  'iron_age|south_asia': 81,
-  'iron_age|east_asia': 884,
+  'iron_age|europe': 2879,
+  'iron_age|mena': 427,
+  'iron_age|south_asia': 77,
+  'iron_age|east_asia': 849,
   'iron_age|southeast_asia': 64,
-  'iron_age|sub_saharan_africa': 46,
-  'iron_age|americas': 172,
-  'migration|europe': 4011,
-  'migration|mena': 172,
+  'iron_age|sub_saharan_africa': 45,
+  'iron_age|americas': 170,
+  'migration|europe': 3767,
+  'migration|mena': 170,
   'migration|south_asia': 34,
-  'migration|east_asia': 334,
-  'migration|southeast_asia': 94,
+  'migration|east_asia': 310,
+  'migration|southeast_asia': 92,
   'migration|sub_saharan_africa': 31,
-  'migration|americas': 225,
-  'medieval|europe': 2948,
-  'medieval|mena': 130,
+  'migration|americas': 220,
+  'medieval|europe': 2716,
+  'medieval|mena': 121,
   'medieval|south_asia': 31,
-  'medieval|east_asia': 283,
-  'medieval|southeast_asia': 105,
-  'medieval|sub_saharan_africa': 98,
-  'medieval|americas': 874,
-  'early_modern|europe': 300,
+  'medieval|east_asia': 270,
+  'medieval|southeast_asia': 96,
+  'medieval|sub_saharan_africa': 87,
+  'medieval|americas': 841,
+  'early_modern|europe': 272,
   'early_modern|mena': 22,
   'early_modern|south_asia': 19,
-  'early_modern|east_asia': 230,
-  'early_modern|southeast_asia': 100,
-  'early_modern|sub_saharan_africa': 95,
-  'early_modern|americas': 182,
+  'early_modern|east_asia': 234,
+  'early_modern|southeast_asia': 99,
+  'early_modern|sub_saharan_africa': 94,
+  'early_modern|americas': 179,
   'modern|europe': 1244,
-  'modern|mena': 884,
-  'modern|south_asia': 890,
+  'modern|mena': 881,
+  'modern|south_asia': 887,
   'modern|east_asia': 605,
   'modern|southeast_asia': 203,
   'modern|sub_saharan_africa': 502,
@@ -126,17 +129,17 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
 });
 
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
-  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,850,000 B payload (<= 45.5 B/cohort), and zero anomalies', () => {
+  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,850,000 B payload (<= 46.5 B/cohort), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 94);
-    assert.equal(manifest.totalUniqueCohorts, 30574);
-    assert.equal(manifest.totalUniqueIndividuals, 97206);
+    assert.equal(manifest.totalUniqueCohorts, 29194);
+    assert.equal(manifest.totalUniqueIndividuals, 91025);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
-      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 45.5,
-      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} > 45.5`,
+      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 46.5,
+      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} > 46.5`,
     );
     assert.ok(manifest.vectorRmse25d <= 0.00015, `25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
 
@@ -188,6 +191,10 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     const tbUnpooledBySite = new Map();
     const tbUnpooledByBase = new Map();
     const ancientLegacyPools = [];
+    const taPoolsByBase = new Map();
+    const tbAncientUnpooled = [];
+    const nonW5ByCountryDoiTa = new Map();
+    const w5AncientPoolsTa = [];
     const usedDois = new Set();
 
     const idxUnpooled = (byS, byB, r) => {
@@ -229,6 +236,9 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
         // CRS-R8-04: zero Fischer 2022 sign-flipped French IA positive CE dates or German MN double-BP dates
         assert.equal(r.primaryDoi === '10.1016/j.isci.2022.104094' && r.dateMeanCe > 0, false, `Sign-flipped Fischer 2022 date on ${r.id}`);
         assert.equal(r.primaryDoi === '10.1186/s13059-025-03509-6' && r.dateMeanCe <= -6000, false, `Double-BP German MN date on ${r.id}`);
+        assert.equal(/Rome_Imperial/i.test(r.groupId) && r.dateMeanCe === -200, false, `Anachronistic -200 BCE Imperial Rome date on ${r.id}`);
+        const gidNM = /\(n=(\d+)\)/.exec(r.groupId);
+        if (gidNM) assert.equal(Number(gidNM[1]), r.n, `groupId (n=K) contradicts row.n on ${r.id}: ${r.groupId}`);
 
         // Full sample-ID token extractor parity (includes I/VK/RISE/NEO/CGG/HGDP/ERR/NA/AADR/bon0xx/rXXXX/vkMer/preAadr/to_-guarded twin)
         const cLow = r.country.toLowerCase();
@@ -277,7 +287,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           if (prevP) {
             for (const p of prevP) {
               assert.equal(
-                Math.abs(p.dateMeanCe - r.dateMeanCe) <= 25 &&
+                pooledDatesCollide(p, r) &&
                   isSameOrPlaceholderSite(p, r) &&
                   Math.hypot(p.lat - r.lat, p.lon - r.lon) <= 0.05,
                 false,
@@ -369,11 +379,30 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
         }
 
         const isUnp = hasSampleSuffix(r) || /_s[1-9]\d?$/i.test(r.groupId) || /_p\d*(?:25|50|75)B?CE/i.test(r.groupId);
+        if (entry.epoch !== 'modern' && entry.track === 'track_a') {
+          if (!/_w5(?=_|$)/i.test(r.groupId) && !/_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(r.groupId)) {
+            const wk = `${cLow}|${r.primaryDoi}`;
+            let wl = nonW5ByCountryDoiTa.get(wk);
+            if (!wl) { wl = []; nonW5ByCountryDoiTa.set(wk, wl); }
+            wl.push(r);
+          } else if (r.n >= 2 && /_w5(?=_|$)/i.test(r.groupId)) {
+            w5AncientPoolsTa.push(r);
+          }
+          if (r.n >= 2) {
+            const pbk = `${cLow}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}|${r.primaryDoi}`;
+            let pbl = taPoolsByBase.get(pbk);
+            if (!pbl) { pbl = []; taPoolsByBase.set(pbk, pbl); }
+            pbl.push(r);
+          }
+        }
         if (entry.epoch !== 'modern' && isUnp) {
           structuralUnpooledCount++;
           if (entry.track === 'track_a') idxUnpooled(taUnpooledBySite, taUnpooledByBase, r);
-          else idxUnpooled(tbUnpooledBySite, tbUnpooledByBase, r);
-        } else if (entry.epoch !== 'modern' && r.n >= 6 && !isUnp) {
+          else {
+            idxUnpooled(tbUnpooledBySite, tbUnpooledByBase, r);
+            tbAncientUnpooled.push(r);
+          }
+        } else if (entry.epoch !== 'modern' && (r.n >= 6 || /_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(r.groupId)) && !isUnp) {
           ancientLegacyPools.push({ track: entry.track, r });
         }
 
@@ -449,6 +478,12 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
             isLegacyPoolSuperseded(r, taUnpooledBySite, taUnpooledByBase);
       assert.equal(superseded, false, `Superseded ancient legacy pool ${r.id} (${r.groupId}, site="${r.site}") overlaps Wave 3C unpooled rows`);
     }
+    for (const r of tbAncientUnpooled) {
+      assert.equal(isCoveredByAncientPool(r, taPoolsByBase), false, `Track B unpooled row ${r.id} (${r.groupId}) already covered by calibrated Track A pool`);
+    }
+    for (const r of w5AncientPoolsTa) {
+      assert.equal(isW5PoolSuperseded(r, nonW5ByCountryDoiTa), false, `Superseded legacy _w5 pool ${r.id} (${r.groupId})`);
+    }
 
     // Cross-track sample-ID and scoped-token parity
     for (const tok of tbSampleIds) {
@@ -494,10 +529,10 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 427);
-    assert.ok(kdeActiveCount >= 4540, `Expected >= 4,540 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
-    assert.ok(mtIRows >= 260, `Expected >= 260 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
-    assert.ok(subStrataRows >= 620, `Expected >= 620 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
+    assert.equal(usedDois.size, 425);
+    assert.ok(kdeActiveCount >= 4002, `Expected >= 4,002 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
+    assert.ok(mtIRows >= 250, `Expected >= 250 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
+    assert.ok(subStrataRows >= 607, `Expected >= 607 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
     assert.ok(
       structuralUnpooledCount >= 10000,
       `Expected >= 10,000 structurally indexed unpooled rows (non-vacuous overlap gate), got ${structuralUnpooledCount}`,

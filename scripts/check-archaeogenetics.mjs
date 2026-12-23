@@ -33,7 +33,10 @@ import {
   hasNear25dVec as m89HasNear25dVec,
   hasSampleSuffix as m89HasSampleSuffix,
   indexNear25dVec as m89IndexNear25dVec,
+  isCoveredByAncientPool as m89IsCoveredByAncientPool,
   isLegacyPoolSuperseded as m89IsLegacyPoolSuperseded,
+  isW5PoolSuperseded as m89IsW5PoolSuperseded,
+  pooledDatesCollide as m89PooledDatesCollide,
   isPrefixSupersededN1 as m89IsPrefixSupersededN1,
   isSameOrPlaceholderSite as m89SameOrPlaceholderSite,
   normBasePrefix as m89NormBasePrefix,
@@ -374,7 +377,7 @@ export async function runArchaeogeneticsChecks() {
   if (m73SudanOverflow !== 0) failures.push(`M73-B: sub_saharan_africa lat > 22.5N = ${m73SudanOverflow}`);
   if (m73RoopkundChecked === 0) failures.push('M73-B: expected >= 1 Roopkund row verified');
 
-  // 6. M89 Wave 3C high-density .ohge v2 shards (94 shards + shared-dict.ohge, 30,574 cohorts, 97,206 individuals, <= 1,850,000 B)
+  // 6. M89 Wave 3C high-density .ohge v2 shards (94 shards + shared-dict.ohge, 29,194 cohorts, 91,025 individuals, <= 1,850,000 B)
   const m89Manifest = await imp('m89Manifest.js');
   const m89Citations = await imp('m89Citations.js');
   const m89Loader = await imp('m89Loader.js');
@@ -420,6 +423,10 @@ export async function runArchaeogeneticsChecks() {
   const m89TbUnpooledBySite = new Map();
   const m89TbUnpooledByBase = new Map();
   const m89AncientLegacyPools = [];
+  const m89TaPoolsByBase = new Map();
+  const m89TbAncientUnpooled = [];
+  const m89NonW5ByCountryDoiTa = new Map();
+  const m89W5AncientPoolsTa = [];
   const m89PooledByKey = new Map();
   const m89N1GeoByCell = new Map();
   let m89LiteralDupLeaks = 0;
@@ -623,11 +630,30 @@ export async function runArchaeogeneticsChecks() {
       }
       const isStructUnp =
         m89HasSampleSuffix(row) || /_s[1-9]\d?$/i.test(row.groupId) || /_p\d*(?:25|50|75)B?CE/i.test(row.groupId);
+      if (entry.epoch !== 'modern' && entry.track === 'track_a') {
+        if (!/_w5(?=_|$)/i.test(row.groupId) && !/_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(row.groupId)) {
+          const wk = `${row.country.toLowerCase()}|${row.primaryDoi}`;
+          let wl = m89NonW5ByCountryDoiTa.get(wk);
+          if (!wl) { wl = []; m89NonW5ByCountryDoiTa.set(wk, wl); }
+          wl.push(row);
+        } else if (row.n >= 2 && /_w5(?=_|$)/i.test(row.groupId)) {
+          m89W5AncientPoolsTa.push(row);
+        }
+        if (row.n >= 2) {
+          const pbk = `${row.country.toLowerCase()}|${m89StripBin(row.groupId).toLowerCase()}|${row.primaryDoi}`;
+          let pbl = m89TaPoolsByBase.get(pbk);
+          if (!pbl) { pbl = []; m89TaPoolsByBase.set(pbk, pbl); }
+          pbl.push(row);
+        }
+      }
       if (entry.epoch !== 'modern' && isStructUnp) {
         m89StructuralUnpooledCount++;
         if (entry.track === 'track_a') m89IdxUnpooled(m89TaUnpooledBySite, m89TaUnpooledByBase, row);
-        else m89IdxUnpooled(m89TbUnpooledBySite, m89TbUnpooledByBase, row);
-      } else if (entry.epoch !== 'modern' && row.n >= 6 && !isStructUnp) {
+        else {
+          m89IdxUnpooled(m89TbUnpooledBySite, m89TbUnpooledByBase, row);
+          m89TbAncientUnpooled.push(row);
+        }
+      } else if (entry.epoch !== 'modern' && (row.n >= 6 || /_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(row.groupId)) && !isStructUnp) {
         m89AncientLegacyPools.push({ track: entry.track, row });
       }
       m89Rows++;
@@ -666,6 +692,7 @@ export async function runArchaeogeneticsChecks() {
       if (M89_LITERAL_DUP_RE.test(row.groupId)) m89LiteralDupLeaks++;
       if (row.primaryDoi === '10.1016/j.isci.2022.104094' && row.dateMeanCe > 0) m89DateSanityLeaks++;
       if (row.primaryDoi === '10.1186/s13059-025-03509-6' && row.dateMeanCe <= -6000) m89DateSanityLeaks++;
+      if (/Rome_Imperial/i.test(row.groupId) && row.dateMeanCe === -200) m89DateSanityLeaks++;
       if (row.n >= 2) {
         const pk = `${row.country.toLowerCase()}|${m89StripBinOnly(m89StripLib(row.groupId)).toLowerCase()}`;
         const prevP = m89PooledByKey.get(pk);
@@ -673,7 +700,7 @@ export async function runArchaeogeneticsChecks() {
           if (
             prevP.some(
               p =>
-                Math.abs(p.dateMeanCe - row.dateMeanCe) <= 25 &&
+                m89PooledDatesCollide(p, row) &&
                 m89SameOrPlaceholderSite(p, row) &&
                 Math.hypot(p.lat - row.lat, p.lon - row.lon) <= 0.05,
             )
@@ -717,6 +744,8 @@ export async function runArchaeogeneticsChecks() {
       }
       const dispNM = /\(n=(\d+)\)/.exec(row.display);
       if (dispNM && Number(dispNM[1]) !== row.n) m89DisplayNMismatches++;
+      const gidNM = /\(n=(\d+)\)/.exec(row.groupId);
+      if (gidNM && Number(gidNM[1]) !== row.n) m89DisplayNMismatches++;
 
       const dateTxt = `${row.groupId} ${row.display}`;
       if (/Holy_Roman_Empire/i.test(dateTxt) && row.dateMeanCe < 800) m89DateSanityLeaks++;
@@ -813,6 +842,12 @@ export async function runArchaeogeneticsChecks() {
           m89IsLegacyPoolSuperseded(row, m89TaUnpooledBySite, m89TaUnpooledByBase);
     if (sup) m89AncientPooledOverlaps++;
   }
+  for (const row of m89TbAncientUnpooled) {
+    if (m89IsCoveredByAncientPool(row, m89TaPoolsByBase)) m89AncientPooledOverlaps++;
+  }
+  for (const row of m89W5AncientPoolsTa) {
+    if (m89IsW5PoolSuperseded(row, m89NonW5ByCountryDoiTa)) m89AncientPooledOverlaps++;
+  }
   for (const [sk, tbRows] of m89SeenTrailScopedTb) {
     const taRows = m89SeenTrailScopedTa.get(sk);
     if (taRows && tbRows.some(r => taRows.some(p => m89ScopedCollide(p, r)))) m89CrossTrailingTokDups++;
@@ -857,20 +892,20 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 94) {
     failures.push(`M89: expected 94 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30574 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,574 cohorts, got ${m89Rows}`);
+  if (m89Rows !== 29194 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 29,194 cohorts, got ${m89Rows}`);
   }
-  if (m89Individuals !== 97206 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 97,206 exact unique individuals, got ${m89Individuals}`);
+  if (m89Individuals !== 91025 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 91,025 exact unique individuals, got ${m89Individuals}`);
   }
-  if (m89KdeActive < 4540) {
-    failures.push(`CODE-V350-R2-02: M89 zero-duplicate KDE-active cohorts dropped below 4,540 (got ${m89KdeActive})`);
+  if (m89KdeActive < 4002) {
+    failures.push(`CODE-V350-R2-02: M89 zero-duplicate KDE-active cohorts dropped below 4,002 (got ${m89KdeActive})`);
   }
-  if (m89MtIHaploRows < 260) {
-    failures.push(`CODE-V350-R2-01: M89 PhyloTree macro-haplogroup I cohorts dropped below 260 (got ${m89MtIHaploRows})`);
+  if (m89MtIHaploRows < 250) {
+    failures.push(`CODE-V350-R2-01: M89 PhyloTree macro-haplogroup I cohorts dropped below 250 (got ${m89MtIHaploRows})`);
   }
-  if (m89SubStrataRows < 620) {
-    failures.push(`CODE-V350-R2-02: M89 disjoint _sK cemetery sub-strata dropped below 620 (got ${m89SubStrataRows})`);
+  if (m89SubStrataRows < 607) {
+    failures.push(`CODE-V350-R2-02: M89 disjoint _sK cemetery sub-strata dropped below 607 (got ${m89SubStrataRows})`);
   }
   if (m89StructuralUnpooledCount < 10000) {
     failures.push(`CODE-V350-R3-01: structural unpooled row index unexpectedly small (${m89StructuralUnpooledCount} < 10000)`);
@@ -894,34 +929,34 @@ export async function runArchaeogeneticsChecks() {
   if (m89DoiSlugLeaks !== 0) failures.push(`CODE-V350-R2-04: M89 raw DOI-slug metadata leaks = ${m89DoiSlugLeaks}`);
   if (m89AadrMultiLibDups !== 0) failures.push(`CODE-V350-R3-03: M89 AADR multi-extract/multi-library s-ID duplicates = ${m89AadrMultiLibDups}`);
   if (m89TruncatedSiteLeaks !== 0) failures.push(`CODE-V350-R2-06: M89 3-char truncated site leaks = ${m89TruncatedSiteLeaks}`);
-  if (m89ByScope.south_asia !== 1136 || m89Manifest.M89_SHARD_MANIFEST.byScope?.south_asia !== 1136) {
-    failures.push(`M89: expected south_asia=1136, got ${m89ByScope.south_asia}`);
+  if (m89ByScope.south_asia !== 1123 || m89Manifest.M89_SHARD_MANIFEST.byScope?.south_asia !== 1123) {
+    failures.push(`M89: expected south_asia=1123, got ${m89ByScope.south_asia}`);
   }
-  if (m89ByScope.sub_saharan_africa !== 849 || m89Manifest.M89_SHARD_MANIFEST.byScope?.sub_saharan_africa !== 849) {
-    failures.push(`M89: expected sub_saharan_africa=849, got ${m89ByScope.sub_saharan_africa}`);
+  if (m89ByScope.sub_saharan_africa !== 836 || m89Manifest.M89_SHARD_MANIFEST.byScope?.sub_saharan_africa !== 836) {
+    failures.push(`M89: expected sub_saharan_africa=836, got ${m89ByScope.sub_saharan_africa}`);
   }
-  if (m89ByScope.americas !== 1875 || m89Manifest.M89_SHARD_MANIFEST.byScope?.americas !== 1875) {
-    failures.push(`M89: expected americas=1875, got ${m89ByScope.americas}`);
+  if (m89ByScope.americas !== 1819 || m89Manifest.M89_SHARD_MANIFEST.byScope?.americas !== 1819) {
+    failures.push(`M89: expected americas=1819, got ${m89ByScope.americas}`);
   }
   for (const [ep, cnt] of Object.entries(m89ByEpoch)) {
     if (m89Manifest.M89_SHARD_MANIFEST.byEpoch[ep] !== cnt) {
       failures.push(`M89: manifest.byEpoch.${ep} (${m89Manifest.M89_SHARD_MANIFEST.byEpoch[ep]}) != decoded (${cnt})`);
     }
   }
-  if (m89ByEpoch.copper_bronze !== 6235 || m89ByEpoch.migration !== 4901 || m89ByEpoch.medieval !== 4469) {
+  if (m89ByEpoch.copper_bronze !== 5905 || m89ByEpoch.migration !== 4624 || m89ByEpoch.medieval !== 4162) {
     failures.push(
-      `M89: expected copper_bronze=6235, migration=4901, medieval=4469, got ${m89ByEpoch.copper_bronze}/${m89ByEpoch.migration}/${m89ByEpoch.medieval}`,
+      `M89: expected copper_bronze=5905, migration=4624, medieval=4162, got ${m89ByEpoch.copper_bronze}/${m89ByEpoch.migration}/${m89ByEpoch.medieval}`,
     );
   }
   // Wave 3C permanent 7x7 epoch-by-region coverage floors (all 49 cells locked post-dedup)
   const m89Wave3cFloors = Object.freeze({
-    'prehistoric|europe': 3405, 'prehistoric|mena': 535, 'prehistoric|south_asia': 0, 'prehistoric|east_asia': 671, 'prehistoric|southeast_asia': 4, 'prehistoric|sub_saharan_africa': 40, 'prehistoric|americas': 138,
-    'copper_bronze|europe': 3849, 'copper_bronze|mena': 662, 'copper_bronze|south_asia': 81, 'copper_bronze|east_asia': 1447, 'copper_bronze|southeast_asia': 30, 'copper_bronze|sub_saharan_africa': 37, 'copper_bronze|americas': 129,
-    'iron_age|europe': 3043, 'iron_age|mena': 455, 'iron_age|south_asia': 81, 'iron_age|east_asia': 884, 'iron_age|southeast_asia': 64, 'iron_age|sub_saharan_africa': 46, 'iron_age|americas': 172,
-    'migration|europe': 4011, 'migration|mena': 172, 'migration|south_asia': 34, 'migration|east_asia': 334, 'migration|southeast_asia': 94, 'migration|sub_saharan_africa': 31, 'migration|americas': 225,
-    'medieval|europe': 2948, 'medieval|mena': 130, 'medieval|south_asia': 31, 'medieval|east_asia': 283, 'medieval|southeast_asia': 105, 'medieval|sub_saharan_africa': 98, 'medieval|americas': 874,
-    'early_modern|europe': 300, 'early_modern|mena': 22, 'early_modern|south_asia': 19, 'early_modern|east_asia': 230, 'early_modern|southeast_asia': 100, 'early_modern|sub_saharan_africa': 95, 'early_modern|americas': 182,
-    'modern|europe': 1244, 'modern|mena': 884, 'modern|south_asia': 890, 'modern|east_asia': 605, 'modern|southeast_asia': 203, 'modern|sub_saharan_africa': 502, 'modern|americas': 155,
+    'prehistoric|europe': 3312, 'prehistoric|mena': 488, 'prehistoric|south_asia': 0, 'prehistoric|east_asia': 627, 'prehistoric|southeast_asia': 4, 'prehistoric|sub_saharan_africa': 40, 'prehistoric|americas': 125,
+    'copper_bronze|europe': 3636, 'copper_bronze|mena': 621, 'copper_bronze|south_asia': 75, 'copper_bronze|east_asia': 1378, 'copper_bronze|southeast_asia': 29, 'copper_bronze|sub_saharan_africa': 37, 'copper_bronze|americas': 129,
+    'iron_age|europe': 2879, 'iron_age|mena': 427, 'iron_age|south_asia': 77, 'iron_age|east_asia': 849, 'iron_age|southeast_asia': 64, 'iron_age|sub_saharan_africa': 45, 'iron_age|americas': 170,
+    'migration|europe': 3767, 'migration|mena': 170, 'migration|south_asia': 34, 'migration|east_asia': 310, 'migration|southeast_asia': 92, 'migration|sub_saharan_africa': 31, 'migration|americas': 220,
+    'medieval|europe': 2716, 'medieval|mena': 121, 'medieval|south_asia': 31, 'medieval|east_asia': 270, 'medieval|southeast_asia': 96, 'medieval|sub_saharan_africa': 87, 'medieval|americas': 841,
+    'early_modern|europe': 272, 'early_modern|mena': 22, 'early_modern|south_asia': 19, 'early_modern|east_asia': 234, 'early_modern|southeast_asia': 99, 'early_modern|sub_saharan_africa': 94, 'early_modern|americas': 179,
+    'modern|europe': 1244, 'modern|mena': 881, 'modern|south_asia': 887, 'modern|east_asia': 605, 'modern|southeast_asia': 203, 'modern|sub_saharan_africa': 502, 'modern|americas': 155,
   });
   for (const [cell, minCnt] of Object.entries(m89Wave3cFloors)) {
     const got = m89CellCounts[cell] ?? 0;
@@ -936,8 +971,8 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 427 || m89Citations.M89_CITATION_COUNT !== 427) {
-    failures.push(`M89: expected 427 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 425 || m89Citations.M89_CITATION_COUNT !== 425) {
+    failures.push(`M89: expected 425 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   if (m89CrossTrackSampleIdDups !== 0) failures.push(`M89: Track B-in-Track A sample-ID duplicates = ${m89CrossTrackSampleIdDups}`);
   if (m89WithinTrackSampleIdDups !== 0) failures.push(`H21-A-04: M89 within-track sample-ID duplicates = ${m89WithinTrackSampleIdDups}`);

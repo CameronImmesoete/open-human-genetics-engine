@@ -7,12 +7,13 @@
  */
 
 export const SAMPLE_ID_TOKEN_RE =
-  /(?<![A-Za-z0-9])(i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|ktl\d{3}|maj\d{3}|ma\d{4}|als\d{3}|flr\d{3}|aln\d{3}|da\d{3}|sz\d{2,3}|cl\d{2,3}|cgg_\d_\d{5,6}|cgg\d{5,6}|hgdp\d{5}|can\d{3}|poz\d{2,4}|mk\d{3,4}|a22\d{3}|rmpr\d{2,4}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})(?![A-Za-z0-9])/gi;
+  /(?<![A-Za-z0-9])(i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|ktl\d{3}|maj\d{3}|ma\d{4}|als\d{3}|flr\d{3}|aln\d{3}|da\d{3}|sz\d{2,3}|cl\d{2,3}|cgg_\d_\d{5,6}|cgg\d{5,6}|hgdp\d{5}|can\d{3}|poz\d{2,4}|mk\d{3,4}|a22\d{3}|rmpr\d{1,4}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})(?![A-Za-z0-9])/gi;
 
 export const AADR_LIB_SID_RE =
   /(?<![A-Za-z0-9])(s\d{4,6})(?=_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)|(?:\.[a-z]+)?(?:_p\d{1,5}B?CE)?(?:_t2)?(?:_|$))/gi;
 
 export const COUNTRY_SCOPED_LAB_RE = /(?<![A-Za-z0-9])(r\d{4,5}|bon\d{3}|wc\d{1,2})(?![A-Za-z0-9])/gi;
+export const ITALY_R_LAB_RE = /(?<![A-Za-z0-9])r(\d{1,5})(?![A-Za-z0-9])/gi;
 
 export const GLOBAL_ACCESSION_RE =
   /^(?:i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|cgg\d{5,6}|hgdp\d{5}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})$/i;
@@ -21,7 +22,7 @@ export const GLOBAL_ACCESSION_RE =
 export const LITERAL_DUP_GROUP_RE = /(?:possible_[a-z0-9-]{1,36}(?:_[a-z0-9-]{1,16})?_duplicate|duplicatetowgs)/i;
 
 export const NON_SAMPLE_SUFFIX_RE =
-  /^(?:\d{2,5}(?:bp|bce|ce|ad|bc)|[pstov]\d{1,2}|(?:e|m|l)?(?:ba|ia|n|ca|ma|ha)|mlba|ppn[ab]?|whg|ehg|chg|shg|ane|lsa|hg|up|sg|ag|dg|ho|tw|o\d{1,2}|w5|mnt|wga|sdg|bam|flink)$/i;
+  /^(?:\d{2,5}(?:bp|bce|ce|ad|bc)|[pstov]\d{1,2}|(?:e|m|l)?(?:ba|ia|n|ca|ma|ha)|mlba|ppn[ab]?|whg|ehg|chg|shg|ane|lsa|hg|up|sg|ag|dg|ho|tw|o\d{1,2}|w5|mnt|wga|sdg|bam|flink|sitemean)$/i;
 
 export function normSite(site) {
   return String(site).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -55,17 +56,22 @@ export function canonicalizeCggToken(tok) {
 }
 
 export function stripLibAndProcSuffixes(groupId) {
-  // CODE-V350-R6..R8: normalize explicit same-prefix twin-extract / _mer merges & .SG_s19_<id>_[12]_sg BEFORE stripping _t2
-  // so kinship tags like "to_pcw061_t2_pcw062", digit-suffixed site prefixes (Primrose13_prs013_merged, OAI011_I0792_merge),
-  // and genuine sub-indices (pg2012_699, uc12_12, unta58_149) are NEVER over-stripped.
+  // CODE-V350-R6..R9: normalize explicit same-prefix twin-extract / _mer merges, kinship _rel<N>, _SiteMean*,
+  // _(n=K), and .SG_s19_<id>_[12]_sg BEFORE stripping _t2 so kinship tags like "to_pcw061_t2_pcw062",
+  // digit-suffixed site prefixes (Primrose13_prs013_merged, OAI011_I0792_merge), and sub-indices (pg2012_699) stay intact.
   let s = String(groupId)
     .replace(/\.(?:ag|sg|dg|sdg|ho|wga)(?=_|$)/gi, '')
+    .replace(/_sitemean(?:_[a-z0-9]+)?(?=_|$)/gi, '')
+    .replace(/_\(n=\d+\)(?=_|$)/gi, '')
+    .replace(/_rel\d{1,4}(?:_\d{1,4})*(?=_|$)/gi, '')
     .replace(/_wcomponent_(\d{1,2})(?:_s)?(?=_|$)/gi, '_wc$1')
     .replace(/(^|_)(?:s19_)?(0ls\d{2}|viii5)_[12](?=_sg|_|$)/gi, '$1$2')
     .replace(/_s_([A-Za-z]{3,12})_(\d)(?=_dg|_|$)/gi, '_$1$2')
     .replace(/(^|_)(vk\d{1,4})_v\d{1,4}_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi, '$1$2')
+    .replace(/(^|_)(r\d{1,5})_r\d{1,5}_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi, '$1$2')
     .replace(/(^|_)([A-Za-z]{2,8})(\d{2,6})_(?:\2\d{2,6}|\d{3})_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi, '$1$2$3')
     .replace(/(^|_)([A-Za-z]{2,8})(\d{3,6})_(\2\d{2,6}|\d{3})(?=_|$)/gi, (m, pfx, alpha, num, second, offset, full) => {
+      if (alpha.toLowerCase() === 'rel') return m;
       const ctx = full.slice(Math.max(0, offset - 3), offset + pfx.length).toLowerCase();
       if (ctx.endsWith('to_') || ctx === 'to_') return m;
       if (/^\d{3}$/.test(second)) {
@@ -86,7 +92,7 @@ export function stripLibAndProcSuffixes(groupId) {
       .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[a-z]_\d_\d(?=_|$)/gi, '$1$2')
       .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_10bp?(?=_|$)/gi, '$1$2')
       .replace(
-        /(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_(?:brucken|bruecken|antiqui(?:ty)?|gorokho(?:vo)?|suzdal|france|viking|actual)(?=_|$)/gi,
+        /(^|_)([A-Za-z]{1,16}\d{1,9}[A-Za-z0-9]{0,6})_(?:brucken|bruecken|antiqui(?:ty)?|gorokho(?:vo)?|suzdal|france|italy|viking|actual)(?=_|$)/gi,
         '$1$2',
       )
       .replace(/_ss_a\d+(?=_|$)/gi, '')
@@ -133,7 +139,7 @@ export function extractTrailingSampleToken(groupId) {
   const studyTokM = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_(?:saag|i))$/i.exec(stripped);
   if (studyTokM) return studyTokM[1].toLowerCase();
   const hyphTokM =
-    /(?:^|_)([A-Za-z]{2}_[A-Za-z]{1,2}\d[A-Za-z]\d{1,3}|[A-Za-z]{2,4}\d{2,4}_[A-Za-z]{2,4}\d{2,4}|[A-Za-z]{2,6}\d{1,4}_\d{4}|[A-Za-z]\d{3,6}_[A-Za-z]\d{3,6}_\d{1,2})$/i.exec(
+    /(?:^|_)([A-Za-z]{2,4}_[mMhH]\d{1,4}(?:_[A-Za-z0-9]{1,5})?|[A-Za-z]{2}_[A-Za-z]{1,2}\d[A-Za-z]\d{1,3}|[A-Za-z]{2,4}\d{2,4}_[A-Za-z]{2,4}\d{2,4}|[A-Za-z]{2,6}\d{1,4}_\d{4}|[A-Za-z]\d{3,6}_[A-Za-z]\d{3,6}_\d{1,2})$/i.exec(
       stripped,
     );
   if (hyphTokM) return hyphTokM[1].toLowerCase();
@@ -182,7 +188,14 @@ export function extractSampleIdTokens(row) {
   SAMPLE_ID_TOKEN_RE.lastIndex = 0;
   let m;
   while ((m = SAMPLE_ID_TOKEN_RE.exec(txt)) !== null) {
-    out.add(canonicalizeCggToken(m[1]));
+    const raw = m[1].toLowerCase();
+    // CODE-V350-R9-03: canonicalize RMPR<N> <-> italy:r<N> (Antonio et al. 2019 Rome/Italy individuals)
+    const rmprM = /^rmpr(\d{1,4})$/.exec(raw);
+    if (rmprM) {
+      out.add(`italy:r${rmprM[1]}`);
+    } else {
+      out.add(canonicalizeCggToken(raw));
+    }
   }
   const vkMerRe = /(?:^|_)vk\d{1,4}_v(\d{1,4})_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi;
   while ((m = vkMerRe.exec(row.groupId)) !== null) {
@@ -198,12 +211,32 @@ export function extractSampleIdTokens(row) {
     while ((m = COUNTRY_SCOPED_LAB_RE.exec(`${cleanGid} ${row.display}`)) !== null) {
       out.add(`${cLow}:${m[1].toLowerCase()}`);
     }
+    // CODE-V350-R9-03: Italy R1..R99999 lab IDs (guarded against R1a/R1b haplogroups by (?![A-Za-z0-9]))
+    if (cLow === 'italy') {
+      ITALY_R_LAB_RE.lastIndex = 0;
+      while ((m = ITALY_R_LAB_RE.exec(`${cleanGid} ${row.groupId}`)) !== null) {
+        out.add(`italy:r${m[1]}`);
+      }
+    }
+    // CODE-V350-R9-02 & R9-03: emit BOTH merged IDs from dual-ID _mer merges (e.g. joy006_029_mer -> joy006 + joy029, r37_r11115_mer -> r37 + r11115)
+    const dualMerRe = /(?:^|_)([A-Za-z]{1,8})(\d{1,6})_(?:\1(\d{1,6})|(\d{3}))_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi;
+    while ((m = dualMerRe.exec(row.groupId)) !== null) {
+      const pfx = m[1].toLowerCase();
+      if (pfx === 'rel') continue;
+      const n1 = m[2];
+      const n2 = m[3] ?? m[4];
+      if (pfx.length >= 2 || (cLow === 'italy' && pfx === 'r')) {
+        out.add(`${cLow}:${pfx}${n1}`);
+        out.add(`${cLow}:${pfx}${n2}`);
+      }
+    }
     const preAadrRe = /(?:^|_)([A-Za-z]{2,6}\d{2,5})_i\d{4,6}(?=_|$)/gi;
     while ((m = preAadrRe.exec(cleanGid)) !== null) {
       if (!NON_SAMPLE_SUFFIX_RE.test(m[1])) out.add(`${cLow}:${m[1].toLowerCase()}`);
     }
     const twinRe = /(?:^|_)([A-Za-z]{2,8})(\d{3,6})_(\1\d{3,6})(?=_|$)/gi;
     while ((m = twinRe.exec(row.groupId)) !== null) {
+      if (m[1].toLowerCase() === 'rel') continue;
       const tokStart = m.index + (m[0].startsWith('_') ? 1 : 0);
       const prefixBefore = tokStart >= 3 ? row.groupId.slice(tokStart - 3, tokStart).toLowerCase() : '';
       if (prefixBefore === 'to_') continue;
@@ -285,6 +318,20 @@ export function isPrefixSupersededN1(shortRow, sa, longRow, sb) {
   return sa.length >= 16 && /^[a-z0-9]+$/i.test(sb.slice(sa.length)) && /\d/.test(sb.slice(Math.max(0, sa.length - 6)));
 }
 
+export function pooledDatesCollide(a, b) {
+  const dt = Math.abs(a.dateMeanCe - b.dateMeanCe);
+  if (dt <= 25) return true;
+  const smA = /_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(a.groupId);
+  const smB = /_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(b.groupId);
+  if (!smA && !smB) return false;
+  if (dt <= 150) return true;
+  if (a.dateMeanCe >= b.cal14cMinCe - 50 && a.dateMeanCe <= b.cal14cMaxCe + 50) return true;
+  if (b.dateMeanCe >= a.cal14cMinCe - 50 && b.dateMeanCe <= a.cal14cMaxCe + 50) return true;
+  if (smA && a.dateMeanCe === -3000 && b.dateMeanCe >= -5500 && b.dateMeanCe <= -2850) return true;
+  if (smB && b.dateMeanCe === -3000 && a.dateMeanCe >= -5500 && a.dateMeanCe <= -2850) return true;
+  return false;
+}
+
 export function scopedTokensCollide(prevRow, curRow) {
   const dt = Math.abs(prevRow.dateMeanCe - curRow.dateMeanCe);
   if (dt <= 1000) return true;
@@ -315,10 +362,12 @@ export function hasN1GeoMatch(map, r, nb, pred) {
 export function isLegacyPoolSuperseded(poolRow, unpooledBySiteKey, unpooledByBaseKey) {
   const cLow = poolRow.country.toLowerCase();
   const base = stripC14BinAndSubTags(poolRow.groupId).toLowerCase();
+  const isClampedSiteMean = poolRow.dateMeanCe === -3000 && /_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(poolRow.groupId);
   const inWindow = e =>
     e.id !== poolRow.id &&
     (Math.abs(e.dm - poolRow.dateMeanCe) <= 150 ||
-      (e.dm >= poolRow.cal14cMinCe - 50 && e.dm <= poolRow.cal14cMaxCe + 50));
+      (e.dm >= poolRow.cal14cMinCe - 50 && e.dm <= poolRow.cal14cMaxCe + 50) ||
+      (isClampedSiteMean && e.dm >= -5500 && e.dm <= -2850));
   const exactEntries = unpooledBySiteKey.get(`${cLow}|${normSite(poolRow.site)}|${base}|${poolRow.primaryDoi}`);
   if (exactEntries && exactEntries.some(inWindow)) return true;
   // CODE-V350-R8-01: catch placeholder-site / same-base-site legacy pools within <= 0.05 deg of unpooled rows
@@ -335,6 +384,43 @@ export function isLegacyPoolSuperseded(poolRow, unpooledBySiteKey, unpooledByBas
     return true;
   }
   return false;
+}
+
+export function isCoveredByAncientPool(row, poolByBaseKey) {
+  // CODE-V350-R9-04: symmetric check for Track B unpooled rows already covered by a calibrated 25D Track A pool
+  const cLow = row.country.toLowerCase();
+  const bases = new Set([
+    baseGroupWithoutSample(row.groupId, row.n),
+    stripC14BinAndSubTags(row.groupId).toLowerCase(),
+  ]);
+  for (const b of bases) {
+    const pools = poolByBaseKey.get(`${cLow}|${b}|${row.primaryDoi}`);
+    if (!pools) continue;
+    for (const pool of pools) {
+      if (pool.id === row.id) continue;
+      const inTime =
+        Math.abs(row.dateMeanCe - pool.dateMeanCe) <= 150 ||
+        (row.dateMeanCe >= pool.cal14cMinCe - 50 && row.dateMeanCe <= pool.cal14cMaxCe + 50);
+      if (inTime && isSameOrPlaceholderSite(pool, row) && Math.hypot(pool.lat - row.lat, pool.lon - row.lon) <= 0.05) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function isW5PoolSuperseded(w5Row, nonW5ByCountryDoi) {
+  // CODE-V350-R9-04: legacy Wave 5 (_w5) ancient pool superseded by same-DOI, <= 0.05 deg, same-window non-_w5 cohorts
+  const list = nonW5ByCountryDoi.get(`${w5Row.country.toLowerCase()}|${w5Row.primaryDoi}`);
+  if (!list) return false;
+  return list.some(
+    other =>
+      other.id !== w5Row.id &&
+      (Math.abs(other.dateMeanCe - w5Row.dateMeanCe) <= 150 ||
+        (other.dateMeanCe >= w5Row.cal14cMinCe - 50 && other.dateMeanCe <= w5Row.cal14cMaxCe + 50)) &&
+      isSameOrPlaceholderSite(w5Row, other) &&
+      Math.hypot(w5Row.lat - other.lat, w5Row.lon - other.lon) <= 0.05,
+  );
 }
 
 export function hasNear25dVec(vecBuckets, qCoords) {
