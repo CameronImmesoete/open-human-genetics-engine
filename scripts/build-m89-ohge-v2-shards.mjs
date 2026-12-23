@@ -1,23 +1,24 @@
 #!/usr/bin/env node
 /**
- * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3B (`v3.4.2`).
+ * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3C (`v3.5.0`).
  *
- * Compiles verified Q-01..Q-16 quarantined Wave 3B cohorts:
- *  - Track A (`49` shards, `20,280` official calibrated 25D G25 cohorts / `85,167` individuals)
- *  - Track B (`47` shards, `5,548` deduplicated metadata-only open cohorts / `18,713` individuals, `coords: null`)
- *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`25,828` cohorts, `103,880` exact unique individuals,
- *    `432` canonical lowercase-deduped peer-reviewed DOIs, `<= 1,250,000 B` total payload,
- *    exact 25D quantization RMSE `<= 0.00015`, `0.000000` `n < 3` & outlier KDE delta).
+ * Compiles verified Q-01..Q-16 quarantined Wave 3C individual-level & stratum-granular cohorts:
+ *  - Track A (official calibrated 25D cohorts across all 49 epoch x scope shards)
+ *  - Track B (deduplicated metadata-only open cohorts, `coords: null`, zero fabricated vectors)
+ *  = `shared-dict.ohge` + `.ohge v2` shards (`<= 1,850,000 B` total payload,
+ *    exact 25D quantization RMSE `<= 0.00015`, `0.000000` `n < 3` & outlier KDE delta,
+ *    zero raw ISOGG Y-DNA keys, zero `Other >= 0.99`, zero modern single-clade spikes,
+ *    zero doubled country prefixes, zero preprints, zero orphan DOIs).
  *
  * Emits:
  *  - `shards/m89/shared-dict.ohge`
- *  - `shards/m89/track-a-g25-pooled/<epoch>/<scope>.ohge` (`49` shards)
- *  - `shards/m89/track-b-open-pooled/<epoch>/<scope>.ohge` (`47` shards)
- *  - `src/m89Citations.ts` (`432` canonical peer-reviewed DOIs, strictly lazy)
+ *  - `shards/m89/track-a-g25-pooled/<epoch>/<scope>.ohge`
+ *  - `shards/m89/track-b-open-pooled/<epoch>/<scope>.ohge`
+ *  - `src/m89Citations.ts` (canonical lowercase-deduped peer-reviewed DOIs, strictly lazy)
  *  - `src/m89Manifest.ts` (strictly lazy manifest + SHA-256 SRI integrity table)
  *
  * Usage:
- *   node scripts/build-m89-ohge-v2-shards.mjs --input-dir <staged_wave3b_dir>
+ *   node scripts/build-m89-ohge-v2-shards.mjs --input-dir <staged_wave3c_dir> --implicit-row-ids
  *   node scripts/build-m89-ohge-v2-shards.mjs --from-existing-shards --implicit-row-ids
  */
 
@@ -66,7 +67,7 @@ const EMBARGOED_DOIS = new Set(['10.1038/s41586-026-10358-1']);
 const VALID_DOI_RE = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/;
 const HAPLO_PH_RE =
   /^(?:n\/?a(?:\s*\(.*\))?|na|none|other|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$|\?$/i;
-const MAX_TOTAL_BYTES = 1_250_000;
+const MAX_TOTAL_BYTES = 1_850_000;
 const MAX_RMSE = 0.00015;
 
 const TRUNCATED_COUNTRY_MAP = Object.freeze({
@@ -358,7 +359,7 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
   let dmx = Math.round(raw.cal14cMaxCe);
   const labelTxt = `${groupId} ${display}`;
 
-  if (/Belgium_Late_Medieval-Early_Modern_Holy_Roman_Empire_Sint-Truiden/i.test(labelTxt) && dm < 0) {
+  if (/Belgium_Late_Medieval-Early_Modern_Holy_Roman_Empire/i.test(labelTxt) && dm < 800) {
     dm = 1450; dmn = 1350; dmx = 1550; epoch = 'medieval';
   } else if (/Battle_of_Mursa_260_CE/i.test(labelTxt) && dm < 0) {
     dm = 260; dmn = 250; dmx = 270; epoch = 'migration';
@@ -434,6 +435,17 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
       display = `${normGeo.country} ${site} ${display.slice(doubledPrefix.length)}`;
     } else if (display.startsWith(singlePrefix)) {
       display = `${normGeo.country} ${display.slice(singlePrefix.length)}`;
+    }
+  }
+  const truncLead = /^(Aus|Bul|Cha|Cro|Cze|Den|Eng|Est|Far|Fra|Ger|Gre|Hun|Ice|Ire|Isl|Ita|Lat|Lux|Mac|Net|Nor|Pol|Por|Rom|Rus|Sco|Ser|Slo|Spa|Swe|Tur|Ukr|Wal)\s+/.exec(display);
+  if (truncLead) {
+    const code = truncLead[1];
+    const expanded = code === 'Gre' || code === 'Slo' ? normGeo.country : TRUNCATED_COUNTRY_MAP[code];
+    const dbl = `${code} ${code} `;
+    if (display.startsWith(dbl)) {
+      display = `${expanded} ${site} ${display.slice(dbl.length)}`;
+    } else {
+      display = `${expanded} ${display.slice(truncLead[0].length)}`;
     }
   }
 
@@ -616,7 +628,7 @@ function emitM89ManifestTs(manifestObj) {
     '  readonly schemaVersion: string;',
     '  readonly version: string;',
     "  readonly formatVersion: 2;",
-    "  readonly deliveryTier: 'wave3a_ohge_v2_pooled' | 'wave3b_ohge_v2_pooled';",
+    "  readonly deliveryTier: 'wave3a_ohge_v2_pooled' | 'wave3b_ohge_v2_pooled' | 'wave3c_ohge_v2_pooled';",
     '  readonly totalShards: number;',
     '  readonly totalUniqueCohorts: number;',
     '  readonly totalUniqueIndividuals: number;',
@@ -657,7 +669,7 @@ function emitM89ManifestTs(manifestObj) {
     '  return Object.freeze(raw);',
     '}',
     '',
-    '/** Complete M89 Wave 3B `.ohge v2` manifest across all 96 shards + shared dictionary (strictly lazy). */',
+    `/** Complete M89 Wave 3C \`.ohge v2\` manifest across all ${manifestObj.totalShards} shards + shared dictionary (strictly lazy). */`,
     'export const M89_SHARD_MANIFEST: M89ShardManifest = decodeM89Manifest(M89_MANIFEST_Z64);',
     '',
     '/** Authoritative SRI metadata for `shards/m89/shared-dict.ohge`. */',
@@ -1044,10 +1056,20 @@ async function main() {
   }
 
   const usedAllDois = new Set([...res.taDois, ...res.tbDois]);
-  // Zero orphan DOIs check
-  for (const d of citMap.keys()) {
+  // Retain strictly used peer-reviewed DOIs so post-dedup citation table has exact zero orphans
+  let prunedUnusedDois = 0;
+  for (const d of [...citMap.keys()]) {
     if (!usedAllDois.has(d)) {
-      throw new RangeError(`Orphan DOI in staged citations not used by any M89 shard: ${d}`);
+      citMap.delete(d);
+      prunedUnusedDois++;
+    }
+  }
+  if (prunedUnusedDois > 0) {
+    console.log(`[build-m89] pruned ${prunedUnusedDois} post-dedup unused staged citations (0 orphans emitted)`);
+  }
+  for (const d of usedAllDois) {
+    if (!citMap.has(d)) {
+      throw new RangeError(`Missing citation metadata for used DOI: ${d}`);
     }
   }
   const sortedCitRows = [...citMap.values()].sort((a, b) => a[0].localeCompare(b[0]));
@@ -1076,10 +1098,10 @@ async function main() {
   };
 
   const manifestObj = {
-    schemaVersion: 'ohge-v2-m89-wave3b-manifest-3.4.2',
-    version: '3.4.2',
+    schemaVersion: 'ohge-v2-m89-wave3c-manifest-3.5.0',
+    version: '3.5.0',
     formatVersion: 2,
-    deliveryTier: 'wave3b_ohge_v2_pooled',
+    deliveryTier: 'wave3c_ohge_v2_pooled',
     totalShards: res.entries.length,
     totalUniqueCohorts: trackASummary.totalRows + trackBSummary.totalRows,
     totalUniqueIndividuals: trackASummary.totalIndividuals + trackBSummary.totalIndividuals,

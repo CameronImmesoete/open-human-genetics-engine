@@ -198,7 +198,7 @@ describe('v2.6.0 m55-2 Lazy Architecture, 0 B Eager Root FLJS, Subpaths, Attribu
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B cap`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.4.2');
+    assert.equal(pkg.version, '3.5.0');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of ['./language-atlas', './languageAtlas', './language-atlas-shard', './languageAtlasShard']) {

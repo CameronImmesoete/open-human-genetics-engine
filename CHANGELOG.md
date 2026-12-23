@@ -2,6 +2,16 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [3.5.0] - 2026-12-22
+
+### Changed
+
+- **M89 Wave 3C Individual-Level and Multi-Archive `.ohge v2` Columnar Shard Scaling (`m89-5`, `scripts/build-m89-ohge-v2-shards.mjs`, `shards/m89/`, `src/m89Manifest.ts`, `src/m89Citations.ts`, `src/licenseMeta.ts`, `scripts/check-archaeogenetics.mjs`, `tests/v350Wave3cScaling.test.mjs`, `0 B` eager root FLJS):**
+  - Scales the strictly lazy `shards/m89/` `.ohge v2` archaeogenetic atlas from Wave 3B (`25,828` cohorts / `103,880` unique individuals / `1,208,561 B`) to verified **Wave 3C (`37,890` unique cohorts and individual burial pins, `+12,062`, `1.47x` vs `v3.4.2`, `3.18x` vs live `v2.8.0`)** covering **`111,746` exact deduplicated unique individuals** (`+7,866` individuals, zero double counting) across all `7` epochs and `7` macro-regions (`29,133` Track A calibrated 25D cohorts / `89,909` individuals across `49` shards + `8,757` deduplicated Track B metadata-only open cohorts / `21,837` individuals across `47` shards, `coords: null`, zero fabricated vectors).
+  - Delivers monotonic growth across all `49/49` epoch-by-region cells, with major expansion on Migration Period (`2,913 -> 5,933`, `2.04x`), Early Modern (`451 -> 1,072`, `2.38x`), Medieval (`3,372 -> 5,504`, `1.63x`), Iron Age (`3,775 -> 5,793`, `1.53x`), Copper/Bronze Age (`6,043 -> 7,926`, `1.31x`), Prehistoric (`4,560 -> 6,155`, `1.35x`), Modern (`4,714 -> 5,507`, `1.17x`), South Asia (`1,147 -> 1,367`, `10,067` individuals), East Asia (`3,627 -> 5,310`, `15,751` individuals), Africa (`881 -> 1,077`, `10,357` individuals), Americas (`1,854 -> 2,368`), MENA (`2,871 -> 3,620`), Southeast Asia and Oceania (`572 -> 750`), and Europe (`14,876 -> 23,398`).
+  - Compiles all `96` `.ohge v2` shards (`1,351,900 B` Track A + `200,500 B` Track B) plus `shards/m89/shared-dict.ohge` (`40,840 B`, `-2,547 B` smaller than `v3.4.2`) to **`1,593,240 B <= 1,850,000 B`** (`+384,679 B` vs `v3.4.2`, improving compressed density from `46.79` to **`42.05 B/cohort`**, `31.89 B` marginal cost per added cohort), with Track A 25D quantization RMSE **`0.0000294 <= 0.00015`** (max axis error `0.00005`), exact **`0.000000`** `n < 3`/outlier/diaspora KDE surface delta, and `432` canonical zero-preprint zero-orphan zero-entity DOIs.
+  - Enforces fail-closed `m11-7` Gate 0 Procrustes discipline (`src/trackBProcrustes.ts` rejected uncalibrated candidate tables at `0.0114` to `0.0169 >= 0.0040` 10-fold CV RMSE), widens `M89ShardManifest.deliveryTier` to include `'wave3c_ohge_v2_pooled'`, broadens the Belgian Holy Roman Empire (`1450 CE`) date guard and unconditional 3-letter display prefix expansion in `scripts/build-m89-ohge-v2-shards.mjs`, and locks all `49` `7x7` Wave 3C coverage floors and zero-anomaly invariants permanently in `scripts/check-archaeogenetics.mjs` and `tests/v350Wave3cScaling.test.mjs`.
+
 ## [3.4.2] - 2026-12-22
 
 ### Fixed
