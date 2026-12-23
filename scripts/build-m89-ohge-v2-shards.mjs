@@ -45,10 +45,12 @@ import {
   hasSampleSuffix,
   indexNear25dVec,
   isCoveredByAncientPool,
+  isCrossTrackSiteBaseN1Superseded,
   isLegacyPoolSuperseded,
   isPlaceholderSite,
   isPrefixSupersededN1,
   isSameOrPlaceholderSite,
+  isW5N1Superseded,
   isW5PoolSuperseded,
   normBasePrefix,
   normSite,
@@ -1019,21 +1021,9 @@ async function main() {
         }
       }
       if (r.n === 1 && !hasSampleSuffix(r)) {
-        const sb = normSiteBase(r.site);
-        if (sb.length >= 4 && /_w5(?=_|$)/i.test(r.groupId)) {
-          const sdHits = suffixedN1BySiteDoi.get(`${r.country.toLowerCase()}|${sb}|${r.primaryDoi}`);
-          if (
-            sdHits &&
-            sdHits.some(
-              h =>
-                h.id !== r.id &&
-                Math.abs(h.dateMeanCe - r.dateMeanCe) <= 25 &&
-                Math.hypot(h.lat - r.lat, h.lon - r.lon) <= 0.01,
-            )
-          ) {
-            droppedSuperseded++;
-            continue;
-          }
+        if (isW5N1Superseded(r, suffixedN1BySiteDoi)) {
+          droppedSuperseded++;
+          continue;
         }
         const base = collapseDupTail(stripC14BinAndSubTags(r.groupId).toLowerCase());
         const nk = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${base}`;
@@ -1385,22 +1375,9 @@ async function main() {
         prunedCrossTrackDups++;
         continue;
       }
-      if (!tbHasSuf) {
-        const sb = normSiteBase(r.site);
-        if (sb.length >= 4) {
-          const sdHits = taSuffixedN1BySiteDate.get(`${cLow}|${sb}`);
-          if (
-            sdHits &&
-            sdHits.some(
-              prev =>
-                ((prev.dateMeanCe === r.dateMeanCe && Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.005) ||
-                  (prev.primaryDoi === r.primaryDoi && Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 25 && Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.01)),
-            )
-          ) {
-            prunedCrossTrackDups++;
-            continue;
-          }
-        }
+      if (isCrossTrackSiteBaseN1Superseded(r, taSuffixedN1BySiteDate)) {
+        prunedCrossTrackDups++;
+        continue;
       }
       if (isPubAliasCross(r.groupId)) {
         const ndHits = taN1NoDoi.get(`${cLow}|${normSite(r.site)}|${r.dateMeanCe}|${tbBase}`);

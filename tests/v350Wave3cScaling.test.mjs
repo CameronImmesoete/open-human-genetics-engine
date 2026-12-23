@@ -19,17 +19,21 @@ import {
   collapseDupTail,
   extractSampleIdTokens,
   extractTrailingSampleToken,
+  hasCrossSetSampleCollision,
   hasNear25dVec,
   hasSampleSuffix,
   indexNear25dVec,
   isCoveredByAncientPool,
+  isCrossTrackSiteBaseN1Superseded,
   isLegacyPoolSuperseded,
+  isW5N1Superseded,
   isW5PoolSuperseded,
   pooledDatesCollide,
   isPrefixSupersededN1,
   isSameOrPlaceholderSite,
   normBasePrefix,
   normSite,
+  normSiteBase,
   scopedTokensCollide,
   stripC14BinAndSubTags,
   stripC14BinOnly,
@@ -87,21 +91,21 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
   'copper_bronze|europe': 3636,
   'copper_bronze|mena': 621,
   'copper_bronze|south_asia': 75,
-  'copper_bronze|east_asia': 1378,
+  'copper_bronze|east_asia': 1379,
   'copper_bronze|southeast_asia': 29,
   'copper_bronze|sub_saharan_africa': 37,
   'copper_bronze|americas': 129,
   'iron_age|europe': 2879,
   'iron_age|mena': 427,
   'iron_age|south_asia': 77,
-  'iron_age|east_asia': 849,
+  'iron_age|east_asia': 850,
   'iron_age|southeast_asia': 64,
   'iron_age|sub_saharan_africa': 45,
   'iron_age|americas': 170,
   'migration|europe': 3767,
   'migration|mena': 170,
   'migration|south_asia': 34,
-  'migration|east_asia': 310,
+  'migration|east_asia': 309,
   'migration|southeast_asia': 92,
   'migration|sub_saharan_africa': 31,
   'migration|americas': 220,
@@ -115,7 +119,7 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
   'early_modern|europe': 272,
   'early_modern|mena': 22,
   'early_modern|south_asia': 19,
-  'early_modern|east_asia': 234,
+  'early_modern|east_asia': 230,
   'early_modern|southeast_asia': 99,
   'early_modern|sub_saharan_africa': 94,
   'early_modern|americas': 179,
@@ -134,8 +138,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 94);
-    assert.equal(manifest.totalUniqueCohorts, 29194);
-    assert.equal(manifest.totalUniqueIndividuals, 91025);
+    assert.equal(manifest.totalUniqueCohorts, 29191);
+    assert.equal(manifest.totalUniqueIndividuals, 91022);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 46.5,
@@ -143,10 +147,18 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     );
     assert.ok(manifest.vectorRmse25d <= 0.00015, `25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
 
-    // CRS-R8-05: linear O(L) LITERAL_DUP_GROUP_RE guard (< 50 ms on adversarial 54k-char string)
+    // CRS-R8-05 & CRS-R10-01: linear O(L) regex guard + burial-token prefix safety assertions
     const tRe = performance.now();
     assert.equal(LITERAL_DUP_GROUP_RE.test('possible_'.repeat(6000) + 'x'), false);
     assert.ok(performance.now() - tRe < 50, 'LITERAL_DUP_GROUP_RE backtracking exceeded 50 ms');
+    assert.equal(extractTrailingSampleToken('Hungary_EBA_M0123'), 'm0123');
+    assert.equal(extractTrailingSampleToken('Hungary_BA_M0123'), 'm0123');
+    assert.equal(baseGroupWithoutSample('China_Site_LN_M123', 1), 'china_site_ln');
+    assert.equal(hasSampleSuffix({ n: 1, groupId: 'Iran_M0123' }), true);
+    assert.equal(extractTrailingSampleToken('France_IA_H1'), null);
+    assert.equal(extractTrailingSampleToken('Russia_MLBA_M123_o1'), null);
+    assert.equal(extractTrailingSampleToken('China_Baligang_LN_Yangshao_blg_m13_89'), 'blg_m13_89');
+    assert.equal(baseGroupWithoutSample('China_Baligang_LN_Yangshao_blg_m13_89', 1), 'china_baligang_ln_yangshao');
 
     const dictBytes = new Uint8Array(readFileSync(path.join(M89_DIR, 'shared-dict.ohge')));
     const sharedDict = m89Loader.decodeM89SharedDictBytes(dictBytes);
@@ -195,6 +207,16 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     const tbAncientUnpooled = [];
     const nonW5ByCountryDoiTa = new Map();
     const w5AncientPoolsTa = [];
+    const seenN1Ta = new Map();
+    const seenN1Tb = new Map();
+    const sufN1ByBaseTa = new Map();
+    const sufN1ByBaseTb = new Map();
+    const sufN1BySiteDoiTa = new Map();
+    const sufN1BySiteDoiTb = new Map();
+    const taSufN1BySite = new Map();
+    const allTaN1 = [];
+    const allTbN1 = [];
+    const tbRowsForCrossSet = [];
     const usedDois = new Set();
 
     const idxUnpooled = (byS, byB, r) => {
@@ -217,8 +239,6 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       let activeAll = 0;
       let activeValid = 0;
       const shardSeenBin = new Set();
-      const shardSeenN1 = new Map();
-      const shardSufN1ByBase = new Map();
 
       for (const r of dec.pooledRows) {
         const ck = `${entry.epoch}|${entry.worldScope}`;
@@ -252,6 +272,9 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
             assert.equal(Boolean(scHits && scHits.some(p => scopedTokensCollide(p, r))), false, `Within-track twin/lab token collision ${tok} on ${r.id}`);
           }
           sidSet.add(tok);
+        }
+        if (entry.track === 'track_b') {
+          tbRowsForCrossSet.push({ r, toks, trail: r.n === 1 ? extractTrailingSampleToken(r.groupId) : null });
         }
 
         AADR_LIB_SID_RE.lastIndex = 0;
@@ -344,7 +367,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           }
 
           const nk = `${cLow}|${sg}`;
-          const prevList = shardSeenN1.get(nk);
+          const trackSeenN1 = entry.track === 'track_a' ? seenN1Ta : seenN1Tb;
+          const prevList = trackSeenN1.get(nk);
           if (prevList) {
             for (const p of prevList) {
               const dup =
@@ -356,16 +380,30 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
             }
             prevList.push(r);
           } else {
-            shardSeenN1.set(nk, [r]);
+            trackSeenN1.set(nk, [r]);
           }
 
           const nbk = `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${collapseDupTail(baseGroupWithoutSample(r.groupId, 1))}`;
+          const trackSufBase = entry.track === 'track_a' ? sufN1ByBaseTa : sufN1ByBaseTb;
+          const trackSufSiteDoi = entry.track === 'track_a' ? sufN1BySiteDoiTa : sufN1BySiteDoiTb;
           if (hasSampleSuffix(r)) {
-            let sl = shardSufN1ByBase.get(nbk);
-            if (!sl) { sl = []; shardSufN1ByBase.set(nbk, sl); }
+            let sl = trackSufBase.get(nbk);
+            if (!sl) { sl = []; trackSufBase.set(nbk, sl); }
             sl.push(r);
+            const sb = normSiteBase(r.site);
+            if (sb.length >= 4) {
+              let sdl = trackSufSiteDoi.get(`${cLow}|${sb}|${r.primaryDoi}`);
+              if (!sdl) { sdl = []; trackSufSiteDoi.set(`${cLow}|${sb}|${r.primaryDoi}`, sdl); }
+              sdl.push(r);
+              if (entry.track === 'track_a') {
+                let tsl = taSufN1BySite.get(`${cLow}|${sb}`);
+                if (!tsl) { tsl = []; taSufN1BySite.set(`${cLow}|${sb}`, tsl); }
+                tsl.push(r);
+              }
+            }
           }
           if (entry.track === 'track_a') {
+            allTaN1.push(r);
             let lst = taN1ByKey.get(nk);
             if (!lst) { lst = []; taN1ByKey.set(nk, lst); }
             lst.push(r);
@@ -373,6 +411,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
             if (!bl) { bl = []; taN1ByBase.set(nbk, bl); }
             bl.push(r);
           } else {
+            allTbN1.push(r);
             tbN1Rows.push([nk, r]);
             tbN1BaseRows.push([nbk, r]);
           }
@@ -454,18 +493,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
         }
       }
 
-      for (const r of dec.pooledRows) {
-        if (r.n === 1 && !hasSampleSuffix(r)) {
-          const nbk = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${collapseDupTail(stripC14BinAndSubTags(r.groupId).toLowerCase())}`;
-          const hs = shardSufN1ByBase.get(nbk);
-          if (hs) {
-            for (const h of hs) {
-              const dup = isSameOrPlaceholderSite(r, h) && Math.abs(h.lat - r.lat) <= 0.05 && Math.abs(h.lon - r.lon) <= 0.05;
-              assert.equal(dup, false, `Within-track unsuffixed-vs-suffixed n=1 duplicate ${r.id} (${r.groupId}) vs ${h.groupId}`);
-            }
-          }
-        }
-      }
+      // Track-wide unsuffixed-vs-suffixed and _w5 n=1 checks run after all shards are indexed
       assert.equal(Math.abs(activeAll - activeValid), 0, `Non-zero KDE delta on ${entry.shardPath}`);
     }
 
@@ -485,9 +513,35 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       assert.equal(isW5PoolSuperseded(r, nonW5ByCountryDoiTa), false, `Superseded legacy _w5 pool ${r.id} (${r.groupId})`);
     }
 
-    // Cross-track sample-ID and scoped-token parity
-    for (const tok of tbSampleIds) {
-      assert.equal(taSampleIds.has(tok), false, `Cross-track duplicate sample-ID token ${tok}`);
+    // Track-wide unsuffixed-vs-suffixed, _w5 n=1, cross-track normSiteBase n=1, and 4-way cross-set sample-ID parity (CRS-R10-02/03)
+    for (const [list, sufBase, sufSiteDoi] of [
+      [allTaN1, sufN1ByBaseTa, sufN1BySiteDoiTa],
+      [allTbN1, sufN1ByBaseTb, sufN1BySiteDoiTb],
+    ]) {
+      for (const r of list) {
+        if (!hasSampleSuffix(r)) {
+          assert.equal(isW5N1Superseded(r, sufSiteDoi), false, `Superseded legacy _w5 n=1 row ${r.id} (${r.groupId})`);
+          const nbk = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${collapseDupTail(stripC14BinAndSubTags(r.groupId).toLowerCase())}`;
+          const hs = sufBase.get(nbk);
+          if (hs) {
+            for (const h of hs) {
+              const dup = h.id !== r.id && isSameOrPlaceholderSite(r, h) && Math.abs(h.lat - r.lat) <= 0.05 && Math.abs(h.lon - r.lon) <= 0.05;
+              assert.equal(dup, false, `Within-track unsuffixed-vs-suffixed n=1 duplicate ${r.id} (${r.groupId}) vs ${h.groupId}`);
+            }
+          }
+        }
+      }
+    }
+    for (const r of allTbN1) {
+      assert.equal(isCrossTrackSiteBaseN1Superseded(r, taSufN1BySite), false, `Cross-track normSiteBase n=1 duplicate ${r.id} (${r.groupId})`);
+    }
+    for (const { r, toks, trail } of tbRowsForCrossSet) {
+      const hit = hasCrossSetSampleCollision(taSampleIds, seenTrailScopedTa, r, toks, trail);
+      assert.equal(hit, null, `Cross-track sample-ID/trailing-token collision ${hit} on ${r.id} (${r.groupId})`);
+    }
+    for (const [sk, taRows] of seenTrailScopedTa) {
+      const cSc = sk.replace('|', ':');
+      assert.equal(tbSampleIds.has(cSc), false, `Cross-track reverse collision ${cSc} (TA trailing vs TB sample-ID)`);
     }
     for (const [sk, tbRows] of seenTrailScopedTb) {
       const taRows = seenTrailScopedTa.get(sk);

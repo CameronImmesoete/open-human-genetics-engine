@@ -138,8 +138,20 @@ export function extractTrailingSampleToken(groupId) {
   if (cggM) return canonicalizeCggToken(cggM[1]);
   const studyTokM = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_(?:saag|i))$/i.exec(stripped);
   if (studyTokM) return studyTokM[1].toLowerCase();
+  // CODE-V350-R10-01: capture 3-part burial+skeleton sub-IDs (e.g. blg_m13_89) and Baligang blg_h/m codes
+  // while strictly rejecting NON_SAMPLE_SUFFIX_RE period/outlier tokens (EBA, LN, IA, MLBA, o1) and 2-token country_M0xxx strings.
+  const burialM = /(?:^|_)([A-Za-z]{2,4})_([mMhH]\d{1,4})(?:_([A-Za-z0-9]{1,5}))?$/.exec(stripped);
+  if (
+    burialM &&
+    burialM[0].startsWith('_') &&
+    !NON_SAMPLE_SUFFIX_RE.test(burialM[1]) &&
+    (!burialM[3] || (!NON_SAMPLE_SUFFIX_RE.test(burialM[3]) && /\d/.test(burialM[3]))) &&
+    (burialM[3] || /^blg$/i.test(burialM[1]))
+  ) {
+    return `${burialM[1]}_${burialM[2]}${burialM[3] ? `_${burialM[3]}` : ''}`.toLowerCase();
+  }
   const hyphTokM =
-    /(?:^|_)([A-Za-z]{2,4}_[mMhH]\d{1,4}(?:_[A-Za-z0-9]{1,5})?|[A-Za-z]{2}_[A-Za-z]{1,2}\d[A-Za-z]\d{1,3}|[A-Za-z]{2,4}\d{2,4}_[A-Za-z]{2,4}\d{2,4}|[A-Za-z]{2,6}\d{1,4}_\d{4}|[A-Za-z]\d{3,6}_[A-Za-z]\d{3,6}_\d{1,2})$/i.exec(
+    /(?:^|_)([A-Za-z]{2}_[A-Za-z]{1,2}\d[A-Za-z]\d{1,3}|[A-Za-z]{2,4}\d{2,4}_[A-Za-z]{2,4}\d{2,4}|[A-Za-z]{2,6}\d{1,4}_\d{4}|[A-Za-z]\d{3,6}_[A-Za-z]\d{3,6}_\d{1,2})$/i.exec(
       stripped,
     );
   if (hyphTokM) return hyphTokM[1].toLowerCase();
@@ -421,6 +433,65 @@ export function isW5PoolSuperseded(w5Row, nonW5ByCountryDoi) {
       isSameOrPlaceholderSite(w5Row, other) &&
       Math.hypot(w5Row.lat - other.lat, w5Row.lon - other.lon) <= 0.05,
   );
+}
+
+export function isW5N1Superseded(w5Row, suffixedN1BySiteDoi) {
+  // CODE-V350-R9-04 & R10-03: unsuffixed legacy _w5 n=1 superseded by same-(country, normSiteBase, primaryDoi) suffixed n=1
+  if (w5Row.n !== 1 || hasSampleSuffix(w5Row) || !/_w5(?=_|$)/i.test(w5Row.groupId)) return false;
+  const sb = normSiteBase(w5Row.site);
+  if (sb.length < 4) return false;
+  const hits = suffixedN1BySiteDoi.get(`${w5Row.country.toLowerCase()}|${sb}|${w5Row.primaryDoi}`);
+  return Boolean(
+    hits &&
+      hits.some(
+        h =>
+          h.id !== w5Row.id &&
+          Math.abs(h.dateMeanCe - w5Row.dateMeanCe) <= 25 &&
+          Math.hypot(h.lat - w5Row.lat, h.lon - w5Row.lon) <= 0.01,
+      ),
+  );
+}
+
+export function isCrossTrackSiteBaseN1Superseded(tbRow, taSuffixedN1BySite) {
+  // CODE-V350-R9-04 & R10-03: unsuffixed Track B n=1 superseded by Track A suffixed n=1 at exact same normSiteBase
+  if (tbRow.n !== 1 || hasSampleSuffix(tbRow)) return false;
+  const sb = normSiteBase(tbRow.site);
+  if (sb.length < 4) return false;
+  const hits = taSuffixedN1BySite.get(`${tbRow.country.toLowerCase()}|${sb}`);
+  return Boolean(
+    hits &&
+      hits.some(
+        prev =>
+          (prev.dateMeanCe === tbRow.dateMeanCe && Math.hypot(prev.lat - tbRow.lat, prev.lon - tbRow.lon) <= 0.005) ||
+          (prev.primaryDoi === tbRow.primaryDoi &&
+            Math.abs(prev.dateMeanCe - tbRow.dateMeanCe) <= 25 &&
+            Math.hypot(prev.lat - tbRow.lat, prev.lon - tbRow.lon) <= 0.01),
+      ),
+  );
+}
+
+export function hasCrossSetSampleCollision(otherSampleIds, otherScopedMap, row, rowToks, rowTrailTok) {
+  // CODE-V350-R10-02: symmetric 4-way cross-set collision check between extractSampleIdTokens (cLow:tok)
+  // and extractTrailingSampleToken (cLow|tok) so dual-_mer, preAadrRe, and twinRe duplicates never evade gates.
+  const cLow = row.country.toLowerCase();
+  for (const tok of rowToks) {
+    if (otherSampleIds.has(tok)) return tok;
+    if (tok.includes(':')) {
+      const scHits = otherScopedMap.get(tok.replace(':', '|'));
+      if (scHits && scHits.some(prev => prev.id !== row.id && scopedTokensCollide(prev, row))) return tok;
+    }
+  }
+  if (rowTrailTok) {
+    if (GLOBAL_ACCESSION_RE.test(rowTrailTok)) {
+      if (otherSampleIds.has(rowTrailTok)) return rowTrailTok;
+    } else {
+      const cScoped = `${cLow}:${rowTrailTok}`;
+      if (otherSampleIds.has(cScoped)) return cScoped;
+      const scHits = otherScopedMap.get(`${cLow}|${rowTrailTok}`);
+      if (scHits && scHits.some(prev => prev.id !== row.id && scopedTokensCollide(prev, row))) return `${cLow}|${rowTrailTok}`;
+    }
+  }
+  return null;
 }
 
 export function hasNear25dVec(vecBuckets, qCoords) {
