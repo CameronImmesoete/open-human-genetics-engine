@@ -27,6 +27,35 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import {
+  AADR_LIB_SID_RE,
+  COUNTRY_SCOPED_LAB_RE,
+  GLOBAL_ACCESSION_RE,
+  LITERAL_DUP_GROUP_RE,
+  NON_SAMPLE_SUFFIX_RE,
+  SAMPLE_ID_TOKEN_RE,
+  addN1Geo,
+  baseGroupWithoutSample,
+  canonicalizeCggToken,
+  collapseDupTail,
+  extractSampleIdTokens,
+  extractTrailingSampleToken,
+  hasNear25dVec,
+  hasN1GeoMatch,
+  hasSampleSuffix,
+  indexNear25dVec,
+  isLegacyPoolSuperseded,
+  isPlaceholderSite,
+  isPrefixSupersededN1,
+  isSameOrPlaceholderSite,
+  normBasePrefix,
+  normSite,
+  normSiteBase,
+  scopedTokensCollide,
+  stripC14BinAndSubTags,
+  stripC14BinOnly,
+  stripLibAndProcSuffixes,
+} from './m89-dedup-helpers.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -124,13 +153,6 @@ const COUNTRY_NORMALIZATION_MAP = Object.freeze({
   UAE: 'United Arab Emirates',
 });
 
-// H21-A-04 & CODE-V350-R2..R7: broadened sample-ID token regex across standard archaeogenetic lab prefixes (incl. CGG_2_xxxxxx, HGDP, & AADR extract/library S-IDs)
-const SAMPLE_ID_TOKEN_RE =
-  /(?<![A-Za-z0-9])(i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|ktl\d{3}|maj\d{3}|ma\d{4}|als\d{3}|flr\d{3}|aln\d{3}|da\d{3}|sz\d{2,3}|cl\d{2,3}|cgg_\d_\d{5,6}|cgg\d{5,6}|hgdp\d{5}|can\d{3}|poz\d{2,4}|mk\d{3,4}|a22\d{3}|rmpr\d{2,4}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})(?![A-Za-z0-9])/gi;
-const AADR_LIB_SID_RE =
-  /(?<![A-Za-z0-9])(s\d{4,6})(?=_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)|(?:\.[a-z]+)?(?:_p\d{1,5}B?CE)?(?:_t2)?(?:_|$))/gi;
-const COUNTRY_SCOPED_LAB_RE = /(?<![A-Za-z0-9])(r\d{4,5}|bon\d{3})(?![A-Za-z0-9])/gi;
-
 // CODE-V350-R2-01: full PhyloTree Build 17 mtDNA allowlist (includes L0-L6, I, O, HV, JT, CZ, +, -, @, *, ')
 const VALID_MT_CLADE_RE =
   /^(?:L[0-6](?:[a-z0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|(?:HV|JT|CZ|pre-?HV|pre-?JT)(?:[0-9+\-*@'(_][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|[A-KM-Z](?:[0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,25})?)$/;
@@ -138,139 +160,8 @@ const BANNED_MT_TOKEN_RE =
   /^(?:rCRS|Hindet|H-?indet|indet|undetermined|unknown|other|na|n\/a|none|female|male|low|fail|pass)$/i;
 
 const DOI_SLUG_IN_META_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
-const LITERAL_DUP_GROUP_RE = /(?:possible_.*_duplicate|duplicatetowgs)/i;
 const GRE_ALLOWED_COUNTRIES = new Set(['Greece', 'Greenland', 'United Kingdom']);
 const SLO_ALLOWED_COUNTRIES = new Set(['Slovakia', 'Slovenia']);
-
-const NON_SAMPLE_SUFFIX_RE =
-  /^(?:\d{2,5}(?:bp|bce|ce|ad|bc)|[pstov]\d{1,2}|(?:e|m|l)?(?:ba|ia|n|ca|ma|ha)|mlba|ppn[ab]?|whg|ehg|chg|shg|ane|lsa|hg|up|sg|ag|dg|ho|tw|o\d{1,2}|w5|mnt|wga|sdg)$/i;
-
-function normSite(site) {
-  return String(site).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-}
-
-function normSiteBase(site) {
-  return normSite(site).split(/[(\[,]/)[0].replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-function canonicalizeCggToken(tok) {
-  const m = /^cgg_\d_(\d{5,6})$/i.exec(tok);
-  return m ? `cgg${m[1]}` : tok.toLowerCase();
-}
-
-function stripLibAndProcSuffixes(groupId) {
-  // CODE-V350-R6-02 & R7-02/03: normalize explicit twin-extract / _mer merges & .SG_s19_<id>_[12]_sg BEFORE stripping _t2
-  // so kinship tags like "to_pcw061_t2_pcw062" never become adjacent and genuine sub-indices (pg2012_699, uc12_12, unta58_149) are untouched.
-  let s = String(groupId)
-    .replace(/\.(?:ag|sg|dg|sdg|ho|wga)(?=_|$)/gi, '')
-    .replace(/(^|_)(?:s19_)?(0ls\d{2}|viii5)_[12](?=_sg|_|$)/gi, '$1$2')
-    .replace(/_s_([A-Za-z]{3,12})_(\d)(?=_dg|_|$)/gi, '_$1$2')
-    .replace(/(^|_)([A-Za-z]{2,8}\d{2,6})_(?:[A-Za-z]{1,8}\d{2,6}|\d{3})_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi, '$1$2')
-    .replace(/(^|_)([A-Za-z]{2,8})(\d{3,6})_(?:\2\d{3,6}|0\d{2})(?=_|$)/gi, (m, pfx, alpha, num, offset, full) => {
-      const ctx = full.slice(Math.max(0, offset - 3), offset + pfx.length).toLowerCase();
-      if (ctx.endsWith('to_') || ctx === 'to_') return m;
-      return `${pfx}${alpha}${num}`;
-    });
-  let prev;
-  do {
-    prev = s;
-    s = s
-      .replace(/_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)/gi, '')
-      .replace(/_b\d+e\d+l\d*(?=_|$)/gi, '')
-      .replace(/_(?:ss_)?mnt?(?=_|$)/gi, '')
-      // CODE-V350-R6-01, R6-05, & R7-02/03: strip MPI-EVA library tags (_a0101.._f0999), multi-library _[a-z]_\d_\d,
-      // _10bp?, and post-sample site/period descriptors ONLY directly after a sample ID token
-      // so standalone AADR/lab IDs (_i0001.._i0999, _s0xxx, _m0xxx) and population names are NEVER stripped.
-      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[a-f]0\d{3}(?:_[abtp])?(?=_|$)/gi, '$1$2')
-      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[a-z]_\d_\d(?=_|$)/gi, '$1$2')
-      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_10bp?(?=_|$)/gi, '$1$2')
-      .replace(
-        /(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_(?:brucken|bruecken|antiqui(?:ty)?|gorokho(?:vo)?|suzdal|france|viking|actual)(?=_|$)/gi,
-        '$1$2',
-      )
-      .replace(/_ss_a\d+(?=_|$)/gi, '')
-      .replace(/_tf\d+_\d+_[a-z](?=_|$)/gi, '')
-      .replace(/_bam_(?:bc?|fixe?d?|sort(?:ed)?)(?=_|$)/gi, '')
-      .replace(/_sorted_b(?=_|$)/gi, '')
-      .replace(/_minus_sg?(?=_|$)/gi, '')
-      .replace(/_b_c(?=_|$)/gi, '')
-      .replace(/_(?:new_)?v2(?=_|$)/gi, '')
-      .replace(
-        /_(?:pmd|mer(?:g(?:ed|e_b|e_s|e)?)?|wnon?(?:udg?|u)?|wn|nonudg|noudg|udg|snpca|snpa|all_dat|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|wga|sdg|dg|ag|petrous|v62|mix|new|renamed|sweden|cov?|c\d{4}_[ab]|lp\d+_\d+|ad(?:_\d+)?|bc(?:_\d+)?)(?=_|$)/gi,
-        '',
-      )
-      // CODE-V350-R6-03, R6-05, & R7-03: strip single-letter extract/kin/outlier flags ONLY directly after a sample ID token
-      // (deliberately excluding _i so Saag 2025 Ukraine ukr102_i / ukr144_i stay distinct from Neolithic ukr102 / ukr144)
-      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[kodbca](?=_|$)/gi, '$1$2')
-      .replace(/(^|_)([A-Za-z]{1,16}\d{3,9}[A-Za-z0-9]{0,6})_[swm](?=_|$)/gi, '$1$2')
-      .replace(/_+$/, '');
-  } while (s !== prev);
-  return s;
-}
-
-function stripC14BinOnly(groupId) {
-  // CODE-V350-R2-02 & R4-02: strip ONLY _pYYYY(B)CE (1-5 digits incl. _p0CE) and _t2; NEVER strip _s\d+ disjoint mega-cemetery sub-strata
-  return String(groupId)
-    .replace(/_t2(?=_|$)/gi, '')
-    .replace(/_p\d{1,5}B?CE/gi, '')
-    .replace(/_+$/, '');
-}
-
-function stripC14BinAndSubTags(groupId) {
-  let s = stripLibAndProcSuffixes(groupId);
-  let prev;
-  do {
-    prev = s;
-    // Only strip 1-2 digit cemetery sub-strata (_s1.._s99), NEVER 4-6 digit AADR sample IDs (_s34940)
-    s = stripLibAndProcSuffixes(s.replace(/_s[1-9]\d?$/i, '').replace(/_p\d{1,5}B?CE/gi, '').replace(/_+$/, ''));
-  } while (s !== prev);
-  return s;
-}
-
-function extractTrailingSampleToken(groupId) {
-  const stripped = stripC14BinAndSubTags(groupId).replace(/([A-Za-z0-9])[-.]([A-Za-z0-9])/g, '$1_$2');
-  const cggM = /(?:^|_)(cgg_\d_\d{5,6})$/i.exec(stripped);
-  if (cggM) return canonicalizeCggToken(cggM[1]);
-  // Preserve study-disambiguated compound sample tokens (e.g. ukr087_saag, ukr102_i) without colliding with Neolithic ukr*
-  const studyTokM = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_(?:saag|i))$/i.exec(stripped);
-  if (studyTokM) return studyTokM[1].toLowerCase();
-  // Handle compound hyphenated/underscored burial IDs like XW-M1R18/xw_m1r18, WD-WT1H16/wd_wt1h16, ATP12-1420/atp12_1420, a1455_x1455_2
-  const hyphTokM =
-    /(?:^|_)([A-Za-z]{2}_[A-Za-z]{1,2}\d[A-Za-z]\d{1,3}|[A-Za-z]{2,6}\d{1,4}_\d{4}|[A-Za-z]\d{3,6}_[A-Za-z]\d{3,6}_\d{1,2})$/i.exec(
-      stripped,
-    );
-  if (hyphTokM) return hyphTokM[1].toLowerCase();
-  // Handle replicate _1 suffix on >= 4-char alphanumeric sample IDs (ivls09kt_1 -> ivls09kt, obe3626_1 -> obe3626; never 3-char gd1_1)
-  const rep1M = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(stripped);
-  if (rep1M && rep1M[1].length >= 4 && !NON_SAMPLE_SUFFIX_RE.test(rep1M[1])) return rep1M[1].toLowerCase();
-  // Handle underscored sample sub-indices like gaozhaim4_20, xueshant0505_3, dadunzit20_3_b, pg2012_699, uc12_12, jckm1_1
-  const usSubM = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6}_\d{1,3}(?:_[A-Za-z])?)$/i.exec(stripped);
-  if (usSubM && !NON_SAMPLE_SUFFIX_RE.test(usSubM[1])) return usSubM[1].toLowerCase();
-  const idx = stripped.lastIndexOf('_');
-  const tail = idx < 0 ? stripped : stripped.slice(idx + 1);
-  if (!tail || NON_SAMPLE_SUFFIX_RE.test(tail)) return null;
-  if (
-    /^[A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,12}$/.test(tail) ||
-    /^[A-Za-z]\d{2,9}$/.test(tail) ||
-    /^\d{1,4}[A-Za-z]{1,4}\d{1,6}$/.test(tail)
-  ) {
-    return canonicalizeCggToken(tail);
-  }
-  return null;
-}
-
-function baseGroupWithoutSample(groupId, n) {
-  const s = stripC14BinAndSubTags(groupId);
-  if (n !== 1) return s.toLowerCase();
-  const cgg = /^(.*)_cgg_\d_\d{5,6}$/i.exec(s);
-  if (cgg) return cgg[1].toLowerCase();
-  const rep1 = /^(.*)_([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(s);
-  if (rep1 && rep1[2].length >= 4 && !NON_SAMPLE_SUFFIX_RE.test(rep1[2])) return rep1[1].toLowerCase();
-  const tok = extractTrailingSampleToken(groupId);
-  if (!tok) return s.toLowerCase();
-  const cut = s.length - tok.length - 1;
-  return cut > 0 ? s.slice(0, cut).toLowerCase() : s.toLowerCase();
-}
 
 // H21-A-01: Unicode-letter boundaries so non-ASCII Croatian "Perušić" never matches "Peru"
 const AMERICAS_COUNTRY_SIGN_FLIP_RE =
@@ -315,54 +206,6 @@ function epochForYear(yr) {
     if (yr >= lo && yr <= hi) return ep;
   }
   return yr < -3000 ? 'prehistoric' : 'modern';
-}
-
-const GLOBAL_ACCESSION_RE =
-  /^(?:i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|cgg\d{5,6}|hgdp\d{5}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})$/i;
-
-function extractSampleIdTokens(row) {
-  const cleanGid = stripLibAndProcSuffixes(row.groupId);
-  const txt = `${row.id} ${row.groupId} ${cleanGid} ${row.display} ${row.site}`;
-  const out = new Set();
-  SAMPLE_ID_TOKEN_RE.lastIndex = 0;
-  let m;
-  while ((m = SAMPLE_ID_TOKEN_RE.exec(txt)) !== null) {
-    out.add(canonicalizeCggToken(m[1]));
-  }
-  // CODE-V350-R7-03: emit second VK ID from truncated merged labels (e.g. vk347_v348_mer -> vk348)
-  const vkMerRe = /(?:^|_)vk\d{1,4}_v(\d{1,4})_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi;
-  while ((m = vkMerRe.exec(row.groupId)) !== null) {
-    out.add(`vk${m[1]}`);
-  }
-  // CODE-V350-R2-05: capture AADR library-tagged S-IDs (e.g., s12896_e1_l2.._l9)
-  AADR_LIB_SID_RE.lastIndex = 0;
-  while ((m = AADR_LIB_SID_RE.exec(`${row.groupId} ${row.display}`)) !== null) {
-    out.add(m[1].toLowerCase());
-  }
-  // Country-scoped lab IDs (e.g., Italy r1014, France r11553, Turkey bon002) on n===1 rows
-  if (Number(row.n) === 1 && row.country) {
-    const cLow = String(row.country).trim().toLowerCase();
-    COUNTRY_SCOPED_LAB_RE.lastIndex = 0;
-    while ((m = COUNTRY_SCOPED_LAB_RE.exec(`${cleanGid} ${row.display}`)) !== null) {
-      out.add(`${cLow}:${m[1].toLowerCase()}`);
-    }
-    // CODE-V350-R7-03: emit pre-AADR lab token in compound "<tok>_iXXXX" IDs (e.g. bir010_i3773_m -> bir010 + i3773)
-    const preAadrRe = /(?:^|_)([A-Za-z]{2,6}\d{2,5})_i\d{4,6}(?=_|$)/gi;
-    while ((m = preAadrRe.exec(cleanGid)) !== null) {
-      if (!NON_SAMPLE_SUFFIX_RE.test(m[1])) out.add(`${cLow}:${m[1].toLowerCase()}`);
-    }
-    // CODE-V350-R6-02 & R7-05: emit both extract tokens of explicit twin-extract merges (e.g. adn009_adn010),
-    // with exact tokStart offset so "to_pcw061_pcw062" kinship tags are never collapsed.
-    const twinRe = /(?:^|_)([A-Za-z]{2,8})(\d{3,6})_(\1\d{3,6})(?=_|$)/gi;
-    while ((m = twinRe.exec(row.groupId)) !== null) {
-      const tokStart = m.index + (m[0].startsWith('_') ? 1 : 0);
-      const prefixBefore = tokStart >= 3 ? row.groupId.slice(tokStart - 3, tokStart).toLowerCase() : '';
-      if (prefixBefore === 'to_') continue;
-      out.add(`${cLow}:${(m[1] + m[2]).toLowerCase()}`);
-      out.add(`${cLow}:${m[3].toLowerCase()}`);
-    }
-  }
-  return out;
 }
 
 function normalizeCountryAndScope(rawCountry, rawSite, rawScope, lat, lon) {
@@ -586,6 +429,26 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
     dm = 260; dmn = 250; dmx = 270; epoch = 'migration';
   } else if (/Roman_Empire[-_]Late_Antiquity|Late_Antiquity/i.test(labelTxt) && dm < 0) {
     dm = 325; dmn = 250; dmx = 450; epoch = 'migration';
+  } else if (
+    (primaryDoi === '10.1016/j.isci.2022.104094' && dm > 0 && /_(?:e|m|l)?ia_/i.test(groupId)) ||
+    (/_mnt(?:_|$)/i.test(groupId) && /_(?:e|m|l)?ia_/i.test(groupId) && dm > 250)
+  ) {
+    // CODE-V350-R8-04: repair sign-flipped BCE->CE Minotaur Iron Age dates (e.g. Fischer 2022 French IA +100..+713 -> -100..-713 BCE)
+    const oldMin = dmn, oldMax = dmx;
+    dm = -dm;
+    dmn = -oldMax;
+    dmx = -oldMin;
+    epoch = epochForYear(dm);
+    groupId = groupId.replace(/_p(\d{2,4})CE(?=_|$)/gi, '_p$1BCE');
+    display = display.replace(/_p(\d{2,4})CE\b/gi, '_p$1BCE');
+  } else if (primaryDoi === '10.1186/s13059-025-03509-6' && dm <= -6000) {
+    // CODE-V350-R8-04: repair BP-stored-as-BCE German Middle Neolithic dates (~6750 BP -> ~4800 BCE)
+    dm += 1950;
+    dmn += 1950;
+    dmx += 1950;
+    epoch = epochForYear(dm);
+    groupId = groupId.replace(/_p6750BCE(?=_|$)/gi, '_p4800BCE');
+    display = display.replace(/_p6750BCE\b/gi, '_p4800BCE');
   } else {
     const bpRange = /(?<![A-Za-z0-9])(\d{3,5})[-_](\d{3,5})[_\s-]*BP(?![A-Za-z0-9])/i.test(labelTxt);
     const explicitP = /_p\d{2,4}B?CE/i.test(labelTxt);
@@ -1030,68 +893,6 @@ async function main() {
   }
 
   const FALLBACK_DATES = new Set([-5000, -3000, -2400, -1800, -1200, -250, -200, 525, 1100]);
-  const isPlaceholderSite = r => {
-    const s = normSite(r.site);
-    const c = normSite(r.country);
-    if (
-      !s ||
-      s === c ||
-      s === 'unknown' ||
-      s === 'other' ||
-      s === 'othereurope' ||
-      s === 'united kingdom of great britain and northern ireland' ||
-      (c === 'united kingdom' && /^united kingdom\b/.test(s))
-    ) {
-      return true;
-    }
-    const gSpace = normSite(r.groupId.replace(/_/g, ' '));
-    const gStrip = normSite(stripC14BinAndSubTags(r.groupId).replace(/_/g, ' '));
-    if (s === gSpace || s === gStrip) return true;
-    if (/^(?:central|northern|southern|eastern|western|north|south|east|west)\s+/.test(s) && s.includes(c)) {
-      return true;
-    }
-    // Placeholder site like "Russia Maikop Steppe-2 MK5005" that embeds the country prefix or groupId
-    if (s.startsWith(`${c} `) && s.includes(gSpace.slice(0, 12))) return true;
-    return false;
-  };
-  const isSameOrPlaceholderSite = (a, b) => {
-    if (isPlaceholderSite(a) || isPlaceholderSite(b)) return true;
-    if (normSite(a.site) === normSite(b.site)) return true;
-    const ba = normSiteBase(a.site);
-    const bb = normSiteBase(b.site);
-    return ba.length >= 4 && ba === bb;
-  };
-  const normBasePrefix = g => stripC14BinAndSubTags(g).toLowerCase().replace(/[-.]+/g, '_');
-  const isPrefixSupersededN1 = (shortRow, sa, longRow, sb) => {
-    if (shortRow.id === longRow.id) return false;
-    if (sb.length <= sa.length || !sb.startsWith(sa)) return false;
-    if (Math.abs(shortRow.dateMeanCe - longRow.dateMeanCe) > 25) return false;
-    if (Math.hypot(shortRow.lat - longRow.lat, shortRow.lon - longRow.lon) > 0.05) return false;
-    if (sb[sa.length] === '_') return /\d/.test(sb.slice(sa.length + 1));
-    return sa.length >= 16 && /^[a-z0-9]+$/i.test(sb.slice(sa.length)) && /\d/.test(sb.slice(Math.max(0, sa.length - 6)));
-  };
-  const addN1Geo = (map, r, nb) => {
-    const cLow = r.country.toLowerCase();
-    const gk = `${cLow}|${r.primaryDoi}|${Math.floor(r.lat * 10)}|${Math.floor(r.lon * 10)}`;
-    let arr = map.get(gk);
-    if (!arr) { arr = []; map.set(gk, arr); }
-    arr.push({ r, nb });
-  };
-  const hasN1GeoMatch = (map, r, nb, pred) => {
-    const cLow = r.country.toLowerCase();
-    const glat = Math.floor(r.lat * 10);
-    const glon = Math.floor(r.lon * 10);
-    for (let dl = -1; dl <= 1; dl++) {
-      for (let dn = -1; dn <= 1; dn++) {
-        const arr = map.get(`${cLow}|${r.primaryDoi}|${glat + dl}|${glon + dn}`);
-        if (arr && arr.some(e => pred(r, nb, e.r, e.nb))) return true;
-      }
-    }
-    return false;
-  };
-
-  const hasSampleSuffix = r =>
-    r.n === 1 && baseGroupWithoutSample(r.groupId, 1) !== stripC14BinAndSubTags(r.groupId).toLowerCase();
 
   const rankRow = r => {
     const empiricalDate = !FALLBACK_DATES.has(r.dateMeanCe) && r.cal14cMaxCe > r.cal14cMinCe ? 1 : 0;
@@ -1111,17 +912,37 @@ async function main() {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   };
 
+  function indexUnpooledRow(bySite, byBase, r) {
+    const cLow = r.country.toLowerCase();
+    const sNorm = normSite(r.site);
+    const add = (map, k, val) => {
+      let arr = map.get(k);
+      if (!arr) { arr = []; map.set(k, arr); }
+      arr.push(val);
+    };
+    const bases = new Set();
+    bases.add(baseGroupWithoutSample(r.groupId, r.n));
+    const stripped = stripC14BinAndSubTags(r.groupId).toLowerCase();
+    bases.add(stripped);
+    if (r.n === 1) {
+      const noCgg = stripped.replace(/_cgg_\d_\d{5,6}$/i, '');
+      if (noCgg !== stripped) bases.add(noCgg);
+      const lastUs = stripped.lastIndexOf('_');
+      if (lastUs > 0) bases.add(stripped.slice(0, lastUs));
+    }
+    const entry = { dm: r.dateMeanCe, id: r.id, r };
+    for (const b of bases) {
+      add(bySite, `${cLow}|${sNorm}|${b}|${r.primaryDoi}`, entry);
+      add(byBase, `${cLow}|${b}|${r.primaryDoi}`, entry);
+    }
+  }
+
   function pruneSupersededLegacyPools(rows) {
-    // CODE-V350-R2-02, R3-01/02, R4-02/03, & R7-04:
-    // - In staged JSONL mode, use explicit Wave 3C provenance (^w3c) for isLegacyPool (!^w3c && !isStructUnpooled && n>=2)
-    //   and ALWAYS exclude self-matches (entry.id !== r.id) so no staged ^w3c row can ever self-prune.
-    // - In --from-existing-shards mode (implicit v2_*/v2b_* IDs), fall back structurally (n>=6 && !isStructUnpooled).
-    // - Use NFD-folded normSite() so diacritic variants ("Nitra-Horne-Krskany" vs "Nitra-Horné-Krškany") match cleanly.
-    // - Prune carried-forward unsuffixed/truncated n=1 rows superseded by a sample-suffixed n=1 row at the same
-    //   (country, primaryDoi) within <= 0.05 deg and |dt| <= 25 yr (including digit-suffixed site names like Xinhua3 / HJGD1..4
-    //   and compound sub-indices like unta58_68sk2 or 80-char truncated site labels).
+    // CODE-V350-R2..R8: prune superseded ancient legacy pools (both exact-site and placeholder/same-base-site <= 0.05 deg)
+    // plus prefix-superseded / unsuffixed-vs-suffixed n=1 duplicates using shared m89-dedup-helpers.mjs.
     const hasStagedW3c = rows.some(r => /^w3c/i.test(r.id));
-    const unpooledDates = new Map();
+    const unpooledBySite = new Map();
+    const unpooledByBase = new Map();
     const suffixedN1ByBase = new Map();
     const suffixedN1NoDoi = new Map();
     const n1ByCountryDoi = new Map();
@@ -1130,13 +951,7 @@ async function main() {
     const isUnpooledSource = r => (hasStagedW3c ? /^w3c/i.test(r.id) || isStructUnpooled(r) : isStructUnpooled(r));
     const isLegacyPool = r =>
       !isStructUnpooled(r) && (hasStagedW3c ? !/^w3c/i.test(r.id) && r.n >= 2 : r.n >= 6);
-    const addDate = (k, dm, id) => {
-      let arr = unpooledDates.get(k);
-      if (!arr) { arr = []; unpooledDates.set(k, arr); }
-      arr.push({ dm, id });
-    };
     const isPubAlias = g => /(?:_published|_snpa|_snpca|\.DG\b)/i.test(g);
-    const collapseDupTail = s => s.replace(/_([a-z]{4,})_\1$/i, '_$1');
     for (const r of rows) {
       if (r.n === 1) {
         addN1Geo(n1ByCountryDoi, r, normBasePrefix(r.groupId));
@@ -1153,33 +968,13 @@ async function main() {
         ndLst.push(r);
       }
       if (r.epoch === 'modern' || !isUnpooledSource(r)) continue;
-      const base = baseGroupWithoutSample(r.groupId, r.n);
-      const pfx = `${r.country.toLowerCase()}|${normSite(r.site)}`;
-      addDate(`${pfx}|${base}|${r.primaryDoi}`, r.dateMeanCe, r.id);
-      const stripped = stripC14BinAndSubTags(r.groupId).toLowerCase();
-      addDate(`${pfx}|${stripped}|${r.primaryDoi}`, r.dateMeanCe, r.id);
-      if (r.n === 1) {
-        const noCgg = stripped.replace(/_cgg_\d_\d{5,6}$/i, '');
-        if (noCgg !== stripped) addDate(`${pfx}|${noCgg}|${r.primaryDoi}`, r.dateMeanCe, r.id);
-        const lastUs = stripped.lastIndexOf('_');
-        if (lastUs > 0) addDate(`${pfx}|${stripped.slice(0, lastUs)}|${r.primaryDoi}`, r.dateMeanCe, r.id);
-      }
+      indexUnpooledRow(unpooledBySite, unpooledByBase, r);
     }
     const out = [];
     let droppedSuperseded = 0;
     for (const r of rows) {
       if (r.epoch !== 'modern' && isLegacyPool(r)) {
-        const base = stripC14BinAndSubTags(r.groupId).toLowerCase();
-        const k = `${r.country.toLowerCase()}|${normSite(r.site)}|${base}|${r.primaryDoi}`;
-        const entries = unpooledDates.get(k);
-        if (
-          entries &&
-          entries.some(
-            e =>
-              e.id !== r.id &&
-              (Math.abs(e.dm - r.dateMeanCe) <= 150 || (e.dm >= r.cal14cMinCe - 50 && e.dm <= r.cal14cMaxCe + 50)),
-          )
-        ) {
+        if (isLegacyPoolSuperseded(r, unpooledBySite, unpooledByBase)) {
           droppedSuperseded++;
           continue;
         }
@@ -1220,36 +1015,6 @@ async function main() {
     return { kept: out, droppedSuperseded };
   }
 
-  function hasNear25dVec(vecBuckets, qCoords) {
-    // CODE-V350-R6-04 & R7: exact O(N) 4-axis spatial-bucket check for L_inf <= 0.00035 (|dq| <= 3) && L2 < 0.0005 (sum(dq^2) < 25)
-    const b0Lo = Math.floor((qCoords[0] - 3) / 10), b0Hi = Math.floor((qCoords[0] + 3) / 10);
-    const b1Lo = Math.floor((qCoords[1] - 3) / 10), b1Hi = Math.floor((qCoords[1] + 3) / 10);
-    const b2Lo = Math.floor((qCoords[2] - 3) / 10), b2Hi = Math.floor((qCoords[2] + 3) / 10);
-    const b3Lo = Math.floor((qCoords[3] - 3) / 10), b3Hi = Math.floor((qCoords[3] + 3) / 10);
-    for (let b0 = b0Lo; b0 <= b0Hi; b0++) {
-      for (let b1 = b1Lo; b1 <= b1Hi; b1++) {
-        for (let b2 = b2Lo; b2 <= b2Hi; b2++) {
-          for (let b3 = b3Lo; b3 <= b3Hi; b3++) {
-            const list = vecBuckets.get(`${b0},${b1},${b2},${b3}`);
-            if (!list) continue;
-            for (const prev of list) {
-              let sumSq = 0;
-              let ok = true;
-              for (let k = 0; k < 25; k++) {
-                const d = qCoords[k] - prev.q[k];
-                if (d > 3 || d < -3) { ok = false; break; }
-                sumSq += d * d;
-                if (sumSq >= 25) { ok = false; break; }
-              }
-              if (ok) return prev.row;
-            }
-          }
-        }
-      }
-    }
-    return null;
-  }
-
   function dedupWithinTrack(rows, dedupVectors) {
     const pre = pruneSupersededLegacyPools(rows);
     const sorted = [...pre.kept].sort(compareRankDesc);
@@ -1259,8 +1024,6 @@ async function main() {
     const vecBuckets = new Map();
     const seenTriples = new Set();
     const seenBinRenamed = new Set();
-    // CODE-V350-R2-03, R4-02, & R7-01: map n1Key / pooledKey -> kept rows so site-agnostic dedup ONLY triggers
-    // when at least one row has a placeholder site (or shared base site name) AND coordinates are within <= 0.05 deg
     const seenN1ByKey = new Map();
     const seenPooledByKey = new Map();
     let droppedSid = 0;
@@ -1289,7 +1052,6 @@ async function main() {
         if (GLOBAL_ACCESSION_RE.test(trailTok)) {
           if (!globalToks.includes(trailTok)) globalToks.push(trailTok);
         } else {
-          // CODE-V350-R6-03: scope generic trailing sample tokens by (country, |dt| <= 1000 yr) to prevent cross-era/cross-continent collisions
           scopedKey = `${cLow}|${trailTok}`;
         }
       }
@@ -1306,16 +1068,16 @@ async function main() {
       const twinScopedHit = globalToks.find(t => {
         if (!t.includes(':')) return false;
         const lst = seenScopedToks.get(t.replace(':', '|'));
-        return Boolean(lst && lst.some(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000));
+        return Boolean(lst && lst.some(prev => scopedTokensCollide(prev, r)));
       });
       if (twinScopedHit) {
-        const winner = seenScopedToks.get(twinScopedHit.replace(':', '|')).find(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000);
+        const winner = seenScopedToks.get(twinScopedHit.replace(':', '|')).find(prev => scopedTokensCollide(prev, r));
         upgradeDoiIfFallback(winner, r);
         droppedSid++;
         continue;
       }
       if (scopedKey && seenScopedToks.has(scopedKey)) {
-        const hitScoped = seenScopedToks.get(scopedKey).find(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000);
+        const hitScoped = seenScopedToks.get(scopedKey).find(prev => scopedTokensCollide(prev, r));
         if (hitScoped) {
           upgradeDoiIfFallback(hitScoped, r);
           droppedSid++;
@@ -1337,32 +1099,38 @@ async function main() {
         droppedTriple++;
         continue;
       }
-      // CODE-V350-R2-02: preserve disjoint Wave 3C _s1/_s2 mega-cemetery sub-strata by using stripC14BinOnly
       const binOnlyGid = stripC14BinOnly(r.groupId).toLowerCase();
       const binKey = `${r.epoch}|${cLow}|${normSite(r.site)}|${binOnlyGid}|${r.dateMeanCe}|${r.n}|${r.primaryDoi}`;
       if (seenBinRenamed.has(binKey)) {
         droppedBinRenamed++;
         continue;
       }
-      // CODE-V350-R7-01: pooled (n >= 2) placeholder-site / same-base-site proximity dedup (<= 0.05 deg)
-      const pooledKey = r.n >= 2 ? `${cLow}|${Math.round(r.dateMeanCe)}|${stripLibAndProcSuffixes(r.groupId).toLowerCase()}` : null;
+      // CODE-V350-R7-01 & R8-02: pooled (n >= 2) bin-stripped placeholder/same-base-site proximity dedup (|dt| <= 25, dist <= 0.05)
+      const pooledKey = r.n >= 2 ? `${cLow}|${stripC14BinOnly(stripLibAndProcSuffixes(r.groupId)).toLowerCase()}` : null;
       if (pooledKey && seenPooledByKey.has(pooledKey)) {
         const prevPooled = seenPooledByKey.get(pooledKey);
         const isPooledPhOverlap = prevPooled.some(
-          prev => isSameOrPlaceholderSite(prev, r) && Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.05,
+          prev =>
+            Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 25 &&
+            isSameOrPlaceholderSite(prev, r) &&
+            Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.05,
         );
         if (isPooledPhOverlap) {
           droppedPooledDup++;
           continue;
         }
       }
-      // CODE-V350-R2-03 & R4-02: placeholder-site (or same NFD site) + tight spatial proximity (<=0.05 deg) n=1 dedup
+      // CODE-V350-R2-03, R4-02, & R8-03: same-group n=1 dedup within |dt| <= 100 and dist <= 0.05
       const strippedGid = stripC14BinAndSubTags(r.groupId).toLowerCase();
-      const n1Key = r.n === 1 ? `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${strippedGid}` : null;
+      const n1Key = r.n === 1 ? `${cLow}|${strippedGid}` : null;
       if (n1Key && seenN1ByKey.has(n1Key)) {
         const prevList = seenN1ByKey.get(n1Key);
         const isPhOverlap = prevList.some(
-          prev => isSameOrPlaceholderSite(prev, r) && Math.abs(prev.lat - r.lat) <= 0.05 && Math.abs(prev.lon - r.lon) <= 0.05,
+          prev =>
+            Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 100 &&
+            (prev.primaryDoi === r.primaryDoi || (!hasSampleSuffix(prev) && !hasSampleSuffix(r) && prev.dateMeanCe === r.dateMeanCe)) &&
+            isSameOrPlaceholderSite(prev, r) &&
+            Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.05,
         );
         if (isPhOverlap) {
           droppedN1Dup++;
@@ -1381,12 +1149,7 @@ async function main() {
         if (!lst) { lst = []; seenN1ByKey.set(n1Key, lst); }
         lst.push(r);
       }
-      if (qCoords) {
-        const bk = `${Math.floor(qCoords[0] / 10)},${Math.floor(qCoords[1] / 10)},${Math.floor(qCoords[2] / 10)},${Math.floor(qCoords[3] / 10)}`;
-        let bl = vecBuckets.get(bk);
-        if (!bl) { bl = []; vecBuckets.set(bk, bl); }
-        bl.push({ q: qCoords, row: r });
-      }
+      if (qCoords) indexNear25dVec(vecBuckets, qCoords, r);
       for (const t of globalToks) seenSids.set(t, r);
       if (scopedKey) {
         let sl = seenScopedToks.get(scopedKey);
@@ -1398,7 +1161,7 @@ async function main() {
     return { kept, droppedSuperseded: pre.droppedSuperseded, droppedSid, droppedVec, droppedTriple, droppedBinRenamed, droppedN1Dup, droppedPooledDup };
   }
 
-  // H21-A-04 & CODE-V350-R2..R7: within-track & cross-track deduplication
+  // H21-A-04 & CODE-V350-R2..R8: within-track & cross-track deduplication
   const taDedup = dedupWithinTrack(rawTrackARows, true);
   const trackARows = taDedup.kept;
   const tbDedup = dedupWithinTrack(rawTrackBRows, false);
@@ -1409,17 +1172,24 @@ async function main() {
   const taSampleIds = new Set();
   const taScopedToks = new Map();
   const taPooledByKey = new Map();
+  const taUnpooledBySite = new Map();
+  const taUnpooledByBase = new Map();
   const taN1ByKey = new Map();
   const taN1ByBase = new Map();
   const taN1NoDoi = new Map();
   const taN1ByCountryDoi = new Map();
+  const taSuffixedN1BySiteDate = new Map();
   const isPubAliasCross = g => /(?:_published|_snpa|_snpca|\.DG\b)/i.test(g);
-  const collapseDupTailCross = s => s.replace(/_([a-z]{4,})_\1$/i, '_$1');
+  const isStructUnpooledCross = r =>
+    hasSampleSuffix(r) || /_s[1-9]\d?$/i.test(r.groupId) || /_p\d*(?:25|50|75)B?CE/i.test(r.groupId);
   for (const r of trackARows) {
     const cLow = r.country.toLowerCase();
     for (const tok of extractSampleIdTokens(r)) taSampleIds.add(tok);
+    if (r.epoch !== 'modern' && isStructUnpooledCross(r)) {
+      indexUnpooledRow(taUnpooledBySite, taUnpooledByBase, r);
+    }
     if (r.n >= 2) {
-      const pk = `${cLow}|${Math.round(r.dateMeanCe)}|${stripLibAndProcSuffixes(r.groupId).toLowerCase()}`;
+      const pk = `${cLow}|${stripC14BinOnly(stripLibAndProcSuffixes(r.groupId)).toLowerCase()}`;
       let pl = taPooledByKey.get(pk);
       if (!pl) { pl = []; taPooledByKey.set(pk, pl); }
       pl.push(r);
@@ -1437,11 +1207,11 @@ async function main() {
         }
       }
       addN1Geo(taN1ByCountryDoi, r, normBasePrefix(r.groupId));
-      const nk = `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
+      const nk = `${cLow}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
       let lst = taN1ByKey.get(nk);
       if (!lst) { lst = []; taN1ByKey.set(nk, lst); }
       lst.push(r);
-      const base = collapseDupTailCross(baseGroupWithoutSample(r.groupId, 1));
+      const base = collapseDupTail(baseGroupWithoutSample(r.groupId, 1));
       const bk = `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${base}`;
       let blst = taN1ByBase.get(bk);
       if (!blst) { blst = []; taN1ByBase.set(bk, blst); }
@@ -1450,6 +1220,15 @@ async function main() {
       let ndl = taN1NoDoi.get(ndk);
       if (!ndl) { ndl = []; taN1NoDoi.set(ndk, ndl); }
       ndl.push(r);
+      if (hasSampleSuffix(r)) {
+        const sb = normSiteBase(r.site);
+        if (sb.length >= 4) {
+          const sdk = `${cLow}|${sb}|${r.dateMeanCe}`;
+          let sdl = taSuffixedN1BySiteDate.get(sdk);
+          if (!sdl) { sdl = []; taSuffixedN1BySiteDate.set(sdk, sdl); }
+          sdl.push(r);
+        }
+      }
     }
   }
   const trackBRows = [];
@@ -1462,12 +1241,24 @@ async function main() {
       continue;
     }
     const tbToks = [...extractSampleIdTokens(r)];
+    // CODE-V350-R8-01: prune Track B ancient legacy pools superseded by Track A unpooled rows (e.g. Jinlianshan)
+    if (r.epoch !== 'modern' && r.n >= 2 && !isStructUnpooledCross(r)) {
+      if (isLegacyPoolSuperseded(r, taUnpooledBySite, taUnpooledByBase)) {
+        prunedCrossTrackDups++;
+        continue;
+      }
+    }
     if (r.n >= 2) {
-      const pk = `${cLow}|${Math.round(r.dateMeanCe)}|${stripLibAndProcSuffixes(r.groupId).toLowerCase()}`;
+      const pk = `${cLow}|${stripC14BinOnly(stripLibAndProcSuffixes(r.groupId)).toLowerCase()}`;
       const taPHits = taPooledByKey.get(pk);
       if (
         taPHits &&
-        taPHits.some(prev => isSameOrPlaceholderSite(prev, r) && Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.05)
+        taPHits.some(
+          prev =>
+            Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 25 &&
+            isSameOrPlaceholderSite(prev, r) &&
+            Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.05,
+        )
       ) {
         prunedCrossTrackDups++;
         continue;
@@ -1484,7 +1275,7 @@ async function main() {
             continue;
           }
           const scopedHits = taScopedToks.get(`${cLow}|${trTok}`);
-          if (scopedHits && scopedHits.some(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000)) {
+          if (scopedHits && scopedHits.some(prev => scopedTokensCollide(prev, r))) {
             prunedCrossTrackDups++;
             continue;
           }
@@ -1501,22 +1292,22 @@ async function main() {
         prunedCrossTrackDups++;
         continue;
       }
-      const n1k = `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
+      const n1k = `${cLow}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
       const taHits = taN1ByKey.get(n1k);
       if (
         taHits &&
         taHits.some(
           prev =>
+            Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 100 &&
+            (prev.primaryDoi === r.primaryDoi || (!hasSampleSuffix(prev) && !hasSampleSuffix(r) && prev.dateMeanCe === r.dateMeanCe)) &&
             isSameOrPlaceholderSite(prev, r) &&
-            Math.abs(prev.lat - r.lat) <= 0.05 &&
-            Math.abs(prev.lon - r.lon) <= 0.05,
+            Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.05,
         )
       ) {
         prunedCrossTrackDups++;
         continue;
       }
-      // CODE-V350-R3-02 & R4-02: prune cross-track unsuffixed-vs-suffixed n=1 duplicates at same NFD site (or placeholder) within <= 0.05 deg
-      const tbBase = collapseDupTailCross(baseGroupWithoutSample(r.groupId, 1));
+      const tbBase = collapseDupTail(baseGroupWithoutSample(r.groupId, 1));
       const tbHasSuf = hasSampleSuffix(r);
       const taBaseHits = taN1ByBase.get(`${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${tbBase}`);
       if (
@@ -1532,6 +1323,16 @@ async function main() {
         prunedCrossTrackDups++;
         continue;
       }
+      if (!tbHasSuf) {
+        const sb = normSiteBase(r.site);
+        if (sb.length >= 4) {
+          const sdHits = taSuffixedN1BySiteDate.get(`${cLow}|${sb}|${r.dateMeanCe}`);
+          if (sdHits && sdHits.some(prev => Math.hypot(prev.lat - r.lat, prev.lon - r.lon) <= 0.005)) {
+            prunedCrossTrackDups++;
+            continue;
+          }
+        }
+      }
       if (isPubAliasCross(r.groupId)) {
         const ndHits = taN1NoDoi.get(`${cLow}|${normSite(r.site)}|${r.dateMeanCe}|${tbBase}`);
         if (ndHits && ndHits.some(prev => Math.abs(prev.lat - r.lat) <= 0.02 && Math.abs(prev.lon - r.lon) <= 0.02)) {
@@ -1545,7 +1346,7 @@ async function main() {
         if (taSampleIds.has(tok)) return true;
         if (tok.includes(':')) {
           const sl = taScopedToks.get(tok.replace(':', '|'));
-          if (sl && sl.some(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000)) return true;
+          if (sl && sl.some(prev => scopedTokensCollide(prev, r))) return true;
         }
         return false;
       })
