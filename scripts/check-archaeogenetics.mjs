@@ -970,7 +970,7 @@ export async function runArchaeogeneticsChecks() {
     failures.push(`M89: expected 26,298 cohorts, got ${m89Rows}`);
   }
   if (m89Individuals !== 78564 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 78,564 exact unique individuals, got ${m89Individuals}`);
+    failures.push(`M89: expected 78,564 individuals, got ${m89Individuals}`);
   }
   if (m89KdeActive < 3112) {
     failures.push(`CODE-V350-R2-02: M89 zero-duplicate KDE-active cohorts dropped below 3,112 (got ${m89KdeActive})`);
