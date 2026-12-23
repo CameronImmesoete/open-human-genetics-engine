@@ -422,12 +422,12 @@ export function normalizeYSubcladeShares(
   const otherRaw = acc.get('Other') ?? 0;
   if (otherRaw / total >= 0.99) return undefined;
 
-  // Clear incomplete modern n >= 5 single-male 100% Y-DNA spikes so AADR subsamples never poison maps
+  // Clear incomplete modern n >= 2 single-clade 100% Y-DNA spikes (m95-5 + H22-A-06) so sparse AADR subsamples never poison maps
   if (
     options.clearModernSingleCladeSpike &&
     options.epoch === 'modern' &&
     typeof options.n === 'number' &&
-    options.n >= 5
+    options.n >= 2
   ) {
     const nonOtherKeys = [...acc.keys()].filter(k => k !== 'Other');
     if (nonOtherKeys.length === 1 && (acc.get(nonOtherKeys[0]) ?? 0) / total >= 0.99) {
@@ -453,7 +453,7 @@ export function normalizeYSubcladeShares(
     entries[maxIdx][1] += diff;
   }
 
-  // Post-quantization Other >= 0.99 and modern single-clade 100% spike guards (CRS-V342-06)
+  // Post-quantization Other >= 0.99 and modern single-clade 100% spike guards (CRS-V342-06 + H22-A-06)
   let qOther = 0;
   let qNonOtherCount = 0;
   let qOnlyNonOther = 0;
@@ -470,7 +470,7 @@ export function normalizeYSubcladeShares(
     options.clearModernSingleCladeSpike &&
     options.epoch === 'modern' &&
     typeof options.n === 'number' &&
-    options.n >= 5 &&
+    options.n >= 2 &&
     qNonOtherCount === 1 &&
     qOnlyNonOther >= 9900
   ) {

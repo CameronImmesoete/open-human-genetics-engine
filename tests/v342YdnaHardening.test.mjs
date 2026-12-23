@@ -203,10 +203,10 @@ describe('v3.4.2 m95-5: Canonical ISOGG-to-SNP Y-DNA Normalizer', () => {
   });
 });
 
-describe('v3.4.2 m95-5: All 96 M89 .ohge v2 Shards Y-DNA & Display Hygiene', () => {
-  it('contains 0 raw ISOGG keys, 0 Other>=0.99 rows, 0 modern n>=5 single-clade spikes, and 0 doubled country prefixes', () => {
+describe('v3.4.2 m95-5 + H22-A-06: All 95 M89 .ohge v2 Shards Y-DNA & Display Hygiene', () => {
+  it('contains 0 raw ISOGG keys, 0 Other>=0.99 rows, 0 modern n>=2 single-clade spikes, and 0 doubled country prefixes', () => {
     const { dict, rows } = loadAllDecodedM89Rows();
-    assert.equal(rows.length, 36123);
+    assert.equal(rows.length, 34947);
 
     for (const sh of dict.yShares) {
       for (const k of Object.keys(sh)) {
@@ -236,8 +236,8 @@ describe('v3.4.2 m95-5: All 96 M89 .ohge v2 Shards Y-DNA & Display Hygiene', () 
         assert.equal(RAW_ISOGG_RE.test(k), false, `Raw ISOGG key "${k}" on ${r.id}`);
         assert.equal(CANONICAL_NON_OTHER_SUBCLADES.has(k), true, `Non-canonical Y key "${k}" on ${r.id}`);
       }
-      if (entry.epoch === 'modern' && r.n >= 5 && ks.length === 1) {
-        assert.fail(`Modern n>=5 single-clade 100% Y-DNA spike on ${r.id} (${r.display}): ${ks[0]}`);
+      if (entry.epoch === 'modern' && r.n >= 2 && ks.length === 1) {
+        assert.fail(`Modern n>=2 single-clade 100% Y-DNA spike on ${r.id} (${r.display}): ${ks[0]}`);
       }
       const macro = haplo.rollupSubcladesToMacro(r.ySubcladeShares);
       const anc = haplo.rollupSubcladesToAncestral(r.ySubcladeShares);
