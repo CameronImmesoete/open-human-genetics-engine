@@ -65,7 +65,7 @@ const PREPRINT_DOI_RE =
 const EMBARGOED_DOIS = new Set(['10.1038/s41586-026-10358-1']);
 const VALID_DOI_RE = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/;
 const HAPLO_PH_RE =
-  /^(?:n\/?a(?:\s*\(.*\))?|na|none|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$/i;
+  /^(?:n\/?a(?:\s*\(.*\))?|na|none|other|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$|\?$/i;
 const MAX_TOTAL_BYTES = 1_250_000;
 const MAX_RMSE = 0.00015;
 
@@ -104,15 +104,73 @@ const TRUNCATED_COUNTRY_MAP = Object.freeze({
   Wal: 'United Kingdom',
 });
 
-const SAMPLE_ID_TOKEN_RE = /(?<![A-Za-z0-9])(i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4})(?![A-Za-z0-9])/gi;
-const AMERICAS_SIGN_FLIP_RE =
-  /\b(?:Cuba|Mexico|Mexican|Peru|Peruvian|Brazil|Argentina|Chile|Colombia|Ecuador|Bolivia|Guatemala|Belize|Panama|Puerto\s*Rico|Dominican|Haiti|Jamaica|Bahamas|Caribbean|Maya|Aztec|Inca|Taino|Ciboney|Cueva\s+de\s+los\s+Esqueletos)\b/i;
+// H21-A-06: normalize spelling typos and separator-duplicate country names
+const COUNTRY_NORMALIZATION_MAP = Object.freeze({
+  Kyrgyzystan: 'Kyrgyzstan',
+  Lakshwadeep: 'Lakshadweep',
+  'Chattisgarh/ Madhya Pradesh': 'Chhattisgarh / Madhya Pradesh',
+  Chattishgarh: 'Chhattisgarh',
+  Maharastra: 'Maharashtra',
+  SouthAfrica: 'South Africa',
+  SierraLeone: 'Sierra Leone',
+  Madhya_Pradesh: 'Madhya Pradesh',
+  Jammu_and_Kashmir: 'Jammu and Kashmir',
+  'Jammu & Kashmir': 'Jammu and Kashmir',
+  'Bosnia & Herzegovina': 'Bosnia and Herzegovina',
+  'Bosnia-Herzegovina': 'Bosnia and Herzegovina',
+  'St.Lucia': 'Saint Lucia',
+  Faroes: 'Faroe Islands',
+  UAE: 'United Arab Emirates',
+});
+
+// H21-A-04: broadened sample-ID token regex across standard archaeogenetic lab prefixes
+const SAMPLE_ID_TOKEN_RE =
+  /(?<![A-Za-z0-9])(i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|ktl\d{3}|maj\d{3}|ma\d{4}|als\d{3}|flr\d{3}|aln\d{3}|da\d{3}|sz\d{2,3}|cl\d{2,3}|cgg\d{5,6}|can\d{3}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})(?![A-Za-z0-9])/gi;
+
+// H21-A-01: Unicode-letter boundaries so non-ASCII Croatian "Perušić" never matches "Peru"
+const AMERICAS_COUNTRY_SIGN_FLIP_RE =
+  /(?<![A-Za-z\u00C0-\u024F])(?:Cuba|Mexico|Mexican|Peru|Peruvian|Brazil|Argentina|Chile|Colombia|Ecuador|Bolivia|Guatemala|Belize|Panama|Puerto\s*Rico|Dominican|Haiti|Jamaica|Bahamas|Caribbean|Maya|Aztec|Inca|Taino|Ciboney)(?![A-Za-z\u00C0-\u024F])/i;
+const AMERICAS_SITE_SIGN_FLIP_RE = /Cueva\s+de\s+los\s+Esqueletos/i;
 const SOUTH_ASIA_IN_MENA_RE =
-  /^(?:India\b(?!\s*\/\s*Iran)|Gujarat\b|Karnataka\b|Maharashtra\b|Punjab\b|Rajasthan\b|Jammu\s*(?:&|and|_and_)?\s*Kashmir\b|Kashmir\b|Lakshwadeep\b|Pakistan\s*\(|Pakistan\s*\/\s*India\b|West\s+Punjab\b)/i;
+  /^(?:India\b(?!\s*\/\s*Iran)|Gujarat\b|Karnataka\b|Maharashtra\b|Chhattisgarh\b|Punjab\b|Rajasthan\b|Jammu\s+and\s+Kashmir\b|Kashmir\b|Lakshadweep\b|Pakistan\s*\(|Pakistan\s*\/\s*India\b|West\s+Punjab\b)/i;
 const AFRICA_IN_MENA_RE =
-  /\b(?:Gambia|Senegal|Nigeria|Eritrea|Guinea\s*\/\s*Mali|Mali\s*\/\s*Senegal|Chad\s*\/\s*Niger|Chad\s*\/\s*Sudan|Sudan\s*\/\s*Chad|northern\s+Sudan)\b/i;
+  /\b(?:West\s+Africa|Gambia|Senegal|Nigeria|Eritrea|Guinea\s*\/\s*Mali|Mali\s*\/\s*Senegal|Chad\s*\/\s*Niger|Chad\s*\/\s*Sudan|Sudan\s*\/\s*Chad|northern\s+Sudan)\b/i;
 const MENA_IN_EUROPE_RE =
-  /^(?:Turkey|southeastern\s+Turkey|North\s+Lebanon|Iraq\s*\/\s*Turkey(?:\s*\/\s*Iran)?|Kurdistan\b)/i;
+  /^(?:Turkey|southeastern\s+Turkey|North\s+Lebanon|Iraq\b|Syria\b|Kurdistan\b|Northern\s+Armenia|Armenia\b|Nagorno-Karabakh\b|Azerbaijan\b|(?:western\s+)?Georgia\b)/i;
+const EAST_ASIA_IN_MENA_RE = /^Kyrgyzstan\b/i;
+const SEA_MISROUTED_RE = /^(?:Myanmar|Thailand|Laos|Cambodia|Vietnam)\b/i;
+
+// H21-A-02: cross-wired prehistoric Track A labels from short sample-ID collisions
+const PREHISTORIC_CROSS_WIRE_RE =
+  /England_Saxon|Scotland_Pict|Sarmatian|Saltiv_Bulgars|EarlyMedieval|Angara_Medieval/i;
+
+function stripControlChars(s) {
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0x20 && c !== 0x7f) out += s[i];
+  }
+  return out;
+}
+
+function unescapeHtmlEntities(s) {
+  return String(s)
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)));
+}
+
+function epochForYear(yr) {
+  for (const ep of EPOCH_ORDER) {
+    const [lo, hi] = CANONICAL_EPOCH_BOUNDS[ep];
+    if (yr >= lo && yr <= hi) return ep;
+  }
+  return yr < -3000 ? 'prehistoric' : 'modern';
+}
 
 function extractSampleIdTokens(row) {
   const txt = `${row.id} ${row.groupId} ${row.display} ${row.site}`;
@@ -125,37 +183,62 @@ function extractSampleIdTokens(row) {
   return out;
 }
 
-function normalizeCountryAndScope(rawCountry, rawSite, rawScope, lat, lon, rawGroupId, rawDisplay) {
-  let country = String(rawCountry).trim();
-  let site = String(rawSite).trim();
+function normalizeCountryAndScope(rawCountry, rawSite, rawScope, lat, lon) {
+  const origCountry = stripControlChars(String(rawCountry)).trim();
+  let country = origCountry;
+  let site = stripControlChars(String(rawSite)).trim();
+  let expandedFrom = null;
+
   if (country === 'Gre') {
-    country = lon < -10 ? 'Greenland' : 'Greece';
+    expandedFrom = 'Gre';
+    country = lat >= 49 && lon <= 3 ? 'United Kingdom' : lon < -10 ? 'Greenland' : 'Greece';
     if (site === 'Gre') site = country;
   } else if (country === 'Slo') {
+    expandedFrom = 'Slo';
     country = lat >= 47.0 ? 'Slovakia' : 'Slovenia';
     if (site === 'Slo') site = country;
   } else if (Object.hasOwn(TRUNCATED_COUNTRY_MAP, country)) {
+    expandedFrom = country;
     const expanded = TRUNCATED_COUNTRY_MAP[country];
     if (site === country) site = expanded;
     country = expanded;
   }
 
+  if (Object.hasOwn(COUNTRY_NORMALIZATION_MAP, country)) {
+    const normC = COUNTRY_NORMALIZATION_MAP[country];
+    if (site === country) site = normC;
+    country = normC;
+  }
+
   let outLon = lon;
   let worldScope = rawScope;
-  if (outLon > 0 && AMERICAS_SIGN_FLIP_RE.test(`${country} ${site} ${rawGroupId} ${rawDisplay}`)) {
+  if (country === 'Croatia' && outLon < 0) {
+    outLon = -outLon;
+    worldScope = 'europe';
+  } else if (country === 'Iceland' && outLon > 0) {
+    outLon = -outLon;
+    worldScope = 'europe';
+  } else if (
+    outLon > 0 &&
+    (AMERICAS_COUNTRY_SIGN_FLIP_RE.test(country) || AMERICAS_SITE_SIGN_FLIP_RE.test(site))
+  ) {
     outLon = -outLon;
     worldScope = 'americas';
   } else if (worldScope === 'mena' && SOUTH_ASIA_IN_MENA_RE.test(country)) {
     worldScope = 'south_asia';
   } else if (worldScope === 'mena' && lat <= 22.5 && AFRICA_IN_MENA_RE.test(country)) {
     worldScope = 'sub_saharan_africa';
+  } else if (worldScope === 'mena' && EAST_ASIA_IN_MENA_RE.test(country)) {
+    worldScope = 'east_asia';
   } else if (worldScope === 'europe' && MENA_IN_EUROPE_RE.test(country)) {
     worldScope = 'mena';
   } else if (worldScope === 'mena' && /^Portugal\b/i.test(country)) {
     worldScope = 'europe';
+  } else if ((worldScope === 'south_asia' || worldScope === 'east_asia') && SEA_MISROUTED_RE.test(country)) {
+    worldScope = 'southeast_asia';
   }
 
-  return { country, site, worldScope, lon: outLon };
+  return { country, site, worldScope, lon: outLon, origCountry, expandedFrom };
 }
 
 function cleanShareMap(rawShares) {
@@ -213,19 +296,22 @@ function normalizeRow(raw, expectedTrack, citLowerSet) {
   if (!EPOCH_ORDER.includes(raw.epoch) || !SCOPE_ORDER.includes(raw.worldScope)) {
     throw new RangeError(`Invalid epoch/scope on ${raw.id}: ${raw.epoch}/${raw.worldScope}`);
   }
-  const bounds = CANONICAL_EPOCH_BOUNDS[raw.epoch];
-  const dm = Math.round(raw.dateMeanCe);
-  const dmn = Math.round(raw.cal14cMinCe);
-  const dmx = Math.round(raw.cal14cMaxCe);
-  if (dm < bounds[0] || dm > bounds[1]) {
-    throw new RangeError(`C14 dateMeanCe=${dm} outside ${raw.epoch} bounds [${bounds[0]}, ${bounds[1]}] on ${raw.id}`);
-  }
   if (/^GenomeAsia_/i.test(raw.groupId)) {
     throw new RangeError(`Forbidden GenomeAsia centroid row on ${raw.id}`);
   }
   if (raw.country === 'Israel' && /Gerizim|Samaritan|Druze/i.test(`${raw.site} ${raw.groupId} ${raw.display}`)) {
     throw new RangeError(`M60 Levantine flattening violation on ${raw.id}`);
   }
+
+  let groupId = stripControlChars(String(raw.groupId)).trim();
+  let display = stripControlChars(String(raw.display)).trim();
+  const idStr = stripControlChars(String(raw.id)).trim();
+
+  // H21-A-02: drop cross-wired prehistoric Track A cohorts carrying medieval/Iron-Age 25D G25 vectors
+  if (expectedTrack === 'track_a' && raw.epoch === 'prehistoric' && PREHISTORIC_CROSS_WIRE_RE.test(`${groupId} ${display}`)) {
+    return null;
+  }
+
   const primaryDoi = String(raw.primaryDoi).trim().toLowerCase();
   const dois = [...new Set([primaryDoi, ...(raw.dois ?? []).map(d => String(d).trim().toLowerCase())])];
   for (const d of dois) {
@@ -258,31 +344,102 @@ function normalizeRow(raw, expectedTrack, citLowerSet) {
 
   const lat = Number(raw.lat);
   const rawLon = Number(raw.lon);
-  const normGeo = normalizeCountryAndScope(
-    raw.country,
-    raw.site,
-    raw.worldScope,
-    lat,
-    rawLon,
-    raw.groupId,
-    raw.display,
-  );
-  let groupId = String(raw.groupId).trim();
-  let display = String(raw.display).trim();
+  const normGeo = normalizeCountryAndScope(raw.country, raw.site, raw.worldScope, lat, rawLon);
+  let site = normGeo.site;
+
+  // H21-A-05: fix systematic historical/BP/CE date corruption & 22,354-yr C14 span
+  let epoch = raw.epoch;
+  let dm = Math.round(raw.dateMeanCe);
+  let dmn = Math.round(raw.cal14cMinCe);
+  let dmx = Math.round(raw.cal14cMaxCe);
+  const labelTxt = `${groupId} ${display}`;
+
+  if (/Belgium_Late_Medieval-Early_Modern_Holy_Roman_Empire_Sint-Truiden/i.test(labelTxt) && dm < 0) {
+    dm = 1450; dmn = 1350; dmx = 1550; epoch = 'medieval';
+  } else if (/Battle_of_Mursa_260_CE/i.test(labelTxt) && dm < 0) {
+    dm = 260; dmn = 250; dmx = 270; epoch = 'migration';
+  } else if (/Roman_Empire[-_]Late_Antiquity|Late_Antiquity/i.test(labelTxt) && dm < 0) {
+    dm = 325; dmn = 250; dmx = 450; epoch = 'migration';
+  } else {
+    const bpRange = /(?<![A-Za-z0-9])(\d{3,5})[-_](\d{3,5})[_\s-]*BP(?![A-Za-z0-9])/i.test(labelTxt);
+    const explicitP = /_p\d{2,4}B?CE/i.test(labelTxt);
+    if (!bpRange && !explicitP) {
+      const bp = /(?<![A-Za-z0-9])(\d{3,5})[_\s-]*BP(?![A-Za-z0-9])/i.exec(labelTxt);
+      if (bp && Number(bp[1]) <= 6000) {
+        const exp = 1950 - Number(bp[1]);
+        if (Math.abs(dm - exp) > 800) {
+          dm = exp;
+          dmn = dm - 100;
+          dmx = dm + 100;
+          epoch = epochForYear(dm);
+        }
+      }
+    }
+  }
+  // Clean misleading site-series date tokens when an explicit _pYYYY(B)CE C14 date overrides them
+  if (/Alai_Nura_300CE_p\d+BCE/i.test(groupId)) {
+    groupId = groupId.replace(/Alai_Nura_300CE_/i, 'Alai_Nura_');
+    display = display.replace(/Alai_Nura_300CE_/gi, 'Alai_Nura_').replace(/Alai_Nura_300CE\b/gi, 'Alai_Nura');
+    if (site === 'Alai_Nura_300CE') site = 'Alai_Nura';
+  }
+  if (/USA_1600BP_p\d+B?CE/i.test(groupId)) {
+    groupId = groupId.replace(/USA_1600BP_/i, 'USA_SanNicolas_');
+    display = display.replace(/USA_1600BP_/gi, 'USA_SanNicolas_');
+  }
+  // Fix extra-digit C14 span typo on Zongri (-24562 -> -2456) and cap non-prehistoric C14 spans <= 5000 yr
+  if (dmn === -24562 && dm === -2372) {
+    dmn = -2456;
+  }
+  if (epoch !== 'prehistoric' && dmx - dmn > 5000) {
+    dmn = Math.max(dmn, dm - 1000);
+    dmx = Math.min(dmx, dm + 1000);
+  }
+  // Ensure C14 bracket stays consistent with dm and non-opposite-sign H6-A-04 rule
+  if (dmn > dm) dmn = dm;
+  if (dmx < dm) dmx = dm;
+  if ((dm > 0 && dmn < 0 && dmx < 0) || (dm < 0 && dmn > 0 && dmx > 0)) {
+    dmn = dm; dmx = dm;
+  }
+  const bounds = CANONICAL_EPOCH_BOUNDS[epoch];
+  if (dm < bounds[0] || dm > bounds[1]) {
+    throw new RangeError(`C14 dateMeanCe=${dm} outside ${epoch} bounds [${bounds[0]}, ${bounds[1]}] on ${idStr}`);
+  }
+
   let finalExcludeFromKde = excludeFromKde;
   if (/^(?:ND|NA|N\/A|NONE|UNKNOWN)$/i.test(groupId)) {
-    groupId = `${normGeo.country.replace(/\s+/g, '_')}_${raw.epoch}_${normGeo.site.replace(/\s+/g, '_')}_Unassigned`;
-    display = `${normGeo.country} ${normGeo.site} Unassigned (n=${n})`;
+    groupId = `${normGeo.country.replace(/\s+/g, '_')}_${epoch}_${site.replace(/\s+/g, '_')}_Unassigned`;
+    display = `${normGeo.country} ${site} Unassigned${n > 1 ? ` (n=${n})` : ''}`;
     finalExcludeFromKde = true;
   }
 
+  // H21-A-04: reconcile embedded _(n=K) / (n=K) tags so display (n=K) NEVER contradicts row.n
+  if (/\(n=(\d+)\)/.test(groupId) || /\(n=(\d+)\)/.test(display)) {
+    const mDisp = /\(n=(\d+)\)/.exec(display);
+    if (mDisp && Number(mDisp[1]) !== n) {
+      groupId = groupId.replace(/_*\(n=\d+\)/g, '').replace(/_+$/, '');
+      display = display.replace(/(?:_|\s)*\(n=\d+\)/g, '').trim();
+      if (n > 1) display = `${display} (n=${n})`;
+    }
+  }
+
+  // H21-A-03 & H21-A-06: expand truncated 3-char country prefixes and normalized country names in display
+  if (normGeo.origCountry !== normGeo.country) {
+    const doubledPrefix = `${normGeo.origCountry} ${normGeo.origCountry} `;
+    const singlePrefix = `${normGeo.origCountry} `;
+    if (display.startsWith(doubledPrefix)) {
+      display = `${normGeo.country} ${site} ${display.slice(doubledPrefix.length)}`;
+    } else if (display.startsWith(singlePrefix)) {
+      display = `${normGeo.country} ${display.slice(singlePrefix.length)}`;
+    }
+  }
+
   return {
-    id: String(raw.id),
+    id: idStr,
     display,
-    epoch: raw.epoch,
+    epoch,
     worldScope: normGeo.worldScope,
     country: normGeo.country,
-    site: normGeo.site,
+    site,
     groupId,
     lat,
     lon: normGeo.lon,
@@ -299,8 +456,8 @@ function normalizeRow(raw, expectedTrack, citLowerSet) {
     spdx: raw.spdx,
     ...(ySubcladeShares ? { ySubcladeShares } : {}),
     ...(mtSubcladeShares ? { mtSubcladeShares } : {}),
-    m26Horizon: raw.m26Horizon ?? null,
-    m68Subgroup: raw.m68Subgroup ?? null,
+    m26Horizon: raw.m26Horizon ? stripControlChars(String(raw.m26Horizon)) : null,
+    m68Subgroup: raw.m68Subgroup ? stripControlChars(String(raw.m68Subgroup)) : null,
     coords,
   };
 }
@@ -343,6 +500,14 @@ function emitM89CitationsTs(citRows) {
     '    const doi = r[0];',
     "    if (typeof doi !== 'string' || doi.length === 0 || FORBIDDEN_KEYS.has(doi)) {",
     '      throw new RangeError(`Invalid M89 citation DOI at index ${i}`);',
+    '    }',
+    '    if (',
+    "      typeof r[1] !== 'string' || r[1].length === 0 ||",
+    "      typeof r[2] !== 'number' || !Number.isInteger(r[2]) || r[2] < 1800 || r[2] > 2100 ||",
+    "      typeof r[3] !== 'string' || r[3].length === 0 ||",
+    "      typeof r[4] !== 'string' || r[4].length === 0",
+    '    ) {',
+    '      throw new RangeError(`Invalid M89 citation fields at index ${i}`);',
     '    }',
     '    out[doi] = Object.freeze({',
     '      id: doi,',
@@ -530,7 +695,13 @@ async function main() {
     if (citMap.has(lo)) {
       throw new RangeError(`Duplicate DOI casing in staged citations: ${lo}`);
     }
-    citMap.set(lo, [lo, String(rec.authors), Number(rec.year), String(rec.title), String(rec.journal)]);
+    citMap.set(lo, [
+      lo,
+      unescapeHtmlEntities(rec.authors).trim(),
+      Number(rec.year),
+      unescapeHtmlEntities(rec.title).trim(),
+      unescapeHtmlEntities(rec.journal).trim(),
+    ]);
   }
   const citLowerSet = new Set(citMap.keys());
 
@@ -539,14 +710,71 @@ async function main() {
       .trim()
       .split(/\r?\n/)
       .filter(Boolean)
-      .map(l => normalizeRow(JSON.parse(l), track, citLowerSet));
+      .map(l => normalizeRow(JSON.parse(l), track, citLowerSet))
+      .filter(Boolean);
 
-  const trackARows = parseJsonl('m89-wave3b-track-a.jsonl', 'track_a');
+  const FALLBACK_DATES = new Set([-5000, -3000, -2400, -1800, -1200, -250, -200, 525, 1100]);
+  const rankRow = r => {
+    const empiricalDate = !FALLBACK_DATES.has(r.dateMeanCe) && r.cal14cMaxCe > r.cal14cMinCe ? 1 : 0;
+    const activeKde = r.excludeFromKde ? 0 : 1;
+    const specificSite = r.site !== r.country ? 1 : 0;
+    return [activeKde, empiricalDate, r.n, Math.round(r.effectiveN * 100), specificSite];
+  };
+  const compareRankDesc = (a, b) => {
+    const ra = rankRow(a);
+    const rb = rankRow(b);
+    for (let i = 0; i < ra.length; i++) {
+      if (ra[i] !== rb[i]) return rb[i] - ra[i];
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+
+  function dedupWithinTrack(rows, dedupVectors) {
+    const sorted = [...rows].sort(compareRankDesc);
+    const kept = [];
+    const seenSids = new Set();
+    const seenVecs = new Set();
+    const seenTriples = new Set();
+    let droppedSid = 0;
+    let droppedVec = 0;
+    let droppedTriple = 0;
+    for (const r of sorted) {
+      const toks = [...extractSampleIdTokens(r)];
+      if (toks.some(t => seenSids.has(t))) {
+        droppedSid++;
+        continue;
+      }
+      if (dedupVectors && r.coords) {
+        const vk = r.coords.map(c => Math.floor(c * 10_000 + 0.5)).join(',');
+        if (seenVecs.has(vk)) {
+          droppedVec++;
+          continue;
+        }
+        seenVecs.add(vk);
+      }
+      const triple = `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`;
+      if (seenTriples.has(triple)) {
+        droppedTriple++;
+        continue;
+      }
+      seenTriples.add(triple);
+      for (const t of toks) seenSids.add(t);
+      kept.push(r);
+    }
+    return { kept, droppedSid, droppedVec, droppedTriple };
+  }
+
+  const rawTrackARows = parseJsonl('m89-wave3b-track-a.jsonl', 'track_a');
   const rawTrackBRows = parseJsonl('m89-wave3b-track-b.jsonl', 'track_b');
 
-  // Cross-track exact-key and individual sample-ID deduplication (C-02)
-  const taKeys = new Set(
-    trackARows.map(r => `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`),
+  // H21-A-04: within-track sample-ID, exact 25D vector, and exact-key deduplication
+  const taDedup = dedupWithinTrack(rawTrackARows, true);
+  const trackARows = taDedup.kept;
+  const tbDedup = dedupWithinTrack(rawTrackBRows, false);
+
+  // H21-A-04: cross-track (country, site, groupId) across ANY epoch + broadened sample-ID deduplication
+  const taTriples = new Set(
+    trackARows.map(r => `${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`),
   );
   const taSampleIds = new Set();
   for (const r of trackARows) {
@@ -554,9 +782,9 @@ async function main() {
   }
   const trackBRows = [];
   let prunedCrossTrackDups = 0;
-  for (const r of rawTrackBRows) {
-    const k = `${r.epoch}|${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`;
-    if (taKeys.has(k)) {
+  for (const r of tbDedup.kept) {
+    const triple = `${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`;
+    if (taTriples.has(triple)) {
       prunedCrossTrackDups++;
       continue;
     }
@@ -573,9 +801,9 @@ async function main() {
     }
     trackBRows.push(r);
   }
-  if (prunedCrossTrackDups > 0) {
-    console.log(`[build-m89] pruned ${prunedCrossTrackDups} cross-track Track B-in-Track A duplicates`);
-  }
+  console.log(
+    `[build-m89] dedup summary: TA dropped (sid=${taDedup.droppedSid}, vec=${taDedup.droppedVec}, triple=${taDedup.droppedTriple}), TB dropped (sid=${tbDedup.droppedSid}, triple=${tbDedup.droppedTriple}), cross-track pruned=${prunedCrossTrackDups}`,
+  );
   const allRows = [...trackARows, ...trackBRows];
 
   // Build shared dictionary across all Wave 3B rows
@@ -792,8 +1020,8 @@ async function main() {
   };
 
   const manifestObj = {
-    schemaVersion: 'ohge-v2-m89-wave3b-manifest-3.4.0',
-    version: '3.4.0',
+    schemaVersion: 'ohge-v2-m89-wave3b-manifest-3.4.1',
+    version: '3.4.1',
     formatVersion: 2,
     deliveryTier: 'wave3b_ohge_v2_pooled',
     totalShards: res.entries.length,

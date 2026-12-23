@@ -174,7 +174,7 @@ describe('v2.8.0 m70-2 Studio 14 Lazy Architecture, 0 B Eager Root FLJS, 128 Sub
     assert.ok(prior59Bytes <= 2_875_391, `prior59 (${prior59Bytes} B) exceeds 2,875,391 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.4.0');
+    assert.equal(pkg.version, '3.4.1');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of STUDIO_14_SUBPATHS) {
@@ -765,7 +765,7 @@ describe('v2.8.0 Cycle 10 Probe Beta Engine Hardening Regressions (H10-B-01..04)
 
     // CODE-02: GenUI validator defaults track G25_ENGINE_MANIFEST.version (3.2.0) with zero false SHA-256 drift
     const snap28 = genui.createFrozenSnapshot('scene_v28', { b1: 1 }, { engineVersion: genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion });
-    assert.equal(snap28.engineVersion, '3.4.0');
+    assert.equal(snap28.engineVersion, '3.4.1');
     const drift28 = genui.compareFrozenSnapshotToLive('scene_v28', snap28, { b1: 1 });
     assert.equal(drift28.sha256Changed, false);
     const upV0 = genui.upcastGenUiScene({
@@ -774,9 +774,9 @@ describe('v2.8.0 Cycle 10 Probe Beta Engine Hardening Regressions (H10-B-01..04)
       title: 'Legacy',
       nodes: [{ id: 'k1', type: 'MetricStrip', items: [{ label: 'N', value: '1' }] }],
     });
-    assert.equal(upV0.scene.engineVersion, '3.4.0');
+    assert.equal(upV0.scene.engineVersion, '3.4.1');
     const rep28 = genui.buildAgentRepairPrompt({ bad: true }, ['err']);
-    assert.ok(rep28.prompt.includes('3.4.0'));
+    assert.ok(rep28.prompt.includes('3.4.1'));
   });
 
   it('H10-B-02: rejects non-monotonic midpointCe checkpoints and negative/fractional tier3Attestation counts', () => {

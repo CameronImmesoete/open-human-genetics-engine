@@ -256,10 +256,14 @@ export function computeCrossPanelPoolingVif(input: CrossPanelVifInput): CrossPan
     throw new RangeError('panels must be an array of 2..32 panel entries.');
   }
   let wSum = 0;
+  let minActiveCov = Infinity;
   const clean: Array<{ w: number; v: number; off: number; cov: number }> = new Array(input.panels.length);
   for (let i = 0; i < input.panels.length; i++) {
     const p = input.panels[i];
     if (!p || typeof p !== 'object') throw new RangeError(`panels[${i}] must be an object.`);
+    if (typeof p.panelId !== 'string' || p.panelId.trim().length === 0) {
+      throw new RangeError(`panels[${i}].panelId must be a non-empty string.`);
+    }
     const w = reqFinite(p.sampleWeight, `panels[${i}].sampleWeight`);
     const v = reqFinite(p.withinPanelVariance, `panels[${i}].withinPanelVariance`);
     const off = reqFinite(p.biasOffset, `panels[${i}].biasOffset`);
@@ -267,6 +271,7 @@ export function computeCrossPanelPoolingVif(input: CrossPanelVifInput): CrossPan
     if (w < 0) throw new RangeError(`panels[${i}].sampleWeight must be >= 0.`);
     if (v <= 0) throw new RangeError(`panels[${i}].withinPanelVariance must be > 0.`);
     if (cov <= 0 || cov > 1) throw new RangeError(`panels[${i}].targetCoverageFraction must lie in (0, 1].`);
+    if (w > 0 && cov < minActiveCov) minActiveCov = cov;
     wSum += w;
     clean[i] = { w, v, off, cov };
   }
@@ -289,7 +294,7 @@ export function computeCrossPanelPoolingVif(input: CrossPanelVifInput): CrossPan
   let ovVif = 1;
   if (input.sharedOverlapFraction !== undefined) {
     const ov = reqFinite(input.sharedOverlapFraction, 'sharedOverlapFraction');
-    if (ov <= 0 || ov > meanCov + 1e-12) throw new RangeError('sharedOverlapFraction must lie in (0, weightedMeanCoverage].');
+    if (ov <= 0 || ov > minActiveCov + 1e-12) throw new RangeError('sharedOverlapFraction must lie in (0, minActivePanelCoverage].');
     ovVif = reqFinite(Math.max(1, meanCov / ov), 'overlapLossVif');
   }
   const combVif = reqFinite(hetVif * ovVif, 'combinedVif');
@@ -328,7 +333,14 @@ export function evaluateIndexHoppingAdvisory(input: IndexHoppingInput): IndexHop
   const ampRatio = reqFinite(eLane / eTarget, 'endogenousAmplificationRatio');
   const contam = residual === 0 ? 0 : (residual * eLane) / ((1 - residual) * eTarget + residual * eLane);
   const singleContam = hop === 0 ? 0 : (hop * eLane) / ((1 - hop) * eTarget + hop * eLane);
-  const udiFold = residual > 0 ? reqFinite(singleContam / Math.max(1e-300, contam), 'udiProtectionFoldReduction') : 1;
+  const denomSingle = (1 - hop) * eTarget + hop * eLane;
+  const udiFold = scheme === 'single_index' || hop === 0
+    ? 1
+    : contam > 0
+      ? reqFinite(singleContam / contam, 'udiProtectionFoldReduction')
+      : scheme === 'unique_dual_udi'
+        ? reqFinite(((mLib - 1) / hop) * (eTarget / denomSingle), 'udiProtectionFoldReduction')
+        : reqFinite((1 / sharedFrac) * (eTarget / denomSingle), 'udiProtectionFoldReduction');
   const risk = contam < ADNA_CAPTURE_BIAS_CONSTANTS.lowContaminationCutoff
     ? 'low'
     : contam < ADNA_CAPTURE_BIAS_CONSTANTS.highContaminationCutoff
