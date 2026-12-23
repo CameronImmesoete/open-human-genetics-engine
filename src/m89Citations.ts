@@ -1,10 +1,10 @@
 import type { CitationRecord } from './types.js';
 import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
 
-/** Tight 4 KiB-aligned fail-closed output ceiling guarding M89 Wave 3B citations raw-DEFLATE decoding. */
+/** Tight 4 KiB-aligned fail-closed output ceiling guarding M89 Wave 3C citations raw-DEFLATE decoding. */
 export const M89_CITATIONS_MAX_INFLATED_BYTES = 102400 as const;
 
-/** Total canonical lowercase-deduped peer-reviewed primary DOIs across M89 Wave 3B `.ohge v2` shards. */
+/** Total canonical lowercase-deduped peer-reviewed primary DOIs across M89 Wave 3C `.ohge v2` shards. */
 export const M89_CITATION_COUNT = 432 as const;
 
 type CompactM89CitRow = readonly [doi: string, authors: string, year: number, title: string, journal: string];
@@ -13,7 +13,7 @@ const M89_CITATIONS_Z64 = 'rL1LbyS5ki74Vxy56NMHkKvc4x21GeiRUj6kTLVClXWyLmbBcKfCm
 
 const FORBIDDEN_KEYS = new Set<string>(['__proto__', 'constructor', 'prototype']);
 
-/** Decode a raw-DEFLATE Base64 M89 Wave 3B primary DOI registry under a strict fail-closed byte cap. */
+/** Decode a raw-DEFLATE Base64 M89 Wave 3C primary DOI registry under a strict fail-closed byte cap. */
 export function decodeM89CitationsPayload(
   payloadZ64: string,
   maxOutputBytes: number = M89_CITATIONS_MAX_INFLATED_BYTES,
@@ -53,10 +53,10 @@ export function decodeM89CitationsPayload(
   return Object.freeze(out);
 }
 
-/** Null-prototype registry of all 432 canonical peer-reviewed DOIs backing M89 Wave 3B shards (strictly lazy). */
+/** Null-prototype registry of all 432 canonical peer-reviewed DOIs backing M89 Wave 3C shards (strictly lazy). */
 export const M89_CITATIONS: Readonly<Record<string, CitationRecord>> = decodeM89CitationsPayload(M89_CITATIONS_Z64);
 
-/** Look up an M89 Wave 3B primary citation by exact or case-insensitive DOI. */
+/** Look up an M89 Wave 3C primary citation by exact or case-insensitive DOI. */
 export function resolveM89CitationByDoi(doi: string): CitationRecord | undefined {
   if (typeof doi !== 'string' || doi.length === 0) return undefined;
   const lower = doi.trim().toLowerCase();

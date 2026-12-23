@@ -206,7 +206,7 @@ describe('v3.4.2 m95-5: Canonical ISOGG-to-SNP Y-DNA Normalizer', () => {
 describe('v3.4.2 m95-5: All 96 M89 .ohge v2 Shards Y-DNA & Display Hygiene', () => {
   it('contains 0 raw ISOGG keys, 0 Other>=0.99 rows, 0 modern n>=5 single-clade spikes, and 0 doubled country prefixes', () => {
     const { dict, rows } = loadAllDecodedM89Rows();
-    assert.equal(rows.length, 37890);
+    assert.equal(rows.length, 36983);
 
     for (const sh of dict.yShares) {
       for (const k of Object.keys(sh)) {
@@ -217,7 +217,9 @@ describe('v3.4.2 m95-5: All 96 M89 .ohge v2 Shards Y-DNA & Display Hygiene', () 
 
     const byDisplay = new Map();
     for (const { entry, r } of rows) {
-      if (!byDisplay.has(r.display)) byDisplay.set(r.display, { entry, r });
+      let arr = byDisplay.get(r.display);
+      if (!arr) { arr = []; byDisplay.set(r.display, arr); }
+      arr.push({ entry, r });
       assert.equal(
         DOUBLED_WORD_PREFIX_RE.test(r.display),
         false,
@@ -243,12 +245,20 @@ describe('v3.4.2 m95-5: All 96 M89 .ohge v2 Shards Y-DNA & Display Hygiene', () 
       assert.ok((anc.Other ?? 0) < 0.99, `Ancestral Other>=0.99 on ${r.id}`);
     }
 
-    // Specific live-caught Basque, Japanese, Ami, and Biaka regression checks (matched by canonical display)
-    for (const disp of ['France Basque (n=10)', 'Japan Japanese (n=6)', 'Taiwan Ami (n=10)']) {
-      const hit = byDisplay.get(disp);
-      assert.ok(hit, `Expected cohort "${disp}" present`);
-      assert.equal(hit.r.ySubcladeShares, undefined, `Incomplete modern spike "${disp}" must have cleared ySubcladeShares`);
-      assert.equal(Array.isArray(hit.r.coords) && hit.r.coords.length === 25, true, `"${disp}" must retain 25D G25 coords`);
+    // Specific live-caught Basque, Orcadian, Japanese, Ami, Uyghur, and Biaka regression checks (CODE-V350-05)
+    for (const disp of [
+      'France Basque (n=10)',
+      'United Kingdom Orkney (Scotland) Orcadian (n=10)',
+      'Japan Japanese (n=6)',
+      'Taiwan Ami (n=10)',
+      'China Yili Uyghur (n=5)',
+    ]) {
+      const hits = byDisplay.get(disp) ?? [];
+      assert.ok(hits.length > 0, `Expected cohort "${disp}" present`);
+      for (const hit of hits) {
+        assert.equal(hit.r.ySubcladeShares, undefined, `Incomplete modern spike "${disp}" (${hit.r.id}) must have cleared ySubcladeShares`);
+        assert.equal(Array.isArray(hit.r.coords) && hit.r.coords.length === 25, true, `"${disp}" (${hit.r.id}) must retain 25D G25 coords`);
+      }
     }
     const biaka = rows.find(({ entry, r }) => entry.epoch === 'modern' && r.country === 'Central African Republic' && /Biaka/i.test(r.display));
     assert.ok(biaka, 'Expected Central African Republic Biaka modern cohort present');
