@@ -40,6 +40,11 @@ export interface DecomposeComponentsOptions {
   readonly minComponentShare?: number;
   readonly regularization?: number;
   readonly maxIterations?: number;
+  /**
+   * Refuse with a `RangeError` when even the full panel misses the target by more than this share of
+   * the expected coordinate magnitude (default 0.35). Raise it to accept a poor fit deliberately.
+   */
+  readonly maxRelativeFitError?: number;
 }
 
 export interface DecomposedAncestryComponent {
@@ -59,6 +64,10 @@ export interface AncestryDecompositionResult {
   readonly dimensions: number;
   readonly components: readonly DecomposedAncestryComponent[];
   readonly residualDistance: number;
+  /** `residualDistance` as a share of the coordinate magnitude expected from the target and panel. */
+  readonly relativeFitError: number;
+  /** The target is far smaller than the panel, so its coordinates may be unscaled. A warning only. */
+  readonly looksUnscaled: boolean;
   readonly singleCentroidDistance: number;
   readonly singleCentroidTopId: string;
   readonly distanceReductionRatio: number;
@@ -129,6 +138,11 @@ export interface GeoGridOptions {
   readonly cols?: number;
   readonly spatialRadiusDeg?: number;
   readonly blendMode?: AffinityBlendMode;
+  /**
+   * Cells to shade. Either a row-major `rows * cols` bitmap in the shape Kriging returns as `landMask`
+   * (row 0 at `maxLat`, `0` is ocean), or a predicate over the cell centre. Omit to shade every cell.
+   */
+  readonly landMask?: Uint8Array | ((lon: number, lat: number) => boolean);
 }
 
 export interface MultiComponentGeoGridResult {
@@ -139,6 +153,7 @@ export interface MultiComponentGeoGridResult {
   readonly dominantComponentIndex: readonly number[];
   readonly maxValue: number;
   readonly activeCellCount: number;
+  readonly maskedCellCount: number;
 }
 
 export interface WindowedAffinityResult {
@@ -163,6 +178,9 @@ const MAX_REFS = 20_000;
 const MAX_WINDOWS = 10_000;
 const MAX_DIMS = 64;
 const DEFAULT_SIGMA = 0.045;
+// Near-proportional: a 5% ancestry peaks at 11% of the dominant one, which reads as minor but still
+// clears the 5% floor of the geo grid. A strictly proportional 1.0 would drop it to that floor.
+const DEFAULT_WEIGHT_EXPONENT = 0.75;
 
 function z(v: number): number {
   return v === 0 ? 0 : v;
@@ -175,6 +193,10 @@ function isFin(v: unknown): v is number {
 function deepFreeze<T>(val: T): Readonly<T> {
   if (val === null || typeof val !== 'object') return val;
   if (!Object.isFrozen(val)) Object.freeze(val);
+  if (Array.isArray(val)) {
+    for (const ch of val) if (ch !== null && typeof ch === 'object' && !Object.isFrozen(ch)) deepFreeze(ch);
+    return val;
+  }
   for (const k of Reflect.ownKeys(val as object)) {
     const ch = (val as Record<PropertyKey, unknown>)[k];
     if (ch !== null && typeof ch === 'object' && !Object.isFrozen(ch)) deepFreeze(ch);
@@ -310,109 +332,293 @@ function euclid(a: readonly number[], b: readonly number[]): number {
   return Math.sqrt(sqDist(a, b));
 }
 
-function projectSimplex(v: Float64Array): Float64Array {
-  const n = v.length;
-  const u = Float64Array.from(v).sort((a, b) => b - a);
-  let cssv = 0;
-  let rho = 0;
-  for (let i = 0; i < n; i++) {
-    cssv += u[i];
-    if (u[i] - (cssv - 1) / (i + 1) > 0) rho = i;
-  }
-  let sumRho = 0;
-  for (let i = 0; i <= rho; i++) sumRho += u[i];
-  const theta = (sumRho - 1) / (rho + 1);
-  const out = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const val = v[i] - theta;
-    out[i] = val > 0 ? val : 0;
-  }
-  return out;
+interface SimplexFit {
+  readonly idxs: readonly number[];
+  readonly weights: readonly number[];
+  readonly residual: number;
 }
 
-function fitSimplexSubset(
-  target: readonly number[],
-  subset: readonly AffinityReferencePopulation[],
-  regularization: number,
-  maxIterations: number,
-): { readonly weights: Float64Array; readonly residual: number } {
-  const m = subset.length;
-  const dims = target.length;
-  if (m === 1) {
-    return { weights: Float64Array.from([1]), residual: euclid(target, subset[0].coords) };
-  }
+function rowDot(rows: Float64Array, dims: number, i: number, j: number): number {
+  const oi = i * dims;
+  const oj = j * dims;
+  let s = 0;
+  for (let k = 0; k < dims; k++) s += rows[oi + k] * rows[oj + k];
+  return s;
+}
 
-  // Precompute Gram matrix G_ij = r_i . r_j + reg * delta_ij and b_i = r_i . target
-  const gram = new Float64Array(m * m);
-  const b = new Float64Array(m);
-  let maxRowSum = 0;
+/** Sum-to-one weights minimizing the norm over the affine hull, via Cholesky on `gram + shift`. */
+function affineMinimizer(gram: readonly (readonly number[])[], shift: number): number[] {
+  const m = gram.length;
+  const floor = Math.max(shift * 1e-15, Number.MIN_VALUE);
+  const low = new Float64Array(m * m);
+  const u = new Array<number>(m);
   for (let i = 0; i < m; i++) {
-    const ci = subset[i].coords;
-    let bi = 0;
-    for (let k = 0; k < dims; k++) bi += ci[k] * target[k];
-    b[i] = bi;
-    let rowAbs = 0;
-    for (let j = 0; j < m; j++) {
-      const cj = subset[j].coords;
-      let gij = 0;
-      for (let k = 0; k < dims; k++) gij += ci[k] * cj[k];
-      if (i === j) gij += regularization;
-      gram[i * m + j] = gij;
-      rowAbs += Math.abs(gij);
+    for (let j = 0; j <= i; j++) {
+      let v = gram[i][j] + shift;
+      for (let k = 0; k < j; k++) v -= low[i * m + k] * low[j * m + k];
+      low[i * m + j] = i === j ? Math.sqrt(Math.max(v, floor)) : v / low[j * m + j];
     }
-    if (rowAbs > maxRowSum) maxRowSum = rowAbs;
+    let rhs = 1;
+    for (let k = 0; k < i; k++) rhs -= low[i * m + k] * u[k];
+    u[i] = rhs / low[i * m + i];
   }
-
-  // FISTA / Nesterov accelerated projected gradient on the simplex
-  const step = maxRowSum > 1e-12 ? 1 / maxRowSum : 1;
-  let w = new Float64Array(m).fill(1 / m);
-  let y = Float64Array.from(w);
-  const grad = new Float64Array(m);
-  const cand = new Float64Array(m);
-  let t = 1;
-
-  for (let iter = 0; iter < maxIterations; iter++) {
-    for (let i = 0; i < m; i++) {
-      let g = -b[i];
-      const off = i * m;
-      for (let j = 0; j < m; j++) g += gram[off + j] * y[j];
-      grad[i] = g;
-      cand[i] = y[i] - step * g;
-    }
-    const wNext = projectSimplex(cand);
-    let maxDiff = 0;
-    for (let i = 0; i < m; i++) {
-      const d = Math.abs(wNext[i] - w[i]);
-      if (d > maxDiff) maxDiff = d;
-    }
-    const tNext = 0.5 * (1 + Math.sqrt(1 + 4 * t * t));
-    const mom = (t - 1) / tNext;
-    for (let i = 0; i < m; i++) {
-      y[i] = wNext[i] + mom * (wNext[i] - w[i]);
-    }
-    w = wNext;
-    t = tNext;
-    if (maxDiff < 1e-10) break;
+  let sum = 0;
+  for (let i = m - 1; i >= 0; i--) {
+    let v = u[i];
+    for (let k = i + 1; k < m; k++) v -= low[k * m + i] * u[k];
+    u[i] = v / low[i * m + i];
+    sum += u[i];
   }
-
-  const recon = new Float64Array(dims);
-  for (let i = 0; i < m; i++) {
-    const wi = w[i];
-    if (wi <= 0) continue;
-    const ci = subset[i].coords;
-    for (let k = 0; k < dims; k++) recon[k] += wi * ci[k];
-  }
-  let rSq = 0;
-  for (let k = 0; k < dims; k++) {
-    const d = recon[k] - target[k];
-    rSq += d * d;
-  }
-  return { weights: w, residual: Math.sqrt(rSq) };
+  return u.map(v => v / sum);
 }
 
 /**
- * Decompose a target coordinate vector into sparse non-negative ancestral components via
- * Orthogonal Matching Pursuit / forward-selection + simplex FISTA refitting and pruning.
+ * Exact sum-to-one non-negative least squares over `pool`, as Wolfe's minimum-norm point in the
+ * convex hull of the `reference - target` rows. Without regularization the active set never exceeds
+ * dims + 1 members, so a full panel costs O(N * dims) per step and needs no N x N Gram matrix.
+ */
+function fitSimplex(
+  offsets: Float64Array,
+  dims: number,
+  pool: readonly number[],
+  regularization: number,
+  maxSteps: number,
+): SimplexFit {
+  let start = pool[0];
+  let startSq = Infinity;
+  let scale = 0;
+  for (const i of pool) {
+    const sq = rowDot(offsets, dims, i, i);
+    if (sq < startSq) {
+      startSq = sq;
+      start = i;
+    }
+    if (sq > scale) scale = sq;
+  }
+  let idxs = [start];
+  let weights = [1];
+  let gram = [[startSq + regularization]];
+  const x = new Float64Array(dims);
+  let objective = Infinity;
+
+  for (let step = 0; ; step++) {
+    x.fill(0);
+    let next = 0;
+    for (let a = 0; a < idxs.length; a++) {
+      const off = idxs[a] * dims;
+      for (let k = 0; k < dims; k++) x[k] += weights[a] * offsets[off + k];
+      next += regularization * weights[a] * weights[a];
+    }
+    for (let k = 0; k < dims; k++) next += x[k] * x[k];
+    if (step >= maxSteps || !(next < objective)) break;
+    objective = next;
+
+    let entering = -1;
+    let lowest = objective - scale * 1e-13;
+    for (const i of pool) {
+      const off = i * dims;
+      let g = 0;
+      for (let k = 0; k < dims; k++) g += x[k] * offsets[off + k];
+      if (g < lowest && !idxs.includes(i)) {
+        lowest = g;
+        entering = i;
+      }
+    }
+    if (entering < 0) break;
+    const row = idxs.map(i => rowDot(offsets, dims, i, entering));
+    gram.forEach((g, a) => g.push(row[a]));
+    gram.push([...row, rowDot(offsets, dims, entering, entering) + regularization]);
+    idxs.push(entering);
+    weights.push(0);
+
+    for (;;) {
+      const v = affineMinimizer(gram, scale);
+      let theta = 1;
+      let leaving = -1;
+      for (let a = 0; a < v.length; a++) {
+        if (v[a] > 1e-12) continue;
+        const ratio = weights[a] > v[a] ? weights[a] / (weights[a] - v[a]) : 0;
+        if (leaving < 0 || ratio < theta) {
+          theta = ratio;
+          leaving = a;
+        }
+      }
+      if (leaving < 0) {
+        weights = v;
+        break;
+      }
+      weights = weights.map((w, a) => w + theta * (v[a] - w));
+      const keep = weights.map((w, a) => a !== leaving && w > 1e-12);
+      idxs = idxs.filter((_, a) => keep[a]);
+      weights = weights.filter((_, a) => keep[a]);
+      gram = gram.filter((_, a) => keep[a]).map(g => g.filter((_, a) => keep[a]));
+    }
+  }
+
+  let rSq = 0;
+  for (let k = 0; k < dims; k++) rSq += x[k] * x[k];
+  return { idxs, weights, residual: Math.sqrt(rSq) };
+}
+
+const EXACT_FIT = 1e-5;
+const MATERIAL_GAIN = 0.92;
+const SWAP_CANDIDATES = 5;
+const MAX_SWAP_ROUNDS = 12;
+// Target magnitude as a share of the panel's median. Across 80,000 simulated 2-way to 6-way mixes the
+// smallest was 0.13, so 0.1 means no signal. Unscaled G25 overlaps real mixes above that (median 0.23,
+// 90th percentile 0.42), which is why it is only reported and never refused.
+const NO_SIGNAL = 0.1;
+const UNSCALED_SIGNAL = 0.4;
+// Valid targets reached 0.24 even with heavy noise; doubled or wrongly scaled ones start at 0.44.
+const MAX_RELATIVE_FIT_ERROR = 0.35;
+
+/** Target magnitude relative to the panel, and the magnitude a fit error should be judged against. */
+function targetScale(
+  target: readonly number[],
+  refs: readonly AffinityReferencePopulation[],
+): { readonly signal: number; readonly magnitude: number } {
+  const norm = (v: readonly number[]): number => Math.sqrt(v.reduce((a, x) => a + x * x, 0));
+  const norms = refs.map(r => norm(r.coords)).sort((a, b) => a - b);
+  const typical = norms[norms.length >> 1];
+  const own = norm(target);
+  return { signal: typical > 0 ? own / typical : 1, magnitude: Math.max(own, typical) };
+}
+
+/**
+ * True when the nearest single reference is an intermediate rather than a relative of any component.
+ * A reference at least twice as close to a component as to the target counts as that one's relative.
+ */
+function isUnrelatedMidpoint(
+  nearest: readonly number[],
+  nearestDist: number,
+  components: readonly { readonly coords: readonly number[] }[],
+): boolean {
+  return (
+    components.length >= 2 &&
+    nearestDist > 0.03 &&
+    components.every(c => euclid(c.coords, nearest) > nearestDist * 0.5)
+  );
+}
+
+/**
+ * Pool members that bring the mix closest to the target when added to `kept`, nearest first. The score
+ * is the exact error after re-solving every weight, read off the affine hull of `kept`. When that would
+ * need a negative weight it falls back to the best blend that holds the kept proportions fixed.
+ */
+function rankPartners(
+  offsets: Float64Array,
+  dims: number,
+  pool: readonly number[],
+  taken: readonly number[],
+  kept: readonly number[],
+  keptWeights: readonly number[],
+): readonly number[] {
+  const m = kept.length;
+  const axes = Math.max(0, m - 1);
+  const origin = m > 0 ? kept[0] * dims : 0;
+  const blend = new Float64Array(dims);
+  // Orthonormal axes of the kept hull, the triangular factor behind them, and what they leave unexplained
+  const basis = new Float64Array(axes * dims);
+  const tri = new Float64Array(axes * axes);
+  const along = new Float64Array(axes);
+  const gap = new Float64Array(dims);
+  let spans = true;
+  for (let p = 0; p < m; p++) {
+    const off = kept[p] * dims;
+    for (let k = 0; k < dims; k++) blend[k] += keptWeights[p] * offsets[off + k];
+    if (p === 0) continue;
+    const col = p - 1;
+    const at = col * dims;
+    for (let k = 0; k < dims; k++) basis[at + k] = offsets[off + k] - offsets[origin + k];
+    for (let j = 0; j < col; j++) {
+      const c = rowDot(basis, dims, j, col);
+      tri[j * axes + col] = c;
+      for (let k = 0; k < dims; k++) basis[at + k] -= c * basis[j * dims + k];
+    }
+    const len = Math.sqrt(rowDot(basis, dims, col, col));
+    if (len < 1e-9) spans = false;
+    tri[col * axes + col] = len;
+    for (let k = 0; k < dims; k++) basis[at + k] /= len || 1;
+  }
+  const keptSum = keptWeights.reduce((a, w) => a + w, 0) || 1;
+  let blendSq = 0;
+  for (let k = 0; k < dims; k++) {
+    blend[k] /= keptSum;
+    blendSq += blend[k] * blend[k];
+    if (m > 0) gap[k] = -offsets[origin + k];
+  }
+  for (let j = 0; j < axes; j++) {
+    for (let k = 0; k < dims; k++) along[j] += basis[j * dims + k] * gap[k];
+    for (let k = 0; k < dims; k++) gap[k] -= along[j] * basis[j * dims + k];
+  }
+  let gapSq = 0;
+  for (let k = 0; k < dims; k++) gapSq += gap[k] * gap[k];
+
+  const proj = new Float64Array(axes);
+  const solved = new Float64Array(axes);
+  const top: { readonly idx: number; readonly sq: number }[] = [];
+  for (const i of pool) {
+    if (taken.includes(i)) continue;
+    const off = i * dims;
+    const worst = top.length === SWAP_CANDIDATES ? top[top.length - 1].sq : Infinity;
+    let sq = -1;
+    if (m === 0) {
+      sq = rowDot(offsets, dims, i, i);
+    } else if (spans) {
+      let reach = 0;
+      let perp = 0;
+      for (let k = 0; k < dims; k++) {
+        const d = offsets[off + k] - offsets[origin + k];
+        reach += gap[k] * d;
+        perp += d * d;
+      }
+      let share = 0;
+      if (reach > 0) {
+        for (let j = 0; j < axes; j++) {
+          let c = 0;
+          for (let k = 0; k < dims; k++) c += basis[j * dims + k] * (offsets[off + k] - offsets[origin + k]);
+          proj[j] = c;
+          perp -= c * c;
+        }
+        if (perp > 1e-15) share = reach / perp;
+      }
+      // No valid set of weights can beat the unconstrained optimum, so most candidates stop here
+      const bound = Math.max(0, gapSq - reach * share);
+      if (bound >= worst && (share > 0 || reach <= 0)) continue;
+      let remaining = 1 - share;
+      let valid = share > 0;
+      for (let j = axes - 1; j >= 0 && valid; j--) {
+        let v = along[j] - share * proj[j];
+        for (let c = j + 1; c < axes; c++) v -= tri[j * axes + c] * solved[c];
+        solved[j] = v / tri[j * axes + j];
+        remaining -= solved[j];
+        valid = solved[j] >= 0;
+      }
+      if (valid && remaining >= 0) sq = bound;
+    }
+    if (sq < 0) {
+      let num = 0;
+      let den = 0;
+      for (let k = 0; k < dims; k++) {
+        const diff = offsets[off + k] - blend[k];
+        num -= blend[k] * diff;
+        den += diff * diff;
+      }
+      const t = den > 0 ? Math.min(1, Math.max(0, num / den)) : 0;
+      sq = Math.max(0, blendSq - 2 * t * num + t * t * den);
+    }
+    if (sq >= worst) continue;
+    let at = top.length;
+    while (at > 0 && top[at - 1].sq > sq) at--;
+    top.splice(at, 0, { idx: i, sq });
+    if (top.length > SWAP_CANDIDATES) top.pop();
+  }
+  return top.map(c => c.idx);
+}
+
+/**
+ * Decompose a target coordinate vector into sparse non-negative ancestral components: solve NNLS over
+ * the full reference panel, prune that solution to the component cap, then refit on the survivors.
  */
 export function decomposeAncestryComponents(
   targetCoords: readonly number[],
@@ -442,6 +648,11 @@ export function decomposeAncestryComponents(
   if (!Number.isInteger(maxIterations) || maxIterations < 20 || maxIterations > 5000) {
     throw new RangeError('maxIterations must be integer in [20, 5000]');
   }
+  const maxRelativeFitError =
+    options.maxRelativeFitError === undefined ? MAX_RELATIVE_FIT_ERROR : options.maxRelativeFitError;
+  if (!isFin(maxRelativeFitError) || maxRelativeFitError <= 0 || maxRelativeFitError > 2) {
+    throw new RangeError('maxRelativeFitError must be finite in (0, 2]');
+  }
 
   // Baseline single nearest reference
   let bestSingleIdx = 0;
@@ -453,193 +664,158 @@ export function decomposeAncestryComponents(
       bestSingleIdx = i;
     }
   }
-
-  // Greedy forward component selection with exact simplex refit at each step (K <= 8, O(K * N))
-  const chosenIdxs: number[] = [];
-  let currentWeights = Float64Array.from([1]);
-  let currentResidual = bestSingleDist;
-
-  // Step 1: check best single vs best pair first so 2-way/4-way intercontinental admixed profiles
-  // never get trapped by a false midpoint reference!
-  if (maxComponents >= 2 && refs.length >= 2 && bestSingleDist > 1e-5) {
-    const candPool: number[] = [];
-    if (refs.length <= 300) {
-      for (let i = 0; i < refs.length; i++) candPool.push(i);
-    } else {
-      const byScope = new Map<string, { idx: number; dist: number }[]>();
-      for (let i = 0; i < refs.length; i++) {
-        const d = euclid(cleanTarget, refs[i].coords);
-        const arr = byScope.get(refs[i].worldScope) ?? [];
-        arr.push({ idx: i, dist: d });
-        byScope.set(refs[i].worldScope, arr);
-      }
-      const picked = new Set<number>([bestSingleIdx]);
-      for (const arr of byScope.values()) {
-        arr.sort((a, b) => a.dist - b.dist);
-        for (let j = 0; j < Math.min(24, arr.length); j++) picked.add(arr[j].idx);
-      }
-      candPool.push(...picked);
-    }
-
-    let bestPair: readonly [number, number] | null = null;
-    let bestPairRes = bestSingleDist;
-    let bestPairW = Float64Array.from([1]);
-    for (let a = 0; a < candPool.length; a++) {
-      const ia = candPool[a];
-      const ca = refs[ia].coords;
-      for (let b = a + 1; b < candPool.length; b++) {
-        const ib = candPool[b];
-        const cb = refs[ib].coords;
-        // Exact closed-form 2-point simplex projection: t = ((target - cb) . (ca - cb)) / ||ca - cb||^2
-        let num = 0;
-        let den = 0;
-        for (let k = 0; k < dims; k++) {
-          const diff = ca[k] - cb[k];
-          num += (cleanTarget[k] - cb[k]) * diff;
-          den += diff * diff;
-        }
-        const wa = den > 1e-18 ? Math.min(1, Math.max(0, num / den)) : 0.5;
-        const wb = 1 - wa;
-        let rSq = 0;
-        for (let k = 0; k < dims; k++) {
-          const e = wa * ca[k] + wb * cb[k] - cleanTarget[k];
-          rSq += e * e;
-        }
-        const res = Math.sqrt(rSq);
-        if (res < bestPairRes - 1e-6 && wa >= minComponentShare && wb >= minComponentShare) {
-          bestPairRes = res;
-          bestPair = [ia, ib];
-          bestPairW = Float64Array.from([wa, wb]);
-        }
-      }
-    }
-
-    if (bestPair !== null && bestPairRes < bestSingleDist * 0.85) {
-      chosenIdxs.push(bestPair[0], bestPair[1]);
-      currentWeights = bestPairW;
-      currentResidual = bestPairRes;
-    } else {
-      chosenIdxs.push(bestSingleIdx);
-    }
-  } else {
-    chosenIdxs.push(bestSingleIdx);
+  const { signal, magnitude } = targetScale(cleanTarget, refs);
+  if (signal < NO_SIGNAL && bestSingleDist > EXACT_FIT) {
+    throw new RangeError('targetCoords are all zero or near zero, so they carry no ancestry signal');
   }
 
-  // Forward addition up to maxComponents while residual meaningfully improves
-  const chosenSet = new Set<number>(chosenIdxs);
-  while (chosenIdxs.length < maxComponents && chosenIdxs.length < refs.length && currentResidual > 1e-5) {
-    // Compute current residual vector r = target - sum w_j c_j
-    const resVec = new Float64Array(dims);
-    for (let k = 0; k < dims; k++) resVec[k] = cleanTarget[k];
-    for (let i = 0; i < chosenIdxs.length; i++) {
-      const wi = currentWeights[i];
-      const ci = refs[chosenIdxs[i]].coords;
-      for (let k = 0; k < dims; k++) resVec[k] -= wi * ci[k];
-    }
-
-    // Score unchosen references by positive inner product with residual vector (Frank-Wolfe gradient)
-    const scored: { idx: number; score: number }[] = [];
-    for (let i = 0; i < refs.length; i++) {
-      if (chosenSet.has(i)) continue;
-      let dot = 0;
-      const ci = refs[i].coords;
-      for (let k = 0; k < dims; k++) dot += resVec[k] * ci[k];
-      scored.push({ idx: i, score: dot });
-    }
-    scored.sort((a, b) => b.score - a.score);
-    const tryTop = scored.slice(0, Math.min(16, scored.length));
-
-    let bestAddIdx = -1;
-    let bestAddFit: { readonly weights: Float64Array; readonly residual: number } | null = null;
-    for (const cand of tryTop) {
-      const trialSubset = [...chosenIdxs.map(ix => refs[ix]), refs[cand.idx]];
-      const fit = fitSimplexSubset(cleanTarget, trialSubset, regularization, maxIterations);
-      if (
-        fit.residual < currentResidual * 0.92 &&
-        fit.weights[fit.weights.length - 1] >= minComponentShare &&
-        (!bestAddFit || fit.residual < bestAddFit.residual)
-      ) {
-        bestAddIdx = cand.idx;
-        bestAddFit = fit;
-      }
-    }
-    if (bestAddIdx < 0 || !bestAddFit) break;
-    chosenIdxs.push(bestAddIdx);
-    chosenSet.add(bestAddIdx);
-    currentWeights = bestAddFit.weights;
-    currentResidual = bestAddFit.residual;
+  const offsets = new Float64Array(refs.length * dims);
+  for (let i = 0; i < refs.length; i++) {
+    const ci = refs[i].coords;
+    for (let k = 0; k < dims; k++) offsets[i * dims + k] = ci[k] - cleanTarget[k];
   }
+  const everyRef = refs.map((_, i) => i);
+  const refsByScope = new Map<string, number[]>();
+  for (const i of everyRef) {
+    const members = refsByScope.get(refs[i].worldScope);
+    if (members) members.push(i);
+    else refsByScope.set(refs[i].worldScope, [i]);
+  }
+  const refit = (idxs: readonly number[]): SimplexFit =>
+    fitSimplex(offsets, dims, idxs, regularization, maxIterations);
+  const without = (fit: SimplexFit, slot: number): SimplexFit => refit(fit.idxs.filter((_, p) => p !== slot));
+  const dropSmallest = (fit: SimplexFit): SimplexFit => without(fit, fit.weights.indexOf(Math.min(...fit.weights)));
 
-  // Coordinate-swap polish (1-for-1 replacement when residual > 1e-5) so multi-way mixtures
-  // (e.g. 4-way intercontinental) replace any initial midpoint pair with exact true homelands
-  for (let round = 0; round < 2 && chosenIdxs.length >= 2 && currentResidual > 1e-5; round++) {
-    let improved = false;
-    for (let slot = 0; slot < chosenIdxs.length; slot++) {
-      const others = chosenIdxs.filter((_, p) => p !== slot);
-      const otherSet = new Set<number>(others);
-      // Residual of target minus weighted other components
-      const resVec = new Float64Array(dims);
-      let otherW = 0;
-      for (let k = 0; k < dims; k++) resVec[k] = cleanTarget[k];
-      for (let p = 0; p < chosenIdxs.length; p++) {
-        if (p === slot) continue;
-        const wp = currentWeights[p];
-        otherW += wp;
-        const cp = refs[chosenIdxs[p]].coords;
-        for (let k = 0; k < dims; k++) resVec[k] -= wp * cp[k];
+  const dropLeastUseful = (fit: SimplexFit): SimplexFit => {
+    let best = without(fit, 0);
+    for (let slot = 1; slot < fit.idxs.length; slot++) {
+      const trial = without(fit, slot);
+      if (trial.residual < best.residual) best = trial;
+    }
+    return best;
+  };
+
+  // Best result of giving `slot` to another reference, or of filling a free slot when it is past the end
+  const exchange = (fit: SimplexFit, slot: number, pool: readonly number[]): SimplexFit => {
+    const kept = fit.idxs.filter((_, p) => p !== slot);
+    const keptWeights = fit.weights.filter((_, p) => p !== slot);
+    let best = fit;
+    for (const idx of rankPartners(offsets, dims, pool, fit.idxs, kept, keptWeights)) {
+      const trial = refit([...kept, idx]);
+      if (trial.residual < best.residual - 1e-9) best = trial;
+    }
+    return best;
+  };
+
+  // Pruning can leave a near neighbour standing in for a true source, so exchange references until no
+  // single change lowers the fit error. `keepScopes` holds each one to its own world scope.
+  const swapPolish = (
+    start: SimplexFit,
+    limit: number,
+    keepScopes = false,
+    rounds = MAX_SWAP_ROUNDS,
+  ): SimplexFit => {
+    let fit = start;
+    for (let round = 0; round < rounds && fit.residual > EXACT_FIT * 0.01; round++) {
+      const before = fit;
+      while (fit.idxs.length < limit) {
+        const grown = exchange(fit, fit.idxs.length, everyRef);
+        if (grown === fit) break;
+        fit = grown;
       }
-      const remW = Math.max(1e-6, 1 - otherW);
-      const idealSlot = Array.from(resVec, v => v / remW);
-      const ranked: { idx: number; d: number }[] = [];
-      for (let i = 0; i < refs.length; i++) {
-        if (otherSet.has(i)) continue;
-        ranked.push({ idx: i, d: sqDist(idealSlot, refs[i].coords) });
+      for (let slot = 0; slot < fit.idxs.length; slot++) {
+        const scope = refs[fit.idxs[slot]].worldScope;
+        fit = exchange(fit, slot, keepScopes ? (refsByScope.get(scope) ?? everyRef) : everyRef);
       }
-      ranked.sort((a, b) => a.d - b.d);
-      for (const cand of ranked.slice(0, Math.min(8, ranked.length))) {
-        if (cand.idx === chosenIdxs[slot]) continue;
-        const trialIdxs = chosenIdxs.slice();
-        trialIdxs[slot] = cand.idx;
-        const fit = fitSimplexSubset(cleanTarget, trialIdxs.map(ix => refs[ix]), regularization, maxIterations);
-        if (fit.residual < currentResidual - 1e-6) {
-          chosenSet.delete(chosenIdxs[slot]);
-          chosenIdxs[slot] = cand.idx;
-          chosenSet.add(cand.idx);
-          currentWeights = fit.weights;
-          currentResidual = fit.residual;
-          improved = true;
+      if (fit === before) break;
+    }
+    return fit;
+  };
+
+  // Single exchanges stall when two components are wrong together, so also re-grow each pair, giving
+  // every pair one round and only the most promising a full polish
+  const regrowPairs = (start: SimplexFit, limit: number): SimplexFit => {
+    let fit = start;
+    for (let sweep = 0; sweep < 3 && fit.idxs.length > 2 && fit.residual > EXACT_FIT; sweep++) {
+      let best: SimplexFit | null = null;
+      for (let a = 0; a < fit.idxs.length; a++) {
+        for (let b = a + 1; b < fit.idxs.length; b++) {
+          const trial = swapPolish(refit(fit.idxs.filter((_, p) => p !== a && p !== b)), limit, false, 1);
+          if (best === null || trial.residual < best.residual) best = trial;
         }
       }
+      const polished = swapPolish(best ?? fit, limit);
+      if (polished.residual >= fit.residual - 1e-9) break;
+      fit = polished;
     }
-    if (!improved) break;
-  }
+    return fit;
+  };
 
-  // Backward prune components below minComponentShare and re-normalize
-  let activeIdxs = chosenIdxs.slice();
-  let activeFit = fitSimplexSubset(
-    cleanTarget,
-    activeIdxs.map(ix => refs[ix]),
-    regularization,
-    maxIterations,
-  );
-  while (activeIdxs.length > 1) {
-    let minPos = -1;
-    let minW = Infinity;
-    for (let i = 0; i < activeFit.weights.length; i++) {
-      if (activeFit.weights[i] < minW) {
-        minW = activeFit.weights[i];
-        minPos = i;
-      }
-    }
-    if (minW >= minComponentShare) break;
-    activeIdxs.splice(minPos, 1);
-    activeFit = fitSimplexSubset(
-      cleanTarget,
-      activeIdxs.map(ix => refs[ix]),
-      regularization,
-      maxIterations,
+  const full = fitSimplex(offsets, dims, everyRef, 0, maxIterations);
+  // No subset can beat the full panel, so a poor fit here means the components would be meaningless
+  if (full.residual > maxRelativeFitError * magnitude) {
+    throw new RangeError(
+      `targetCoords do not fit this reference panel: error ${full.residual.toFixed(4)} is ` +
+        `${Math.round((100 * full.residual) / magnitude)}% of the expected magnitude ` +
+        `(limit ${Math.round(100 * maxRelativeFitError)}%). Check coordinate scaling and panel coverage`,
     );
   }
+
+  // Trace members go smallest first; near the cap, drop whichever costs the least accuracy instead
+  let pruned = full;
+  while (pruned.idxs.length > maxComponents) {
+    pruned = pruned.idxs.length > 2 * maxComponents ? dropSmallest(pruned) : dropLeastUseful(pruned);
+  }
+  let activeFit = swapPolish(refit(pruned.idxs), maxComponents);
+
+  // Residual alone can trade a whole continent for a near tie, so also prune to one representative per
+  // world scope the full solution gives a reportable share, and prefer that unless it fits worse.
+  const byScope = new Map<string, { share: number; readonly sum: Float64Array }>();
+  for (let a = 0; a < full.idxs.length; a++) {
+    const scope = refs[full.idxs[a]].worldScope;
+    const entry = byScope.get(scope) ?? { share: 0, sum: new Float64Array(dims) };
+    byScope.set(scope, entry);
+    entry.share += full.weights[a];
+    for (let k = 0; k < dims; k++) entry.sum[k] += full.weights[a] * offsets[full.idxs[a] * dims + k];
+  }
+  const seeds = [...byScope.entries()]
+    .filter(([, entry]) => entry.share >= minComponentShare)
+    .sort((a, b) => b[1].share - a[1].share)
+    .slice(0, maxComponents)
+    .map(([scope, entry]) => {
+      let seed = -1;
+      let seedSq = Infinity;
+      for (const i of refsByScope.get(scope) ?? []) {
+        let sq = 0;
+        for (let k = 0; k < dims; k++) {
+          const d = offsets[i * dims + k] - entry.sum[k] / entry.share;
+          sq += d * d;
+        }
+        if (sq < seedSq) {
+          seedSq = sq;
+          seed = i;
+        }
+      }
+      return seed;
+    });
+  const scopeFit = seeds.length > 0 ? swapPolish(refit(seeds), maxComponents, true) : activeFit;
+  const freed = swapPolish(scopeFit, maxComponents);
+  if (freed.residual < activeFit.residual) activeFit = freed;
+  activeFit = regrowPairs(activeFit, maxComponents);
+  if (scopeFit.residual * MATERIAL_GAIN <= activeFit.residual) activeFit = scopeFit;
+
+  // Below the cap, keep a component only while it clears the share floor and buys a real improvement
+  while (activeFit.idxs.length > 1) {
+    const undersized = Math.min(...activeFit.weights) < minComponentShare;
+    const smaller = swapPolish(
+      undersized ? dropSmallest(activeFit) : dropLeastUseful(activeFit),
+      activeFit.idxs.length - 1,
+    );
+    const requiredGain = smaller.idxs.length === 1 ? 0.85 : MATERIAL_GAIN;
+    if (!undersized && smaller.residual > EXACT_FIT && activeFit.residual < smaller.residual * requiredGain) break;
+    activeFit = smaller;
+  }
+  const activeIdxs = activeFit.idxs;
 
   // Normalize weights to sum cleanly to 1.0 and sort descending
   let wSum = 0;
@@ -673,15 +849,14 @@ export function decomposeAncestryComponents(
     bestSingleDist > 1e-12 ? z(Math.max(0, (bestSingleDist - activeFit.residual) / bestSingleDist)) : 0;
   const isIntercontinentalAdmixed = scopes.size >= 2 && components.length >= 2;
   const midpointArtifactDetected =
-    components.length >= 2 &&
-    bestSingleDist > 0.03 &&
-    distanceReductionRatio >= 0.45 &&
-    !components.some(c => c.id === refs[bestSingleIdx].id);
+    distanceReductionRatio >= 0.45 && isUnrelatedMidpoint(refs[bestSingleIdx].coords, bestSingleDist, components);
 
   return deepFreeze({
     dimensions: dims,
     components,
     residualDistance: z(activeFit.residual),
+    relativeFitError: magnitude > 0 ? z(activeFit.residual / magnitude) : 0,
+    looksUnscaled: signal < UNSCALED_SIGNAL && activeFit.residual > EXACT_FIT,
     singleCentroidDistance: z(bestSingleDist),
     singleCentroidTopId: refs[bestSingleIdx].id,
     distanceReductionRatio,
@@ -709,7 +884,7 @@ export function evaluateMultiComponentAffinitySurface(
   }
   const sigma = options.sigma === undefined ? DEFAULT_SIGMA : options.sigma;
   const blendMode: AffinityBlendMode = options.blendMode ?? 'weighted_max';
-  const weightExponent = options.weightExponent === undefined ? 0.25 : options.weightExponent;
+  const weightExponent = options.weightExponent === undefined ? DEFAULT_WEIGHT_EXPONENT : options.weightExponent;
   const topMatchesPerComponent = options.topMatchesPerComponent === undefined ? 5 : options.topMatchesPerComponent;
 
   if (!isFin(sigma) || sigma < 0.005 || sigma > 0.5) {
@@ -799,7 +974,8 @@ export function evaluateMultiComponentAffinitySurface(
   }
 
   // Score every reference across all components
-  const rawMaxValues = new Float64Array(refs.length);
+  const compPow = normComps.map(c => Math.pow(c.weight, weightExponent));
+  const compLog = normComps.map(c => weightExponent * Math.log(c.weight));
   const rawScores: {
     ref: AffinityReferencePopulation;
     wMax: number;
@@ -829,11 +1005,11 @@ export function evaluateMultiComponentAffinitySurface(
       const d = Math.sqrt(d2);
       const aff = Math.exp(-d2 * inv2Sig2);
       compAffs[ci] = z(aff);
-      const weighted = Math.pow(comp.weight, weightExponent) * aff;
+      const weighted = compPow[ci] * aff;
       if (weighted > wMax) {
         wMax = weighted;
       }
-      const logW = weightExponent * Math.log(comp.weight) - d2 * inv2Sig2;
+      const logW = compLog[ci] - d2 * inv2Sig2;
       if (logW > bestLogW) {
         bestLogW = logW;
         domId = comp.id;
@@ -846,7 +1022,6 @@ export function evaluateMultiComponentAffinitySurface(
     }
     const unionAff = z(-Math.expm1(logSurv));
     if (wMax > globalMaxWMax) globalMaxWMax = wMax;
-    rawMaxValues[ri] = wMax;
     rawScores.push({ ref: r, wMax, wSumAff: z(wSumAff), unionAff, domId, domW, minDist: z(minDist), compAffs });
   }
 
@@ -911,11 +1086,9 @@ export function evaluateMultiComponentAffinitySurface(
   });
 
   const midpointArtifactMitigated =
-    normComps.length >= 2 &&
     naiveBestRef !== null &&
-    naiveBestDist > 0.03 &&
     componentPeaks.every(pk => pk.peakAffinity >= 0.85) &&
-    !normComps.some(c => c.id === naiveBestRef.id);
+    isUnrelatedMidpoint(naiveBestRef.coords, naiveBestDist, normComps);
 
   return deepFreeze({
     blendMode,
@@ -1022,39 +1195,72 @@ export function evaluateMultiComponentGeoGrid(
     refCompIdx[i] = compIdxById.get(ref.dominantComponentId)!;
   }
 
+  const landMask = options.landMask;
+  if (
+    landMask !== undefined &&
+    typeof landMask !== 'function' &&
+    !(landMask instanceof Uint8Array && landMask.length === rows * cols)
+  ) {
+    throw new RangeError('landMask must be a (lon, lat) predicate or a Uint8Array of rows * cols cells');
+  }
+
   const inv2R2 = 1 / (2 * spatialRadiusDeg * spatialRadiusDeg);
   const cutoff2 = (spatialRadiusDeg * 3.5) * (spatialRadiusDeg * 3.5);
   const values = new Array<number>(rows * cols).fill(0);
   const domIdx = new Array<number>(rows * cols).fill(-1);
   let maxVal = 0;
   let activeCellCount = 0;
+  let maskedCellCount = 0;
+
+  // Strongest references first, so a cell can stop once nothing left could beat its current value
+  const order = Array.from(scoreValues.keys())
+    .filter(i => scoreValues[i] >= 0.02)
+    .sort((a, b) => scoreValues[b] - scoreValues[a] || a - b);
+  const affs = Float64Array.from(order, i => scoreValues[i]);
+  const lats = Float64Array.from(order, i => surface.referenceScores[i].lat);
+  const lons = Float64Array.from(order, i => surface.referenceScores[i].lon);
+  const rowRefs = new Int32Array(order.length);
+  const rowLatSq = new Float64Array(order.length);
 
   for (let r = 0; r < rows; r++) {
     const lat = bounds.maxLat - (r / (rows - 1)) * (bounds.maxLat - bounds.minLat);
     const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+    let rowCount = 0;
+    for (let i = 0; i < order.length; i++) {
+      const dLat = lat - lats[i];
+      if (dLat * dLat > cutoff2) continue;
+      rowRefs[rowCount] = i;
+      rowLatSq[rowCount++] = dLat * dLat;
+    }
     for (let c = 0; c < cols; c++) {
       const lon = bounds.minLon + (c / (cols - 1)) * (bounds.maxLon - bounds.minLon);
+      const idx = r * cols + c;
+      if (landMask !== undefined && !(typeof landMask === 'function' ? landMask(lon, lat) : landMask[idx])) {
+        maskedCellCount++;
+        continue;
+      }
       let bestVal = 0;
-      let bestComp = -1;
-      for (let i = 0; i < surface.referenceScores.length; i++) {
-        const aff = scoreValues[i];
-        if (aff < 0.02) continue;
-        const ref = surface.referenceScores[i];
-        const dLat = lat - ref.lat;
-        let rawDLon = Math.abs(lon - ref.lon);
+      let bestRef = -1;
+      for (let j = 0; j < rowCount; j++) {
+        const i = rowRefs[j];
+        const aff = affs[i];
+        if (aff < bestVal) break;
+        let rawDLon = Math.abs(lon - lons[i]);
         if (rawDLon > 180) rawDLon = 360 - rawDLon;
         const dLon = rawDLon * cosLat;
-        const d2 = dLat * dLat + dLon * dLon;
+        const d2 = rowLatSq[j] + dLon * dLon;
         if (d2 > cutoff2) continue;
+        // exp(u) >= 1 + u + u^2/2 + u^3/6 bounds the falloff, so most losers never reach Math.exp
+        const u = d2 * inv2R2;
+        if (aff * (1 + 1e-12) < bestVal * (1 + u * (1 + u * (0.5 + u / 6)))) continue;
         const v = aff * Math.exp(-d2 * inv2R2);
-        if (v > bestVal) {
+        if (v > bestVal || (v === bestVal && order[i] < bestRef)) {
           bestVal = v;
-          bestComp = refCompIdx[i];
+          bestRef = order[i];
         }
       }
-      const idx = r * cols + c;
       values[idx] = z(bestVal);
-      domIdx[idx] = bestVal >= 0.05 ? bestComp : -1;
+      domIdx[idx] = bestVal >= 0.05 ? refCompIdx[bestRef] : -1;
       if (bestVal > maxVal) maxVal = bestVal;
       if (bestVal >= 0.05) activeCellCount++;
     }
@@ -1073,6 +1279,7 @@ export function evaluateMultiComponentGeoGrid(
     dominantComponentIndex: domIdx,
     maxValue: z(maxVal),
     activeCellCount,
+    maskedCellCount,
   });
 }
 
@@ -1234,11 +1441,14 @@ export function evaluateWindowedMultiComponentAffinity(
   }
   const residual = euclid(meanTarget, recon);
   const reduction = bestSingleDist > 1e-12 ? z(Math.max(0, (bestSingleDist - residual) / bestSingleDist)) : 0;
+  const { signal, magnitude } = targetScale(meanTarget, refs);
 
   const decomposition: AncestryDecompositionResult = {
     dimensions: dims,
     components,
     residualDistance: z(residual),
+    relativeFitError: magnitude > 0 ? z(residual / magnitude) : 0,
+    looksUnscaled: signal < UNSCALED_SIGNAL && residual > EXACT_FIT,
     singleCentroidDistance: z(bestSingleDist),
     singleCentroidTopId: refs[bestSingleIdx].id,
     distanceReductionRatio: reduction,
@@ -1246,10 +1456,7 @@ export function evaluateWindowedMultiComponentAffinity(
     distinctWorldScopeCount: scopes.size,
     isIntercontinentalAdmixed: scopes.size >= 2 && components.length >= 2,
     midpointArtifactDetected:
-      components.length >= 2 &&
-      bestSingleDist > 0.03 &&
-      reduction >= 0.45 &&
-      !components.some(c => c.id === refs[bestSingleIdx].id),
+      reduction >= 0.45 && isUnrelatedMidpoint(refs[bestSingleIdx].coords, bestSingleDist, components),
   };
 
   const surface = evaluateMultiComponentAffinitySurface(components, refs, options);

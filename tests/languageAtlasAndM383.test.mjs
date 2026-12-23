@@ -532,6 +532,23 @@ describe('v2.6.0 m55-2 496-Node Graph, Epoch, Glottocode, Land-Mask, M60, & Colo
     assert.throws(() => langAtlas.resolveEpochAttestation({ att: 'bogus', firstCe: 1000 }, 500), RangeError);
     assert.throws(() => langAtlas.resolveEpochAttestation(null, 500), RangeError);
 
+    // Tiers 1, 2, and 4 carry no date of their own, so without a derived one every family read as written in 5000 BCE
+    const attested = nodes => nodes.filter(n => n.att === 'attested_written');
+    assert.deepEqual(attested(langAtlas.loadLanguageAtlas().allNodes).filter(n => n.firstCe === undefined), []);
+    for (const [yearCe, written, active] of [[-5000, 0, 21], [-3150, 2, 24], [-1750, 7, 32], [-400, 10, 37]]) {
+      const epoch = langAtlas.resolveLinguisticYear(yearCe).effectiveEpoch;
+      const families = langAtlas.getLanguageNodesByEpoch(epoch, { tier: 1 });
+      const shown = families.filter(n => langAtlas.resolveEpochAttestation(n, yearCe) === 'attested_written');
+      assert.deepEqual([shown.length, families.length], [written, active], `families attested written at ${yearCe}`);
+    }
+    const earliestWritten = nodes => Math.min(...attested(nodes.filter(n => n.tier === 3)).map(n => n.firstCe));
+    for (const id of ['fam_indo_european', 'sub_ie_germanic']) {
+      assert.equal(langAtlas.getLanguageNodeById(id).firstCe, earliestWritten(langAtlas.getLanguageSubtree(id)));
+    }
+    const northumbrian = langAtlas.getLanguageNodeById('dial_ang_northumbrian');
+    assert.equal(northumbrian.firstCe, langAtlas.getLanguageNodeById(northumbrian.parentId).firstCe);
+    assert.equal(langAtlas.resolveEpochAttestation(northumbrian, 450), 'reconstructed_consensus');
+
     assert.equal(langAtlas.resolveLinguisticYear(-5500).effectiveEpoch, 'S1');
     assert.equal(langAtlas.resolveLinguisticYear(1675).isEarlyModernBridge, true);
     assert.equal(langAtlas.resolveLinguisticYear(1675).effectiveEpoch, 'early_modern');

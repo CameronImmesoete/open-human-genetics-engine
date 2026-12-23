@@ -15,6 +15,9 @@ async function importDist(file) {
 
 const g25 = await importDist('index.js');
 const mca = await importDist('multiComponentAffinity.js');
+const extendedCorpus = await importDist('extendedCorpus.js');
+const worldScopes = await importDist('worldScopes.js');
+const worldGeo = await importDist('worldGeo.js');
 const selMod = await importDist('selectionSvLab.js');
 const argMod = await importDist('argTreeExplorer.js');
 const altEras = await importDist('alternativeModernEras.js');
@@ -287,6 +290,159 @@ describe('v2.8.2 m84-2 (./multi-component-affinity): Golden Single, 2-Way Interc
     assert.throws(() => mca.evaluateMultiComponentGeoGrid(null), RangeError);
     assert.throws(() => mca.evaluateWindowedMultiComponentAffinity([], allRefs), RangeError);
     assert.throws(() => mca.evaluateWindowedMultiComponentAffinity([{ chrom: '1', startBp: 100, endBp: 50, coords: byId.get('mod_irish').coords }], allRefs), RangeError);
+  });
+});
+
+describe('H23-B-04 & H23-B-09: extended-corpus recovery, input guards, and affinity grid', () => {
+  const coreRefs = toAffinityRefs(g25.MODERN_POPULATIONS);
+  // Core panel plus the 1,395 best-sampled eligible extended references
+  const extendedRefs = [
+    ...coreRefs,
+    ...toAffinityRefs(
+      worldScopes
+        .filterIndigenousModernPopulations(extendedCorpus.EXTENDED_MODERN_POPULATIONS)
+        .filter(p => !worldScopes.isMinorityDiasporaEnclave(p))
+        .sort((a, b) => (b.n ?? 1) - (a.n ?? 1) || (a.id < b.id ? -1 : 1))
+        .slice(0, 1395),
+    ),
+  ];
+  const byId = new Map(coreRefs.map(r => [r.id, r]));
+  const component = (id, weight) => ({ ...byId.get(id), weight, distanceToTarget: 0.1 });
+
+  it('recovers every source continent of 2-way, 3-way, and 4-way mixes on the extended corpus', () => {
+    const sourceSets = [
+      ['mod_irish', 'mod_yoruba', 'mod_japanese', 'mod_zapotec'],
+      ['mod_polish', 'mod_luhya', 'mod_korean', 'mod_karitiana'],
+    ];
+    for (const shares of [[0.6, 0.4], [0.7, 0.2, 0.1], [0.4, 0.35, 0.25], [0.25, 0.25, 0.25, 0.25]]) {
+      for (const ids of sourceSets) {
+        for (let shift = 0; shift < ids.length; shift++) {
+          const sources = shares.map((share, i) => [byId.get(ids[(i + shift) % ids.length]), share]);
+          const name = sources.map(([r, share]) => `${r.id}:${share}`).join(' + ');
+          const dec = mca.decomposeAncestryComponents(blendCoords(sources.map(([r, w]) => [r.coords, w])), extendedRefs);
+          for (const [r, share] of sources) {
+            const got = dec.components.filter(c => c.worldScope === r.worldScope).reduce((a, c) => a + c.weight, 0);
+            assert.ok(Math.abs(got - share) < 0.02, `${name}: ${r.worldScope} share ${got}, expected ${share}`);
+          }
+        }
+      }
+    }
+  });
+
+  it('flags a midpoint only when the nearest single reference is unrelated to every component', () => {
+    const decompose = mix => mca.decomposeAncestryComponents(blendCoords(mix), extendedRefs);
+    const irish = byId.get('mod_irish').coords;
+
+    // The nearest reference is a close relative of the 90% component, so nothing misleading happened
+    const mostlyIrish = decompose([[irish, 0.9], [byId.get('mod_yoruba').coords, 0.1]]);
+    assert.deepEqual(mostlyIrish.components.map(c => c.id), ['mod_irish', 'mod_yoruba']);
+    assert.notEqual(mostlyIrish.singleCentroidTopId, 'mod_irish');
+    assert.equal(mostlyIrish.midpointArtifactDetected, false);
+    const mostlyIrishSurface = mca.evaluateMultiComponentAffinitySurface(mostlyIrish.components, extendedRefs);
+    assert.equal(mostlyIrishSurface.midpointArtifactMitigated, false);
+
+    // An even Irish and Japanese mix lands beside a steppe population that is neither
+    const even = decompose([[irish, 0.5], [byId.get('mod_japanese').coords, 0.5]]);
+    assert.deepEqual(new Set(even.components.map(c => c.id)), new Set(['mod_irish', 'mod_japanese']));
+    assert.equal(even.midpointArtifactDetected, true);
+  });
+
+  it('refuses all-zero and badly scaled targets, and warns when a target looks unscaled', () => {
+    const irish = byId.get('mod_irish').coords;
+    const scaled = factor => irish.map(v => v * factor);
+    for (const refs of [coreRefs, extendedRefs]) {
+      assert.throws(() => mca.decomposeAncestryComponents(irish.map(() => 0), refs), /no ancestry signal/);
+      assert.throws(() => mca.decomposeAncestryComponents(scaled(2), refs), /do not fit this reference panel: error 0\.2/);
+      assert.throws(() => mca.decomposeAncestryComponents(scaled(10), refs), RangeError);
+    }
+    const accepted = mca.decomposeAncestryComponents(scaled(2), coreRefs, { maxRelativeFitError: 2 });
+    assert.ok(accepted.relativeFitError > 0.35);
+    assert.throws(() => mca.decomposeAncestryComponents(irish, coreRefs, { maxRelativeFitError: 0 }), RangeError);
+
+    assert.equal(mca.decomposeAncestryComponents(scaled(0.2), coreRefs).looksUnscaled, true);
+    assert.equal(mca.decomposeAncestryComponents(irish, coreRefs).looksUnscaled, false);
+  });
+
+  it('keeps ocean cells empty with a land mask and leaves land cells unchanged', () => {
+    const bounds = worldGeo.MAP_REGION_BOUNDS.europe;
+    const size = { rows: 44, cols: 64 };
+    const surface = mca.evaluateMultiComponentAffinitySurface([component('mod_irish', 1)], extendedRefs);
+    const landMask = worldGeo.getCachedLandMaskForEpoch('europe', size.cols, size.rows, bounds);
+    const open = mca.evaluateMultiComponentGeoGrid(surface, bounds, size);
+    const masked = mca.evaluateMultiComponentGeoGrid(surface, bounds, { ...size, landMask });
+    const ocean = [...landMask.keys()].filter(i => !landMask[i]);
+
+    assert.ok(ocean.some(i => open.values[i] > 0), 'fixture must shade ocean without a mask');
+    assert.ok(ocean.every(i => masked.values[i] === 0 && masked.dominantComponentIndex[i] === -1));
+    assert.ok(masked.values.every((v, i) => !landMask[i] || v === open.values[i]));
+    assert.deepEqual([open.maskedCellCount, masked.maskedCellCount], [0, ocean.length]);
+
+    const polygons = worldGeo.indexPolygons(worldGeo.polygonsForRegion('europe'));
+    const isLand = (lon, lat) => worldGeo.isPointOnLand(lon, lat, polygons);
+    const predicate = mca.evaluateMultiComponentGeoGrid(surface, bounds, { ...size, landMask: isLand });
+    assert.deepEqual(predicate.values, masked.values);
+
+    for (const bad of [landMask.slice(1), [...landMask], 'land', null]) {
+      assert.throws(() => mca.evaluateMultiComponentGeoGrid(surface, bounds, { ...size, landMask: bad }), RangeError);
+    }
+  });
+
+  it('draws a 5% ancestry as visible but minor at the default weight exponent', () => {
+    const surface = mca.evaluateMultiComponentAffinitySurface(
+      [component('mod_irish', 0.95), component('mod_yoruba', 0.05)],
+      extendedRefs,
+    );
+    const peak = surface.referenceScores.find(r => r.id === 'mod_yoruba').weightedMaxAffinity;
+    assert.ok(peak > 0.05 && peak < 0.15, `5% ancestry peaks at ${peak} of the maximum`);
+  });
+
+  it('matches a direct evaluation of every reference and cell bit for bit', () => {
+    const components = [component('mod_irish', 0.5), component('mod_japanese', 0.3), component('mod_yoruba', 0.2)];
+    // Two references with equal scores at one location, so the tie must go to the first of them
+    const twins = ['twin_a', 'twin_b'].map((id, i) => ({ ...byId.get(i ? 'mod_yoruba' : 'mod_irish'), id, lat: 5, lon: 0 }));
+    const refs = [...extendedRefs.slice(0, 600), ...twins];
+    const bounds = { minLat: -60, maxLat: 75, minLon: -180, maxLon: 180 };
+    const [rows, cols, radius] = [30, 60, 8];
+
+    for (const weightExponent of [0, 0.75]) {
+      const surface = mca.evaluateMultiComponentAffinitySurface(components, refs, { weightExponent });
+      const raw = r => Math.max(...components.map(c => {
+        const d2 = c.coords.reduce((a, v, k) => a + (v - r.coords[k]) ** 2, 0);
+        return Math.pow(c.weight, weightExponent) * Math.exp(-d2 / (2 * surface.sigma ** 2));
+      }));
+      const top = Math.max(...refs.map(raw));
+      const refById = new Map(refs.map(r => [r.id, r]));
+      for (const s of surface.referenceScores) {
+        assert.ok(Math.abs(s.weightedMaxAffinity - raw(refById.get(s.id)) / top) < 1e-12, s.id);
+      }
+
+      for (const blendMode of ['weighted_max', 'weighted_sum', 'probabilistic_union']) {
+        const grid = mca.evaluateMultiComponentGeoGrid(surface, bounds, { rows, cols, spatialRadiusDeg: radius, blendMode });
+        const field = { weighted_max: 'weightedMaxAffinity', weighted_sum: 'weightedSumAffinity', probabilistic_union: 'probabilisticUnionAffinity' }[blendMode];
+        const order = components.map(c => c.id);
+        for (let cell = 0; cell < rows * cols; cell++) {
+          const lat = bounds.maxLat - (Math.floor(cell / cols) / (rows - 1)) * (bounds.maxLat - bounds.minLat);
+          const lon = bounds.minLon + ((cell % cols) / (cols - 1)) * (bounds.maxLon - bounds.minLon);
+          const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+          let best = 0;
+          let owner = -1;
+          for (const s of surface.referenceScores) {
+            const gap = Math.abs(lon - s.lon);
+            const dLat = lat - s.lat;
+            const dLon = (gap > 180 ? 360 - gap : gap) * cosLat;
+            const d2 = dLat * dLat + dLon * dLon;
+            if (s[field] < 0.02 || d2 > (radius * 3.5) * (radius * 3.5)) continue;
+            const v = s[field] * Math.exp(-d2 * (1 / (2 * radius * radius)));
+            if (v > best) {
+              best = v;
+              owner = order.indexOf(s.dominantComponentId);
+            }
+          }
+          assert.equal(grid.values[cell], best, `${blendMode} value at cell ${cell}`);
+          assert.equal(grid.dominantComponentIndex[cell], best >= 0.05 ? owner : -1, `${blendMode} owner at cell ${cell}`);
+        }
+      }
+    }
   });
 });
 
