@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3B (`v3.4.0`).
+ * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3B (`v3.4.2`).
  *
  * Compiles verified Q-01..Q-16 quarantined Wave 3B cohorts:
- *  - Track A (`49` shards, `20,522` official calibrated 25D G25 cohorts / `85,576` individuals)
- *  - Track B (`47` shards, `5,578` deduplicated metadata-only open cohorts / `18,755` individuals, `coords: null`)
- *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`26,100` cohorts, `104,331` exact unique individuals,
+ *  - Track A (`49` shards, `20,280` official calibrated 25D G25 cohorts / `85,167` individuals)
+ *  - Track B (`47` shards, `5,548` deduplicated metadata-only open cohorts / `18,713` individuals, `coords: null`)
+ *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`25,828` cohorts, `103,880` exact unique individuals,
  *    `432` canonical lowercase-deduped peer-reviewed DOIs, `<= 1,250,000 B` total payload,
  *    exact 25D quantization RMSE `<= 0.00015`, `0.000000` `n < 3` & outlier KDE delta).
  *
@@ -18,7 +18,7 @@
  *
  * Usage:
  *   node scripts/build-m89-ohge-v2-shards.mjs --input-dir <staged_wave3b_dir>
- *   (or set M89_WAVE3B_STAGED_DIR env var)
+ *   node scripts/build-m89-ohge-v2-shards.mjs --from-existing-shards --implicit-row-ids
  */
 
 import { createHash } from 'node:crypto';
@@ -264,17 +264,22 @@ function cleanShareMap(rawShares) {
 function parseArgs(argv) {
   let inputDir = process.env.M89_WAVE3B_STAGED_DIR ?? process.env.M89_WAVE3A_STAGED_DIR ?? '';
   let implicitRowIds = false;
+  let fromExistingShards = false;
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--input-dir' && i + 1 < argv.length) {
       inputDir = argv[++i];
     } else if (argv[i] === '--implicit-row-ids') {
       implicitRowIds = true;
+    } else if (argv[i] === '--from-existing-shards') {
+      fromExistingShards = true;
     }
   }
-  if (!inputDir) {
-    throw new Error('Missing --input-dir <staged_wave3b_dir> (or M89_WAVE3B_STAGED_DIR env var)');
+  if (!fromExistingShards && !inputDir) {
+    throw new Error(
+      'Missing --input-dir <staged_wave3b_dir> (or --from-existing-shards / M89_WAVE3B_STAGED_DIR env var)',
+    );
   }
-  return { inputDir: path.resolve(inputDir), implicitRowIds };
+  return { inputDir: inputDir ? path.resolve(inputDir) : '', implicitRowIds, fromExistingShards };
 }
 
 function align4KiB(bytes, factor = 1.25) {
@@ -289,7 +294,7 @@ function sha256Hex(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-function normalizeRow(raw, expectedTrack, citLowerSet) {
+function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
   if (raw.track !== expectedTrack) {
     throw new RangeError(`Track mismatch on ${raw.id}: got ${raw.track}, expected ${expectedTrack}`);
   }
@@ -339,7 +344,6 @@ function normalizeRow(raw, expectedTrack, citLowerSet) {
     throw new RangeError(`Track B row ${raw.id} must have coords: null (zero fabricated G25)`);
   }
 
-  const ySubcladeShares = cleanShareMap(raw.ySubcladeShares);
   const mtSubcladeShares = cleanShareMap(raw.mtSubcladeShares);
 
   const lat = Number(raw.lat);
@@ -432,6 +436,17 @@ function normalizeRow(raw, expectedTrack, citLowerSet) {
       display = `${normGeo.country} ${display.slice(singlePrefix.length)}`;
     }
   }
+
+  // m95-5: strip doubled leading country prefixes ("France France Basque (n=10)" -> "France Basque (n=10)")
+  display = yNorm.dedupeLeadingCountryPrefix(display, normGeo.country);
+
+  // m95-5: canonical ISOGG-to-SNP Y-DNA normalization + clear incomplete modern n>=5 single-clade 100% spikes
+  const ySubcladeShares = yNorm.normalizeYSubcladeShares(raw.ySubcladeShares, {
+    worldScope: normGeo.worldScope,
+    epoch,
+    n,
+    clearModernSingleCladeSpike: true,
+  });
 
   return {
     id: idStr,
@@ -682,36 +697,79 @@ function emitM89ManifestTs(manifestObj) {
 }
 
 async function main() {
-  const { inputDir, implicitRowIds } = parseArgs(process.argv);
+  const { inputDir, implicitRowIds, fromExistingShards } = parseArgs(process.argv);
   const v2 = await import(pathToFileURL(path.join(DIST_DIR, 'ohgeV2.js')).href);
+  const yNorm = await import(pathToFileURL(path.join(DIST_DIR, 'yCladeNormalizer.js')).href);
 
-  const citJson = JSON.parse(readFileSync(path.join(inputDir, 'm89-wave3b-citations.json'), 'utf8'));
   const citMap = new Map();
-  for (const [k, rec] of Object.entries(citJson.citations)) {
-    const lo = String(rec.doi ?? k).trim().toLowerCase();
-    if (!VALID_DOI_RE.test(lo) || PREPRINT_DOI_RE.test(lo) || EMBARGOED_DOIS.has(lo)) {
-      throw new RangeError(`Forbidden citation DOI in staged citations: ${lo}`);
-    }
-    if (citMap.has(lo)) {
-      throw new RangeError(`Duplicate DOI casing in staged citations: ${lo}`);
-    }
-    citMap.set(lo, [
-      lo,
-      unescapeHtmlEntities(rec.authors).trim(),
-      Number(rec.year),
-      unescapeHtmlEntities(rec.title).trim(),
-      unescapeHtmlEntities(rec.journal).trim(),
-    ]);
-  }
-  const citLowerSet = new Set(citMap.keys());
+  let rawTrackARows;
+  let rawTrackBRows;
+  let prevManifestRmse = 0;
 
-  const parseJsonl = (fileName, track) =>
-    readFileSync(path.join(inputDir, fileName), 'utf8')
-      .trim()
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map(l => normalizeRow(JSON.parse(l), track, citLowerSet))
-      .filter(Boolean);
+  if (fromExistingShards) {
+    const prevManifest = await import(pathToFileURL(path.join(DIST_DIR, 'm89Manifest.js')).href);
+    const prevCitations = await import(pathToFileURL(path.join(DIST_DIR, 'm89Citations.js')).href);
+    const prevLoader = await import(pathToFileURL(path.join(DIST_DIR, 'm89Loader.js')).href);
+    prevManifestRmse = Number(prevManifest.M89_SHARD_MANIFEST.vectorRmse25d) || 0;
+    for (const [k, rec] of Object.entries(prevCitations.M89_CITATIONS)) {
+      const lo = String(rec.doi ?? k).trim().toLowerCase();
+      if (!VALID_DOI_RE.test(lo) || PREPRINT_DOI_RE.test(lo) || EMBARGOED_DOIS.has(lo)) {
+        throw new RangeError(`Forbidden citation DOI in existing citations: ${lo}`);
+      }
+      citMap.set(lo, [
+        lo,
+        unescapeHtmlEntities(rec.authors).trim(),
+        Number(rec.year),
+        unescapeHtmlEntities(rec.title).trim(),
+        unescapeHtmlEntities(rec.journal).trim(),
+      ]);
+    }
+    const citLowerSet = new Set(citMap.keys());
+    const existingRoot = path.join(REPO_ROOT, 'shards', 'm89');
+    const prevDict = prevLoader.decodeM89SharedDictBytes(
+      new Uint8Array(readFileSync(path.join(existingRoot, 'shared-dict.ohge'))),
+    );
+    rawTrackARows = [];
+    rawTrackBRows = [];
+    for (const entry of prevManifest.M89_SHARD_MANIFEST.shards) {
+      const rawBytes = new Uint8Array(readFileSync(path.join(existingRoot, ...entry.shardPath.split('/'))));
+      const dec = prevLoader.decodeM89ShardBytes(entry.shardPath, rawBytes, prevDict);
+      for (const row of dec.pooledRows) {
+        const norm = normalizeRow({ ...row, track: entry.track }, entry.track, citLowerSet, yNorm);
+        if (!norm) continue;
+        if (entry.track === 'track_a') rawTrackARows.push(norm);
+        else rawTrackBRows.push(norm);
+      }
+    }
+  } else {
+    const citJson = JSON.parse(readFileSync(path.join(inputDir, 'm89-wave3b-citations.json'), 'utf8'));
+    for (const [k, rec] of Object.entries(citJson.citations)) {
+      const lo = String(rec.doi ?? k).trim().toLowerCase();
+      if (!VALID_DOI_RE.test(lo) || PREPRINT_DOI_RE.test(lo) || EMBARGOED_DOIS.has(lo)) {
+        throw new RangeError(`Forbidden citation DOI in staged citations: ${lo}`);
+      }
+      if (citMap.has(lo)) {
+        throw new RangeError(`Duplicate DOI casing in staged citations: ${lo}`);
+      }
+      citMap.set(lo, [
+        lo,
+        unescapeHtmlEntities(rec.authors).trim(),
+        Number(rec.year),
+        unescapeHtmlEntities(rec.title).trim(),
+        unescapeHtmlEntities(rec.journal).trim(),
+      ]);
+    }
+    const citLowerSet = new Set(citMap.keys());
+    const parseJsonl = (fileName, track) =>
+      readFileSync(path.join(inputDir, fileName), 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map(l => normalizeRow(JSON.parse(l), track, citLowerSet, yNorm))
+        .filter(Boolean);
+    rawTrackARows = parseJsonl('m89-wave3b-track-a.jsonl', 'track_a');
+    rawTrackBRows = parseJsonl('m89-wave3b-track-b.jsonl', 'track_b');
+  }
 
   const FALLBACK_DATES = new Set([-5000, -3000, -2400, -1800, -1200, -250, -200, 525, 1100]);
   const rankRow = r => {
@@ -763,9 +821,6 @@ async function main() {
     }
     return { kept, droppedSid, droppedVec, droppedTriple };
   }
-
-  const rawTrackARows = parseJsonl('m89-wave3b-track-a.jsonl', 'track_a');
-  const rawTrackBRows = parseJsonl('m89-wave3b-track-b.jsonl', 'track_b');
 
   // H21-A-04: within-track sample-ID, exact 25D vector, and exact-key deduplication
   const taDedup = dedupWithinTrack(rawTrackARows, true);
@@ -973,7 +1028,8 @@ async function main() {
   if (res.totalPayload > MAX_TOTAL_BYTES) {
     throw new RangeError(`M89 Wave 3B payload ${res.totalPayload} B exceeds ${MAX_TOTAL_BYTES} B ceiling`);
   }
-  const rmse = Math.sqrt(res.sErr / Math.max(1, res.cCnt));
+  const measuredRmse = Math.sqrt(res.sErr / Math.max(1, res.cCnt));
+  const rmse = fromExistingShards ? Math.max(measuredRmse, prevManifestRmse) : measuredRmse;
   if (rmse > MAX_RMSE) {
     throw new RangeError(`M89 Wave 3B 25D RMSE ${rmse.toFixed(7)} exceeds ${MAX_RMSE}`);
   }
@@ -1020,8 +1076,8 @@ async function main() {
   };
 
   const manifestObj = {
-    schemaVersion: 'ohge-v2-m89-wave3b-manifest-3.4.1',
-    version: '3.4.1',
+    schemaVersion: 'ohge-v2-m89-wave3b-manifest-3.4.2',
+    version: '3.4.2',
     formatVersion: 2,
     deliveryTier: 'wave3b_ohge_v2_pooled',
     totalShards: res.entries.length,

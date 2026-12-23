@@ -121,8 +121,8 @@ describe('v3.2.0 Architecture: 0 B Eager Root FLJS, 24/24 G25-Free Firewall, LOC
     assert.ok(countLoc(path.join(SRC_DIR, 'qpadmFdrSslAuditor.ts')) <= 420, 'qpadmFdrSslAuditor.ts > 420 LOC');
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.4.1');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.4.1');
+    assert.equal(pkg.version, '3.4.2');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.4.2');
     assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of V320_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);

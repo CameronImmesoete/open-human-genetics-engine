@@ -53,7 +53,7 @@ function traceTransitiveDistClosure(entryFile) {
   return [...visited].map(p => path.relative(REPO_ROOT, p).replace(/\\/g, '/')).sort();
 }
 
-describe('v3.4.1 M89 Wave 3B Multi-Epoch .ohge v2 Shards (25,828 Cohorts / 103,880 Individuals / 432 DOIs)', () => {
+describe('v3.4.2 M89 Wave 3B Multi-Epoch .ohge v2 Shards (25,828 Cohorts / 103,880 Individuals / 432 DOIs)', () => {
   it('enforces 0 B eager root FLJS, pure browser-ESM, package.json subpath parity, and licenseMeta registration', () => {
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'deltaZigZagCodec']) {
@@ -68,8 +68,8 @@ describe('v3.4.1 M89 Wave 3B Multi-Epoch .ohge v2 Shards (25,828 Cohorts / 103,8
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.4.1');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.4.1');
+    assert.equal(pkg.version, '3.4.2');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.4.2');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -86,7 +86,7 @@ describe('v3.4.1 M89 Wave 3B Multi-Epoch .ohge v2 Shards (25,828 Cohorts / 103,8
     const m89Meta = licenseMeta.getDatasetLicenseMeta('m89Wave3aShards');
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
-    assert.equal(m89Meta.version, '3.4.1');
+    assert.equal(m89Meta.version, '3.4.2');
     assert.ok(m89Meta.title.includes('25,828 Cohorts') && m89Meta.title.includes('103,880 Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
@@ -101,7 +101,7 @@ describe('v3.4.1 M89 Wave 3B Multi-Epoch .ohge v2 Shards (25,828 Cohorts / 103,8
     assert.equal(Object.isFrozen(manifest), true);
     assert.equal(Object.isFrozen(manifest.byEpoch), true);
     assert.equal(Object.isFrozen(manifest.byScope), true);
-    assert.equal(manifest.version, '3.4.1');
+    assert.equal(manifest.version, '3.4.2');
     assert.equal(manifest.deliveryTier, 'wave3b_ohge_v2_pooled');
     assert.equal(manifest.shards.length, 96);
     assert.equal(manifest.trackA.shardCount, 49);

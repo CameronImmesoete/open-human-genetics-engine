@@ -393,7 +393,17 @@ export async function runArchaeogeneticsChecks() {
   let m89HtmlEntityLeaks = 0;
   let m89CountryTypoLeaks = 0;
   let m89HaploPlaceholderLeaks = 0;
+  let m89RawIsoggYKeys = 0;
+  let m89NonCanonicalYKeys = 0;
+  let m89Other100YRows = 0;
+  let m89ModernSingleCladeYSpikes = 0;
+  let m89DoubledCountryPrefixLeaks = 0;
   let m89DuplicateIds = 0;
+  const m89RawIsoggYRe = /^[A-Z]\d[a-z]\d[a-z]\d|~|\?|\*$/;
+  const m89DoubledWordRe = /^([A-Z][a-z]+)\s+\1\b/;
+  const m89CanonicalNonOtherY = new Set(
+    g25.HAPLOGROUP_SUBCLADE_KEY.map(k => k.id).filter(id => id !== 'Other'),
+  );
   const m89SeenIds = new Set();
   const m89TaTriples = new Set();
   const m89TbTriples = [];
@@ -439,6 +449,12 @@ export async function runArchaeogeneticsChecks() {
       }
     }
   }
+  for (const sh of sharedDict.yShares) {
+    for (const hk of Object.keys(sh)) {
+      if (m89RawIsoggYRe.test(hk)) m89RawIsoggYKeys++;
+      if (!m89CanonicalNonOtherY.has(hk)) m89NonCanonicalYKeys++;
+    }
+  }
 
   for (const entry of m89Manifest.M89_SHARD_MANIFEST.shards) {
     const raw = new Uint8Array(readFileSync(path.join(M89_SHARDS_DIR, ...entry.shardPath.split('/'))));
@@ -462,6 +478,22 @@ export async function runArchaeogeneticsChecks() {
       }
       if (row.country.length <= 3) m89TruncatedCountryLeaks++;
       if (m89TruncDisplayRe.test(row.display)) m89TruncatedDisplayLeaks++;
+      if (m89DoubledWordRe.test(row.display) || row.display.startsWith(`${row.country} ${row.country} `)) {
+        m89DoubledCountryPrefixLeaks++;
+      }
+      if (row.ySubcladeShares) {
+        const yks = Object.keys(row.ySubcladeShares);
+        for (const yk of yks) {
+          if (m89RawIsoggYRe.test(yk)) m89RawIsoggYKeys++;
+          if (!m89CanonicalNonOtherY.has(yk)) m89NonCanonicalYKeys++;
+        }
+        if (entry.epoch === 'modern' && row.n >= 5 && yks.length === 1 && row.ySubcladeShares[yks[0]] >= 0.99) {
+          m89ModernSingleCladeYSpikes++;
+        }
+        const mRoll = g25.rollupSubcladesToMacro(row.ySubcladeShares);
+        const aRoll = g25.rollupSubcladesToAncestral(row.ySubcladeShares);
+        if ((mRoll.Other ?? 0) >= 0.99 || (aRoll.Other ?? 0) >= 0.99) m89Other100YRows++;
+      }
       if (/^(?:ND|NA|N\/A|NONE|UNKNOWN)$/i.test(row.groupId)) m89PlaceholderGroupLeaks++;
       if (row.country === 'Croatia' && (row.lon < 12 || row.lon > 20 || entry.worldScope !== 'europe')) m89GeoBboxLeaks++;
       if (row.country === 'Iceland' && (row.lon > -12 || row.lon < -26)) m89GeoBboxLeaks++;
@@ -605,6 +637,26 @@ export async function runArchaeogeneticsChecks() {
   if (m89HtmlEntityLeaks !== 0) failures.push(`H21-A-06: M89 HTML entity leaks in citations = ${m89HtmlEntityLeaks}`);
   if (m89CountryTypoLeaks !== 0) failures.push(`H21-A-06: M89 unnormalized country typo/separator leaks = ${m89CountryTypoLeaks}`);
   if (m89HaploPlaceholderLeaks !== 0) failures.push(`H21-A-06: M89 uncertain/placeholder haplogroup leaks = ${m89HaploPlaceholderLeaks}`);
+  if (m89RawIsoggYKeys !== 0) failures.push(`m95-5: M89 raw long-form ISOGG/tilde/wildcard Y-DNA keys = ${m89RawIsoggYKeys}`);
+  if (m89NonCanonicalYKeys !== 0) failures.push(`m95-5: M89 non-canonical Y-DNA keys = ${m89NonCanonicalYKeys}`);
+  if (m89Other100YRows !== 0) failures.push(`m95-5: M89 Other>=0.99 Y-DNA rows = ${m89Other100YRows}`);
+  if (m89ModernSingleCladeYSpikes !== 0) failures.push(`m95-5: M89 modern n>=5 single-clade 100% Y-DNA spikes = ${m89ModernSingleCladeYSpikes}`);
+  if (m89DoubledCountryPrefixLeaks !== 0) failures.push(`m95-5: M89 doubled leading country display prefixes = ${m89DoubledCountryPrefixLeaks}`);
+
+  // m95-5 runtime Y-DNA map output check (zero Other>=0.99, Basque & Orcadian/Orkney canonical)
+  for (const gran of ['macro', 'subclade', 'ancestral']) {
+    const modYPoints = g25.computeHaplogroupMapPoints('modern', gran, 'europe', {
+      worldScope: 'europe',
+      extraModern: eur.modernPopulations,
+    });
+    for (const pt of modYPoints) {
+      const otherSh = pt.slices.find(s => s.key === 'Other')?.share ?? 0;
+      if (otherSh >= 0.99) failures.push(`m95-5: modern/${gran} Y-DNA map admitted Other>=0.99 on ${pt.id}`);
+      for (const sl of pt.slices) {
+        if (m89RawIsoggYRe.test(sl.key)) failures.push(`m95-5: modern/${gran} Y-DNA map leaked raw ISOGG "${sl.key}" on ${pt.id}`);
+      }
+    }
+  }
   if (m89DuplicateIds !== 0) failures.push(`M89: duplicate global row IDs = ${m89DuplicateIds}`);
   if (m89C14Violations !== 0) failures.push(`M89: C14-epoch violations = ${m89C14Violations}`);
   if (m89Nlt3Unexcluded !== 0) failures.push(`M89: unexcluded n<3/outlier rows = ${m89Nlt3Unexcluded}`);

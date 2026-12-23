@@ -2,6 +2,16 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [3.4.2] - 2026-12-22
+
+### Fixed
+
+- **M89 Wave 3B Y-DNA Canonical Normalization, Modern Spike Clearing, Doubled Prefix Deduplication, and Zero-Other Map Firewall (`m95-5`, verified in `tests/v342YdnaHardening.test.mjs` and permanently gated in `scripts/check-archaeogenetics.mjs`):**
+  - Adds pure zero-import G25-free `src/yCladeNormalizer.ts` (re-exported by `src/haplogroups.ts`, wired into `scripts/build-m89-ohge-v2-shards.mjs`, `src/shardDecode.ts`, and `src/haplogroups.ts`) to strip trailing `~`/`?`/`*` uncertainty markers, map all raw long-form ISOGG paths, legacy `O3`/`N3`/`C3`/`Cα` codes, and SNP shorthands into the `38` canonical non-Other `HAPLOGROUP_SUBCLADE_KEY` IDs, reject numeric/sample-ID/basal-root placeholders, and merge colliding keys to exact unity (`1.0000`).
+  - Clears incomplete `ySubcladeShares` on modern M89 pooled cohorts (`n >= 5`) with only a single Y-DNA clade at `>= 99%` (including `v2_mod_eur_213` Basque `n=10`, `v2_mod_eur_1162` Orcadian `n=10`, `v2_mod_eas_273` Japanese `n=6`, `v2_mod_eas_485` Ami `n=10`, and `v2_mod_eas_8` Uyghur `n=5`) while preserving their 25D G25 coordinates, and excludes `Other >= 0.99` rows from `computeHaplogroupMapPoints` and `computePredominantYdnaMap` across macro, subclade, and ancestral granularities.
+  - Deduplicates repeated single-word and multi-word leading country prefixes in `display` across all `96` `.ohge v2` shards (`"France France Basque (n=10)"` -> `"France Basque (n=10)"`, `"Central African Republic Central African Republic Biaka (n=6)"` -> `"Central African Republic Biaka (n=6)"`), shrinking `shards/m89/` (`96` shards + `43,387 B` `shared-dict.ohge`) to **`1,208,561 B <= 1,250,000 B`** (`46.79 B/cohort`) with unchanged `25,828` cohorts, `103,880` exact individuals, `432` DOIs, `0.0000298` 25D RMSE, and `0.000000` KDE delta.
+  - Adds permanent fail-closed `m95-5` gates in `scripts/check-archaeogenetics.mjs` asserting `0` raw ISOGG/non-canonical Y-DNA keys, `0` `Other >= 0.99` shard and map rows, `0` modern `n >= 5` single-clade Y-DNA spikes, and `0` doubled leading country prefixes.
+
 ## [3.4.1] - 2026-12-22
 
 ### Fixed
