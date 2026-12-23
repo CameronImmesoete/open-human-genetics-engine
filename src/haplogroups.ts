@@ -17,12 +17,29 @@ import { collapseCoLocatedAnchors, filterModernSurfaceAnchors, solveScalarKrigin
 import { cohortMatchesEpoch } from './solver.js';
 import { isEuropeanLandOutsideMena, MAP_REGION_BOUNDS, resolveSettlementEpoch } from './worldGeo.js';
 import {
+  CANONICAL_Y_SUBCLADE_IDS,
+  dedupeLeadingCountryPrefix,
+  isRawLongIsoggYClade,
+  normalizeYCladeKey,
+  normalizeYSubcladeShares,
+  RAW_LONG_ISOGG_Y_CLADE_RE,
+} from './yCladeNormalizer.js';
+import {
   filterAncientByScope,
   filterIndigenousModernPopulations,
   filterModernByScope,
   getPeripheryScopes,
   isExcludedNonMenaCohort,
 } from './worldScopes.js';
+
+export {
+  CANONICAL_Y_SUBCLADE_IDS,
+  dedupeLeadingCountryPrefix,
+  isRawLongIsoggYClade,
+  normalizeYCladeKey,
+  normalizeYSubcladeShares,
+  RAW_LONG_ISOGG_Y_CLADE_RE,
+};
 
 /** Haplogroup key entry annotated with the WorldScopeIds where it is a primary native lineage. */
 export interface ScopedHaplogroupKeyEntry extends HaplogroupKeyEntry {
@@ -1516,9 +1533,11 @@ const KEY_BY_ID: Readonly<Record<string, ScopedHaplogroupKeyEntry>> = Object.fro
   [...HAPLOGROUP_ANCESTRAL_KEY, ...HAPLOGROUP_MACRO_KEY, ...HAPLOGROUP_SUBCLADE_KEY].map(entry => [entry.id, entry]),
 );
 
-/** Normalize canonical SNP-qualified clade aliases (e.g. J1-M267 -> J1, T-M184 -> T). */
+/** Normalize canonical SNP-qualified clade aliases and raw ISOGG Y-DNA keys. */
 function normalizeCladeAlias(id: string): string {
-  return Object.hasOwn(CLADE_ALIAS_MAP, id) ? CLADE_ALIAS_MAP[id] : id;
+  if (Object.hasOwn(CLADE_ALIAS_MAP, id)) return CLADE_ALIAS_MAP[id];
+  if (Object.hasOwn(KEY_BY_ID, id)) return id;
+  return normalizeYCladeKey(id) ?? id;
 }
 
 /** Look up metadata, color swatch, synonyms, and explanation for any macro or subclade ID. */
@@ -1621,10 +1640,28 @@ function normalizeSubcladeShares(
   const acc: Record<string, number> = {};
   for (const [clade, val] of Object.entries(subcladeShares)) {
     if (!Number.isFinite(val) || val <= 0) continue;
-    const canonical = normalizeCladeAlias(clade);
+    if (clade === 'Other') {
+      acc.Other = (acc.Other ?? 0) + val;
+      continue;
+    }
+    const canonical = Object.hasOwn(CLADE_ALIAS_MAP, clade)
+      ? CLADE_ALIAS_MAP[clade]
+      : Object.hasOwn(KEY_BY_ID, clade)
+        ? clade
+        : normalizeYCladeKey(clade);
+    if (!canonical) continue;
     acc[canonical] = (acc[canonical] ?? 0) + val;
   }
   return acc;
+}
+
+function isOtherOnlySlices(slices: readonly MapPieSlice[]): boolean {
+  if (slices.length === 0) return true;
+  let otherShare = 0;
+  for (let i = 0; i < slices.length; i++) {
+    if (slices[i].key === 'Other') otherShare += slices[i].share;
+  }
+  return otherShare >= 0.99;
 }
 
 function sharesToSlices(shares: Readonly<Record<string, number>>): readonly MapPieSlice[] {
@@ -1692,7 +1729,7 @@ export function computeHaplogroupMapPoints(
             ? rollupSubcladesToAncestral(m.ySubcladeShares)
             : normalizeSubcladeShares(m.ySubcladeShares);
       const slices = sharesToSlices(raw);
-      if (slices.length === 0) continue;
+      if (isOtherOnlySlices(slices)) continue;
       out.push({
         id: m.id,
         display: m.display,
@@ -1735,7 +1772,7 @@ export function computeHaplogroupMapPoints(
           ? rollupSubcladesToAncestral(c.ySubcladeShares)
           : normalizeSubcladeShares(c.ySubcladeShares);
     const slices = sharesToSlices(raw);
-    if (slices.length === 0) continue;
+    if (isOtherOnlySlices(slices)) continue;
     out.push({
       id: c.id,
       display: c.display,

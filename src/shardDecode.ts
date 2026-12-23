@@ -6,6 +6,7 @@ import {
 } from './vectorCodec.js';
 import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
 import { G25_DIMENSIONS } from './types.js';
+import { normalizeYSubcladeShares } from './yCladeNormalizer.js';
 import type {
   AncientCohort,
   G25Vector,
@@ -281,7 +282,10 @@ function decodeModernShardRows(
       if (!tYShare) {
         throw new RangeError(`Missing tYShare table for modern shard row ${i}`);
       }
-      yShares = tYShare[parseTableIndex(f[9], tYShare.length, 'yShare')];
+      yShares = normalizeYSubcladeShares(tYShare[parseTableIndex(f[9], tYShare.length, 'yShare')], {
+        worldScope: scope,
+        preserveMinorOther: true,
+      });
     }
     let mtShares: Readonly<Record<string, number>> | undefined;
     if (f.length === 11 && f[10].length > 0) {
@@ -362,10 +366,14 @@ function decodeAncientShardRows(
       f[10].length > 0
         ? [tPreset[parseTableIndex(f[10], tPreset.length, 'preset')]]
         : [];
-    const yShares =
-      f[11].length > 0
-        ? tYShare[parseTableIndex(f[11], tYShare.length, 'yShare')]
-        : undefined;
+    const rawYShare =
+      f[11].length > 0 ? tYShare[parseTableIndex(f[11], tYShare.length, 'yShare')] : undefined;
+    const yShares = rawYShare
+      ? normalizeYSubcladeShares(rawYShare, {
+          worldScope: scope,
+          preserveMinorOther: true,
+        }) ?? (Object.hasOwn(rawYShare, 'Other') ? rawYShare : undefined)
+      : undefined;
     const idSpec = f.length >= 13 ? f[12] : '';
     let id: string;
     if (idSpec.length === 0) {

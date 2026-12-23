@@ -2498,7 +2498,7 @@ function computePredominantUniparentalMap(
         populations: scopedModern,
         cohorts: scopedCohorts,
       });
-  const allPoints =
+  const rawAllPoints =
     scopedPoints.length >= 2 || maskEuropeanOutsideMena
       ? scopedPoints
       : isMt
@@ -2511,6 +2511,16 @@ function computePredominantUniparentalMap(
             populations: combinedModern,
             cohorts: combinedCohorts,
           });
+  const allPoints = isMt
+    ? rawAllPoints
+    : rawAllPoints.filter(pt => {
+        if (pt.slices.length === 0) return false;
+        let otherShare = 0;
+        for (let i = 0; i < pt.slices.length; i++) {
+          if (pt.slices[i].key === 'Other') otherShare += pt.slices[i].share;
+        }
+        return otherShare < 0.99;
+      });
 
   const bounds = MAP_REGION_BOUNDS[safeRegion];
   const padLon = (bounds.maxLon - bounds.minLon) * 0.18;
