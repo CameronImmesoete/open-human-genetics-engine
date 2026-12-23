@@ -148,29 +148,45 @@ function normSite(site) {
   return String(site).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
+function canonicalizeCggToken(tok) {
+  const m = /^cgg_\d_(\d{5,6})$/i.exec(tok);
+  return m ? `cgg${m[1]}` : tok.toLowerCase();
+}
+
 function stripLibAndProcSuffixes(groupId) {
-  let s = String(groupId).replace(/\.(?:ag|sg|dg|ho|wga)(?=_|$)/gi, '');
+  // CODE-V350-R6-02: normalize explicit twin-extract merges BEFORE stripping _t2 so kinship tags like
+  // "to_pcw061_t2_pcw062" never become adjacent and genuine sub-indices (pg2012_699, uc12_12, unta58_149) are untouched.
+  let s = String(groupId)
+    .replace(/\.(?:ag|sg|dg|ho|wga)(?=_|$)/gi, '')
+    .replace(/(^|_)([A-Za-z]{2,8})(\d{3,6})_(?:\2\d{3,6}|0\d{2})(?=_|$)/gi, (m, pfx, alpha, num, offset, full) => {
+      const ctx = full.slice(Math.max(0, offset - 3), offset + pfx.length).toLowerCase();
+      if (ctx.endsWith('to_') || ctx === 'to_') return m;
+      return `${pfx}${alpha}${num}`;
+    });
   let prev;
   do {
     prev = s;
     s = s
       .replace(/_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)/gi, '')
       .replace(/_b\d+e\d+l\d*(?=_|$)/gi, '')
-      .replace(/_(?:ss_)?mnt(?=_|$)/gi, '')
-      .replace(/_[a-z]0\d{3}(?:_[tb])?(?=_|$)/gi, '')
+      .replace(/_(?:ss_)?mnt?(?=_|$)/gi, '')
+      // CODE-V350-R6-01 & R6-05: strip MPI-EVA library tags (_a0101.._f0999) ONLY directly after a sample ID token
+      // so standalone AADR/lab IDs (_i0001.._i0999, _s0xxx, _m0xxx) are NEVER stripped.
+      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[a-f]0\d{3}(?:_[abtp])?(?=_|$)/gi, '$1$2')
       .replace(/_ss_a\d+(?=_|$)/gi, '')
       .replace(/_tf\d+_\d+_[a-z](?=_|$)/gi, '')
       .replace(/_bam_(?:bc?|fixe?d?|sort(?:ed)?)(?=_|$)/gi, '')
+      .replace(/_sorted_b(?=_|$)/gi, '')
       .replace(/_minus_sg?(?=_|$)/gi, '')
       .replace(/_b_c(?=_|$)/gi, '')
+      .replace(/_(?:new_)?v2(?=_|$)/gi, '')
       .replace(
-        /_(?:pmd|merg(?:ed|e_b|e)?|wnon?(?:udg?|u)?|wn|udg|snpca|snpa|all_dat|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|noudg|ag|mix|new|renamed|sweden|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc(?:_\d+)?)(?=_|$)/gi,
+        /_(?:pmd|merg(?:ed|e_b|e)?|wnon?(?:udg?|u)?|wn|nonudg|noudg|udg|snpca|snpa|all_dat|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|ag|mix|new|renamed|sweden|cov?|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc(?:_\d+)?)(?=_|$)/gi,
         '',
       )
-      // Strip single-letter extract/kin/outlier flags ONLY directly after a sample ID token (e.g. bq4619_k, oak003_b, ksha014_d)
-      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[kodbci](?=_|$)/gi, '$1$2')
-      // Normalize twin-extract merges directly after a sample ID token (e.g. esy006_esy007, esy006_007, pie060_pie06061)
-      .replace(/(^|_)([A-Za-z]{2,8})(\d{2,6})_(?:\2\d{2,6}|\d{2,3})(?=_|$)/gi, '$1$2$3')
+      // CODE-V350-R6-03 & R6-05: strip single-letter extract/kin/outlier flags ONLY directly after a sample ID token
+      // (deliberately excluding _i so Saag 2025 Ukraine ukr102_i / ukr144_i stay distinct from Neolithic ukr102 / ukr144)
+      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[kodbca](?=_|$)/gi, '$1$2')
       .replace(/_+$/, '');
   } while (s !== prev);
   return s;
@@ -198,14 +214,14 @@ function stripC14BinAndSubTags(groupId) {
 function extractTrailingSampleToken(groupId) {
   const stripped = stripC14BinAndSubTags(groupId);
   const cggM = /(?:^|_)(cgg_\d_\d{5,6})$/i.exec(stripped);
-  if (cggM) return cggM[1].toLowerCase();
-  // Preserve study-disambiguated compound sample tokens (e.g. ukr087_saag, ukr111_saag) without colliding with Neolithic ukr087
-  const studyTokM = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_saag)$/i.exec(stripped);
+  if (cggM) return canonicalizeCggToken(cggM[1]);
+  // Preserve study-disambiguated compound sample tokens (e.g. ukr087_saag, ukr102_i) without colliding with Neolithic ukr*
+  const studyTokM = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_(?:saag|i))$/i.exec(stripped);
   if (studyTokM) return studyTokM[1].toLowerCase();
-  // Handle replicate _1 suffix on alphanumeric sample IDs (ivls09kt_1 -> ivls09kt, obe3626_1 -> obe3626)
+  // Handle replicate _1 suffix on >= 4-char alphanumeric sample IDs (ivls09kt_1 -> ivls09kt, obe3626_1 -> obe3626; never 3-char gd1_1)
   const rep1M = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(stripped);
-  if (rep1M && !NON_SAMPLE_SUFFIX_RE.test(rep1M[1])) return rep1M[1].toLowerCase();
-  // Handle underscored sample sub-indices like gaozhaim4_20, xueshant0505_3, dadunzit20_3_b
+  if (rep1M && rep1M[1].length >= 4 && !NON_SAMPLE_SUFFIX_RE.test(rep1M[1])) return rep1M[1].toLowerCase();
+  // Handle underscored sample sub-indices like gaozhaim4_20, xueshant0505_3, dadunzit20_3_b, pg2012_699, uc12_12
   const usSubM = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6}_\d{1,3}(?:_[A-Za-z])?)$/i.exec(stripped);
   if (usSubM && !NON_SAMPLE_SUFFIX_RE.test(usSubM[1])) return usSubM[1].toLowerCase();
   const idx = stripped.lastIndexOf('_');
@@ -216,7 +232,7 @@ function extractTrailingSampleToken(groupId) {
     /^[A-Za-z]\d{2,9}$/.test(tail) ||
     /^\d{2,4}[A-Za-z]{1,4}\d{2,6}$/.test(tail)
   ) {
-    return tail.toLowerCase();
+    return canonicalizeCggToken(tail);
   }
   return null;
 }
@@ -227,7 +243,7 @@ function baseGroupWithoutSample(groupId, n) {
   const cgg = /^(.*)_cgg_\d_\d{5,6}$/i.exec(s);
   if (cgg) return cgg[1].toLowerCase();
   const rep1 = /^(.*)_([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(s);
-  if (rep1 && !NON_SAMPLE_SUFFIX_RE.test(rep1[2])) return rep1[1].toLowerCase();
+  if (rep1 && rep1[2].length >= 4 && !NON_SAMPLE_SUFFIX_RE.test(rep1[2])) return rep1[1].toLowerCase();
   const tok = extractTrailingSampleToken(groupId);
   if (!tok) return s.toLowerCase();
   const cut = s.length - tok.length - 1;
@@ -279,6 +295,9 @@ function epochForYear(yr) {
   return yr < -3000 ? 'prehistoric' : 'modern';
 }
 
+const GLOBAL_ACCESSION_RE =
+  /^(?:i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|cgg\d{5,6}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})$/i;
+
 function extractSampleIdTokens(row) {
   const cleanGid = stripLibAndProcSuffixes(row.groupId);
   const txt = `${row.id} ${row.groupId} ${cleanGid} ${row.display} ${row.site}`;
@@ -286,7 +305,7 @@ function extractSampleIdTokens(row) {
   SAMPLE_ID_TOKEN_RE.lastIndex = 0;
   let m;
   while ((m = SAMPLE_ID_TOKEN_RE.exec(txt)) !== null) {
-    out.add(m[1].toLowerCase());
+    out.add(canonicalizeCggToken(m[1]));
   }
   // CODE-V350-R2-05: capture AADR library-tagged S-IDs (e.g., s12896_e1_l2.._l9)
   AADR_LIB_SID_RE.lastIndex = 0;
@@ -299,6 +318,14 @@ function extractSampleIdTokens(row) {
     COUNTRY_SCOPED_LAB_RE.lastIndex = 0;
     while ((m = COUNTRY_SCOPED_LAB_RE.exec(`${cleanGid} ${row.display}`)) !== null) {
       out.add(`${cLow}:${m[1].toLowerCase()}`);
+    }
+    // CODE-V350-R6-02: emit both extract tokens of explicit twin-extract merges (e.g. adn009_adn010, NOT to_pcw061_t2_pcw062)
+    const twinRe = /(?:^|_)([A-Za-z]{2,8})(\d{3,6})_(\1\d{3,6})(?=_|$)/gi;
+    while ((m = twinRe.exec(row.groupId)) !== null) {
+      const prefixBefore = m.index >= 3 ? row.groupId.slice(m.index - 3, m.index).toLowerCase() : '';
+      if (prefixBefore === 'to_') continue;
+      out.add(`${cLow}:${(m[1] + m[2]).toLowerCase()}`);
+      out.add(`${cLow}:${m[3].toLowerCase()}`);
     }
   }
   return out;
@@ -982,10 +1009,11 @@ async function main() {
   const rankRow = r => {
     const empiricalDate = !FALLBACK_DATES.has(r.dateMeanCe) && r.cal14cMaxCe > r.cal14cMinCe ? 1 : 0;
     const activeKde = r.excludeFromKde ? 0 : 1;
+    const isPooled = r.n >= 2 ? 1 : 0;
     const specificSite = !isPlaceholderSite(r) ? 1 : 0;
-    const isFineW3c = /_s\d+$|_p\d*(?:25|50|75)B?CE/i.test(r.groupId) ? 1 : 0;
+    const isFineW3c = /_s[1-9]\d?$|^.*_p\d*(?:25|50|75)B?CE/i.test(r.groupId) ? 1 : 0;
     const suffixed = hasSampleSuffix(r) ? 1 : 0;
-    return [specificSite, activeKde, empiricalDate, isFineW3c, suffixed, r.n, Math.round(r.effectiveN * 100)];
+    return [activeKde, isPooled, specificSite, empiricalDate, isFineW3c, suffixed, r.n, Math.round(r.effectiveN * 100)];
   };
   const compareRankDesc = (a, b) => {
     const ra = rankRow(a);
@@ -1094,12 +1122,43 @@ async function main() {
     return { kept: out, droppedSuperseded };
   }
 
+  function hasNear25dVec(vecBuckets, qCoords) {
+    // CODE-V350-R6-04: exact O(N) 4-axis spatial-bucket check for L_inf <= 0.00025 (|dq| <= 2) && L2 < 0.0005 (sum(dq^2) < 25)
+    const b0Lo = Math.floor((qCoords[0] - 2) / 10), b0Hi = Math.floor((qCoords[0] + 2) / 10);
+    const b1Lo = Math.floor((qCoords[1] - 2) / 10), b1Hi = Math.floor((qCoords[1] + 2) / 10);
+    const b2Lo = Math.floor((qCoords[2] - 2) / 10), b2Hi = Math.floor((qCoords[2] + 2) / 10);
+    const b3Lo = Math.floor((qCoords[3] - 2) / 10), b3Hi = Math.floor((qCoords[3] + 2) / 10);
+    for (let b0 = b0Lo; b0 <= b0Hi; b0++) {
+      for (let b1 = b1Lo; b1 <= b1Hi; b1++) {
+        for (let b2 = b2Lo; b2 <= b2Hi; b2++) {
+          for (let b3 = b3Lo; b3 <= b3Hi; b3++) {
+            const list = vecBuckets.get(`${b0},${b1},${b2},${b3}`);
+            if (!list) continue;
+            for (const prev of list) {
+              let sumSq = 0;
+              let ok = true;
+              for (let k = 0; k < 25; k++) {
+                const d = qCoords[k] - prev.q[k];
+                if (d > 2 || d < -2) { ok = false; break; }
+                sumSq += d * d;
+                if (sumSq >= 25) { ok = false; break; }
+              }
+              if (ok) return prev.row;
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   function dedupWithinTrack(rows, dedupVectors) {
     const pre = pruneSupersededLegacyPools(rows);
     const sorted = [...pre.kept].sort(compareRankDesc);
     const kept = [];
     const seenSids = new Map();
-    const seenVecs = new Set();
+    const seenScopedToks = new Map();
+    const vecBuckets = new Map();
     const seenTriples = new Set();
     const seenBinRenamed = new Set();
     // CODE-V350-R2-03 & R4-02: map n1Key -> list of kept n=1 rows so site-agnostic dedup ONLY triggers
@@ -1110,49 +1169,84 @@ async function main() {
     let droppedTriple = 0;
     let droppedBinRenamed = 0;
     let droppedN1Dup = 0;
+    const upgradeDoiIfFallback = (winner, r) => {
+      if (
+        winner &&
+        winner.primaryDoi === '10.7910/dvn/ffidcw' &&
+        r.primaryDoi &&
+        r.primaryDoi !== '10.7910/dvn/ffidcw'
+      ) {
+        winner.primaryDoi = r.primaryDoi;
+        if (!winner.dois.includes(r.primaryDoi)) winner.dois = [r.primaryDoi, ...winner.dois];
+      }
+    };
     for (const r of sorted) {
-      const toks = [...extractSampleIdTokens(r)];
+      const cLow = r.country.toLowerCase();
+      const globalToks = [...extractSampleIdTokens(r)];
       const trailTok = r.n === 1 ? extractTrailingSampleToken(r.groupId) : null;
-      if (trailTok && !toks.includes(trailTok)) toks.push(trailTok);
-      const hitTok = toks.find(t => seenSids.has(t));
-      if (hitTok) {
-        // Preserve specific peer-reviewed paper DOI when the kept row only carried generic AADR fallback
-        const winner = seenSids.get(hitTok);
-        if (
-          winner &&
-          winner.primaryDoi === '10.7910/dvn/ffidcw' &&
-          r.primaryDoi &&
-          r.primaryDoi !== '10.7910/dvn/ffidcw'
-        ) {
-          winner.primaryDoi = r.primaryDoi;
-          if (!winner.dois.includes(r.primaryDoi)) winner.dois = [r.primaryDoi, ...winner.dois];
+      let scopedKey = null;
+      if (trailTok) {
+        if (GLOBAL_ACCESSION_RE.test(trailTok)) {
+          if (!globalToks.includes(trailTok)) globalToks.push(trailTok);
+        } else {
+          // CODE-V350-R6-03: scope generic trailing sample tokens by (country, |dt| <= 1000 yr) to prevent cross-era/cross-continent collisions
+          scopedKey = `${cLow}|${trailTok}`;
         }
+      }
+      const hitTok =
+        globalToks.find(t => seenSids.has(t)) ??
+        (trailTok && !GLOBAL_ACCESSION_RE.test(trailTok) && seenSids.has(`${cLow}:${trailTok}`)
+          ? `${cLow}:${trailTok}`
+          : null);
+      if (hitTok) {
+        upgradeDoiIfFallback(seenSids.get(hitTok), r);
         droppedSid++;
         continue;
       }
+      const twinScopedHit = globalToks.find(t => {
+        if (!t.includes(':')) return false;
+        const lst = seenScopedToks.get(t.replace(':', '|'));
+        return Boolean(lst && lst.some(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000));
+      });
+      if (twinScopedHit) {
+        const winner = seenScopedToks.get(twinScopedHit.replace(':', '|')).find(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000);
+        upgradeDoiIfFallback(winner, r);
+        droppedSid++;
+        continue;
+      }
+      if (scopedKey && seenScopedToks.has(scopedKey)) {
+        const hitScoped = seenScopedToks.get(scopedKey).find(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000);
+        if (hitScoped) {
+          upgradeDoiIfFallback(hitScoped, r);
+          droppedSid++;
+          continue;
+        }
+      }
+      let qCoords = null;
       if (dedupVectors && r.coords) {
-        const vk = r.coords.map(c => Math.floor(c * 10_000 + 0.5)).join(',');
-        if (seenVecs.has(vk)) {
+        qCoords = r.coords.map(c => Math.round(c * 10_000));
+        const nearWinner = hasNear25dVec(vecBuckets, qCoords);
+        if (nearWinner) {
+          upgradeDoiIfFallback(nearWinner, r);
           droppedVec++;
           continue;
         }
-        seenVecs.add(vk);
       }
-      const triple = `${r.epoch}|${r.country.toLowerCase()}|${normSite(r.site)}|${r.groupId.toLowerCase()}`;
+      const triple = `${r.epoch}|${cLow}|${normSite(r.site)}|${r.groupId.toLowerCase()}`;
       if (seenTriples.has(triple)) {
         droppedTriple++;
         continue;
       }
       // CODE-V350-R2-02: preserve disjoint Wave 3C _s1/_s2 mega-cemetery sub-strata by using stripC14BinOnly
       const binOnlyGid = stripC14BinOnly(r.groupId).toLowerCase();
-      const binKey = `${r.epoch}|${r.country.toLowerCase()}|${normSite(r.site)}|${binOnlyGid}|${r.dateMeanCe}|${r.n}|${r.primaryDoi}`;
+      const binKey = `${r.epoch}|${cLow}|${normSite(r.site)}|${binOnlyGid}|${r.dateMeanCe}|${r.n}|${r.primaryDoi}`;
       if (seenBinRenamed.has(binKey)) {
         droppedBinRenamed++;
         continue;
       }
       // CODE-V350-R2-03 & R4-02: placeholder-site (or same NFD site) + tight spatial proximity (<=0.05 deg) n=1 dedup
       const strippedGid = stripC14BinAndSubTags(r.groupId).toLowerCase();
-      const n1Key = r.n === 1 ? `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${strippedGid}` : null;
+      const n1Key = r.n === 1 ? `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${strippedGid}` : null;
       if (n1Key && seenN1ByKey.has(n1Key)) {
         const prevList = seenN1ByKey.get(n1Key);
         const curPh = isPlaceholderSite(r);
@@ -1172,13 +1266,24 @@ async function main() {
         if (!lst) { lst = []; seenN1ByKey.set(n1Key, lst); }
         lst.push(r);
       }
-      for (const t of toks) seenSids.set(t, r);
+      if (qCoords) {
+        const bk = `${Math.floor(qCoords[0] / 10)},${Math.floor(qCoords[1] / 10)},${Math.floor(qCoords[2] / 10)},${Math.floor(qCoords[3] / 10)}`;
+        let bl = vecBuckets.get(bk);
+        if (!bl) { bl = []; vecBuckets.set(bk, bl); }
+        bl.push({ q: qCoords, row: r });
+      }
+      for (const t of globalToks) seenSids.set(t, r);
+      if (scopedKey) {
+        let sl = seenScopedToks.get(scopedKey);
+        if (!sl) { sl = []; seenScopedToks.set(scopedKey, sl); }
+        sl.push(r);
+      }
       kept.push(r);
     }
     return { kept, droppedSuperseded: pre.droppedSuperseded, droppedSid, droppedVec, droppedTriple, droppedBinRenamed, droppedN1Dup };
   }
 
-  // H21-A-04 & CODE-V350-R2-02/03/05 & R3-02 & R4-01..04: within-track & cross-track deduplication
+  // H21-A-04 & CODE-V350-R2..R6: within-track & cross-track deduplication
   const taDedup = dedupWithinTrack(rawTrackARows, true);
   const trackARows = taDedup.kept;
   const tbDedup = dedupWithinTrack(rawTrackBRows, false);
@@ -1187,26 +1292,37 @@ async function main() {
     trackARows.map(r => `${r.country.toLowerCase()}|${normSite(r.site)}|${r.groupId.toLowerCase()}`),
   );
   const taSampleIds = new Set();
+  const taScopedToks = new Map();
   const taN1ByKey = new Map();
   const taN1ByBase = new Map();
   const taN1NoDoi = new Map();
   const isPubAliasCross = g => /(?:_published|_snpa|_snpca|\.DG\b)/i.test(g);
   const collapseDupTailCross = s => s.replace(/_([a-z]{4,})_\1$/i, '_$1');
   for (const r of trackARows) {
+    const cLow = r.country.toLowerCase();
     for (const tok of extractSampleIdTokens(r)) taSampleIds.add(tok);
     if (r.n === 1) {
       const trTok = extractTrailingSampleToken(r.groupId);
-      if (trTok) taSampleIds.add(trTok);
-      const nk = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
+      if (trTok) {
+        if (GLOBAL_ACCESSION_RE.test(trTok)) {
+          taSampleIds.add(trTok);
+        } else {
+          const sk = `${cLow}|${trTok}`;
+          let sl = taScopedToks.get(sk);
+          if (!sl) { sl = []; taScopedToks.set(sk, sl); }
+          sl.push(r);
+        }
+      }
+      const nk = `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
       let lst = taN1ByKey.get(nk);
       if (!lst) { lst = []; taN1ByKey.set(nk, lst); }
       lst.push(r);
       const base = collapseDupTailCross(baseGroupWithoutSample(r.groupId, 1));
-      const bk = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${base}`;
+      const bk = `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${base}`;
       let blst = taN1ByBase.get(bk);
       if (!blst) { blst = []; taN1ByBase.set(bk, blst); }
       blst.push(r);
-      const ndk = `${r.country.toLowerCase()}|${normSite(r.site)}|${r.dateMeanCe}|${base}`;
+      const ndk = `${cLow}|${normSite(r.site)}|${r.dateMeanCe}|${base}`;
       let ndl = taN1NoDoi.get(ndk);
       if (!ndl) { ndl = []; taN1NoDoi.set(ndk, ndl); }
       ndl.push(r);
@@ -1215,7 +1331,8 @@ async function main() {
   const trackBRows = [];
   let prunedCrossTrackDups = 0;
   for (const r of tbDedup.kept) {
-    const triple = `${r.country.toLowerCase()}|${normSite(r.site)}|${r.groupId.toLowerCase()}`;
+    const cLow = r.country.toLowerCase();
+    const triple = `${cLow}|${normSite(r.site)}|${r.groupId.toLowerCase()}`;
     if (taTriples.has(triple)) {
       prunedCrossTrackDups++;
       continue;
@@ -1223,8 +1340,22 @@ async function main() {
     const tbToks = [...extractSampleIdTokens(r)];
     if (r.n === 1) {
       const trTok = extractTrailingSampleToken(r.groupId);
-      if (trTok) tbToks.push(trTok);
-      const n1k = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
+      if (trTok) {
+        if (GLOBAL_ACCESSION_RE.test(trTok)) {
+          tbToks.push(trTok);
+        } else {
+          if (taSampleIds.has(`${cLow}:${trTok}`)) {
+            prunedCrossTrackDups++;
+            continue;
+          }
+          const scopedHits = taScopedToks.get(`${cLow}|${trTok}`);
+          if (scopedHits && scopedHits.some(prev => Math.abs(prev.dateMeanCe - r.dateMeanCe) <= 1000)) {
+            prunedCrossTrackDups++;
+            continue;
+          }
+        }
+      }
+      const n1k = `${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}`;
       const taHits = taN1ByKey.get(n1k);
       if (
         taHits &&
@@ -1241,7 +1372,7 @@ async function main() {
       // CODE-V350-R3-02 & R4-02: prune cross-track unsuffixed-vs-suffixed n=1 duplicates at same NFD site (or placeholder) within <= 0.05 deg
       const tbBase = collapseDupTailCross(baseGroupWithoutSample(r.groupId, 1));
       const tbHasSuf = hasSampleSuffix(r);
-      const taBaseHits = taN1ByBase.get(`${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${tbBase}`);
+      const taBaseHits = taN1ByBase.get(`${cLow}|${r.dateMeanCe}|${r.primaryDoi}|${tbBase}`);
       if (
         taBaseHits &&
         taBaseHits.some(
@@ -1256,7 +1387,7 @@ async function main() {
         continue;
       }
       if (isPubAliasCross(r.groupId)) {
-        const ndHits = taN1NoDoi.get(`${r.country.toLowerCase()}|${normSite(r.site)}|${r.dateMeanCe}|${tbBase}`);
+        const ndHits = taN1NoDoi.get(`${cLow}|${normSite(r.site)}|${r.dateMeanCe}|${tbBase}`);
         if (ndHits && ndHits.some(prev => Math.abs(prev.lat - r.lat) <= 0.02 && Math.abs(prev.lon - r.lon) <= 0.02)) {
           prunedCrossTrackDups++;
           continue;

@@ -1,7 +1,7 @@
 /**
  * Release v3.5.0 (`m89-5`) M89 Wave 3C Individual-Level & Multi-Archive Scaling Regression Suite.
- * Locks all 49 epoch-by-region coverage floors (all 7 epochs and all 7 macro-regions expanded),
- * exact cohort/individual/DOI totals, `.ohge v2` compression efficiency (<= 1,850,000 B, < 44 B/cohort),
+ * Locks all 49 epoch-by-region coverage floors (all 6 ancient/early-modern epochs and 6/7 macro-regions expanded after purging 1-LSB clones),
+ * exact cohort/individual/DOI totals, `.ohge v2` compression efficiency (<= 1,850,000 B, < 45 B/cohort),
  * 25D quantization RMSE <= 0.00015, exact 0.000000 KDE delta, and zero-anomaly invariants.
  */
 
@@ -52,31 +52,44 @@ const TRUNC_SITE_RE =
 const DOI_SLUG_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
 const AADR_LIB_RE =
   /(?<![A-Za-z0-9])(s\d{4,6})(?=_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)|(?:\.[a-z]+)?(?:_p\d{1,5}B?CE)?(?:_t2)?(?:_|$))/gi;
-const CGG_RE = /cgg_\d_\d{5,6}/gi;
+const CGG_RE = /(?<![A-Za-z0-9])cgg(?:_\d_)?(\d{5,6})(?![A-Za-z0-9])/gi;
+const GLOBAL_ACC_RE =
+  /^(?:i\d{4,6}|vk\d{1,4}|rise\d{1,4}|neo\d{1,4}|cgg\d{5,6}|(?:err|ers|srr)\d{6,9}|(?:hg|na)\d{5})$/i;
+const canonCgg = t => {
+  const m = /^cgg_\d_(\d{5,6})$/i.exec(t);
+  return m ? `cgg${m[1]}` : t.toLowerCase();
+};
 const NON_SAMPLE_SUFFIX_RE =
   /^(?:\d{2,5}(?:bp|bce|ce|ad|bc)|[pstov]\d{1,2}|(?:e|m|l)?(?:ba|ia|n|ca|ma|ha)|mlba|ppn[ab]?|whg|ehg|chg|shg|ane|lsa|hg|up|sg|ag|dg|ho|tw|o\d{1,2}|w5|mnt)$/i;
 const normSite = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const stripLib = g => {
-  let s = String(g).replace(/\.(?:ag|sg|dg|ho|wga)(?=_|$)/gi, '');
+  let s = String(g)
+    .replace(/\.(?:ag|sg|dg|ho|wga)(?=_|$)/gi, '')
+    .replace(/(^|_)([A-Za-z]{2,8})(\d{3,6})_(?:\2\d{3,6}|0\d{2})(?=_|$)/gi, (m, pfx, alpha, num, offset, full) => {
+      const ctx = full.slice(Math.max(0, offset - 3), offset + pfx.length).toLowerCase();
+      if (ctx.endsWith('to_') || ctx === 'to_') return m;
+      return `${pfx}${alpha}${num}`;
+    });
   let prev;
   do {
     prev = s;
     s = s
       .replace(/_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)/gi, '')
       .replace(/_b\d+e\d+l\d*(?=_|$)/gi, '')
-      .replace(/_(?:ss_)?mnt(?=_|$)/gi, '')
-      .replace(/_[a-z]0\d{3}(?:_[tb])?(?=_|$)/gi, '')
+      .replace(/_(?:ss_)?mnt?(?=_|$)/gi, '')
+      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[a-f]0\d{3}(?:_[abtp])?(?=_|$)/gi, '$1$2')
       .replace(/_ss_a\d+(?=_|$)/gi, '')
       .replace(/_tf\d+_\d+_[a-z](?=_|$)/gi, '')
       .replace(/_bam_(?:bc?|fixe?d?|sort(?:ed)?)(?=_|$)/gi, '')
+      .replace(/_sorted_b(?=_|$)/gi, '')
       .replace(/_minus_sg?(?=_|$)/gi, '')
       .replace(/_b_c(?=_|$)/gi, '')
+      .replace(/_(?:new_)?v2(?=_|$)/gi, '')
       .replace(
-        /_(?:pmd|merg(?:ed|e_b|e)?|wnon?(?:udg?|u)?|wn|udg|snpca|snpa|all_dat|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|noudg|ag|mix|new|renamed|sweden|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc(?:_\d+)?)(?=_|$)/gi,
+        /_(?:pmd|merg(?:ed|e_b|e)?|wnon?(?:udg?|u)?|wn|nonudg|noudg|udg|snpca|snpa|all_dat|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|ag|mix|new|renamed|sweden|cov?|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc(?:_\d+)?)(?=_|$)/gi,
         '',
       )
-      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[kodbci](?=_|$)/gi, '$1$2')
-      .replace(/(^|_)([A-Za-z]{2,8})(\d{2,6})_(?:\2\d{2,6}|\d{2,3})(?=_|$)/gi, '$1$2$3')
+      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[kodbca](?=_|$)/gi, '$1$2')
       .replace(/_+$/, '');
   } while (s !== prev);
   return s;
@@ -94,11 +107,11 @@ const stripBin = g => {
 const trailingSampleTok = g => {
   const s = stripBin(g);
   const cgg = /(?:^|_)(cgg_\d_\d{5,6})$/i.exec(s);
-  if (cgg) return cgg[1].toLowerCase();
-  const studyTok = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_saag)$/i.exec(s);
+  if (cgg) return canonCgg(cgg[1]);
+  const studyTok = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_(?:saag|i))$/i.exec(s);
   if (studyTok) return studyTok[1].toLowerCase();
   const rep1 = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(s);
-  if (rep1 && !NON_SAMPLE_SUFFIX_RE.test(rep1[1])) return rep1[1].toLowerCase();
+  if (rep1 && rep1[1].length >= 4 && !NON_SAMPLE_SUFFIX_RE.test(rep1[1])) return rep1[1].toLowerCase();
   const usSub = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6}_\d{1,3}(?:_[A-Za-z])?)$/i.exec(s);
   if (usSub && !NON_SAMPLE_SUFFIX_RE.test(usSub[1])) return usSub[1].toLowerCase();
   const idx = s.lastIndexOf('_');
@@ -109,7 +122,7 @@ const trailingSampleTok = g => {
     /^[A-Za-z]\d{2,9}$/.test(t) ||
     /^\d{2,4}[A-Za-z]{1,4}\d{2,6}$/.test(t)
   ) {
-    return t.toLowerCase();
+    return canonCgg(t);
   }
   return null;
 };
@@ -119,7 +132,7 @@ const baseNoSample = (g, n) => {
   const cgg = /^(.*)_cgg_\d_\d{5,6}$/i.exec(s);
   if (cgg) return cgg[1].toLowerCase();
   const rep1 = /^(.*)_([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(s);
-  if (rep1 && !NON_SAMPLE_SUFFIX_RE.test(rep1[2])) return rep1[1].toLowerCase();
+  if (rep1 && rep1[2].length >= 4 && !NON_SAMPLE_SUFFIX_RE.test(rep1[2])) return rep1[1].toLowerCase();
   const t = trailingSampleTok(g);
   if (!t) return s.toLowerCase();
   const cut = s.length - t.length - 1;
@@ -132,69 +145,69 @@ const isPlaceholderSite = r =>
 
 // Strict 7x7 Wave 3C coverage floors (all 49 cells locked post-dedup)
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 3677,
-  'prehistoric|mena': 582,
-  'prehistoric|south_asia': 1,
-  'prehistoric|east_asia': 757,
-  'prehistoric|southeast_asia': 7,
+  'prehistoric|europe': 3674,
+  'prehistoric|mena': 579,
+  'prehistoric|south_asia': 0,
+  'prehistoric|east_asia': 718,
+  'prehistoric|southeast_asia': 5,
   'prehistoric|sub_saharan_africa': 45,
   'prehistoric|americas': 159,
-  'copper_bronze|europe': 4401,
-  'copper_bronze|mena': 791,
+  'copper_bronze|europe': 4069,
+  'copper_bronze|mena': 707,
   'copper_bronze|south_asia': 85,
-  'copper_bronze|east_asia': 1629,
-  'copper_bronze|southeast_asia': 39,
-  'copper_bronze|sub_saharan_africa': 43,
+  'copper_bronze|east_asia': 1533,
+  'copper_bronze|southeast_asia': 33,
+  'copper_bronze|sub_saharan_africa': 38,
   'copper_bronze|americas': 136,
-  'iron_age|europe': 3465,
-  'iron_age|mena': 529,
-  'iron_age|south_asia': 101,
-  'iron_age|east_asia': 973,
-  'iron_age|southeast_asia': 68,
-  'iron_age|sub_saharan_africa': 49,
-  'iron_age|americas': 176,
-  'migration|europe': 4481,
-  'migration|mena': 187,
+  'iron_age|europe': 3098,
+  'iron_age|mena': 462,
+  'iron_age|south_asia': 82,
+  'iron_age|east_asia': 899,
+  'iron_age|southeast_asia': 64,
+  'iron_age|sub_saharan_africa': 46,
+  'iron_age|americas': 175,
+  'migration|europe': 4220,
+  'migration|mena': 172,
   'migration|south_asia': 35,
-  'migration|east_asia': 352,
-  'migration|southeast_asia': 109,
-  'migration|sub_saharan_africa': 34,
-  'migration|americas': 239,
-  'medieval|europe': 3486,
-  'medieval|mena': 175,
-  'medieval|south_asia': 37,
-  'medieval|east_asia': 328,
-  'medieval|southeast_asia': 109,
-  'medieval|sub_saharan_africa': 100,
-  'medieval|americas': 904,
-  'early_modern|europe': 312,
-  'early_modern|mena': 25,
+  'migration|east_asia': 341,
+  'migration|southeast_asia': 102,
+  'migration|sub_saharan_africa': 33,
+  'migration|americas': 230,
+  'medieval|europe': 3020,
+  'medieval|mena': 130,
+  'medieval|south_asia': 31,
+  'medieval|east_asia': 285,
+  'medieval|southeast_asia': 106,
+  'medieval|sub_saharan_africa': 98,
+  'medieval|americas': 895,
+  'early_modern|europe': 308,
+  'early_modern|mena': 24,
   'early_modern|south_asia': 19,
-  'early_modern|east_asia': 236,
-  'early_modern|southeast_asia': 104,
+  'early_modern|east_asia': 235,
+  'early_modern|southeast_asia': 103,
   'early_modern|sub_saharan_africa': 96,
-  'early_modern|americas': 185,
-  'modern|europe': 1474,
-  'modern|mena': 1154,
-  'modern|south_asia': 1076,
-  'modern|east_asia': 710,
-  'modern|southeast_asia': 250,
-  'modern|sub_saharan_africa': 632,
-  'modern|americas': 186,
+  'early_modern|americas': 184,
+  'modern|europe': 1288,
+  'modern|mena': 903,
+  'modern|south_asia': 904,
+  'modern|east_asia': 637,
+  'modern|southeast_asia': 212,
+  'modern|sub_saharan_africa': 515,
+  'modern|americas': 165,
 });
 
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
-  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,850,000 B payload (< 44 B/cohort), and zero anomalies', () => {
+  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,850,000 B payload (< 45 B/cohort), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
-    assert.equal(manifest.totalShards, 95);
-    assert.equal(manifest.totalUniqueCohorts, 34748);
-    assert.equal(manifest.totalUniqueIndividuals, 106536);
+    assert.equal(manifest.totalShards, 94);
+    assert.equal(manifest.totalUniqueCohorts, 31898);
+    assert.equal(manifest.totalUniqueIndividuals, 102208);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
-      manifest.totalOhgeBytes / manifest.totalUniqueCohorts < 44.0,
-      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} >= 44.0`,
+      manifest.totalOhgeBytes / manifest.totalUniqueCohorts < 45.0,
+      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} >= 45.0`,
     );
     assert.ok(manifest.vectorRmse25d <= 0.00015, `25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
 
@@ -225,9 +238,12 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     const seenIds = new Set();
     const seenCgg = new Set();
     const seenAadrLib = new Set();
-    const seenTrailTa = new Set();
-    const seenTrailTb = new Set();
+    const seenTrailGlobalTa = new Set();
+    const seenTrailGlobalTb = new Set();
+    const seenTrailScopedTa = new Map();
+    const seenTrailScopedTb = new Map();
     const taVecs = new Set();
+    const taVecBuckets = new Map();
     const taN1ByKey = new Map();
     const tbN1Rows = [];
     const taN1ByBase = new Map();
@@ -271,17 +287,17 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           seenAadrLib.add(lk);
         }
 
-        // CODE-V350-02: zero CGG_2_xxxxxx duplicates across all 95 shards
+        // CODE-V350-02 & R6-04: zero canonical CGG_2_xxxxxx / cggxxxxxx duplicates across all 94 shards
         CGG_RE.lastIndex = 0;
         const rowCgg = new Set();
         let cm;
-        while ((cm = CGG_RE.exec(`${r.groupId} ${r.display}`)) !== null) rowCgg.add(cm[0].toLowerCase());
+        while ((cm = CGG_RE.exec(`${r.groupId} ${r.display}`)) !== null) rowCgg.add(`cgg${cm[1]}`);
         for (const t of rowCgg) {
-          assert.equal(seenCgg.has(t), false, `Duplicate CGG sample ID ${t} on ${r.id}`);
+          assert.equal(seenCgg.has(t), false, `Duplicate canonical CGG sample ID ${t} on ${r.id}`);
           seenCgg.add(t);
         }
 
-        // CODE-V350-R2-02/03, R3-02, & R4-01..04: zero bin-renamed, trailing-token, placeholder+proximity, or unsuffixed-vs-suffixed n=1 duplicates
+        // CODE-V350-R2..R6: zero bin-renamed, scoped trailing-token, placeholder+proximity, or unsuffixed-vs-suffixed n=1 duplicates
         const sgOnly = stripBinOnly(r.groupId).toLowerCase();
         const sg = stripBin(r.groupId).toLowerCase();
         const bk = `${r.country.toLowerCase()}|${normSite(r.site)}|${sgOnly}|${r.dateMeanCe}|${r.n}|${r.primaryDoi}`;
@@ -290,9 +306,22 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
         if (r.n === 1) {
           const tt = trailingSampleTok(r.groupId);
           if (tt) {
-            const set = entry.track === 'track_a' ? seenTrailTa : seenTrailTb;
-            assert.equal(set.has(tt), false, `Within-track duplicate trailing sample token ${tt} on ${r.id} (${r.groupId})`);
-            set.add(tt);
+            if (GLOBAL_ACC_RE.test(tt)) {
+              const set = entry.track === 'track_a' ? seenTrailGlobalTa : seenTrailGlobalTb;
+              assert.equal(set.has(tt), false, `Within-track duplicate global sample token ${tt} on ${r.id} (${r.groupId})`);
+              set.add(tt);
+            } else {
+              const sk = `${r.country.toLowerCase()}|${tt}`;
+              const map = entry.track === 'track_a' ? seenTrailScopedTa : seenTrailScopedTb;
+              const prevs = map.get(sk);
+              assert.equal(
+                Boolean(prevs && prevs.some(dm => Math.abs(dm - r.dateMeanCe) <= 1000)),
+                false,
+                `Within-track duplicate scoped sample token ${sk} on ${r.id} (${r.groupId})`,
+              );
+              if (!prevs) map.set(sk, [r.dateMeanCe]);
+              else prevs.push(r.dateMeanCe);
+            }
           }
           const nk = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${sg}`;
           const prevList = shardSeenN1.get(nk);
@@ -346,9 +375,39 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
 
         if (entry.track === 'track_a') {
           assert.ok(Array.isArray(r.coords) && r.coords.length === 25);
-          const vk = r.coords.map(c => Math.round(c * 10000)).join(',');
+          const q = r.coords.map(c => Math.round(c * 10000));
+          const vk = q.join(',');
           assert.equal(taVecs.has(vk), false, `Duplicate quantized 25D vector on ${r.id}`);
           taVecs.add(vk);
+          // CODE-V350-R6-04: exact O(N) 4-axis spatial-bucket check rejecting L_inf <= 0.00025 & L2 < 0.0005 clones
+          const b0Lo = Math.floor((q[0] - 2) / 10), b0Hi = Math.floor((q[0] + 2) / 10);
+          const b1Lo = Math.floor((q[1] - 2) / 10), b1Hi = Math.floor((q[1] + 2) / 10);
+          const b2Lo = Math.floor((q[2] - 2) / 10), b2Hi = Math.floor((q[2] + 2) / 10);
+          const b3Lo = Math.floor((q[3] - 2) / 10), b3Hi = Math.floor((q[3] + 2) / 10);
+          for (let b0 = b0Lo; b0 <= b0Hi; b0++) {
+            for (let b1 = b1Lo; b1 <= b1Hi; b1++) {
+              for (let b2 = b2Lo; b2 <= b2Hi; b2++) {
+                for (let b3 = b3Lo; b3 <= b3Hi; b3++) {
+                  const lst = taVecBuckets.get(`${b0},${b1},${b2},${b3}`);
+                  if (!lst) continue;
+                  for (const pq of lst) {
+                    let s = 0, ok = true;
+                    for (let k = 0; k < 25; k++) {
+                      const d = q[k] - pq[k];
+                      if (d > 2 || d < -2) { ok = false; break; }
+                      s += d * d;
+                      if (s >= 25) { ok = false; break; }
+                    }
+                    assert.equal(ok, false, `Near-identical 1-LSB 25D vector clone on ${r.id} (${r.groupId})`);
+                  }
+                }
+              }
+            }
+          }
+          const vbk = `${Math.floor(q[0] / 10)},${Math.floor(q[1] / 10)},${Math.floor(q[2] / 10)},${Math.floor(q[3] / 10)}`;
+          let vbl = taVecBuckets.get(vbk);
+          if (!vbl) { vbl = []; taVecBuckets.set(vbk, vbl); }
+          vbl.push(q);
         } else {
           assert.equal(r.coords, null);
         }
@@ -413,8 +472,16 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       assert.equal(Math.abs(activeAll - activeValid), 0, `Non-zero KDE delta on ${entry.shardPath}`);
     }
 
-    for (const tt of seenTrailTb) {
-      assert.equal(seenTrailTa.has(tt), false, `Cross-track duplicate trailing sample token ${tt}`);
+    for (const tt of seenTrailGlobalTb) {
+      assert.equal(seenTrailGlobalTa.has(tt), false, `Cross-track duplicate global sample token ${tt}`);
+    }
+    for (const [sk, tbDates] of seenTrailScopedTb) {
+      const taDates = seenTrailScopedTa.get(sk);
+      assert.equal(
+        Boolean(taDates && tbDates.some(d => taDates.some(td => Math.abs(td - d) <= 1000))),
+        false,
+        `Cross-track duplicate scoped sample token ${sk}`,
+      );
     }
     for (const [nk, tbRow] of tbN1Rows) {
       const taHits = taN1ByKey.get(nk);
@@ -443,7 +510,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 429);
+    assert.equal(usedDois.size, 427);
     assert.ok(kdeActiveCount >= 4934, `Expected >= 4,934 KDE-active cohorts (>= v3.4.2), got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 260, `Expected >= 260 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
     assert.ok(subStrataRows >= 660, `Expected >= 660 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
