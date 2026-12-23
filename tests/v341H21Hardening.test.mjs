@@ -171,6 +171,27 @@ describe('H21-A-07: Reversible O(K) SMC-prime Detailed Balance, Stationarity, & 
       Math.abs(res1Mb.structuredFit.logLikelihood - indLl) < 0.05,
       `1 Mb window LL (${res1Mb.structuredFit.logLikelihood.toFixed(4)}) must match independent prior LL (${indLl.toFixed(4)})`,
     );
+
+    // CRS-CODE-V341-02: overflowing lamU throws RangeError fail-closed (no infinite loop), and stiff lamU > 2000 stays finite & stochastic
+    assert.throws(
+      () => cobraa.evaluateSmcPrimeStructuredLrt({
+        observedHets: [1], windowSizeBp: 1e6, recombinationRatePerBpPerGen: 1e-5, numTimeBinsK: 4,
+        structuredModel: {
+          nePostAdmixture: 1e307, nePopA: 1e307, nePopB: 1e307, neAncestral: 1e307,
+          admixtureTimeT1: 1, divergenceTimeT2: 1e307, admixtureFractionGamma: 0,
+        },
+      }),
+      RangeError,
+    );
+    const stiffRes = cobraa.evaluateSmcPrimeStructuredLrt({
+      observedHets: [1, 2, 1], windowSizeBp: 1e4, recombinationRatePerBpPerGen: 1e-8, mutationRatePerBpPerGen: 1e-18, numTimeBinsK: 4,
+      structuredModel: {
+        nePostAdmixture: 1e18, nePopA: 1e18, nePopB: 1e18, neAncestral: 1e18,
+        admixtureTimeT1: 1e4, divergenceTimeT2: 1e18, admixtureFractionGamma: 0,
+      },
+    });
+    assert.ok(Number.isFinite(stiffRes.structuredFit.logLikelihood));
+    assert.equal(stiffRes.lrtStatistic, 0);
   });
 });
 
@@ -194,6 +215,20 @@ describe('H21-A-08: Exact Epoch-2 Conditional Hazard Without Survival Underflow 
     };
     const bPt = cobraa.evaluateCobraaIicrAt(bottleneck, 160000);
     assert.ok(Math.abs(bPt.iicrNe - 100) < 1e-9, `Bottleneck Epoch-2 iicrNe must be 100, got ${bPt.iicrNe}`);
+
+    // CRS-CODE-V341-03: one-way migration panmictic limits (gamma=0,mAB=0,mBA>0 and gamma=1,mBA=0,mAB>0) never spike to 1e12
+    const oneWayA = cobraa.evaluateCobraaIicrAt({
+      nePostAdmixture: 10000, nePopA: 100, nePopB: 10000, neAncestral: 10000,
+      admixtureTimeT1: 0, divergenceTimeT2: 300000, admixtureFractionGamma: 0,
+      migrationRateAtoB: 0, migrationRateBtoA: 0.001,
+    }, 200000);
+    assert.ok(Math.abs(oneWayA.iicrNe - 100) < 1e-9, `Expected one-way PopA panmictic iicrNe=100, got ${oneWayA.iicrNe}`);
+    const oneWayB = cobraa.evaluateCobraaIicrAt({
+      nePostAdmixture: 10000, nePopA: 10000, nePopB: 100, neAncestral: 10000,
+      admixtureTimeT1: 0, divergenceTimeT2: 300000, admixtureFractionGamma: 1,
+      migrationRateAtoB: 0.001, migrationRateBtoA: 0,
+    }, 200000);
+    assert.ok(Math.abs(oneWayB.iicrNe - 100) < 1e-9, `Expected one-way PopB panmictic iicrNe=100, got ${oneWayB.iicrNe}`);
 
     // Deep migration Epoch-2 underflow: symmetric 2-deme island Ne=100, m=0.1 at t=250000 must converge to exact quasi-stationary IICR, not 1e12
     const deepMig = cobraa.evaluateCobraaIicrAt({

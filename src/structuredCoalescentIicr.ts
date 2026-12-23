@@ -155,7 +155,7 @@ function stateAtTime(d: ValidatedCobraa, t: number): { epoch: 1 | 2 | 3; pAA: nu
   const init: [number, number, number] = [sT1 * q0[0], sT1 * q0[1], sT1 * q0[2]];
   const dt2 = Math.min(t, d.t2) - d.t1;
   let pAA: number; let pBB: number; let pAB: number; let condH: number;
-  if (d.mAB === 0 && d.mBA === 0) {
+  if ((d.mAB === 0 && d.mBA === 0) || (d.gamma === 0 && d.mAB === 0) || (d.gamma === 1 && d.mBA === 0)) {
     const l0 = q0[0] > 0 ? Math.log(q0[0]) - cA * dt2 : -Infinity;
     const l1 = q0[1] > 0 ? Math.log(q0[1]) - cB * dt2 : -Infinity;
     const l2 = q0[2] > 0 ? Math.log(q0[2]) : -Infinity;
@@ -199,7 +199,7 @@ function computeExpectedTmrca(d: ValidatedCobraa): number {
   const init: [number, number, number] = [sT1 * g1 * g1, sT1 * d.gamma * d.gamma, sT1 * 2 * d.gamma * g1];
   const delta = d.t2 - d.t1;
   let e2 = 0; let sT2 = 0;
-  if (d.mAB === 0 && d.mBA === 0) {
+  if ((d.mAB === 0 && d.mBA === 0) || (d.gamma === 0 && d.mAB === 0) || (d.gamma === 1 && d.mBA === 0)) {
     e2 = init[0] * (-Math.expm1(-cA * delta) / cA) + init[1] * (-Math.expm1(-cB * delta) / cB) + init[2] * delta;
     sT2 = Math.min(1, Math.max(0, init[0] * Math.exp(-cA * delta) + init[1] * Math.exp(-cB * delta) + init[2]));
   } else {
@@ -308,7 +308,7 @@ function runSmcPrimeForwardOrderK(
   const rate = 2 * rho * windowBp;
   let tailPi = 1; let wBelow = 0; let lamU = 0; let minQOut = Infinity;
   for (let i = 0; i < k; i++) {
-    tailPi = Math.max(0, tailPi - pi[i]); qOut[i] = rate * (wBelow + eI[i] * tailPi);
+    tailPi = Math.max(0, tailPi - pi[i]); qOut[i] = reqFinite(rate * (wBelow + eI[i] * tailPi), 'smcPrimeExitRate');
     if (qOut[i] > lamU) lamU = qOut[i]; if (qOut[i] < minQOut) minQOut = qOut[i]; wBelow += wCoef[i];
   }
   const bDiag = new Float64Array(k); const rInvE = new Float64Array(k); const rInvW = new Float64Array(k);
@@ -317,23 +317,28 @@ function runSmcPrimeForwardOrderK(
   const logLamU = lamU > 0 ? Math.log(lamU) : 0;
   const maxM = lamU > 0 && lamU <= 2000 && minQOut < 36 ? Math.min(4000, Math.ceil(lamU + 8 * Math.sqrt(lamU) + 25)) : 0;
   const pWeights = new Float64Array(maxM + 1);
-  if (maxM > 0) {
-    let lw = -lamU;
-    for (let m = 0; m <= maxM; m++) { pWeights[m] = lw > -700 ? Math.exp(lw) : 0; lw += logLamU - Math.log(m + 1); }
-  }
-  // Precompute exact reversible transition matrix P = exp(Q) once (k <= 16) via O(K) prefix/suffix uniformization
+  if (maxM > 0) { let lw = -lamU; for (let m = 0; m <= maxM; m++) { pWeights[m] = lw > -700 ? Math.exp(lw) : 0; lw += logLamU - Math.log(m + 1); } }
   let transP: Float64Array | null = null;
   if (lamU > 0 && minQOut < 36) {
     if (lamU > 2000) {
-      const sPow = Math.ceil(Math.log2(lamU) + 2); const sc = Math.pow(2, -sPow);
-      const mat = new Float64Array(k * k); const tmp = new Float64Array(k * k);
-      for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) mat[i * k + j] = i === j ? 1 - qOut[i] * sc : sc * rate * (j > i ? eI[i] * pi[j] : wCoef[j]);
+      const sPow = 14; const sc = Math.pow(2, -sPow);
+      const aMat = new Float64Array(k * k); const invM = new Float64Array(k * k); const tmp = new Float64Array(k * k);
+      for (let i = 0; i < k; i++) {
+        const invD = 1 / (1 + qOut[i] * sc); const rowScale = sc * rate * invD; invM[i * k + i] = invD;
+        for (let j = 0; j < k; j++) aMat[i * k + j] = i === j ? 1 : -rowScale * (j > i ? eI[i] * pi[j] : wCoef[j]);
+      }
+      for (let p = 0; p < k; p++) {
+        const invPiv = aMat[p * k + p] > 1e-300 ? 1 / aMat[p * k + p] : 1;
+        for (let j = 0; j < k; j++) { aMat[p * k + j] *= invPiv; invM[p * k + j] *= invPiv; }
+        for (let r = 0; r < k; r++) if (r !== p) { const f = aMat[r * k + p]; if (f !== 0) for (let j = 0; j < k; j++) { aMat[r * k + j] -= f * aMat[p * k + j]; invM[r * k + j] -= f * invM[p * k + j]; } }
+      }
+      for (let i = 0; i < k; i++) { let rs = 0; for (let j = 0; j < k; j++) { invM[i * k + j] = Math.max(0, invM[i * k + j]); rs += invM[i * k + j]; } if (rs > 0) for (let j = 0; j < k; j++) invM[i * k + j] /= rs; }
       for (let sq = 0; sq < sPow; sq++) {
         tmp.fill(0);
-        for (let i = 0; i < k; i++) for (let m = 0; m < k; m++) { const v = mat[i * k + m]; for (let j = 0; j < k; j++) tmp[i * k + j] += v * mat[m * k + j]; }
-        mat.set(tmp);
+        for (let i = 0; i < k; i++) { let rs = 0; for (let m = 0; m < k; m++) { const v = invM[i * k + m]; for (let j = 0; j < k; j++) tmp[i * k + j] += v * invM[m * k + j]; } for (let j = 0; j < k; j++) rs += tmp[i * k + j]; if (rs > 0) for (let j = 0; j < k; j++) tmp[i * k + j] /= rs; }
+        invM.set(tmp);
       }
-      transP = mat;
+      transP = invM;
     } else {
       const mat = new Float64Array(k * k);
       let curBuf = new Float64Array(k); let nxtBuf = new Float64Array(k);
