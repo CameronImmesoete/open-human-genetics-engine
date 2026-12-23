@@ -65,14 +65,18 @@ const stripLib = g => {
       .replace(/_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)/gi, '')
       .replace(/_b\d+e\d+l\d*(?=_|$)/gi, '')
       .replace(/_(?:ss_)?mnt(?=_|$)/gi, '')
-      .replace(/_[a-z]0\d{3}_[tb](?=_|$)/gi, '')
+      .replace(/_[a-z]0\d{3}(?:_[tb])?(?=_|$)/gi, '')
       .replace(/_ss_a\d+(?=_|$)/gi, '')
-      .replace(/_c0\d{3}(?=_|$)/gi, '')
       .replace(/_tf\d+_\d+_[a-z](?=_|$)/gi, '')
+      .replace(/_bam_(?:bc?|fixe?d?|sort(?:ed)?)(?=_|$)/gi, '')
+      .replace(/_minus_sg?(?=_|$)/gi, '')
+      .replace(/_b_c(?=_|$)/gi, '')
       .replace(
-        /_(?:pmd|merg(?:ed|e_b|e)?|wnon(?:udg?|u)?|wn|snpca|snpa|all_dat|bam_bc?|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|noudg|ag|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc_\d+)(?=_|$)/gi,
+        /_(?:pmd|merg(?:ed|e_b|e)?|wnon?(?:udg?|u)?|wn|udg|snpca|snpa|all_dat|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|noudg|ag|mix|new|renamed|sweden|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc(?:_\d+)?)(?=_|$)/gi,
         '',
       )
+      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[kodbci](?=_|$)/gi, '$1$2')
+      .replace(/(^|_)([A-Za-z]{2,8})(\d{2,6})_(?:\2\d{2,6}|\d{2,3})(?=_|$)/gi, '$1$2$3')
       .replace(/_+$/, '');
   } while (s !== prev);
   return s;
@@ -91,12 +95,15 @@ const trailingSampleTok = g => {
   const s = stripBin(g);
   const cgg = /(?:^|_)(cgg_\d_\d{5,6})$/i.exec(s);
   if (cgg) return cgg[1].toLowerCase();
-  const usSub = /(?:^|_)([A-Za-z]{2,16}\d{1,9}_\d{1,3}(?:_[A-Za-z])?)$/i.exec(s);
+  const studyTok = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_saag)$/i.exec(s);
+  if (studyTok) return studyTok[1].toLowerCase();
+  const rep1 = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(s);
+  if (rep1 && !NON_SAMPLE_SUFFIX_RE.test(rep1[1])) return rep1[1].toLowerCase();
+  const usSub = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6}_\d{1,3}(?:_[A-Za-z])?)$/i.exec(s);
   if (usSub && !NON_SAMPLE_SUFFIX_RE.test(usSub[1])) return usSub[1].toLowerCase();
   const idx = s.lastIndexOf('_');
-  if (idx <= 0) return null;
-  const t = s.slice(idx + 1);
-  if (NON_SAMPLE_SUFFIX_RE.test(t)) return null;
+  const t = idx < 0 ? s : s.slice(idx + 1);
+  if (!t || NON_SAMPLE_SUFFIX_RE.test(t)) return null;
   if (
     /^[A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,12}$/.test(t) ||
     /^[A-Za-z]\d{2,9}$/.test(t) ||
@@ -111,6 +118,8 @@ const baseNoSample = (g, n) => {
   if (n !== 1) return s.toLowerCase();
   const cgg = /^(.*)_cgg_\d_\d{5,6}$/i.exec(s);
   if (cgg) return cgg[1].toLowerCase();
+  const rep1 = /^(.*)_([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(s);
+  if (rep1 && !NON_SAMPLE_SUFFIX_RE.test(rep1[2])) return rep1[1].toLowerCase();
   const t = trailingSampleTok(g);
   if (!t) return s.toLowerCase();
   const cut = s.length - t.length - 1;
@@ -123,49 +132,49 @@ const isPlaceholderSite = r =>
 
 // Strict 7x7 Wave 3C coverage floors (all 49 cells locked post-dedup)
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 3727,
-  'prehistoric|mena': 586,
+  'prehistoric|europe': 3677,
+  'prehistoric|mena': 582,
   'prehistoric|south_asia': 1,
-  'prehistoric|east_asia': 762,
+  'prehistoric|east_asia': 757,
   'prehistoric|southeast_asia': 7,
-  'prehistoric|sub_saharan_africa': 48,
-  'prehistoric|americas': 160,
-  'copper_bronze|europe': 4451,
-  'copper_bronze|mena': 793,
+  'prehistoric|sub_saharan_africa': 45,
+  'prehistoric|americas': 159,
+  'copper_bronze|europe': 4401,
+  'copper_bronze|mena': 791,
   'copper_bronze|south_asia': 85,
-  'copper_bronze|east_asia': 1650,
+  'copper_bronze|east_asia': 1629,
   'copper_bronze|southeast_asia': 39,
   'copper_bronze|sub_saharan_africa': 43,
   'copper_bronze|americas': 136,
-  'iron_age|europe': 3472,
+  'iron_age|europe': 3465,
   'iron_age|mena': 529,
   'iron_age|south_asia': 101,
-  'iron_age|east_asia': 975,
-  'iron_age|southeast_asia': 69,
+  'iron_age|east_asia': 973,
+  'iron_age|southeast_asia': 68,
   'iron_age|sub_saharan_africa': 49,
   'iron_age|americas': 176,
-  'migration|europe': 4498,
+  'migration|europe': 4481,
   'migration|mena': 187,
   'migration|south_asia': 35,
-  'migration|east_asia': 351,
+  'migration|east_asia': 352,
   'migration|southeast_asia': 109,
   'migration|sub_saharan_africa': 34,
   'migration|americas': 239,
-  'medieval|europe': 3508,
+  'medieval|europe': 3486,
   'medieval|mena': 175,
   'medieval|south_asia': 37,
-  'medieval|east_asia': 331,
-  'medieval|southeast_asia': 108,
+  'medieval|east_asia': 328,
+  'medieval|southeast_asia': 109,
   'medieval|sub_saharan_africa': 100,
-  'medieval|americas': 910,
-  'early_modern|europe': 314,
+  'medieval|americas': 904,
+  'early_modern|europe': 312,
   'early_modern|mena': 25,
   'early_modern|south_asia': 19,
   'early_modern|east_asia': 236,
-  'early_modern|southeast_asia': 102,
+  'early_modern|southeast_asia': 104,
   'early_modern|sub_saharan_africa': 96,
   'early_modern|americas': 185,
-  'modern|europe': 1481,
+  'modern|europe': 1474,
   'modern|mena': 1154,
   'modern|south_asia': 1076,
   'modern|east_asia': 710,
@@ -180,8 +189,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 95);
-    assert.equal(manifest.totalUniqueCohorts, 34947);
-    assert.equal(manifest.totalUniqueIndividuals, 106735);
+    assert.equal(manifest.totalUniqueCohorts, 34748);
+    assert.equal(manifest.totalUniqueIndividuals, 106536);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts < 44.0,
@@ -434,7 +443,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 430);
+    assert.equal(usedDois.size, 429);
     assert.ok(kdeActiveCount >= 4934, `Expected >= 4,934 KDE-active cohorts (>= v3.4.2), got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 260, `Expected >= 260 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
     assert.ok(subStrataRows >= 660, `Expected >= 660 disjoint _sK sub-strata preserved, got ${subStrataRows}`);

@@ -53,7 +53,7 @@ function traceTransitiveDistClosure(entryFile) {
   return [...visited].map(p => path.relative(REPO_ROOT, p).replace(/\\/g, '/')).sort();
 }
 
-describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (34,947 Cohorts / 106,735 Individuals / 430 DOIs)', () => {
+describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (34,748 Cohorts / 106,536 Individuals / 429 DOIs)', () => {
   it('enforces 0 B eager root FLJS, pure browser-ESM, package.json subpath parity, and licenseMeta registration', () => {
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'deltaZigZagCodec']) {
@@ -87,7 +87,7 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (34,947 Cohorts / 106,7
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
     assert.equal(m89Meta.version, '3.5.0');
-    assert.ok(m89Meta.title.includes('34,947 Cohorts') && m89Meta.title.includes('106,735 Individuals'));
+    assert.ok(m89Meta.title.includes('34,748 Cohorts') && m89Meta.title.includes('106,536 Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -96,7 +96,7 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (34,947 Cohorts / 106,7
     assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
   });
 
-  it('decodes all 95 .ohge v2 shards + shared-dict.ohge with exact Wave 3C counts, RMSE <= 0.00015, 0.000000 KDE delta, and 430 zero-orphan DOIs', async () => {
+  it('decodes all 95 .ohge v2 shards + shared-dict.ohge with exact Wave 3C counts, RMSE <= 0.00015, 0.000000 KDE delta, and 429 zero-orphan DOIs', async () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(Object.isFrozen(manifest), true);
     assert.equal(Object.isFrozen(manifest.byEpoch), true);
@@ -106,22 +106,22 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (34,947 Cohorts / 106,7
     assert.equal(manifest.shards.length, 95);
     assert.equal(manifest.trackA.shardCount, 49);
     assert.equal(manifest.trackB.shardCount, 46);
-    assert.equal(manifest.totalUniqueCohorts, 34947);
-    assert.equal(manifest.totalUniqueIndividuals, 106735);
-    assert.equal(manifest.trackA.totalRows, 28427);
-    assert.equal(manifest.trackA.totalIndividuals, 88431);
-    assert.equal(manifest.trackB.totalRows, 6520);
-    assert.equal(manifest.trackB.totalIndividuals, 18304);
+    assert.equal(manifest.totalUniqueCohorts, 34748);
+    assert.equal(manifest.totalUniqueIndividuals, 106536);
+    assert.equal(manifest.trackA.totalRows, 28344);
+    assert.equal(manifest.trackA.totalIndividuals, 88348);
+    assert.equal(manifest.trackB.totalRows, 6404);
+    assert.equal(manifest.trackB.totalIndividuals, 18188);
     assert.equal(manifest.byScope?.south_asia, 1354);
-    assert.equal(manifest.byScope?.sub_saharan_africa, 1002);
-    assert.equal(manifest.byScope?.americas, 1992);
-    assert.equal(manifest.byEpoch.copper_bronze, 7197);
-    assert.equal(manifest.byEpoch.migration, 5453);
-    assert.equal(manifest.byEpoch.medieval, 5169);
+    assert.equal(manifest.byScope?.sub_saharan_africa, 999);
+    assert.equal(manifest.byScope?.americas, 1985);
+    assert.equal(manifest.byEpoch.copper_bronze, 7124);
+    assert.equal(manifest.byEpoch.migration, 5437);
+    assert.equal(manifest.byEpoch.medieval, 5139);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `M89 bytes ${manifest.totalOhgeBytes} > 1,850,000`);
     assert.ok(manifest.vectorRmse25d <= 0.00015, `M89 25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
-    assert.equal(m89Citations.M89_CITATION_COUNT, 430);
-    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 430);
+    assert.equal(m89Citations.M89_CITATION_COUNT, 429);
+    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 429);
 
     const readDiskM89 = async rel => new Uint8Array(readFileSync(path.join(M89_DIR, ...rel.split('/'))));
     m89Loader.clearM89ShardCache();
@@ -203,18 +203,18 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (34,947 Cohorts / 106,7
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 34947);
-    assert.equal(totalInds, 106735);
+    assert.equal(totalRows, 34748);
+    assert.equal(totalInds, 106536);
     assert.deepEqual(byScope, manifest.byScope);
     assert.deepEqual(byEpoch, manifest.byEpoch);
     assert.equal(byScope.south_asia, 1354);
-    assert.equal(byScope.sub_saharan_africa, 1002);
-    assert.equal(byScope.americas, 1992);
-    assert.equal(byEpoch.copper_bronze, 7197);
-    assert.equal(byEpoch.migration, 5453);
-    assert.equal(byEpoch.medieval, 5169);
+    assert.equal(byScope.sub_saharan_africa, 999);
+    assert.equal(byScope.americas, 1985);
+    assert.equal(byEpoch.copper_bronze, 7124);
+    assert.equal(byEpoch.migration, 5437);
+    assert.equal(byEpoch.medieval, 5139);
     assert.equal(totalBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 430);
+    assert.equal(usedDois.size, 429);
   });
 
   it('returns immutable defensive clones from cached loadM89ShardWithReader and enforces AbortSignal isolation + fail-closed SRI', async () => {

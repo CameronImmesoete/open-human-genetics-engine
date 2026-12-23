@@ -157,14 +157,20 @@ function stripLibAndProcSuffixes(groupId) {
       .replace(/_(?:y\d+_)?e\d{1,2}(?:_l\d*)?(?=_|$)/gi, '')
       .replace(/_b\d+e\d+l\d*(?=_|$)/gi, '')
       .replace(/_(?:ss_)?mnt(?=_|$)/gi, '')
-      .replace(/_[a-z]0\d{3}_[tb](?=_|$)/gi, '')
+      .replace(/_[a-z]0\d{3}(?:_[tb])?(?=_|$)/gi, '')
       .replace(/_ss_a\d+(?=_|$)/gi, '')
-      .replace(/_c0\d{3}(?=_|$)/gi, '')
       .replace(/_tf\d+_\d+_[a-z](?=_|$)/gi, '')
+      .replace(/_bam_(?:bc?|fixe?d?|sort(?:ed)?)(?=_|$)/gi, '')
+      .replace(/_minus_sg?(?=_|$)/gi, '')
+      .replace(/_b_c(?=_|$)/gi, '')
       .replace(
-        /_(?:pmd|merg(?:ed|e_b|e)?|wnon(?:udg?|u)?|wn|snpca|snpa|all_dat|bam_bc?|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|noudg|ag|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc_\d+)(?=_|$)/gi,
+        /_(?:pmd|merg(?:ed|e_b|e)?|wnon?(?:udg?|u)?|wn|udg|snpca|snpa|all_dat|publishe(?:d(?:_all)?)?|enhance|t2|w5|sg|wgs|noudg|ag|mix|new|renamed|sweden|c\d{4}_[ab]|lp\d+_\d+|ad_\d+|bc(?:_\d+)?)(?=_|$)/gi,
         '',
       )
+      // Strip single-letter extract/kin/outlier flags ONLY directly after a sample ID token (e.g. bq4619_k, oak003_b, ksha014_d)
+      .replace(/(^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,6})_[kodbci](?=_|$)/gi, '$1$2')
+      // Normalize twin-extract merges directly after a sample ID token (e.g. esy006_esy007, esy006_007, pie060_pie06061)
+      .replace(/(^|_)([A-Za-z]{2,8})(\d{2,6})_(?:\2\d{2,6}|\d{2,3})(?=_|$)/gi, '$1$2$3')
       .replace(/_+$/, '');
   } while (s !== prev);
   return s;
@@ -193,13 +199,18 @@ function extractTrailingSampleToken(groupId) {
   const stripped = stripC14BinAndSubTags(groupId);
   const cggM = /(?:^|_)(cgg_\d_\d{5,6})$/i.exec(stripped);
   if (cggM) return cggM[1].toLowerCase();
+  // Preserve study-disambiguated compound sample tokens (e.g. ukr087_saag, ukr111_saag) without colliding with Neolithic ukr087
+  const studyTokM = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_saag)$/i.exec(stripped);
+  if (studyTokM) return studyTokM[1].toLowerCase();
+  // Handle replicate _1 suffix on alphanumeric sample IDs (ivls09kt_1 -> ivls09kt, obe3626_1 -> obe3626)
+  const rep1M = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(stripped);
+  if (rep1M && !NON_SAMPLE_SUFFIX_RE.test(rep1M[1])) return rep1M[1].toLowerCase();
   // Handle underscored sample sub-indices like gaozhaim4_20, xueshant0505_3, dadunzit20_3_b
-  const usSubM = /(?:^|_)([A-Za-z]{2,16}\d{1,9}_\d{1,3}(?:_[A-Za-z])?)$/i.exec(stripped);
+  const usSubM = /(?:^|_)([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6}_\d{1,3}(?:_[A-Za-z])?)$/i.exec(stripped);
   if (usSubM && !NON_SAMPLE_SUFFIX_RE.test(usSubM[1])) return usSubM[1].toLowerCase();
   const idx = stripped.lastIndexOf('_');
-  if (idx <= 0) return null;
-  const tail = stripped.slice(idx + 1);
-  if (NON_SAMPLE_SUFFIX_RE.test(tail)) return null;
+  const tail = idx < 0 ? stripped : stripped.slice(idx + 1);
+  if (!tail || NON_SAMPLE_SUFFIX_RE.test(tail)) return null;
   if (
     /^[A-Za-z]{2,16}\d{1,9}[A-Za-z0-9]{0,12}$/.test(tail) ||
     /^[A-Za-z]\d{2,9}$/.test(tail) ||
@@ -215,6 +226,8 @@ function baseGroupWithoutSample(groupId, n) {
   if (n !== 1) return s.toLowerCase();
   const cgg = /^(.*)_cgg_\d_\d{5,6}$/i.exec(s);
   if (cgg) return cgg[1].toLowerCase();
+  const rep1 = /^(.*)_([A-Za-z]{2,16}\d{1,9}[A-Za-z]{0,6})_1$/i.exec(s);
+  if (rep1 && !NON_SAMPLE_SUFFIX_RE.test(rep1[2])) return rep1[1].toLowerCase();
   const tok = extractTrailingSampleToken(groupId);
   if (!tok) return s.toLowerCase();
   const cut = s.length - tok.length - 1;
