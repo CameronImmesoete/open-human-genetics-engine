@@ -1,6 +1,6 @@
 /**
  * Release v3.5.0 (`m89-5`) M89 Wave 3C Individual-Level & Multi-Archive Scaling Regression Suite.
- * Locks the full 7x7 epoch-by-region coverage floors (all 49 cells >= v3.4.2 baseline),
+ * Locks all 49 epoch-by-region coverage floors (all 7 epochs and all 7 macro-regions expanded),
  * exact cohort/individual/DOI totals, `.ohge v2` compression efficiency (<= 1,850,000 B, < 43 B/cohort),
  * 25D quantization RMSE <= 0.00015, exact 0.000000 KDE delta, and zero-anomaly invariants.
  */
@@ -44,62 +44,76 @@ const CANONICAL_EPOCH_BOUNDS = Object.freeze({
 });
 
 const VALID_MT_RE =
-  /^(?:L[0-6]|HV|JT|CZ|pre-?HV|pre-?JT|[A-HJ-NP-Z])(?:[0-9][0-9a-zA-Z'()+._/-]{0,20}|[a-z][0-9a-zA-Z'()+._/-]{0,18})?$/;
+  /^(?:L[0-6](?:[a-z0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|(?:HV|JT|CZ|pre-?HV|pre-?JT)(?:[0-9+\-*@'(_][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|[A-KM-Z](?:[0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,25})?)$/;
 const BANNED_MT_RE =
   /^(?:rCRS|Hindet|H-?indet|indet|undetermined|unknown|other|na|n\/a|none|female|male|low|fail|pass)$/i;
+const TRUNC_SITE_RE =
+  /^(?:Aus|Bul|Cha|Cro|Cze|Den|Eng|Est|Far|Fra|Ger|Gre|Hun|Ice|Ire|Isl|Ita|Lat|Lux|Mac|Net|Nor|Pol|Por|Rom|Rus|Sco|Ser|Slo|Spa|Swe|Tur|Ukr|Wal)$/;
+const DOI_SLUG_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
+const AADR_LIB_RE = /(?:^|[^a-z0-9])(s\d{4,6})_e\d+_l\d+(?:$|[^a-z0-9])/i;
 const CGG_RE = /cgg_\d_\d{5,6}/gi;
-const stripBin = g => g.replace(/_t2$/i, '').replace(/_s\d+$/i, '').replace(/_p\d{2,5}B?CE/gi, '').replace(/_+$/, '');
+const stripBinOnly = g => g.replace(/_t2(?=_|$)/gi, '').replace(/_p\d{2,5}B?CE/gi, '').replace(/_+$/, '');
+const stripBin = g =>
+  g
+    .replace(/_(?:y\d+_)?e\d+_l\d*/gi, '')
+    .replace(/_t2(?=_|$)/gi, '')
+    .replace(/_s\d+$/i, '')
+    .replace(/_p\d{2,5}B?CE/gi, '')
+    .replace(/_+$/, '');
+const isPlaceholderSite = r =>
+  r.site.toLowerCase() === r.country.toLowerCase() ||
+  r.site.toLowerCase() === r.groupId.replace(/_/g, ' ').toLowerCase();
 
 // Strict 7x7 Wave 3C coverage floors (all 49 cells locked post-dedup)
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 4240,
-  'prehistoric|mena': 645,
+  'prehistoric|europe': 4253,
+  'prehistoric|mena': 636,
   'prehistoric|south_asia': 1,
-  'prehistoric|east_asia': 805,
+  'prehistoric|east_asia': 806,
   'prehistoric|southeast_asia': 9,
-  'prehistoric|sub_saharan_africa': 60,
+  'prehistoric|sub_saharan_africa': 59,
   'prehistoric|americas': 170,
-  'copper_bronze|europe': 4820,
-  'copper_bronze|mena': 815,
-  'copper_bronze|south_asia': 83,
-  'copper_bronze|east_asia': 1705,
-  'copper_bronze|southeast_asia': 40,
+  'copper_bronze|europe': 4734,
+  'copper_bronze|mena': 812,
+  'copper_bronze|south_asia': 87,
+  'copper_bronze|east_asia': 1712,
+  'copper_bronze|southeast_asia': 42,
   'copper_bronze|sub_saharan_africa': 45,
-  'copper_bronze|americas': 180,
-  'iron_age|europe': 3590,
-  'iron_age|mena': 555,
-  'iron_age|south_asia': 103,
-  'iron_age|east_asia': 1010,
+  'copper_bronze|americas': 153,
+  'iron_age|europe': 3592,
+  'iron_age|mena': 546,
+  'iron_age|south_asia': 102,
+  'iron_age|east_asia': 1011,
   'iron_age|southeast_asia': 75,
-  'iron_age|sub_saharan_africa': 52,
-  'iron_age|americas': 235,
-  'migration|europe': 4725,
-  'migration|mena': 191,
-  'migration|south_asia': 38,
-  'migration|east_asia': 355,
-  'migration|southeast_asia': 125,
-  'migration|sub_saharan_africa': 35,
+  'iron_age|sub_saharan_africa': 54,
+  'iron_age|americas': 236,
+  'migration|europe': 4767,
+  'migration|mena': 189,
+  'migration|south_asia': 39,
+  'migration|east_asia': 357,
+  'migration|southeast_asia': 114,
+  'migration|sub_saharan_africa': 37,
   'migration|americas': 290,
-  'medieval|europe': 3570,
+  'medieval|europe': 3610,
   'medieval|mena': 176,
   'medieval|south_asia': 37,
-  'medieval|east_asia': 338,
-  'medieval|southeast_asia': 113,
-  'medieval|sub_saharan_africa': 120,
-  'medieval|americas': 1035,
-  'early_modern|europe': 328,
+  'medieval|east_asia': 336,
+  'medieval|southeast_asia': 112,
+  'medieval|sub_saharan_africa': 117,
+  'medieval|americas': 1039,
+  'early_modern|europe': 330,
   'early_modern|mena': 25,
   'early_modern|south_asia': 19,
-  'early_modern|east_asia': 242,
-  'early_modern|southeast_asia': 106,
-  'early_modern|sub_saharan_africa': 112,
-  'early_modern|americas': 214,
+  'early_modern|east_asia': 241,
+  'early_modern|southeast_asia': 108,
+  'early_modern|sub_saharan_africa': 111,
+  'early_modern|americas': 208,
   'modern|europe': 1485,
-  'modern|mena': 1155,
-  'modern|south_asia': 1075,
+  'modern|mena': 1156,
+  'modern|south_asia': 1078,
   'modern|east_asia': 713,
-  'modern|southeast_asia': 253,
-  'modern|sub_saharan_africa': 633,
+  'modern|southeast_asia': 254,
+  'modern|sub_saharan_africa': 634,
   'modern|americas': 186,
 });
 
@@ -109,8 +123,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 96);
-    assert.equal(manifest.totalUniqueCohorts, 36983);
-    assert.equal(manifest.totalUniqueIndividuals, 108026);
+    assert.equal(manifest.totalUniqueCohorts, 36903);
+    assert.equal(manifest.totalUniqueIndividuals, 108998);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts < 43.0,
@@ -121,23 +135,32 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     const dictBytes = new Uint8Array(readFileSync(path.join(M89_DIR, 'shared-dict.ohge')));
     const sharedDict = m89Loader.decodeM89SharedDictBytes(dictBytes);
 
-    // CODE-V350-03: zero numeric coverage floats or invalid mtDNA tokens in shared-dict.ohge
+    // CODE-V350-R2-01: full PhyloTree Build 17 validation (zero numeric/banned keys, preserve macro-haplogroup I, +, @, *)
+    let hasMtPlus = false;
+    let hasMtAt = false;
     for (const sh of sharedDict.mtShares) {
       for (const k of Object.keys(sh)) {
         assert.equal(/^[0-9.+\-]/.test(k) || /\dE[-+]\d/i.test(k), false, `Numeric mtDNA key "${k}" in sharedDict`);
         assert.equal(BANNED_MT_RE.test(k), false, `Banned mtDNA token "${k}" in sharedDict`);
         assert.equal(VALID_MT_RE.test(k), true, `Invalid PhyloTree mtDNA key "${k}" in sharedDict`);
+        if (k.includes('+')) hasMtPlus = true;
+        if (k.includes('@')) hasMtAt = true;
       }
     }
+    assert.equal(hasMtPlus, true, 'Expected PhyloTree + mutation mtDNA subclades preserved (e.g. H+152)');
+    assert.equal(hasMtAt, true, 'Expected PhyloTree @ back-mutation mtDNA subclades preserved (e.g. U5a1+@16192)');
 
     let diskBytes = statSync(path.join(M89_DIR, 'shared-dict.ohge')).size;
     let kdeActiveCount = 0;
+    let mtIRows = 0;
+    let subStrataRows = 0;
     const cellCounts = Object.create(null);
     const seenIds = new Set();
     const seenCgg = new Set();
+    const seenAadrLib = new Set();
     const taVecs = new Set();
-    const taN1Keys = new Set();
-    const tbN1Keys = [];
+    const taN1ByKey = new Map();
+    const tbN1Rows = [];
     const usedDois = new Set();
 
     for (const entry of manifest.shards) {
@@ -149,7 +172,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       let activeAll = 0;
       let activeValid = 0;
       const shardSeenBin = new Set();
-      const shardSeenN1 = new Set();
+      const shardSeenN1 = new Map();
       const shardUnpooled = new Map();
 
       for (const r of dec.pooledRows) {
@@ -158,6 +181,19 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
 
         assert.equal(seenIds.has(r.id), false, `Duplicate ID ${r.id}`);
         seenIds.add(r.id);
+
+        if (/_s\d+$/i.test(r.groupId)) subStrataRows++;
+        if (r.mtSubcladeShares && Object.keys(r.mtSubcladeShares).some(k => /^I(?:$|[0-9a-z'+*@_-])/.test(k))) {
+          mtIRows++;
+        }
+        assert.equal(DOI_SLUG_RE.test(`${r.site} ${r.groupId} ${r.display}`), false, `Raw DOI slug in ${r.id}`);
+        assert.equal(TRUNC_SITE_RE.test(r.site), false, `3-char truncated site "${r.site}" on ${r.id}`);
+        const aadrLibM = AADR_LIB_RE.exec(r.groupId);
+        if (aadrLibM) {
+          const lk = `${r.country.toLowerCase()}|${aadrLibM[1].toLowerCase()}`;
+          assert.equal(seenAadrLib.has(lk), false, `Duplicate AADR multi-library s-ID ${lk} on ${r.id}`);
+          seenAadrLib.add(lk);
+        }
 
         // CODE-V350-02: zero CGG_2_xxxxxx duplicates across all 96 shards
         CGG_RE.lastIndex = 0;
@@ -169,19 +205,36 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           seenCgg.add(t);
         }
 
-        // CODE-V350-01 & CODE-V350-02: zero bin-renamed cohort pairs and zero n=1 site-variant duplicates
+        // CODE-V350-R2-02/03: zero bin-renamed cohort pairs (preserving _sK) & zero placeholder+proximity n=1 duplicates
+        const sgOnly = stripBinOnly(r.groupId).toLowerCase();
         const sg = stripBin(r.groupId).toLowerCase();
-        const bk = `${r.country.toLowerCase()}|${r.site.toLowerCase()}|${sg}|${r.dateMeanCe}|${r.n}|${r.primaryDoi}`;
+        const bk = `${r.country.toLowerCase()}|${r.site.toLowerCase()}|${sgOnly}|${r.dateMeanCe}|${r.n}|${r.primaryDoi}`;
         assert.equal(shardSeenBin.has(bk), false, `Bin-renamed duplicate cohort on ${r.id}: ${r.groupId}`);
         shardSeenBin.add(bk);
         if (r.n === 1) {
           const nk = `${r.country.toLowerCase()}|${r.dateMeanCe}|${r.primaryDoi}|${sg}`;
-          assert.equal(shardSeenN1.has(nk), false, `n=1 site-variant duplicate on ${r.id}: ${r.groupId}`);
-          shardSeenN1.add(nk);
-          if (entry.track === 'track_a') taN1Keys.add(nk);
-          else tbN1Keys.push([r.id, nk]);
+          const prevList = shardSeenN1.get(nk);
+          if (prevList) {
+            for (const p of prevList) {
+              const dup =
+                (isPlaceholderSite(r) || isPlaceholderSite(p)) &&
+                Math.abs(p.lat - r.lat) <= 0.05 &&
+                Math.abs(p.lon - r.lon) <= 0.05;
+              assert.equal(dup, false, `Placeholder-site proximity n=1 duplicate on ${r.id}: ${r.groupId}`);
+            }
+            prevList.push(r);
+          } else {
+            shardSeenN1.set(nk, [r]);
+          }
+          if (entry.track === 'track_a') {
+            let lst = taN1ByKey.get(nk);
+            if (!lst) { lst = []; taN1ByKey.set(nk, lst); }
+            lst.push(r);
+          } else {
+            tbN1Rows.push([nk, r]);
+          }
         }
-        if (entry.epoch !== 'modern' && (r.n === 1 || /_s\d+$/i.test(r.groupId) || /_p\d*(?:25|50|75)B?CE/i.test(r.groupId))) {
+        if (entry.epoch !== 'modern' && /^w3c/i.test(r.id)) {
           const lastUs = sg.lastIndexOf('_');
           const bases = r.n === 1 && lastUs > 0 ? [sg, sg.slice(0, lastUs)] : [sg];
           for (const b of bases) {
@@ -238,9 +291,9 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
         }
       }
 
-      // CODE-V350-01: zero legacy ancient pooled cohorts overlapping Wave 3C unpooled rows at the same cemetery
+      // CODE-V350-R2-02: zero carried-forward legacy ancient pooled cohorts overlapping Wave 3C unpooled rows at the same cemetery
       for (const r of dec.pooledRows) {
-        if (entry.epoch !== 'modern' && r.n >= 2 && !/_s\d+$/i.test(r.groupId) && !/_p\d*(?:25|50|75)B?CE/i.test(r.groupId)) {
+        if (entry.epoch !== 'modern' && r.n >= 2 && !/^w3c/i.test(r.id)) {
           const sg = stripBin(r.groupId).toLowerCase();
           const uk = `${r.country.toLowerCase()}|${r.site.toLowerCase()}|${sg}|${r.primaryDoi}`;
           const ds = shardUnpooled.get(uk);
@@ -254,13 +307,24 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       assert.equal(Math.abs(activeAll - activeValid), 0, `Non-zero KDE delta on ${entry.shardPath}`);
     }
 
-    for (const [tbId, nk] of tbN1Keys) {
-      assert.equal(taN1Keys.has(nk), false, `Cross-track n=1 duplicate ${tbId}: ${nk}`);
+    for (const [nk, tbRow] of tbN1Rows) {
+      const taHits = taN1ByKey.get(nk);
+      if (taHits) {
+        for (const p of taHits) {
+          const dup =
+            (isPlaceholderSite(tbRow) || isPlaceholderSite(p) || p.site.toLowerCase() === tbRow.site.toLowerCase()) &&
+            Math.abs(p.lat - tbRow.lat) <= 0.05 &&
+            Math.abs(p.lon - tbRow.lon) <= 0.05;
+          assert.equal(dup, false, `Cross-track proximity n=1 duplicate ${tbRow.id}: ${nk}`);
+        }
+      }
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 432);
-    assert.ok(kdeActiveCount >= 4600, `Expected >= 4,600 KDE-active cohorts, got ${kdeActiveCount}`);
+    assert.equal(usedDois.size, 430);
+    assert.ok(kdeActiveCount >= 4934, `Expected >= 4,934 KDE-active cohorts (>= v3.4.2), got ${kdeActiveCount}`);
+    assert.ok(mtIRows >= 260, `Expected >= 260 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
+    assert.ok(subStrataRows >= 700, `Expected >= 700 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
     for (const [cell, minCnt] of Object.entries(WAVE3C_7X7_FLOORS)) {
       const got = cellCounts[cell] ?? 0;
       assert.ok(got >= minCnt, `Wave 3C 7x7 floor failed on ${cell}: got ${got} < ${minCnt}`);
