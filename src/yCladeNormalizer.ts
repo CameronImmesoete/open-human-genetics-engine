@@ -389,7 +389,7 @@ export interface NormalizeYSharesOptions {
 /**
  * Normalize a raw Y-DNA subclade share map to canonical SNP clade keys, aggregating colliding
  * ISOGG sub-strings, re-normalizing frequencies to sum to `1.0` (4-decimal fixed precision, zero `-0`),
- * dropping `Other >= 0.99` / empty maps, and optionally clearing incomplete modern `n >= 5` single-clade spikes.
+ * dropping `Other >= 0.99` / empty maps, and optionally clearing incomplete modern `n >= 2` single-clade spikes.
  */
 export function normalizeYSubcladeShares(
   rawShares: Readonly<Record<string, number>> | undefined | null,
