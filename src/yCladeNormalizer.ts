@@ -63,6 +63,48 @@ export function isRawLongIsoggYClade(key: string): boolean {
   return typeof key === 'string' && RAW_LONG_ISOGG_Y_CLADE_RE.test(key.trim());
 }
 
+function stripTrailingNoiseLinear(input: string): string {
+  // O(L) mutation-suffix cut without backtracking on multiline `:...\n`
+  const colonIdx = input.indexOf(':');
+  const noColon = colonIdx >= 0 ? input.slice(0, colonIdx) : input;
+
+  // O(L) removal of `(x...)` exclusions and `(-)` markers without regex backtracking
+  let clean = '';
+  let i = 0;
+  while (i < noColon.length) {
+    if (noColon[i] === '(') {
+      const next = noColon[i + 1];
+      if (next === 'x' || next === 'X' || (next === '-' && (noColon[i + 2] === ')' || i + 2 === noColon.length))) {
+        const close = noColon.indexOf(')', i + 1);
+        i = close >= 0 ? close + 1 : noColon.length;
+        continue;
+      }
+    }
+    clean += noColon[i++];
+  }
+
+  // O(L) backwards trim of trailing uncertainty / whitespace / punctuation noise `[~?*+.\s-]`
+  let end = clean.length;
+  while (end > 0) {
+    const ch = clean.charCodeAt(end - 1);
+    if (
+      ch === 0x7e /* ~ */ ||
+      ch === 0x3f /* ? */ ||
+      ch === 0x2a /* * */ ||
+      ch === 0x2b /* + */ ||
+      ch === 0x2e /* . */ ||
+      ch === 0x2d /* - */ ||
+      ch <= 0x20 ||
+      ch === 0xa0
+    ) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  return clean.slice(0, end).trim();
+}
+
 /**
  * Deterministically normalize any raw ISOGG path, SNP shorthand, or legacy Y-DNA key into one of
  * the 38 canonical `HAPLOGROUP_SUBCLADE_KEY` IDs, or `null` for placeholders, garbage, and
@@ -75,12 +117,7 @@ export function normalizeYCladeKey(rawKey: string, worldScope?: string): string 
   if (CANONICAL_Y_SUBCLADE_IDS.has(trimmed)) return trimmed;
   if (PLACEHOLDER_OR_GARBAGE_RE.test(trimmed)) return null;
 
-  // Strip mutation suffixes (`:CTS1217:...`), broken `(x...)` exclusions, `(-)`, and trailing `~`, `?`, `*`, `+`, `.`, `-`
-  let s = trimmed
-    .replace(/:.*$/, '')
-    .replace(/\((?:x[^)]*|-)\)?/gi, '')
-    .replace(/[~?*+.\s-]+$/g, '')
-    .trim();
+  const s = stripTrailingNoiseLinear(trimmed);
   if (!s || FORBIDDEN_KEYS.has(s) || PLACEHOLDER_OR_GARBAGE_RE.test(s)) return null;
   if (CANONICAL_Y_SUBCLADE_IDS.has(s)) return s;
 
@@ -93,11 +130,11 @@ export function normalizeYCladeKey(rawKey: string, worldScope?: string): string 
   }
   if (BASAL_UNRESOLVED_RE.test(s)) return null;
 
-  // R1b subclades (ISOGG 15.73 + legacy ISOGG + SNP shorthand)
+  // R1b subclades (ISOGG 15.73 + legacy ISOGG + SNP shorthand; trailing \b prevents hijacking R-Z93/Z94/Z92/L260)
   if (
     /^R1b/i.test(s) ||
     /^R1-M269/i.test(s) ||
-    /^R-(?:U106|S21|M405|Z2265|Z381|Z156|Z301|L48|Z9|Z30|Z326|S263|S1200|S1161|Z372|Z347|FGC3861|U152|S28|PF6570|PF6527|L2|Z56|Z36|Z192|Z193|BY3544|DF90|L21|S145|M529|DF13|DF49|DF21|DF23|DF63|Z253|Z255|Z251|L513|M222|CTS4466|CTS2501|S7402|BY33655|A11001|A1101|A626|A7208|DF27|S250|Z195|Z196|M167|SRY2627|Z209|ZZ12|Z262|Y14300|BY250|Z2103|Z2105|Z2106|Z2108|Z2109|CTS1078|M12149|KMS67|Y5592|PF7562|PF7563|M269|M270|L51|L52|L151|L23|P312|P297|L754|V88|M73|DF19|DF99|L238|V1636|V2219|L617|CTS1450|CTS7556|PF6517)/i.test(
+    /^R-(?:U106|S21|M405|Z2265|BY30097|Z381|Z156|Z301|L48|Z9|Z30|Z326|S263|S1200|S1161|Z372|Z347|FGC3861|Z18|DF98|DF96|U152|S28|PF6570|PF6527|L2|Z56|Z36|Z192|Z193|BY3544|DF90|L21|S145|M529|DF13|DF49|DF21|DF23|DF63|Z253|Z255|Z251|L513|M222|CTS4466|CTS2501|S7402|BY33655|A11001|A1101|A626|A7208|DF27|S250|Z195|Z196|M167|SRY2627|Z209|ZZ12|Z262|Y14300|BY250|Z2103|Z2105|Z2106|Z2108|Z2109|CTS1078|M12149|KMS67|Y5592|PF7562|PF7563|M269|M270|L51|L52|L151|L23|P312|P297|L754|V88|M73|DF19|DF99|L238|V1636|V2219|L617|CTS1450|CTS7556|PF6517)\b/i.test(
       s,
     )
   ) {
@@ -142,7 +179,7 @@ export function normalizeYCladeKey(rawKey: string, worldScope?: string): string 
   // R1a deep subclades (unresolved basal R1a / M417 / Z645 / Z283 return null to prevent false subclade inflation)
   if (
     /^R1a/i.test(s) ||
-    /^R-(?:Z284|S4458|L448|YP386|CTS4179|S5301|S5153|M458|PF7521|PF6155|L260|CTS11962|L1029|YP417|YP418|YP515|YP4647|YP1337|YP613|Z280|S204|CTS1211|Z92|YP237|Y35|CTS3402|S24902|Y2613|YP340|YP351|CTS1070|YP4258|YP6213|S6285|Z93|Z94|Z2124|Z2125|Z2123|Y934|S23592|YP1455|F992|L657|YP5018|B111)/i.test(
+    /^R-(?:Z284|S4458|L448|YP386|CTS4179|S5301|S5153|YP1301|YP971|M458|PF7521|PF6155|L260|CTS11962|L1029|YP417|YP418|YP515|YP4647|YP1337|YP613|Z280|S204|CTS1211|Z92|YP237|Y35|CTS3402|S24902|Y2613|YP340|YP351|CTS1070|YP4258|YP6213|S6285|Z93|Z94|Z2124|Z2125|Z2123|Y934|S23592|YP1455|F992|L657|YP5018|B111)\b/i.test(
       s,
     )
   ) {
@@ -246,7 +283,10 @@ export function normalizeYCladeKey(rawKey: string, worldScope?: string): string 
   }
   if (
     /^J2b2a/i.test(s) ||
-    /(?:^|[-/])(?:L283|Z622|Z597|Z631|Z2507|CTS11760|Z1297|Y15058|Z600|Z1043|Z38241|M241|Y23094|Z8272)\b/i.test(s)
+    (/^J(?:2b|-)/i.test(s) &&
+      /(?:^|[-/])(?:L283|Z622|Z597|Z631|Z2507|CTS11760|Z1297|Y15058|Z600|Z1043|Z38241|M241|Y23094|Z8272)\b/i.test(
+        s,
+      ))
   ) {
     return 'J2b-L283';
   }
@@ -303,8 +343,14 @@ export function normalizeYCladeKey(rawKey: string, worldScope?: string): string 
     return 'C1-F3393';
   }
 
-  // Q clades (ISOGG 15.73 Q1b1a1a + legacy Q1a2a1a1 -> Q-M3; all other Q -> Q)
-  if (/^Q1b1a1a/i.test(s) || /^Q1a2a1a1/i.test(s) || /^Q-(?:M3|M848|Z780)\b/i.test(s)) return 'Q-M3';
+  // Q clades (ISOGG 15.73 Q1b1a1a + legacy Q1a2a1a1 + Q*-M3/M848/Z780 -> Q-M3; all other Q -> Q)
+  if (
+    /^Q1b1a1a/i.test(s) ||
+    /^Q1a2a1a1/i.test(s) ||
+    (/^Q/i.test(s) && /(?:^|[-/])(?:M3|M848|Z780)\b/i.test(s))
+  ) {
+    return 'Q-M3';
+  }
   if (/^Q(?:$|[12](?:$|[a-z-])|-)/i.test(s)) return 'Q';
 
   // South Asian, Near Eastern, African, and Near Oceanian clades (digit boundaries avoid matching SNPs like M269, L51, S145)
@@ -321,11 +367,10 @@ export function normalizeYCladeKey(rawKey: string, worldScope?: string): string 
     return 'A-M13';
   }
   if (/^B[12](?:$|[a-z-])/i.test(s) || s === 'B' || /^B-(?:M60|M112|M150|Y18023)\b/i.test(s)) return 'B-M60';
+  if (/^[MS]-(?:P256|B254|B255|M186|M4|P353)\b/i.test(s)) return 'M-P256';
   if (
-    (worldScope === undefined || worldScope === 'southeast_asia') &&
-    (/^M[12](?:$|[a-z-])/i.test(s) ||
-      /^S1(?:$|[a-z-])/i.test(s) ||
-      /^[MS]-(?:P256|B254|B255|M186|M4|P353)\b/i.test(s))
+    (worldScope === undefined || worldScope === 'southeast_asia' || worldScope === 'global') &&
+    (/^M1(?:$|[a-z-])/i.test(s) || /^M2[a-z-]/i.test(s) || /^S1(?:$|[a-z-])/i.test(s))
   ) {
     return 'M-P256';
   }
@@ -390,11 +435,11 @@ export function normalizeYSubcladeShares(
     }
   }
 
-  // Deterministic alphabetical quantization to 1e-4 summing cleanly to 1.0000
+  // Deterministic ASCII code-point quantization to 1e-4 summing cleanly to 1.0000
   const entries = [...acc.entries()]
     .map(([k, v]) => [k, Math.round((v / total) * 10_000)] as [string, number])
     .filter(([, q]) => q > 0)
-    .sort((a, b) => a[0].localeCompare(b[0]));
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   if (entries.length === 0) return undefined;
 
   let qSum = 0;
@@ -406,6 +451,30 @@ export function normalizeYSubcladeShares(
   const diff = 10_000 - qSum;
   if (diff !== 0 && entries[maxIdx][1] + diff > 0) {
     entries[maxIdx][1] += diff;
+  }
+
+  // Post-quantization Other >= 0.99 and modern single-clade 100% spike guards (CRS-V342-06)
+  let qOther = 0;
+  let qNonOtherCount = 0;
+  let qOnlyNonOther = 0;
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i][0] === 'Other') {
+      qOther += entries[i][1];
+    } else {
+      qNonOtherCount++;
+      qOnlyNonOther = entries[i][1];
+    }
+  }
+  if (qNonOtherCount === 0 || qOther >= 9900) return undefined;
+  if (
+    options.clearModernSingleCladeSpike &&
+    options.epoch === 'modern' &&
+    typeof options.n === 'number' &&
+    options.n >= 5 &&
+    qNonOtherCount === 1 &&
+    qOnlyNonOther >= 9900
+  ) {
+    return undefined;
   }
 
   const out: Record<string, number> = {};
@@ -429,16 +498,21 @@ export function dedupeLeadingCountryPrefix(display: string, country?: string): s
   const c = typeof country === 'string' ? country.trim() : '';
   for (let guard = 0; guard < 4; guard++) {
     let changed = false;
-    if (c.length > 0 && out.startsWith(`${c} ${c} `)) {
-      out = out.slice(c.length + 1);
-      changed = true;
-    } else if (c.length > 0 && out === `${c} ${c}`) {
-      out = c;
-      changed = true;
+    if (c.length > 0 && out.startsWith(c)) {
+      let sepEnd = c.length;
+      while (sepEnd < out.length && out.charCodeAt(sepEnd) <= 0x20) sepEnd++;
+      if (sepEnd > c.length && out.startsWith(c, sepEnd)) {
+        const afterDup = sepEnd + c.length;
+        const nextCh = afterDup < out.length ? out[afterDup] : '';
+        if (afterDup === out.length || !/[A-Za-z0-9]/.test(nextCh)) {
+          out = out.slice(sepEnd).trim();
+          changed = true;
+        }
+      }
     }
     const m = DOUBLED_LEADING_WORD_RE.exec(out);
     if (m) {
-      out = out.slice(m[1].length + 1);
+      out = out.slice(m[0].length - m[1].length).trim();
       changed = true;
     }
     if (!changed) break;

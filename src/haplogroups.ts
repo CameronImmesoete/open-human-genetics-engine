@@ -1534,10 +1534,10 @@ const KEY_BY_ID: Readonly<Record<string, ScopedHaplogroupKeyEntry>> = Object.fro
 );
 
 /** Normalize canonical SNP-qualified clade aliases and raw ISOGG Y-DNA keys. */
-function normalizeCladeAlias(id: string): string {
+function normalizeCladeAlias(id: string, worldScope?: string): string {
   if (Object.hasOwn(CLADE_ALIAS_MAP, id)) return CLADE_ALIAS_MAP[id];
   if (Object.hasOwn(KEY_BY_ID, id)) return id;
-  return normalizeYCladeKey(id) ?? id;
+  return normalizeYCladeKey(id, worldScope) ?? id;
 }
 
 /** Look up metadata, color swatch, synonyms, and explanation for any macro or subclade ID. */
@@ -1593,12 +1593,13 @@ export function getPeripheryHaplogroupKey(
 /** Roll up a deep subclade share map into historically attested ancestral paternal clusters (sum === 1). */
 export function rollupSubcladesToAncestral(
   subcladeShares: Readonly<Record<string, number>>,
+  worldScope?: string,
 ): Readonly<Record<string, number>> {
   const acc: Record<string, number> = {};
   let total = 0;
   for (const [clade, val] of Object.entries(subcladeShares)) {
     if (!Number.isFinite(val) || val <= 0) continue;
-    const canonical = normalizeCladeAlias(clade);
+    const canonical = normalizeCladeAlias(clade, worldScope);
     const anc = Object.hasOwn(SUBCLADE_TO_ANCESTRAL, canonical)
       ? SUBCLADE_TO_ANCESTRAL[canonical]
       : 'Other';
@@ -1616,12 +1617,13 @@ export function rollupSubcladesToAncestral(
 /** Roll up a deep subclade share map into macro haplogroup shares (normalized to sum === 1). */
 export function rollupSubcladesToMacro(
   subcladeShares: Readonly<Record<string, number>>,
+  worldScope?: string,
 ): Readonly<Record<string, number>> {
   const acc: Record<string, number> = {};
   let total = 0;
   for (const [clade, val] of Object.entries(subcladeShares)) {
     if (!Number.isFinite(val) || val <= 0) continue;
-    const canonical = normalizeCladeAlias(clade);
+    const canonical = normalizeCladeAlias(clade, worldScope);
     const macro = Object.hasOwn(SUBCLADE_TO_MACRO, canonical) ? SUBCLADE_TO_MACRO[canonical] : 'Other';
     acc[macro] = (acc[macro] ?? 0) + val;
     total += val;
@@ -1636,6 +1638,7 @@ export function rollupSubcladesToMacro(
 
 function normalizeSubcladeShares(
   subcladeShares: Readonly<Record<string, number>>,
+  worldScope?: string,
 ): Readonly<Record<string, number>> {
   const acc: Record<string, number> = {};
   for (const [clade, val] of Object.entries(subcladeShares)) {
@@ -1648,7 +1651,7 @@ function normalizeSubcladeShares(
       ? CLADE_ALIAS_MAP[clade]
       : Object.hasOwn(KEY_BY_ID, clade)
         ? clade
-        : normalizeYCladeKey(clade);
+        : normalizeYCladeKey(clade, worldScope);
     if (!canonical) continue;
     acc[canonical] = (acc[canonical] ?? 0) + val;
   }
@@ -1722,12 +1725,13 @@ export function computeHaplogroupMapPoints(
     const out: HaplogroupMapPoint[] = [];
     for (const m of pops) {
       if (!inBounds(m.lon, m.lat) || !m.ySubcladeShares) continue;
+      const scopeHint = m.worldScope ?? worldScope;
       const raw =
         granularity === 'macro'
-          ? rollupSubcladesToMacro(m.ySubcladeShares)
+          ? rollupSubcladesToMacro(m.ySubcladeShares, scopeHint)
           : granularity === 'ancestral'
-            ? rollupSubcladesToAncestral(m.ySubcladeShares)
-            : normalizeSubcladeShares(m.ySubcladeShares);
+            ? rollupSubcladesToAncestral(m.ySubcladeShares, scopeHint)
+            : normalizeSubcladeShares(m.ySubcladeShares, scopeHint);
       const slices = sharesToSlices(raw);
       if (isOtherOnlySlices(slices)) continue;
       out.push({
@@ -1765,12 +1769,13 @@ export function computeHaplogroupMapPoints(
   for (const c of cohorts) {
     if (!cohortMatchesEpoch(c, epoch, includePrehistoric)) continue;
     if (!inBounds(c.lon, c.lat) || !c.ySubcladeShares) continue;
+    const scopeHint = c.worldScope ?? worldScope;
     const raw =
       granularity === 'macro'
-        ? rollupSubcladesToMacro(c.ySubcladeShares)
+        ? rollupSubcladesToMacro(c.ySubcladeShares, scopeHint)
         : granularity === 'ancestral'
-          ? rollupSubcladesToAncestral(c.ySubcladeShares)
-          : normalizeSubcladeShares(c.ySubcladeShares);
+          ? rollupSubcladesToAncestral(c.ySubcladeShares, scopeHint)
+          : normalizeSubcladeShares(c.ySubcladeShares, scopeHint);
     const slices = sharesToSlices(raw);
     if (isOtherOnlySlices(slices)) continue;
     out.push({

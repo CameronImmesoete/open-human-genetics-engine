@@ -21,8 +21,8 @@ Permanently fix four verified Y-DNA and display-label defects (`m95-5`) across a
 
 ## Rebuilt Wave 3B Shard Totals
 
-- `96` `.ohge v2` shards (`49` Track A `996,936 B` / `20,280` cohorts / `85,167` individuals + `47` Track B `153,712 B` / `5,548` cohorts / `18,713` individuals) + `shared-dict.ohge` (`43,381 B`) = **`1,194,029 B <= 1,250,000 B`** (`46.23 B/cohort`, saving `20,589 B` vs `v3.4.1`).
-- **`25,828`** unique cohorts, **`103,880`** exact unique individuals, **`432`** canonical zero-preprint zero-orphan DOIs, 25D RMSE `0.0000298 <= 0.00015`, exact `0.000000` `n < 3`/outlier KDE delta, `0 B` eager root FLJS, and `26/26` G25-free firewalled subpaths.
+- `96` `.ohge v2` shards (`49` Track A `1,011,314 B` / `20,280` cohorts / `85,167` individuals + `47` Track B `153,860 B` / `5,548` cohorts / `18,713` individuals) + `shared-dict.ohge` (`43,387 B`) = **`1,208,561 B <= 1,250,000 B`** (`46.79 B/cohort`, saving `6,057 B` vs `v3.4.1`).
+- **`25,828`** unique cohorts, **`103,880`** exact unique individuals, **`432`** canonical zero-preprint zero-orphan DOIs, 25D RMSE `0.0000298 <= 0.00015`, exact `0.000000` `n < 3`/outlier KDE delta, `0 B` eager root FLJS for M89 shards/loader (`dist/index.js` unchanged at `1,176 B`; eager root leaf `dist/yCladeNormalizer.js` imported by `src/haplogroups.ts`, `prior59 <= 2,875,391 B`), and `26/26` G25-free firewalled subpaths.
 
 ## Verification
 

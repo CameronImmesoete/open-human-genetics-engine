@@ -119,6 +119,24 @@ describe('v3.4.2 m95-5: Canonical ISOGG-to-SNP Y-DNA Normalizer', () => {
       ['L51', null],
       ['L21', null],
       ['S145', null],
+      ['L2', null],
+      ['M2', null],
+      ['L283', null],
+      ['M241', null],
+      ['Z600', null],
+      ['J2a-Z600', 'J2a'],
+      ['G-M241', null],
+      ['R-Z93', 'R1a-Z93'],
+      ['R-Z94', 'R1a-Z93'],
+      ['R-Z92', 'R1a-Z280'],
+      ['R-L260', 'R1a-M458'],
+      ['Q1b1a2-Z780', 'Q-M3'],
+      ['Q1a3a-M3', 'Q-M3'],
+      ['S-B254', 'M-P256', 'global'],
+      ['M-M186', 'M-P256', 'europe'],
+      ['__proto__', null],
+      ['constructor', null],
+      ['prototype', null],
     ];
     for (const [raw, exp, scope] of cases) {
       assert.equal(norm.normalizeYCladeKey(raw, scope), exp, `normalizeYCladeKey(${raw}, ${scope})`);
@@ -152,6 +170,36 @@ describe('v3.4.2 m95-5: Canonical ISOGG-to-SNP Y-DNA Normalizer', () => {
     );
     assert.equal(norm.dedupeLeadingCountryPrefix('France France', 'France'), 'France');
     assert.equal(norm.dedupeLeadingCountryPrefix('France France.LN.SG_p3300BCE (n=3)', 'France'), 'France.LN.SG_p3300BCE (n=3)');
+    assert.equal(norm.dedupeLeadingCountryPrefix('France  France Basque', 'France'), 'France Basque');
+    assert.equal(norm.dedupeLeadingCountryPrefix('United Kingdom United Kingdom.LN', 'United Kingdom'), 'United Kingdom.LN');
+    assert.equal(norm.dedupeLeadingCountryPrefix('South Africa South Africa_2000BP', 'South Africa'), 'South Africa_2000BP');
+
+    // CRS-V342-06: post-quantization modern spike & Other>=0.99 boundary
+    assert.equal(
+      norm.normalizeYSubcladeShares(
+        { 'R1b-DF27': 0.99999, 'R1b-U106': 0.00001 },
+        { epoch: 'modern', n: 10, clearModernSingleCladeSpike: true },
+      ),
+      undefined,
+    );
+    assert.equal(
+      norm.normalizeYSubcladeShares(
+        { Other: 0.98996, 'R1b-U106': 0.00502, 'I1-M253': 0.00502 },
+        { preserveMinorOther: true },
+      ),
+      undefined,
+    );
+    // Prototype-pollution keys & zero -0 check
+    const safeShares = norm.normalizeYSubcladeShares({ __proto__: 0.5, constructor: 0.2, 'R1b-DF27': 0.5, 'R1b-U106': 0.5 });
+    assert.deepEqual(safeShares, { 'R1b-DF27': 0.5, 'R1b-U106': 0.5 });
+    for (const v of Object.values(safeShares)) assert.equal(Object.is(v, -0), false);
+
+    // CRS-V342-02: linear O(L) ReDoS immunity on 40k trailing punctuation & multiline colons
+    const t0 = performance.now();
+    assert.equal(norm.normalizeYCladeKey('R1b' + '.'.repeat(40_000) + 'x'), 'R1b-Other');
+    assert.equal(norm.normalizeYCladeKey('~'.repeat(40_000) + 'a'), null);
+    assert.equal(norm.normalizeYCladeKey(':'.repeat(40_000) + '\nx'), null);
+    assert.ok(performance.now() - t0 < 200, 'normalizeYCladeKey must stay strictly linear O(L)');
   });
 });
 
@@ -314,6 +362,33 @@ describe('v3.4.2 m95-5: Runtime Y-DNA Map Builders & Shard Decoder Firewall', ()
     });
     assert.deepEqual(decodedMod[0].ySubcladeShares, { 'R1b-DF27': 1 });
     assert.equal(decodedMod[1].ySubcladeShares, undefined);
+
+    // CRS-V342-04: decodeAncientShardTsv never leaks raw ISOGG/garbage keys via Other fallback
+    const decodedAnc = shardDecode.decodeAncientShardTsv({
+      scope: 'europe',
+      tPrefix: ['Test'],
+      tCountry: ['France'],
+      tAncParent: ['Bell Beaker'],
+      tAncSub: ['Bell Beaker'],
+      tDate: ['2400-2000 BCE'],
+      tCit: ['olalde2018'],
+      tPreset: ['europe_copper_bronze'],
+      tYShare: [
+        { Other: 0.995, 'R1b1a1b1a1a2a1a1a1*': 0.005 },
+        { Other: 0.5, '10847': 0.5 },
+        { Other: 0 },
+      ],
+      vectorsB64: Buffer.alloc(150).toString('base64'),
+      tsv: [
+        '0~Anc0\t0\t0\t0\t0\t1\t43300\t-1300\t0\t0\t0\t0\tanc_t0',
+        '0~Anc1\t0\t0\t0\t0\t1\t43400\t-1200\t0\t0\t0\t1\tanc_t1',
+        '0~Anc2\t0\t0\t0\t0\t1\t43500\t-1100\t0\t0\t0\t2\tanc_t2',
+      ].join('\n'),
+    });
+    assert.deepEqual(decodedAnc[0].ySubcladeShares, { Other: 1 });
+    assert.deepEqual(decodedAnc[0].yHaplogroups, ['Other']);
+    assert.deepEqual(decodedAnc[1].ySubcladeShares, { Other: 1 });
+    assert.equal(decodedAnc[2].ySubcladeShares, undefined);
     void zeroVecB64;
   });
 });

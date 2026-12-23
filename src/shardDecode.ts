@@ -368,11 +368,19 @@ function decodeAncientShardRows(
         : [];
     const rawYShare =
       f[11].length > 0 ? tYShare[parseTableIndex(f[11], tYShare.length, 'yShare')] : undefined;
+    const legacyOtherOnly =
+      rawYShare &&
+      Object.hasOwn(rawYShare, 'Other') &&
+      typeof rawYShare.Other === 'number' &&
+      Number.isFinite(rawYShare.Other) &&
+      rawYShare.Other > 0
+        ? Object.freeze({ Other: 1 })
+        : undefined;
     const yShares = rawYShare
       ? normalizeYSubcladeShares(rawYShare, {
           worldScope: scope,
           preserveMinorOther: true,
-        }) ?? (Object.hasOwn(rawYShare, 'Other') ? rawYShare : undefined)
+        }) ?? legacyOtherOnly
       : undefined;
     const idSpec = f.length >= 13 ? f[12] : '';
     let id: string;

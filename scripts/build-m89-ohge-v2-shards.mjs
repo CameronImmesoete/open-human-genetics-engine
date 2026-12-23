@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3B (`v3.4.0`).
+ * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3B (`v3.4.2`).
  *
  * Compiles verified Q-01..Q-16 quarantined Wave 3B cohorts:
- *  - Track A (`49` shards, `20,522` official calibrated 25D G25 cohorts / `85,576` individuals)
- *  - Track B (`47` shards, `5,578` deduplicated metadata-only open cohorts / `18,755` individuals, `coords: null`)
- *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`26,100` cohorts, `104,331` exact unique individuals,
+ *  - Track A (`49` shards, `20,280` official calibrated 25D G25 cohorts / `85,167` individuals)
+ *  - Track B (`47` shards, `5,548` deduplicated metadata-only open cohorts / `18,713` individuals, `coords: null`)
+ *  = `96` `.ohge v2` shards + `shared-dict.ohge` (`25,828` cohorts, `103,880` exact unique individuals,
  *    `432` canonical lowercase-deduped peer-reviewed DOIs, `<= 1,250,000 B` total payload,
  *    exact 25D quantization RMSE `<= 0.00015`, `0.000000` `n < 3` & outlier KDE delta).
  *
@@ -18,7 +18,7 @@
  *
  * Usage:
  *   node scripts/build-m89-ohge-v2-shards.mjs --input-dir <staged_wave3b_dir>
- *   (or set M89_WAVE3B_STAGED_DIR env var)
+ *   node scripts/build-m89-ohge-v2-shards.mjs --from-existing-shards --implicit-row-ids
  */
 
 import { createHash } from 'node:crypto';
