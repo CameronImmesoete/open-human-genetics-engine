@@ -53,7 +53,7 @@ function traceTransitiveDistClosure(entryFile) {
   return [...visited].map(p => path.relative(REPO_ROOT, p).replace(/\\/g, '/')).sort();
 }
 
-describe('v3.4.0 M89 Wave 3B Multi-Epoch .ohge v2 Shards (26,100 Cohorts / 104,331 Individuals / 432 DOIs)', () => {
+describe('v3.4.1 M89 Wave 3B Multi-Epoch .ohge v2 Shards (25,828 Cohorts / 103,880 Individuals / 432 DOIs)', () => {
   it('enforces 0 B eager root FLJS, pure browser-ESM, package.json subpath parity, and licenseMeta registration', () => {
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'deltaZigZagCodec']) {
@@ -68,8 +68,8 @@ describe('v3.4.0 M89 Wave 3B Multi-Epoch .ohge v2 Shards (26,100 Cohorts / 104,3
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.4.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.4.0');
+    assert.equal(pkg.version, '3.4.1');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.4.1');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -86,8 +86,8 @@ describe('v3.4.0 M89 Wave 3B Multi-Epoch .ohge v2 Shards (26,100 Cohorts / 104,3
     const m89Meta = licenseMeta.getDatasetLicenseMeta('m89Wave3aShards');
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
-    assert.equal(m89Meta.version, '3.4.0');
-    assert.ok(m89Meta.title.includes('26,100 Cohorts') && m89Meta.title.includes('104,331 Individuals'));
+    assert.equal(m89Meta.version, '3.4.1');
+    assert.ok(m89Meta.title.includes('25,828 Cohorts') && m89Meta.title.includes('103,880 Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -101,23 +101,23 @@ describe('v3.4.0 M89 Wave 3B Multi-Epoch .ohge v2 Shards (26,100 Cohorts / 104,3
     assert.equal(Object.isFrozen(manifest), true);
     assert.equal(Object.isFrozen(manifest.byEpoch), true);
     assert.equal(Object.isFrozen(manifest.byScope), true);
-    assert.equal(manifest.version, '3.4.0');
+    assert.equal(manifest.version, '3.4.1');
     assert.equal(manifest.deliveryTier, 'wave3b_ohge_v2_pooled');
     assert.equal(manifest.shards.length, 96);
     assert.equal(manifest.trackA.shardCount, 49);
     assert.equal(manifest.trackB.shardCount, 47);
-    assert.equal(manifest.totalUniqueCohorts, 26100);
-    assert.equal(manifest.totalUniqueIndividuals, 104331);
-    assert.equal(manifest.trackA.totalRows, 20522);
-    assert.equal(manifest.trackA.totalIndividuals, 85576);
-    assert.equal(manifest.trackB.totalRows, 5578);
-    assert.equal(manifest.trackB.totalIndividuals, 18755);
-    assert.equal(manifest.byScope?.south_asia, 1161);
-    assert.equal(manifest.byScope?.sub_saharan_africa, 889);
-    assert.equal(manifest.byScope?.americas, 1873);
-    assert.equal(manifest.byEpoch.copper_bronze, 6148);
-    assert.equal(manifest.byEpoch.migration, 2867);
-    assert.equal(manifest.byEpoch.medieval, 3424);
+    assert.equal(manifest.totalUniqueCohorts, 25828);
+    assert.equal(manifest.totalUniqueIndividuals, 103880);
+    assert.equal(manifest.trackA.totalRows, 20280);
+    assert.equal(manifest.trackA.totalIndividuals, 85167);
+    assert.equal(manifest.trackB.totalRows, 5548);
+    assert.equal(manifest.trackB.totalIndividuals, 18713);
+    assert.equal(manifest.byScope?.south_asia, 1147);
+    assert.equal(manifest.byScope?.sub_saharan_africa, 881);
+    assert.equal(manifest.byScope?.americas, 1854);
+    assert.equal(manifest.byEpoch.copper_bronze, 6043);
+    assert.equal(manifest.byEpoch.migration, 2913);
+    assert.equal(manifest.byEpoch.medieval, 3372);
     assert.ok(manifest.totalOhgeBytes <= 1_250_000, `M89 bytes ${manifest.totalOhgeBytes} > 1,250,000`);
     assert.ok(manifest.vectorRmse25d <= 0.00015, `M89 25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
     assert.equal(m89Citations.M89_CITATION_COUNT, 432);
@@ -203,16 +203,16 @@ describe('v3.4.0 M89 Wave 3B Multi-Epoch .ohge v2 Shards (26,100 Cohorts / 104,3
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 26100);
-    assert.equal(totalInds, 104331);
+    assert.equal(totalRows, 25828);
+    assert.equal(totalInds, 103880);
     assert.deepEqual(byScope, manifest.byScope);
     assert.deepEqual(byEpoch, manifest.byEpoch);
-    assert.equal(byScope.south_asia, 1161);
-    assert.equal(byScope.sub_saharan_africa, 889);
-    assert.equal(byScope.americas, 1873);
-    assert.equal(byEpoch.copper_bronze, 6148);
-    assert.equal(byEpoch.migration, 2867);
-    assert.equal(byEpoch.medieval, 3424);
+    assert.equal(byScope.south_asia, 1147);
+    assert.equal(byScope.sub_saharan_africa, 881);
+    assert.equal(byScope.americas, 1854);
+    assert.equal(byEpoch.copper_bronze, 6043);
+    assert.equal(byEpoch.migration, 2913);
+    assert.equal(byEpoch.medieval, 3372);
     assert.equal(totalBytes, manifest.totalOhgeBytes);
     assert.equal(usedDois.size, 432);
   });

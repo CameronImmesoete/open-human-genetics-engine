@@ -2,6 +2,22 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [3.4.1] - 2026-12-22
+
+### Fixed
+
+- **Cycle 21 Probe Alpha Hardening (`H21-A-01..10`, verified in `tests/v341H21Hardening.test.mjs` and permanently gated in `scripts/check-archaeogenetics.mjs`):**
+  - `H21-A-01` (`scripts/build-m89-ohge-v2-shards.mjs`, `shards/m89/`): Uses Unicode-letter boundaries in `AMERICAS_COUNTRY_SIGN_FLIP_RE` so Croatian `Općina Perušić` never matches `Peru`, repairs sign-flipped Croatian and Icelandic longitudes, expands Orkney `(59.28, -2.43)` `Gre` to `United Kingdom`, and re-routes `Iraq / Syria`, South Caucasus, `West Africa`, `Kyrgyzstan`, and mainland Southeast Asia cohorts into their true regional shards.
+  - `H21-A-02` (`scripts/build-m89-ohge-v2-shards.mjs`, `shards/m89/`): Purges cross-wired prehistoric Track A cohorts carrying medieval or Iron Age 25D G25 vectors from short sample-ID join collisions.
+  - `H21-A-03` (`scripts/build-m89-ohge-v2-shards.mjs`, `shards/m89/`): Expands all `750` truncated 3-letter country prefixes inside `display`, eliminating doubled codes and restoring zero-byte `dKind = 0` template compression.
+  - `H21-A-04` (`scripts/build-m89-ohge-v2-shards.mjs`, `shards/m89/`): Broadens `SAMPLE_ID_TOKEN_RE`, deduplicates within-track sample IDs and exact quantized 25D vectors, deduplicates cross-track `(country, site, groupId)` triples across all epochs, and reconciles all `366` Track A `display (n=K)` labels to match `row.n`. Rebuilt Wave 3B totals: `96` shards + `shared-dict.ohge` (`61,708 B`) = `1,214,618 B <= 1,250,000 B` (`47.03 B/cohort`), `25,828` unique cohorts (`20,280` Track A / `85,167` individuals + `5,548` Track B / `18,713` individuals = `103,880` exact unique individuals), `south_asia: 1,147`, `sub_saharan_africa: 881`, `americas: 1,854`, `copper_bronze: 6,043`, `migration: 2,913`, `medieval: 3,372`, 25D RMSE `0.0000298 <= 0.00015`, exact `0.000000` KDE delta, and `432` zero-orphan DOIs.
+  - `H21-A-05` (`scripts/build-m89-ohge-v2-shards.mjs`, `shards/m89/`): Re-dates Belgian Holy Roman Empire (`1450 CE`), `260 CE` Battle of Mursa (`260 CE`), negative-date `Roman_Empire-Late_Antiquity` (`325 CE`), and single explicit `<= 6000 BP` fallback cohorts to their true epochs, cleans overridden site-series date tokens, fixes the `-24562` Zongri C14 typo (`-2456`), and caps non-prehistoric C14 spans at `<= 5,000` years.
+  - `H21-A-06` (`scripts/build-m89-ohge-v2-shards.mjs`, `src/ohgeV2.ts`, `src/m89Citations.ts`): Strips and rejects ASCII control characters (`0x1F` on `v2_med_eur_1190`), HTML-unescapes `&amp;` in `M89_CITATIONS`, normalizes `5` country typos and `6` separator-duplicate country groups, and rejects trailing `?` and `Other` haplogroup keys in `HAPLO_PH_RE`.
+  - `H21-A-07` (`src/structuredCoalescentIicr.ts`): Replaces the non-reversible `rProb[i] / tau[i]` transition kernel in `runSmcPrimeForwardOrderK` with the exact reversible continuous-time SMC-prime generator `Q` propagated via precomputed-weight `O(K)` prefix/suffix uniformization, restoring exact detailed balance, stationarity, `1 Mb` independence, and unbiased panmictic MLE under `< 20 ms` at `K = 16, L = 2000`.
+  - `H21-A-08` (`src/structuredCoalescentIicr.ts`): Evaluates Epoch-2 conditional hazard in log-space (`m = 0`) and via normalized `condMat` squaring (`m > 0`) in `stateAtTime` / `expMat3WithIntegral` to eliminate `1e12` survival-underflow spikes and removes erroneous clamping of valid `Ne > 1e12`.
+  - `H21-A-09` (`src/adnaCaptureBias.ts`): Removes the `1e-300` floor causing `1e-5` `udiProtectionFoldReduction` inversion on subnormal hop rates, adds analytical UDI/combinatorial fold protection when `residual` underflows, enforces `sharedOverlapFraction <= minActivePanelCoverage`, and validates non-empty string `panelId`.
+  - `H21-A-10` (`src/ohgeV2.ts`, `src/m89Citations.ts`): Rejects duplicate row IDs, invalid haplogroup share maps, and mismatched row `epoch`/`worldScope` in `encodeOhgeV2Shard` (keeping `src/ohgeV2.ts <= 450` LOC) and enforces strict string/integer type validation on `r[1..4]` in `decodeM89CitationsPayload`.
+
 ## [3.4.0] - 2026-12-22
 
 ### Changed

@@ -108,8 +108,8 @@ function validateDemography(input: CobraaDemographyInput): ValidatedCobraa {
 function expMat3WithIntegral(
   q: readonly [number, number, number, number, number, number, number, number, number],
   dt: number, v: readonly [number, number, number],
-): { state: [number, number, number]; integralS: number } {
-  if (dt <= 0) return { state: [v[0], v[1], v[2]], integralS: 0 };
+): { state: [number, number, number]; condMat: number[]; integralS: number } {
+  if (dt <= 0) return { state: [v[0], v[1], v[2]], condMat: [1, 0, 0, 0, 1, 0, 0, 0, 1], integralS: 0 };
   const maxRow = Math.max(Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]), Math.abs(q[3]) + Math.abs(q[4]) + Math.abs(q[5]), Math.abs(q[6]) + Math.abs(q[7]) + Math.abs(q[8]));
   const norm = reqFinite(maxRow * dt, 'ctmcNorm');
   const s = norm > 0.25 ? Math.ceil(Math.log2(norm) + 2) : 0;
@@ -125,18 +125,21 @@ function expMat3WithIntegral(
     term = mul3(term, a).map(val => val / k);
     for (let i = 0; i < 9; i++) { eMat[i] += term[i]; intMat[i] += term[i] / (k + 1); }
   }
-  for (let i = 0; i < 9; i++) eMat[i] = Math.max(0, eMat[i]);
+  let maxU = 0; const uInit = new Array<number>(9);
+  for (let i = 0; i < 9; i++) { eMat[i] = Math.max(0, eMat[i]); uInit[i] = eMat[i]; if (uInit[i] > maxU) maxU = uInit[i]; }
+  const uMat = maxU > 0 ? uInit.map(val => val / maxU) : uInit;
   let iVec: [number, number, number] = [Math.max(0, h * (intMat[0] + intMat[1] + intMat[2])), Math.max(0, h * (intMat[3] + intMat[4] + intMat[5])), Math.max(0, h * (intMat[6] + intMat[7] + intMat[8]))];
   for (let sq = 0; sq < s; sq++) {
     iVec = [iVec[0] + eMat[0] * iVec[0] + eMat[1] * iVec[1] + eMat[2] * iVec[2], iVec[1] + eMat[3] * iVec[0] + eMat[4] * iVec[1] + eMat[5] * iVec[2], iVec[2] + eMat[6] * iVec[0] + eMat[7] * iVec[1] + eMat[8] * iVec[2]];
-    eMat = mul3(eMat, eMat);
-    let maxE = 0;
-    for (let i = 0; i < 9; i++) { eMat[i] = Math.max(0, eMat[i]); if (eMat[i] > maxE) maxE = eMat[i]; }
-    if (maxE === 0) break;
+    eMat = mul3(eMat, eMat); const nextU = mul3(uMat, uMat); let maxE = 0; maxU = 0;
+    for (let i = 0; i < 9; i++) { eMat[i] = Math.max(0, eMat[i]); if (eMat[i] > maxE) maxE = eMat[i]; nextU[i] = Math.max(0, nextU[i]); if (nextU[i] > maxU) maxU = nextU[i]; }
+    let maxDiff = 0;
+    if (maxU > 0) for (let i = 0; i < 9; i++) { const nv = nextU[i] / maxU; const df = Math.abs(nv - uMat[i]); if (df > maxDiff) maxDiff = df; uMat[i] = nv; }
+    if (maxE === 0 && maxDiff < 1e-15) break;
   }
   return {
     state: [Math.max(0, v[0] * eMat[0] + v[1] * eMat[3] + v[2] * eMat[6]), Math.max(0, v[0] * eMat[1] + v[1] * eMat[4] + v[2] * eMat[7]), Math.max(0, v[0] * eMat[2] + v[1] * eMat[5] + v[2] * eMat[8])],
-    integralS: reqFinite(v[0] * iVec[0] + v[1] * iVec[1] + v[2] * iVec[2], 'epoch2IntegralS'),
+    condMat: uMat, integralS: reqFinite(v[0] * iVec[0] + v[1] * iVec[1] + v[2] * iVec[2], 'epoch2IntegralS'),
   };
 }
 
@@ -147,16 +150,29 @@ function buildQMat(d: ValidatedCobraa, cA: number, cB: number): [number, number,
 function stateAtTime(d: ValidatedCobraa, t: number): { epoch: 1 | 2 | 3; pAA: number; pBB: number; pAB: number; s: number; f: number; h: number; iicr: number } {
   const c0 = 1 / (2 * d.n0); const cA = 1 / (2 * d.nA); const cB = 1 / (2 * d.nB); const cAnc = 1 / (2 * d.nAnc);
   if (t < d.t1) { const s = Math.exp(-c0 * t); return { epoch: 1, pAA: s, pBB: 0, pAB: 0, s, f: c0 * s, h: c0, iicr: d.n0 }; }
-  const sT1 = Math.exp(-c0 * d.t1); const g1 = 1 - d.gamma;
-  const init: [number, number, number] = [sT1 * g1 * g1, sT1 * d.gamma * d.gamma, sT1 * 2 * d.gamma * g1];
+  const logST1 = -c0 * d.t1; const sT1 = Math.exp(logST1); const g1 = 1 - d.gamma;
+  const q0: [number, number, number] = [g1 * g1, d.gamma * d.gamma, 2 * d.gamma * g1];
+  const init: [number, number, number] = [sT1 * q0[0], sT1 * q0[1], sT1 * q0[2]];
   const dt2 = Math.min(t, d.t2) - d.t1;
-  const [pAA, pBB, pAB] = d.mAB === 0 && d.mBA === 0
-    ? [init[0] * Math.exp(-cA * dt2), init[1] * Math.exp(-cB * dt2), init[2]]
-    : expMat3WithIntegral(buildQMat(d, cA, cB), dt2, init).state;
+  let pAA: number; let pBB: number; let pAB: number; let condH: number;
+  if ((d.mAB === 0 && d.mBA === 0) || (d.gamma === 0 && d.mAB === 0) || (d.gamma === 1 && d.mBA === 0)) {
+    const l0 = q0[0] > 0 ? Math.log(q0[0]) - cA * dt2 : -Infinity;
+    const l1 = q0[1] > 0 ? Math.log(q0[1]) - cB * dt2 : -Infinity;
+    const l2 = q0[2] > 0 ? Math.log(q0[2]) : -Infinity;
+    const mL = Math.max(l0, l1, l2);
+    const r0 = l0 > -Infinity ? Math.exp(l0 - mL) : 0; const r1 = l1 > -Infinity ? Math.exp(l1 - mL) : 0; const r2 = l2 > -Infinity ? Math.exp(l2 - mL) : 0;
+    const rSum = r0 + r1 + r2; condH = rSum > 0 ? (cA * r0 + cB * r1) / rSum : 0;
+    pAA = l0 > -Infinity ? Math.exp(logST1 + l0) : 0; pBB = l1 > -Infinity ? Math.exp(logST1 + l1) : 0; pAB = l2 > -Infinity ? Math.exp(logST1 + l2) : 0;
+  } else {
+    const res = expMat3WithIntegral(buildQMat(d, cA, cB), dt2, init);
+    [pAA, pBB, pAB] = res.state; const u = res.condMat;
+    const r0 = Math.max(0, q0[0] * u[0] + q0[1] * u[3] + q0[2] * u[6]); const r1 = Math.max(0, q0[0] * u[1] + q0[1] * u[4] + q0[2] * u[7]); const r2 = Math.max(0, q0[0] * u[2] + q0[1] * u[5] + q0[2] * u[8]);
+    const rSum = r0 + r1 + r2; condH = rSum > 0 ? (cA * r0 + cB * r1) / rSum : 0;
+  }
   const s2 = Math.min(1, Math.max(0, pAA + pBB + pAB));
   if (t < d.t2) {
-    const f = cA * pAA + cB * pBB; const h = s2 > 0 ? f / s2 : 0;
-    return { epoch: 2, pAA, pBB, pAB, s: s2, f, h, iicr: h > 1e-300 ? Math.min(1e12, 1 / (2 * h)) : 1e12 };
+    const f = cA * pAA + cB * pBB; const iicrCap = Math.max(1e12, 1e6 * Math.max(d.n0, d.nA, d.nB, d.nAnc));
+    return { epoch: 2, pAA, pBB, pAB, s: s2, f, h: condH, iicr: condH > 1 / (2 * iicrCap) ? 1 / (2 * condH) : iicrCap };
   }
   const s3 = s2 * Math.exp(-cAnc * (t - d.t2));
   return { epoch: 3, pAA: s3, pBB: 0, pAB: 0, s: s3, f: cAnc * s3, h: cAnc, iicr: d.nAnc };
@@ -183,7 +199,7 @@ function computeExpectedTmrca(d: ValidatedCobraa): number {
   const init: [number, number, number] = [sT1 * g1 * g1, sT1 * d.gamma * d.gamma, sT1 * 2 * d.gamma * g1];
   const delta = d.t2 - d.t1;
   let e2 = 0; let sT2 = 0;
-  if (d.mAB === 0 && d.mBA === 0) {
+  if ((d.mAB === 0 && d.mBA === 0) || (d.gamma === 0 && d.mAB === 0) || (d.gamma === 1 && d.mBA === 0)) {
     e2 = init[0] * (-Math.expm1(-cA * delta) / cA) + init[1] * (-Math.expm1(-cB * delta) / cB) + init[2] * delta;
     sT2 = Math.min(1, Math.max(0, init[0] * Math.exp(-cA * delta) + init[1] * Math.exp(-cB * delta) + init[2]));
   } else {
@@ -266,85 +282,93 @@ function buildAutoTimeEdges(d: ValidatedCobraa, kBins: number): number[] {
 }
 
 function runSmcPrimeForwardOrderK(
-  d: ValidatedCobraa,
-  edges: readonly number[],
-  obsHets: readonly number[],
-  windowBp: number,
-  mu: number,
-  rho: number,
-  paramCount: number,
+  d: ValidatedCobraa, edges: readonly number[], obsHets: readonly number[],
+  windowBp: number, mu: number, rho: number, paramCount: number,
 ): SmcPrimeModelFit {
   const k = edges.length;
-  const pi = new Float64Array(k);
-  const tau = new Float64Array(k);
-  const rProb = new Float64Array(k);
-  const aCoef = new Float64Array(k);
-  const wCoef = new Float64Array(k);
-  const pDiag = new Float64Array(k);
+  const pi = new Float64Array(k); const tau = new Float64Array(k);
+  const wCoef = new Float64Array(k); const eI = new Float64Array(k); const qOut = new Float64Array(k);
   const sAtEdge = new Float64Array(k + 1);
   for (let i = 0; i < k; i++) sAtEdge[i] = stateAtTime(d, edges[i]).s;
   sAtEdge[k] = 0;
-
   let piSum = 0;
   for (let i = 0; i < k; i++) {
-    pi[i] = Math.max(1e-15, sAtEdge[i] - sAtEdge[i + 1]);
-    piSum += pi[i];
+    pi[i] = Math.max(1e-15, sAtEdge[i] - sAtEdge[i + 1]); piSum += pi[i];
     tau[i] = i < k - 1 ? 0.5 * (edges[i] + edges[i + 1]) : edges[i] + 2 * d.nAnc;
-    rProb[i] = -Math.expm1(-2 * rho * windowBp * tau[i]);
   }
   for (let i = 0; i < k; i++) pi[i] /= piSum;
-
-  // O(K) prefix integral of 1 / S(u) for exact continuous SMC' upper/lower factors
-  let invSPrefix = 0;
-  const invSAtEdge = new Float64Array(k);
-  for (let i = 0; i < k; i++) {
-    invSAtEdge[i] = invSPrefix;
-    const tEnd = i < k - 1 ? edges[i + 1] : tau[i];
-    const dt = Math.max(0, tEnd - edges[i]);
-    const sMid = Math.max(1e-12, stateAtTime(d, edges[i] + 0.5 * dt).s);
-    const invSDt = dt / sMid;
-    const sNext = i < k - 1 ? sAtEdge[i + 1] : 0;
-    wCoef[i] = pi[i] * invSAtEdge[i] + Math.max(0, dt - sNext * invSDt);
-    const dtHalf = Math.max(0, tau[i] - edges[i]);
-    const sQ = Math.max(1e-12, stateAtTime(d, edges[i] + 0.5 * dtHalf).s);
-    aCoef[i] = (invSAtEdge[i] + dtHalf / sQ) / tau[i];
-    invSPrefix += invSDt;
+  let gCur = 0;
+  for (let i = 0; i < k - 1; i++) {
+    const dt = Math.max(0, edges[i + 1] - edges[i]); const sCur = sAtEdge[i]; const sNext = sAtEdge[i + 1];
+    const ratio = sCur > 0 ? Math.min(1, Math.max(0, sNext / sCur)) : 0;
+    const seg = ratio <= 0 ? 0 : ratio < 1 - 1e-9 ? (dt * (1 - ratio)) / -Math.log(ratio) : dt * (1 - 0.5 * (1 - ratio));
+    const gNext = ratio * gCur + seg;
+    wCoef[i] = Math.max(0, gCur - gNext + dt); eI[i] = wCoef[i] / pi[i]; gCur = gNext;
   }
-
-  let tailPi = 1;
-  let wSumBelow = 0;
+  const rate = 2 * rho * windowBp;
+  let tailPi = 1; let wBelow = 0; let lamU = 0; let minQOut = Infinity;
   for (let i = 0; i < k; i++) {
-    tailPi = Math.max(0, tailPi - pi[i]);
-    const offMass = rProb[i] * (wSumBelow / tau[i] + aCoef[i] * tailPi);
-    if (offMass > 1) {
-      const scale = 1 / offMass;
-      rProb[i] *= scale;
-      pDiag[i] = 0;
+    tailPi = Math.max(0, tailPi - pi[i]); qOut[i] = reqFinite(rate * (wBelow + eI[i] * tailPi), 'smcPrimeExitRate');
+    if (qOut[i] > lamU) lamU = qOut[i]; if (qOut[i] < minQOut) minQOut = qOut[i]; wBelow += wCoef[i];
+  }
+  const bDiag = new Float64Array(k); const rInvE = new Float64Array(k); const rInvW = new Float64Array(k);
+  const invLam = lamU > 0 ? 1 / lamU : 0;
+  for (let i = 0; i < k; i++) { bDiag[i] = Math.max(0, 1 - qOut[i] * invLam); rInvE[i] = rate * invLam * eI[i]; rInvW[i] = rate * invLam * wCoef[i]; }
+  const logLamU = lamU > 0 ? Math.log(lamU) : 0;
+  const maxM = lamU > 0 && lamU <= 2000 && minQOut < 36 ? Math.min(4000, Math.ceil(lamU + 8 * Math.sqrt(lamU) + 25)) : 0;
+  const pWeights = new Float64Array(maxM + 1);
+  if (maxM > 0) { let lw = -lamU; for (let m = 0; m <= maxM; m++) { pWeights[m] = lw > -700 ? Math.exp(lw) : 0; lw += logLamU - Math.log(m + 1); } }
+  let transP: Float64Array | null = null;
+  if (lamU > 0 && minQOut < 36) {
+    if (lamU > 2000) {
+      const sPow = 14; const sc = Math.pow(2, -sPow);
+      const aMat = new Float64Array(k * k); const invM = new Float64Array(k * k); const tmp = new Float64Array(k * k);
+      for (let i = 0; i < k; i++) {
+        const invD = 1 / (1 + qOut[i] * sc); const rowScale = sc * rate * invD; invM[i * k + i] = invD;
+        for (let j = 0; j < k; j++) aMat[i * k + j] = i === j ? 1 : -rowScale * (j > i ? eI[i] * pi[j] : wCoef[j]);
+      }
+      for (let p = 0; p < k; p++) {
+        const invPiv = aMat[p * k + p] > 1e-300 ? 1 / aMat[p * k + p] : 1;
+        for (let j = 0; j < k; j++) { aMat[p * k + j] *= invPiv; invM[p * k + j] *= invPiv; }
+        for (let r = 0; r < k; r++) if (r !== p) { const f = aMat[r * k + p]; if (f !== 0) for (let j = 0; j < k; j++) { aMat[r * k + j] -= f * aMat[p * k + j]; invM[r * k + j] -= f * invM[p * k + j]; } }
+      }
+      for (let i = 0; i < k; i++) { let rs = 0; for (let j = 0; j < k; j++) { invM[i * k + j] = Math.max(0, invM[i * k + j]); rs += invM[i * k + j]; } if (rs > 0) for (let j = 0; j < k; j++) invM[i * k + j] /= rs; }
+      for (let sq = 0; sq < sPow; sq++) {
+        tmp.fill(0);
+        for (let i = 0; i < k; i++) { let rs = 0; for (let m = 0; m < k; m++) { const v = invM[i * k + m]; for (let j = 0; j < k; j++) tmp[i * k + j] += v * invM[m * k + j]; } for (let j = 0; j < k; j++) rs += tmp[i * k + j]; if (rs > 0) for (let j = 0; j < k; j++) tmp[i * k + j] /= rs; }
+        invM.set(tmp);
+      }
+      transP = invM;
     } else {
-      pDiag[i] = Math.max(0, 1 - offMass);
+      const mat = new Float64Array(k * k);
+      let curBuf = new Float64Array(k); let nxtBuf = new Float64Array(k);
+      for (let row = 0; row < k; row++) {
+        curBuf.fill(0); curBuf[row] = 1; let cumP = 0; const rOff = row * k;
+        for (let m = 0; m <= maxM; m++) {
+          const w = pWeights[m];
+          if (w > 0) { for (let j = 0; j < k; j++) mat[rOff + j] += w * curBuf[j]; cumP += w; }
+          if ((m & 3) === 3) {
+            let l1Diff = 0; for (let j = 0; j < k; j++) l1Diff += Math.abs(curBuf[j] - pi[j]);
+            if (l1Diff < 1e-14) { const rem = Math.max(0, 1 - cumP); for (let j = 0; j < k; j++) mat[rOff + j] += rem * pi[j]; break; }
+          }
+          if (cumP >= 1 - 1e-14) { const rem = Math.max(0, 1 - cumP); for (let j = 0; j < k; j++) mat[rOff + j] += rem * curBuf[j]; break; }
+          let lowP = 0; for (let j = 0; j < k; j++) { nxtBuf[j] = curBuf[j] * bDiag[j] + lowP * pi[j]; lowP += curBuf[j] * rInvE[j]; }
+          let hiS = 0; for (let j = k - 1; j >= 0; j--) { nxtBuf[j] += hiS * rInvW[j]; hiS += curBuf[j]; }
+          const sw = curBuf; curBuf = nxtBuf; nxtBuf = sw;
+        }
+      }
+      transP = mat;
     }
-    wSumBelow += wCoef[i];
   }
-
   const lam = new Float64Array(k); const logLam = new Float64Array(k);
-  const rA = new Float64Array(k); const rInvTau = new Float64Array(k);
-  for (let i = 0; i < k; i++) {
-    lam[i] = Math.max(1e-15, 2 * mu * windowBp * tau[i]); logLam[i] = Math.log(lam[i]);
-    rA[i] = rProb[i] * aCoef[i]; rInvTau[i] = rProb[i] / tau[i];
-  }
+  for (let i = 0; i < k; i++) { lam[i] = Math.max(1e-15, 2 * mu * windowBp * tau[i]); logLam[i] = Math.log(lam[i]); }
   const alpha = new Float64Array(k); const pred = new Float64Array(k); const logEmit = new Float64Array(k);
   let totalLl = 0;
   for (let t = 0; t < obsHets.length; t++) {
-    const y = obsHets[t];
-    const logFact = y < 128 ? LOG_FACT[y] : logGamma(y + 1);
-    if (t === 0) {
-      for (let j = 0; j < k; j++) pred[j] = pi[j];
-    } else {
-      let lowerPrefix = 0;
-      for (let j = 0; j < k; j++) { pred[j] = alpha[j] * pDiag[j] + lowerPrefix * pi[j]; lowerPrefix += alpha[j] * rA[j]; }
-      let upperSuffix = 0;
-      for (let j = k - 1; j >= 0; j--) { pred[j] += upperSuffix * wCoef[j]; upperSuffix += alpha[j] * rInvTau[j]; }
-    }
+    const y = obsHets[t]; const logFact = y < 128 ? LOG_FACT[y] : logGamma(y + 1);
+    if (t === 0 || minQOut >= 36) pred.set(pi);
+    else if (transP === null) pred.set(alpha);
+    else { pred.fill(0); for (let i = 0; i < k; i++) { const a = alpha[i]; if (a < 1e-16) continue; const rOff = i * k; for (let j = 0; j < k; j++) pred[j] += a * transP[rOff + j]; } }
     let maxLog = -Infinity;
     for (let j = 0; j < k; j++) { const le = y * logLam[j] - lam[j]; logEmit[j] = le; if (le > maxLog) maxLog = le; }
     let norm = 0;
@@ -353,16 +377,10 @@ function runSmcPrimeForwardOrderK(
     const invNorm = norm > 0 ? 1 / norm : 1 / k;
     for (let j = 0; j < k; j++) alpha[j] = norm > 0 ? alpha[j] * invNorm : 1 / k;
   }
-
-  const ll = reqFinite(totalLl, 'logLikelihood');
-  const nObs = Math.max(1, obsHets.length);
+  const ll = reqFinite(totalLl, 'logLikelihood'); const nObs = Math.max(1, obsHets.length);
   return Object.freeze({
-    logLikelihood: z(ll),
-    aic: reqFinite(-2 * ll + 2 * paramCount, 'aic'),
-    bic: reqFinite(-2 * ll + paramCount * Math.log(nObs), 'bic'),
-    timeBinEdges: Object.freeze(edges.map(z)),
-    binPriors: Object.freeze(Array.from(pi, z)),
-    binMeanTimes: Object.freeze(Array.from(tau, z)),
+    logLikelihood: z(ll), aic: reqFinite(-2 * ll + 2 * paramCount, 'aic'), bic: reqFinite(-2 * ll + paramCount * Math.log(nObs), 'bic'),
+    timeBinEdges: Object.freeze(edges.map(z)), binPriors: Object.freeze(Array.from(pi, z)), binMeanTimes: Object.freeze(Array.from(tau, z)),
   });
 }
 

@@ -231,8 +231,20 @@ describe('v2.9.0 M89 .ohge v2 Columnar Codec Foundation (G25-Free, <= 450 LOC, R
     assert.equal(v1Dec.header.formatVersion, 1);
     assert.ok(v1Dec.pooledRows.length >= 1000);
 
-    // Normalize site for legacy repacked rows where site === country so display template dk=3 eliminates duplicate string storage
-    const v2Rows = v1Dec.pooledRows.map(r => (r.site === r.country ? { ...r, site: r.display } : r));
+    // Normalize site and strip legacy v1 placeholder haplogroup keys ("Other" / trailing "?") when repacking into v2
+    const stripLegacyShares = sh => {
+      if (!sh) return undefined;
+      const entries = Object.entries(sh).filter(([k]) => !/^other$/i.test(k.trim()) && !/\?$/.test(k.trim()));
+      if (entries.length === 0) return undefined;
+      const tot = entries.reduce((a, [, v]) => a + v, 0);
+      return tot > 0 ? Object.fromEntries(entries.map(([k, v]) => [k, Math.round((v / tot) * 10000) / 10000])) : undefined;
+    };
+    const v2Rows = v1Dec.pooledRows.map(r => ({
+      ...r,
+      site: r.site === r.country ? r.display : r.site,
+      ...(r.ySubcladeShares ? { ySubcladeShares: stripLegacyShares(r.ySubcladeShares) } : {}),
+      ...(r.mtSubcladeShares ? { mtSubcladeShares: stripLegacyShares(r.mtSubcladeShares) } : {}),
+    }));
     const sd = v2.buildOhgeV2SharedDictionary(v2Rows);
     const v2Bin = v2.encodeOhgeV2Shard(v2Rows, {
       track: 'track_a', epoch: 'modern', worldScope: 'europe',
@@ -560,8 +572,8 @@ describe('v2.9.0 Pre-Flight Adversarial Hardening Regressions (H19-B-V29-01..07)
     assert.throws(() => v2.encodeOhgeV2Shard([makeSampleRow({ n: 0 })], { track: 'track_a', epoch: 'iron_age', worldScope: 'europe' }), /Invalid n/);
 
     // Bijective implicitRowIds: south_asia -> sas, southeast_asia -> sea (no collision)
-    const rSas = v2.encodeOhgeV2Shard([makeSampleRow({ id: 'a', coords: null })], { track: 'track_b', epoch: 'modern', worldScope: 'south_asia', implicitRowIds: true });
-    const rSea = v2.encodeOhgeV2Shard([makeSampleRow({ id: 'b', coords: null })], { track: 'track_b', epoch: 'modern', worldScope: 'southeast_asia', implicitRowIds: true });
+    const rSas = v2.encodeOhgeV2Shard([makeSampleRow({ id: 'a', epoch: 'modern', worldScope: 'south_asia', coords: null })], { track: 'track_b', epoch: 'modern', worldScope: 'south_asia', implicitRowIds: true });
+    const rSea = v2.encodeOhgeV2Shard([makeSampleRow({ id: 'b', epoch: 'modern', worldScope: 'southeast_asia', coords: null })], { track: 'track_b', epoch: 'modern', worldScope: 'southeast_asia', implicitRowIds: true });
     const dSas = ohge.decodeOhgeShard(rSas);
     const dSea = ohge.decodeOhgeShard(rSea);
     assert.equal(dSas.pooledRows[0].id, 'v2b_mod_sas_0');

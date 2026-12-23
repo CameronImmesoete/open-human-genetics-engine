@@ -21,7 +21,7 @@ export const OHGE_V2_MAX_INFLATED_BYTES = 4 * 1024 * 1024, OHGE_V2_MAX_ROW_COUNT
 const MAX_G25_ABS = 0.8 + 1e-9, MAX_PANE_ABS = 3.2767 + 1e-9;
 const EMBARGOED_DOIS: ReadonlySet<string> = new Set(['10.1038/s41586-026-10358-1']), FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_DOI_RE = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/, SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
-const HAPLO_PH_RE = /^(?:n\/?a(?:\s*\(.*\))?|na|none|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$/i;
+const HAPLO_PH_RE = /^(?:n\/?a(?:\s*\(.*\))?|na|none|other|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$|\?$/i;
 const M60_RE = new RegExp(['(?:sub[-\\s_]?s', 'ah|SSA-Mix', 'ed|cauca', 'soid|mongo', 'loid|neg', 'roid|austra', 'loid|cap', 'oid|congo', 'loid|vedd', 'oid|hamito[-\\s_]?sem', 'itic|nilo[-\\s_]?ham', 'itic|pyg', 'm(?:y|ies|\\u00e4e[a-z]*|\\u00e9e?s?)|pigme', '[oa]s?|bush', 'm[ae]n|buschm', '[\\u00e4a]nn[a-z]*|boes', 'man[a-z]*|bosqui', 'man[oa]s?|bochi', 'man[a-z]*|hotten', 'tot[a-z]*|kaf', 'fir[a-z]*|gyp', 's(?:y|ies)|zigeu', 'ner[a-z]*|tsig', 'an[a-z]*|(?:^|[^a-z])git', 'an[oa]?s?|sigeu', 'ner[a-z]*|eski', 'mo[a-z]*|esqui', 'mau[a-z]*|esqui', 'mal[a-z]*|lap', 'pish|(?:^|[^a-z])lap', '(?:p(?:s|en?)?|[o\\u00f3]n[a-z]*)(?![a-z])|negri', 't[oa]s?|red', 'skin[a-z]*|(?:^|[^a-z])sq', 'uaw(?![a-z])|half[-\\s_]?br', 'eed|half[-\\s_]?ca', 'ste|pure[-\\s_]?bl', 'ood(?:ed)?|master\\s+ra', 'ce|racial\\s+pur', 'ity|subhu', 'man)'].join(''), 'i');
 const BASIS_BY_CODE: Readonly<Record<number, OhgeV2BasisKind>> = Object.freeze({ 0: 'metadata_only', 1: 'official_g25_25d', 2: 'open_pane_16d', 3: 'open_pane_25d' });
 const EPOCH_BY_CODE: Readonly<Record<number, OhgeV2Epoch>> = Object.freeze({ 0: 'prehistoric', 1: 'copper_bronze', 2: 'iron_age', 3: 'migration', 4: 'medieval', 5: 'early_modern', 6: 'modern', 255: 'multi_epoch' });
@@ -99,7 +99,8 @@ function checkDates(dm: number, dmn: number, dmx: number): void {
   if (dmn < -500_000 || dmn > dmx || dm < dmn || dm > dmx || dmx > OHGE_V2_MAX_YEAR_CE) throw new RangeError('Out-of-range dates');
 }
 function checkText(v: string, lbl: string, m60: boolean): void {
-  if (v.length === 0 || FORBIDDEN_KEYS.has(v)) throw new RangeError(`Invalid string in ${lbl}`);
+  if (typeof v !== 'string' || v.length === 0 || FORBIDDEN_KEYS.has(v)) throw new RangeError(`Invalid string in ${lbl}`);
+  for (let i = 0; i < v.length; i++) { const c = v.charCodeAt(i); if (c < 0x20 || c === 0x7f) throw new RangeError(`Control char in ${lbl}`); }
   if (m60 && M60_RE.test(v)) throw new RangeError(`M60 banned term in ${lbl}: ${v}`);
 }
 function writeFC(w: BW, list: readonly string[]): void {
@@ -112,46 +113,35 @@ function readFC(r: BR, lbl: string, m60: boolean): string[] {
   for (let i = 0; i < n; i++) { const p = r.uv(), sL = r.uv(); if (p > prev.length || sL > r.end - r.pos || p + sL > 4096) throw new RangeError(`Invalid front-coded entry in ${lbl}`); totalBytes += p + sL; if (totalBytes > OHGE_V2_MAX_INFLATED_BYTES) throw new RangeError(`Front-coded byte cap exceeded in ${lbl}`); const full = new Uint8Array(p + sL); full.set(prev.subarray(0, p)); full.set(r.slice(sL), p); const s = decodeUtf8Bytes(full); checkText(s, lbl, m60); out[i] = s; prev = full; }
   return out;
 }
+function validateShareMap(o: Readonly<Record<string, number>>): string[] {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new RangeError('Invalid share map');
+  const ks = Object.keys(o).sort(); if (ks.length === 0 || ks.length > 256) throw new RangeError('Bad share count');
+  let sum = 0; for (const k of ks) { checkText(k, 'haplo', false); if (!k.trim() || HAPLO_PH_RE.test(k.trim())) throw new RangeError(`Placeholder haplogroup "${k}"`); const v = o[k]; if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 1.0001) throw new RangeError('Bad share freq'); const q = Math.round(v * 10_000); if (q <= 0 || q > 10_001) throw new RangeError('Bad share freq'); sum += q / 10_000; }
+  if (sum <= 0 || sum > 1.005) throw new RangeError('Share sum OOB'); return ks;
+}
 function writeShares(w: BW, list: readonly Readonly<Record<string, number>>[]): void {
-  const names = [...new Set(list.flatMap(o => Object.keys(o)))].sort();
-  for (const nm of names) if (!nm.trim() || HAPLO_PH_RE.test(nm.trim())) throw new RangeError(`Placeholder haplogroup "${nm}"`);
-  const mN = new Map<string, number>(); names.forEach((k, i) => mN.set(k, i));
-  writeFC(w, names); w.uv(list.length);
-  for (const o of list) { const ks = Object.keys(o).sort(); w.uv(ks.length); for (const k of ks) { w.uv(mN.get(k)!); w.uv(Math.round(o[k] * 10_000)); } }
+  const validated = list.map(o => ({ o, ks: validateShareMap(o) })), names = [...new Set(validated.flatMap(x => x.ks))].sort(), mN = new Map<string, number>();
+  names.forEach((k, i) => mN.set(k, i)); writeFC(w, names); w.uv(validated.length);
+  for (const { o, ks } of validated) { w.uv(ks.length); for (const k of ks) { w.uv(mN.get(k)!); w.uv(Math.round(o[k] * 10_000)); } }
 }
 function readShares(r: BR, lbl: string): Readonly<Record<string, number>>[] {
-  const names = readFC(r, `${lbl}_names`, false);
-  for (const nm of names) if (!nm.trim() || HAPLO_PH_RE.test(nm.trim())) throw new RangeError(`Placeholder haplogroup "${nm}"`);
+  const names = readFC(r, `${lbl}_names`, false); for (const nm of names) if (!nm.trim() || HAPLO_PH_RE.test(nm.trim())) throw new RangeError(`Placeholder haplogroup "${nm}"`);
   const n = r.uv(); if (n > OHGE_V2_MAX_ROW_COUNT) throw new RangeError(`Share table ${lbl} overflow`);
   const out: Readonly<Record<string, number>>[] = new Array(n);
   for (let i = 0; i < n; i++) {
     const kc = r.uv(); if (kc === 0 || kc > 256) throw new RangeError(`Bad share count in ${lbl}`);
     const rec = Object.create(null) as Record<string, number>; let sum = 0;
     for (let k = 0; k < kc; k++) { const ni = r.uv(); if (ni >= names.length) throw new RangeError('Bad haplo idx'); const val = r.uv() / 10_000; if (val <= 0 || val > 1.0001) throw new RangeError('Bad share freq'); rec[names[ni]] = val; sum += val; }
-    if (sum <= 0 || sum > 1.005) throw new RangeError('Share sum OOB');
-    out[i] = Object.freeze(rec);
+    if (sum <= 0 || sum > 1.005) throw new RangeError('Share sum OOB'); out[i] = Object.freeze(rec);
   }
   return out;
 }
 const shareKey = (o: Readonly<Record<string, number>>): string => Object.keys(o).sort().map(k => `${k}:${Math.round(o[k] * 10_000)}`).join('\x1f');
-function sortIntern(raw: readonly string[]): { readonly list: string[]; readonly map: Map<string, number> } {
-  const list = [...new Set(raw)].sort(); const map = new Map<string, number>(list.map((v, i) => [v, i])); return { list, map };
-}
+const sortIntern = (raw: readonly string[]): { readonly list: string[]; readonly map: Map<string, number> } => { const list = [...new Set(raw)].sort(); return { list, map: new Map<string, number>(list.map((v, i) => [v, i])) }; };
 const toIdxMap = <T>(arr: readonly T[], keyFn: (x: T) => string): Map<string, number> => new Map(arr.map((v, i) => [keyFn(v), i]));
-function readIdxCol(mr: BR, n: number, lim: number, lbl: string): Uint32Array {
-  const out = new Uint32Array(n);
-  for (let i = 0; i < n; i++) { const v = mr.uv(); if (v >= lim) throw new RangeError(`${lbl} OOB`); out[i] = v; }
-  return out;
-}
-function readScaledDeltaCol(mr: BR, n: number, maxAbs: number, div: number, lbl: string): Float64Array {
-  const out = new Float64Array(n); let a = 0;
-  for (let i = 0; i < n; i++) { a += mr.sv(); if (Math.abs(a) > maxAbs) throw new RangeError(`${lbl} OOB`); const v = a / div; out[i] = v === 0 ? 0 : v; }
-  return out;
-}
-function writeDictTables(w: BW, d: Omit<OhgeV2SharedDictionary, 'dictHash32'>): void {
-  writeFC(w, d.countries); writeFC(w, d.dois); writeFC(w, d.spdx);
-  writeShares(w, d.yShares); writeShares(w, d.mtShares); writeFC(w, d.m26Horizons); writeFC(w, d.m68Subgroups);
-}
+function readIdxCol(mr: BR, n: number, lim: number, lbl: string): Uint32Array { const out = new Uint32Array(n); for (let i = 0; i < n; i++) { const v = mr.uv(); if (v >= lim) throw new RangeError(`${lbl} OOB`); out[i] = v; } return out; }
+function readScaledDeltaCol(mr: BR, n: number, maxAbs: number, div: number, lbl: string): Float64Array { const out = new Float64Array(n); let a = 0; for (let i = 0; i < n; i++) { a += mr.sv(); if (Math.abs(a) > maxAbs) throw new RangeError(`${lbl} OOB`); const v = a / div; out[i] = v === 0 ? 0 : v; } return out; }
+function writeDictTables(w: BW, d: Omit<OhgeV2SharedDictionary, 'dictHash32'>): void { writeFC(w, d.countries); writeFC(w, d.dois); writeFC(w, d.spdx); writeShares(w, d.yShares); writeShares(w, d.mtShares); writeFC(w, d.m26Horizons); writeFC(w, d.m68Subgroups); }
 function readDictTables(r: BR): Omit<OhgeV2SharedDictionary, 'dictHash32'> {
   const countries = readFC(r, 'c', true), dois = readFC(r, 'd', false);
   for (const d of dois) if (!VALID_DOI_RE.test(d) || EMBARGOED_DOIS.has(d.toLowerCase())) throw new RangeError(`Bad DOI "${d}"`);
@@ -170,8 +160,8 @@ export function buildOhgeV2SharedDictionary(rows: readonly OhgeV2PooledRow[]): O
   const yM = new Map<string, Readonly<Record<string, number>>>(), mtM = new Map<string, Readonly<Record<string, number>>>();
   for (const r of rows) {
     checkText(r.country, 'country', true); cS.add(r.country); dS.add(r.primaryDoi); for (const d of r.dois) dS.add(d); lS.add(r.spdx);
-    if (r.ySubcladeShares) yM.set(shareKey(r.ySubcladeShares), r.ySubcladeShares);
-    if (r.mtSubcladeShares) mtM.set(shareKey(r.mtSubcladeShares), r.mtSubcladeShares);
+    if (r.ySubcladeShares) { validateShareMap(r.ySubcladeShares); yM.set(shareKey(r.ySubcladeShares), r.ySubcladeShares); }
+    if (r.mtSubcladeShares) { validateShareMap(r.mtSubcladeShares); mtM.set(shareKey(r.mtSubcladeShares), r.mtSubcladeShares); }
     if (r.m26Horizon) { checkText(r.m26Horizon, 'm26Horizon', false); hS.add(r.m26Horizon); }
     if (r.m68Subgroup) { checkText(r.m68Subgroup, 'm68Subgroup', true); m6S.add(r.m68Subgroup); }
   }
@@ -315,12 +305,15 @@ export function encodeOhgeV2Shard(rows: readonly OhgeV2PooledRow[], options: Enc
   const wDm = new BW(nR * 2); const wDmn = new BW(nR); const wDmx = new BW(nR);
   const wC = new BW(nR); const wS = new BW(nR * 2); const wG = new BW(nR * 2); const wPd = new BW(nR * 2);
   const wSp = new BW(nR); const wEd = new BW(32); const wYs = new BW(32); const wMs = new BW(32); const wOp = new BW(64);
-  const vecs: (readonly number[])[] = []; const spMask = hasSp ? new Uint8Array(Math.ceil(nR / 8)) : null;
+  const vecs: (readonly number[])[] = []; const spMask = hasSp ? new Uint8Array(Math.ceil(nR / 8)) : null; const seenEncIds = new Set<string>();
   let pLa = 0; let pLo = 0; let pDm = 0; let pC = 0; let pS = 0; let pDi = 0;
   const cap = basisCode === 1 ? MAX_G25_ABS : MAX_PANE_ABS;
 
   for (let i = 0; i < nR; i++) {
     const { r, cIdx } = keyed[i];
+    if (!implicitIds) { if (seenEncIds.has(r.id)) throw new RangeError(`Duplicate row id "${r.id}"`); seenEncIds.add(r.id); }
+    if (options.epoch !== 'multi_epoch' && r.epoch !== options.epoch) throw new RangeError(`Row epoch "${r.epoch}" != "${options.epoch}" on ${r.id}`);
+    if (options.worldScope !== 'global' && r.worldScope !== options.worldScope) throw new RangeError(`Row worldScope "${r.worldScope}" != "${options.worldScope}" on ${r.id}`);
     checkText(r.id, 'id', true); checkText(r.country, 'country', true); checkText(r.site, 'site', true); checkText(r.groupId, 'groupId', true); checkText(r.display, 'display', true);
     if (r.m26Horizon !== null) checkText(r.m26Horizon, 'm26Horizon', false); if (r.m68Subgroup !== null) checkText(r.m68Subgroup, 'm68Subgroup', true);
     if (!COMMERCIAL_SAFE_SPDX_ALLOWLIST.has(r.spdx)) throw new RangeError(`Forbidden SPDX ${r.spdx}`);
