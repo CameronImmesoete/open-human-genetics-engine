@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -240,6 +241,95 @@ describe('m20-9: Permanent Every-Map Matrix Audit (8 scopes x 4 ancient epochs x
       worldGroups.size >= 25,
       `computeMapAncestryPies('modern', 'iron_age', 'world') without worldScope emitted only ${worldGroups.size} groups`,
     );
+  });
+
+  it('lets Slavic and Baltic shares in eastern Germans come from the coordinates instead of forced floors', () => {
+    const centroids = solver.buildGroupCentroids('migration', 'subgroup', { worldScope: 'europe' });
+    const order = centroids.map(c => c.group);
+    for (const id of ['mod_de_mv', 'mod_de_bb', 'mod_de_sn']) {
+      const pop = datasets.MODERN_POPULATIONS.find(m => m.id === id);
+      const pins = pinning.resolveKnownGroupPins({ ...pop, targetEpoch: 'modern' }, 'migration', 'subgroup', order);
+      assert.equal(pins.ruleId, 'region:east_german_elbe_slavic');
+      assert.deepEqual(Object.keys(pins.lowerBounds).filter(k => /Slavic|Baltic/.test(k)), [], id);
+      const on = solver.fitAdmixture(centroids, pop.coords, id, 0, order, { groupLowerBounds: pins.lowerBounds });
+      const off = solver.fitAdmixture(centroids, pop.coords, id, 0, order);
+      assert.ok(on.distance <= off.distance + 0.001, `${id} pins cost too much fit: ${on.distance} vs ${off.distance}`);
+      const gaelic = on.shares.find(s => s.group.startsWith('Gaelic'))?.share ?? 0;
+      assert.ok(gaelic < 0.02, `${id} invented ${(gaelic * 100).toFixed(1)}% Gaelic & Pictish`);
+    }
+    const prussia = pinning.resolveKnownGroupPins(
+      { id: 'x_east_prussia', display: 'East Prussia', subgroup: 'East-Contact Germanic (Elbe-Oder)' },
+      'migration',
+      'subgroup',
+      order,
+    );
+    assert.equal(prussia.ruleId, 'region:prussian_baltic_german');
+    assert.ok(prussia.lowerBounds['Baltic Iron Age'] > 0);
+    assert.deepEqual(Object.keys(prussia.lowerBounds).filter(k => /Slavic/.test(k)), []);
+  });
+
+  it('never pins Alpine Roman on Swabian or Swiss Germans and never offers them the Gothic proxy', () => {
+    const cat = pinning.getKnownGroupPinCatalog();
+    for (const rule of ['elbe_alpine_germanic', 'swiss_german']) {
+      for (const block of Object.values(cat.regionalPins[rule])) {
+        for (const pin of Object.values(block).flat()) assert.notEqual(pin.group, 'Alpine Roman');
+      }
+    }
+    const swiss = { id: 'mod_ch_de', display: 'Swiss (German)', macroGroup: 'Germanic', targetEpoch: 'modern' };
+    assert.deepEqual(pinning.getExcludedSourceGroups(swiss, 'migration', 'subgroup'), ['East Germanic']);
+    assert.deepEqual(pinning.getExcludedSourceGroups(swiss, 'migration', 'parent'), []);
+    assert.deepEqual(pinning.getExcludedSourceGroups(swiss, 'medieval', 'subgroup'), []);
+    const swede = { id: 'mod_swedish', display: 'Swedish', macroGroup: 'Germanic', targetEpoch: 'modern' };
+    assert.deepEqual(pinning.getExcludedSourceGroups(swede, 'migration', 'subgroup'), []);
+    const pies = solver.computeMapAncestryPies('modern', 'iron_age', 'europe', {
+      granularity: 'subgroup',
+      worldScope: 'europe',
+      includePeriphery: true,
+      adcPenalty: 0.25,
+      knownGroupPinning: true,
+      extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
+      extraModern: extendedCorpus.EXTENDED_MODERN_POPULATIONS,
+    });
+    for (const id of ['mod_de_mv', 'mod_de_bb', 'mod_de_by', 'mod_ch_de']) {
+      const pie = pies.find(p => p.id === id);
+      assert.ok(pie, id);
+      assert.equal(pie.slices.find(s => s.key === 'East Germanic')?.share ?? 0, 0, id);
+    }
+  });
+
+  it('attaches pin citations only from the verified registry and fails closed on unknown ones', () => {
+    const dois = new Set(Object.values(g25Index.G25_CITATIONS).map(c => c.doi));
+    const cat = pinning.getKnownGroupPinCatalog();
+    for (const [label, table] of Object.entries(cat)) {
+      for (const [rule, spec] of Object.entries(table)) {
+        for (const pin of Object.values(spec).flatMap(b => Object.values(b).flat())) {
+          assert.equal(pin.citation === undefined, pin.doi === undefined, `${label}:${rule}`);
+          if (pin.doi) assert.ok(dois.has(pin.doi), `${rule} cites unregistered ${pin.doi}`);
+        }
+      }
+    }
+    for (const [rule, spec] of Object.entries(cat.regionalPins)) {
+      assert.ok(Object.values(spec).some(b => Object.values(b).flat().some(p => p.doi)), `${rule} has no cited pin`);
+    }
+    const danish = pinning.resolveKnownGroupPins(
+      { id: 'mod_danish', display: 'Danish', macroGroup: 'Germanic', targetEpoch: 'modern' },
+      'medieval',
+      'subgroup',
+      ['Medieval Danish'],
+    );
+    assert.equal(danish.appliedPins[0].doi, '10.1038/s41586-020-2688-8');
+    assert.match(danish.appliedPins[0].citation, /^Margaryan et al\. 2020/);
+    const pack = body => deflateRawSync(Buffer.from(JSON.stringify(body))).toString('base64');
+    const spec = idx => ({
+      r: ['why'],
+      c: ['margaryan2020'],
+      reg: { x: { migration: { p: [['Germanic', 0.4, 0, idx]] } } },
+      mod: {},
+      anc: {},
+    });
+    assert.ok(pinning.decodeKnownGroupPinningPayload(pack(spec(0))).regionalPins.x.migration.parent[0].doi);
+    assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack(spec(7))), RangeError);
+    assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack({ ...spec(0), c: ['not_a_paper'] })), RangeError);
   });
 
   it('enforces zero dead/stale availSet pinning targets in src/knownGroupPinning.ts across all epochs and granularities', () => {

@@ -189,7 +189,7 @@ npm run check:all
 8. `npm run check:bin-loc` (`scripts/check-bin-loc-ratchet.mjs`: `bin/g25-cli.mjs` and `bin/g25-mcp.mjs` monolith LOC and byte ratchet)
 9. `npm run check:leaks` (secret, OS path, email, source-map, and `100%` `https://registry.npmjs.org/` lockfile provenance scan)
 
-See [`docs/QUALITY_CONTRACT.md`](docs/QUALITY_CONTRACT.md), [`docs/STATE.md`](docs/STATE.md), [`AGENTS.md`](AGENTS.md), and [`CONTRIBUTING.md`](CONTRIBUTING.md).
+See [`docs/QUALITY_CONTRACT.md`](docs/QUALITY_CONTRACT.md), [`docs/STATE.md`](docs/STATE.md), [`AGENTS.md`](AGENTS.md), and [`CONTRIBUTING.md`](CONTRIBUTING.md). This repository does not accept outside pull requests; Apache-2.0 forks are encouraged.
 
 ## License and Attribution
 

@@ -1,6 +1,14 @@
 # Contributing to open-human-genetics-engine
 
-Rules of entry for humans and autonomous agents working in this repository (formerly `g25-ancestry-engine`). Licensed under **Apache-2.0** (`LICENSE`) with mandatory attribution preserved in `NOTICE` and `CITATION.cff`.
+## Outside contributions are closed; forks are welcome
+
+Cameron Immesoete ([@CameronImmesoete](https://github.com/CameronImmesoete)) maintains this repository and does not accept outside contributions or external pull requests at this time.
+
+The project is licensed under Apache-2.0. If you have an expansion, a new model, a dataset addition, or an improvement in mind, create and publish your own fork. Keep `LICENSE`, `NOTICE`, and `CITATION.cff` in your fork so the attribution stays intact.
+
+## Maintainer and agent rules
+
+The rest of this document applies to the maintainer and to autonomous agents working in this repository (formerly `g25-ancestry-engine`). Licensed under **Apache-2.0** (`LICENSE`) with mandatory attribution preserved in `NOTICE` and `CITATION.cff`.
 
 ## Prerequisites
 

@@ -1,0 +1,11 @@
+title = "open-human-genetics-engine"
+
+[extend]
+useDefault = true
+
+# Published burial label from El Diquecito, Argentina (10.1038/s41586-025-09731-3).
+# Normalized, "cuadricula P Ind1" contains "api" and trips generic-api-key.
+[allowlist]
+description = "One public archaeological sample ID"
+regexTarget = "line"
+regexes = ['''edq008a2010cuadriculapind1ed10cpi1125''']

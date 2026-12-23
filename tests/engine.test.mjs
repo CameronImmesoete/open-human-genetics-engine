@@ -7184,7 +7184,8 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       { id: 'm17_fr_alsace', display: 'French Alsace A 10', country: 'France', macroGroup: 'Germanic', subgroup: 'Continental West Germanic (Central & Alpine)' },
       'migration', 'parent', euMigP,
     );
-    assert.ok((alsacePin.lowerBounds.Germanic ?? 0) >= 0.52);
+    assert.equal(alsacePin.ruleId, 'region:elbe_alpine_germanic');
+    assert.ok((alsacePin.lowerBounds.Germanic ?? 0) >= 0.40);
 
     const luxPin = g25.resolveKnownGroupPins(
       { id: 'xmod_luxembourger', display: 'Luxembourger', country: 'Luxembourg', macroGroup: 'Germanic', subgroup: 'Continental West Germanic (Central & Alpine)' },

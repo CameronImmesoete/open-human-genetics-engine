@@ -20,6 +20,11 @@
  * Usage:
  *   node scripts/build-m89-ohge-v2-shards.mjs --input-dir <staged_wave3c_dir> --implicit-row-ids
  *   node scripts/build-m89-ohge-v2-shards.mjs --from-existing-shards --implicit-row-ids
+ *     [--archives <dir>]   also add archive individuals that no corpus row represents yet
+ *     [--report <file>]    write every reconciliation change as JSON
+ *
+ * Every build reconciles ancient rows with `scripts/m89-archive-ledger.tsv`, so one published
+ * person can never back both a named pin and an unnamed pool.
  */
 
 import { createHash } from 'node:crypto';
@@ -27,6 +32,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
+import { ARCHIVE_CITATIONS, adoptArchiveContext, harvestArchivePins } from './m89-archive-harvest.mjs';
+import { readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
 import {
   AADR_LIB_SID_RE,
   COUNTRY_SCOPED_LAB_RE,
@@ -320,6 +328,8 @@ function parseArgs(argv) {
   let inputDir = process.env.M89_WAVE3B_STAGED_DIR ?? process.env.M89_WAVE3A_STAGED_DIR ?? '';
   let implicitRowIds = false;
   let fromExistingShards = false;
+  let archivesDir = '';
+  let reportPath = '';
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--input-dir' && i + 1 < argv.length) {
       inputDir = argv[++i];
@@ -327,6 +337,10 @@ function parseArgs(argv) {
       implicitRowIds = true;
     } else if (argv[i] === '--from-existing-shards') {
       fromExistingShards = true;
+    } else if (argv[i] === '--archives' && i + 1 < argv.length) {
+      archivesDir = path.resolve(argv[++i]);
+    } else if (argv[i] === '--report' && i + 1 < argv.length) {
+      reportPath = path.resolve(argv[++i]);
     }
   }
   if (!fromExistingShards && !inputDir) {
@@ -334,7 +348,7 @@ function parseArgs(argv) {
       'Missing --input-dir <staged_wave3b_dir> (or --from-existing-shards / M89_WAVE3B_STAGED_DIR env var)',
     );
   }
-  return { inputDir: inputDir ? path.resolve(inputDir) : '', implicitRowIds, fromExistingShards };
+  return { inputDir: inputDir ? path.resolve(inputDir) : '', implicitRowIds, fromExistingShards, archivesDir, reportPath };
 }
 
 function align4KiB(bytes, factor = 1.25) {
@@ -827,7 +841,7 @@ function emitM89ManifestTs(manifestObj) {
 }
 
 async function main() {
-  const { inputDir, implicitRowIds, fromExistingShards } = parseArgs(process.argv);
+  const { inputDir, implicitRowIds, fromExistingShards, archivesDir, reportPath } = parseArgs(process.argv);
   const v2 = await import(pathToFileURL(path.join(DIST_DIR, 'ohgeV2.js')).href);
   const yNorm = await import(pathToFileURL(path.join(DIST_DIR, 'yCladeNormalizer.js')).href);
 
@@ -900,6 +914,29 @@ async function main() {
     rawTrackARows = parseJsonl('m89-wave3b-track-a.jsonl', 'track_a');
     rawTrackBRows = parseJsonl('m89-wave3b-track-b.jsonl', 'track_b');
   }
+
+  const ledger = readLedger();
+  const first = reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger);
+  const reconcileChanges = [...first.changes];
+  let harvest = { pins: [], rejected: {} };
+  if (archivesDir) {
+    for (const cit of ARCHIVE_CITATIONS) if (!citMap.has(cit[0])) citMap.set(cit[0], [...cit]);
+    const citLowerSet = new Set(citMap.keys());
+    const people = loadArchivePeople(archivesDir);
+    const repaired = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet);
+    console.log(`[build-m89] descriptor-cited pins repaired from the archives: ${JSON.stringify(repaired)}`);
+    harvest = harvestArchivePins(people, first.rows, {
+      unrepresented: new Set(first.unrepresented.map(p => p.ids[0])),
+      pins: first.claimants,
+    });
+    const uncited = harvest.pins.filter(p => !citLowerSet.has(p.primaryDoi)).map(p => p.primaryDoi);
+    if (uncited.length > 0) throw new RangeError(`Harvested studies without a citation: ${[...new Set(uncited)].join(', ')}`);
+    harvest.pins = harvest.pins.map(p => normalizeRow(p, 'track_b', citLowerSet, yNorm)).filter(Boolean);
+  }
+  rawTrackARows = first.rows.filter(r => r.coords);
+  rawTrackBRows = [...first.rows.filter(r => !r.coords), ...harvest.pins];
+  // The ledger already proves these pins are people beyond any nearby pool's own count.
+  const ledgerPins = new Set(reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger).personByPin.keys());
 
   const FALLBACK_DATES = new Set([-5000, -3000, -2400, -1800, -1200, -250, -200, 525, 1100]);
 
@@ -1294,7 +1331,7 @@ async function main() {
         continue;
       }
     }
-    if (r.epoch !== 'modern' && isStructUnpooledCross(r)) {
+    if (r.epoch !== 'modern' && isStructUnpooledCross(r) && !ledgerPins.has(r)) {
       if (isCoveredByAncientPool(r, taPoolsByBase)) {
         prunedCrossTrackDups++;
         continue;
@@ -1405,6 +1442,36 @@ async function main() {
   console.log(
     `[build-m89] dedup summary: TA dropped (superseded=${taDedup.droppedSuperseded}, sid=${taDedup.droppedSid}, vec=${taDedup.droppedVec}, triple=${taDedup.droppedTriple}, bin=${taDedup.droppedBinRenamed}, n1=${taDedup.droppedN1Dup}, pooled=${taDedup.droppedPooledDup}), TB dropped (superseded=${tbDedup.droppedSuperseded}, sid=${tbDedup.droppedSid}, triple=${tbDedup.droppedTriple}, bin=${tbDedup.droppedBinRenamed}, n1=${tbDedup.droppedN1Dup}, pooled=${tbDedup.droppedPooledDup}), cross-track pruned=${prunedCrossTrackDups}`,
   );
+  const last = reconcileUntilStable([...trackARows, ...trackBRows], ledger);
+  reconcileChanges.push(...last.changes);
+  trackARows.splice(0, trackARows.length, ...last.rows.filter(r => r.coords));
+  trackBRows.splice(0, trackBRows.length, ...last.rows.filter(r => !r.coords));
+  // The encoder breaks ties on row ID. Implicit IDs are not stored, so derive them from content order
+  // to make every rebuild byte-identical.
+  const contentKey = r => [r.country, r.site, r.groupId, r.lat, r.lon, r.dateMeanCe, r.n, r.primaryDoi, r.display].join('\u0000');
+  for (const list of [trackARows, trackBRows]) {
+    const keyed = list.map(r => [contentKey(r), r]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    list.splice(0, list.length, ...keyed.map(([, r]) => r));
+    if (implicitRowIds) list.forEach((r, i) => { r.id = `row_${String(i).padStart(6, '0')}`; });
+  }
+  const harvestedIds = new Set(harvest.pins.map(p => p.groupId));
+  const keptHarvest = trackBRows.filter(r => harvestedIds.has(r.groupId)).length;
+  const tally = {};
+  for (const c of reconcileChanges) {
+    const k = `${c.reason}:${c.to === 0 ? 'removed' : 'reduced'}`;
+    tally[k] = tally[k] ?? { rows: 0, individuals: 0 };
+    tally[k].rows++;
+    tally[k].individuals += c.from - c.to;
+  }
+  console.log('[build-m89] archive reconciliation:', JSON.stringify(tally));
+  console.log(`[build-m89] archive harvest: ${harvest.pins.length} candidates, ${keptHarvest} kept, rejected ${JSON.stringify(harvest.rejected)}`);
+  if (reportPath) {
+    const brief = r => (r ? { groupId: r.groupId, site: r.site, dateMeanCe: r.dateMeanCe, primaryDoi: r.primaryDoi } : null);
+    writeFileSync(reportPath, JSON.stringify({
+      tally, harvest: { candidates: harvest.pins.length, kept: keptHarvest, rejected: harvest.rejected },
+      changes: reconcileChanges.map(c => ({ ...brief(c.row), from: c.from, to: c.to, reason: c.reason, keptBy: brief(c.keptBy) })),
+    }, null, 1), 'utf8');
+  }
   const allRows = [...trackARows, ...trackBRows];
 
   // Build shared dictionary across all Wave 3C rows

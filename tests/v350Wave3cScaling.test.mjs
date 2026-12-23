@@ -39,6 +39,7 @@ import {
   stripC14BinOnly,
   stripLibAndProcSuffixes,
 } from '../scripts/m89-dedup-helpers.mjs';
+import { readLedger, reconcileWithLedger } from '../scripts/m89-archive-reconcile.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,48 +82,48 @@ const DOI_SLUG_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
 const CGG_RE = /(?<![A-Za-z0-9])cgg(?:_\d_)?(\d{5,6})(?![A-Za-z0-9])/gi;
 
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 3312,
-  'prehistoric|mena': 488,
+  'prehistoric|europe': 3033,
+  'prehistoric|mena': 461,
   'prehistoric|south_asia': 0,
-  'prehistoric|east_asia': 627,
+  'prehistoric|east_asia': 569,
   'prehistoric|southeast_asia': 4,
-  'prehistoric|sub_saharan_africa': 40,
-  'prehistoric|americas': 125,
-  'copper_bronze|europe': 3636,
-  'copper_bronze|mena': 621,
-  'copper_bronze|south_asia': 75,
-  'copper_bronze|east_asia': 1379,
-  'copper_bronze|southeast_asia': 29,
-  'copper_bronze|sub_saharan_africa': 37,
-  'copper_bronze|americas': 129,
-  'iron_age|europe': 2879,
-  'iron_age|mena': 427,
-  'iron_age|south_asia': 77,
-  'iron_age|east_asia': 850,
-  'iron_age|southeast_asia': 64,
-  'iron_age|sub_saharan_africa': 45,
-  'iron_age|americas': 170,
-  'migration|europe': 3767,
-  'migration|mena': 170,
-  'migration|south_asia': 34,
-  'migration|east_asia': 309,
-  'migration|southeast_asia': 92,
-  'migration|sub_saharan_africa': 31,
-  'migration|americas': 220,
-  'medieval|europe': 2716,
-  'medieval|mena': 121,
-  'medieval|south_asia': 31,
-  'medieval|east_asia': 270,
-  'medieval|southeast_asia': 96,
-  'medieval|sub_saharan_africa': 87,
-  'medieval|americas': 841,
-  'early_modern|europe': 272,
-  'early_modern|mena': 22,
-  'early_modern|south_asia': 19,
-  'early_modern|east_asia': 230,
-  'early_modern|southeast_asia': 99,
-  'early_modern|sub_saharan_africa': 94,
-  'early_modern|americas': 179,
+  'prehistoric|sub_saharan_africa': 27,
+  'prehistoric|americas': 114,
+  'copper_bronze|europe': 3208,
+  'copper_bronze|mena': 556,
+  'copper_bronze|south_asia': 70,
+  'copper_bronze|east_asia': 1274,
+  'copper_bronze|southeast_asia': 28,
+  'copper_bronze|sub_saharan_africa': 25,
+  'copper_bronze|americas': 119,
+  'iron_age|europe': 2412,
+  'iron_age|mena': 348,
+  'iron_age|south_asia': 66,
+  'iron_age|east_asia': 796,
+  'iron_age|southeast_asia': 67,
+  'iron_age|sub_saharan_africa': 35,
+  'iron_age|americas': 131,
+  'migration|europe': 3269,
+  'migration|mena': 144,
+  'migration|south_asia': 30,
+  'migration|east_asia': 294,
+  'migration|southeast_asia': 86,
+  'migration|sub_saharan_africa': 23,
+  'migration|americas': 188,
+  'medieval|europe': 2362,
+  'medieval|mena': 103,
+  'medieval|south_asia': 28,
+  'medieval|east_asia': 236,
+  'medieval|southeast_asia': 99,
+  'medieval|sub_saharan_africa': 74,
+  'medieval|americas': 726,
+  'early_modern|europe': 264,
+  'early_modern|mena': 16,
+  'early_modern|south_asia': 17,
+  'early_modern|east_asia': 215,
+  'early_modern|southeast_asia': 102,
+  'early_modern|sub_saharan_africa': 66,
+  'early_modern|americas': 136,
   'modern|europe': 1244,
   'modern|mena': 881,
   'modern|south_asia': 887,
@@ -137,9 +138,9 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
-    assert.equal(manifest.totalShards, 94);
-    assert.equal(manifest.totalUniqueCohorts, 29191);
-    assert.equal(manifest.totalUniqueIndividuals, 91022);
+    assert.equal(manifest.totalShards, 93);
+    assert.equal(manifest.totalUniqueCohorts, 26298);
+    assert.equal(manifest.totalUniqueIndividuals, 78564);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 46.5,
@@ -181,6 +182,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     let kdeActiveCount = 0;
     let mtIRows = 0;
     let subStrataRows = 0;
+    const allRows = [];
     let structuralUnpooledCount = 0;
     const cellCounts = Object.create(null);
     const seenIds = new Set();
@@ -241,6 +243,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       const shardSeenBin = new Set();
 
       for (const r of dec.pooledRows) {
+        allRows.push(r);
         const ck = `${entry.epoch}|${entry.worldScope}`;
         cellCounts[ck] = (cellCounts[ck] ?? 0) + 1;
         assert.equal(seenIds.has(r.id), false, `Duplicate ID ${r.id}`);
@@ -506,7 +509,10 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
             isLegacyPoolSuperseded(r, taUnpooledBySite, taUnpooledByBase);
       assert.equal(superseded, false, `Superseded ancient legacy pool ${r.id} (${r.groupId}, site="${r.site}") overlaps Wave 3C unpooled rows`);
     }
+    // A pin that names its own archive person is counted beside a pool, not inside it.
+    const { personByPin } = reconcileWithLedger(allRows, readLedger());
     for (const r of tbAncientUnpooled) {
+      if (personByPin.has(r)) continue;
       assert.equal(isCoveredByAncientPool(r, taPoolsByBase), false, `Track B unpooled row ${r.id} (${r.groupId}) already covered by calibrated Track A pool`);
     }
     for (const r of w5AncientPoolsTa) {
@@ -583,10 +589,10 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 425);
-    assert.ok(kdeActiveCount >= 4002, `Expected >= 4,002 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
+    assert.equal(usedDois.size, 426);
+    assert.ok(kdeActiveCount >= 3112, `Expected >= 3,112 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 250, `Expected >= 250 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
-    assert.ok(subStrataRows >= 607, `Expected >= 607 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
+    assert.ok(subStrataRows >= 505, `Expected >= 505 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
     assert.ok(
       structuralUnpooledCount >= 10000,
       `Expected >= 10,000 structurally indexed unpooled rows (non-vacuous overlap gate), got ${structuralUnpooledCount}`,

@@ -1,104 +1,137 @@
 #!/usr/bin/env node
 /**
- * Build-time helper to fetch and cache open-access 2024-2026 Poseidon Community Archive
- * .janno + .bib metadata files (for Y-DNA, coordinates, and BibTeX DOIs) into --input-dir
- * (never committed to repo).
+ * Build-time helper to fetch and cache open-access 2023-2026 Poseidon Community Archive
+ * .janno + .bib metadata files (for Y-DNA, coordinates, and BibTeX DOIs) into
+ * <input-dir>/poseidon (never committed to the repository).
+ *
+ * Every file is read from one pinned upstream commit and verified against the SHA-256 digests in
+ * `scripts/poseidon-community-archive.lock.json`. Any rejected name, URL, address, size, timeout,
+ * or digest aborts the run with a non-zero exit code.
  *
  * Usage:
- *   node scripts/fetch-poseidon-ydna.mjs --input-dir <dir>
+ *   node scripts/fetch-poseidon-ydna.mjs --input-dir <dir> [--refresh]
+ *   node scripts/fetch-poseidon-ydna.mjs --update-lock <local community-archive clone>
  */
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  PACKAGE_NAME_RE,
+  POSEIDON_COMMIT_SHA,
+  POSEIDON_RAW_ROOT,
+  PoseidonFetchError,
+  fetchGuarded,
+  fetchLockedFile,
+  gitBlobSha1Hex,
+  parseLockPath,
+  resolveOutputPath,
+  sha256Hex,
+} from './poseidon-fetch-guard.mjs';
 
-const POSEIDON_API_ROOT =
-  'https://api.github.com/repos/poseidon-framework/community-archive/contents';
-const POSEIDON_RAW_ROOT =
-  'https://raw.githubusercontent.com/poseidon-framework/community-archive/master';
-
-const HEADERS = { 'User-Agent': 'open-human-genetics-engine-etl/2.8.2 (https://immesoete.cam/genetics/)' };
+export const LOCK_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'poseidon-community-archive.lock.json',
+);
 
 function parseArgs(argv) {
   let inputDir = process.env.G25_AADR_V66_DIR ?? '';
   let refresh = false;
+  let lockRepo = '';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--input-dir' && i + 1 < argv.length) inputDir = argv[++i];
     else if (argv[i] === '--refresh') refresh = true;
+    else if (argv[i] === '--update-lock' && i + 1 < argv.length) lockRepo = argv[++i];
   }
-  return { inputDir, refresh };
+  return { inputDir, refresh, lockRepo };
 }
 
-async function fetchText(url) {
-  const res = await fetch(url, { headers: HEADERS, redirect: 'follow' });
-  if (!res.ok) return null;
-  return res.text();
+export function readLock(lockPath = LOCK_PATH) {
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  if (lock.commit !== POSEIDON_COMMIT_SHA || !lock.files || typeof lock.files !== 'object') {
+    throw new PoseidonFetchError('LOCK_MISMATCH', 'Poseidon lock file does not match the pinned commit');
+  }
+  return lock;
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url, { headers: HEADERS, redirect: 'follow' });
-  if (!res.ok) return null;
-  return res.json();
+/** Pick one .janno and at most one .bib per eligible package, preferring the canonical file name. */
+export function selectLockEntries(tree) {
+  const byPkg = new Map();
+  for (const item of tree) {
+    const parts = String(item.path).split('/');
+    if (item.type !== 'blob' || parts.length !== 2 || !PACKAGE_NAME_RE.test(parts[0])) continue;
+    const ext = path.posix.extname(parts[1]);
+    if (ext !== '.janno' && ext !== '.bib') continue;
+    parseLockPath(item.path);
+    const slot = byPkg.get(parts[0]) ?? {};
+    if (!slot[ext] || parts[1] === `${parts[0]}${ext}`) slot[ext] = item;
+    byPkg.set(parts[0], slot);
+  }
+  return [...byPkg.keys()]
+    .sort()
+    .filter(pkg => byPkg.get(pkg)['.janno'])
+    .flatMap(pkg => ['.janno', '.bib'].map(ext => byPkg.get(pkg)[ext]).filter(Boolean));
+}
+
+/** Read the pinned tree from a local clone, where Git has already verified it against the commit. */
+function readPinnedTree(repoDir) {
+  const out = execFileSync('git', ['-C', repoDir, 'ls-tree', '-r', '-z', POSEIDON_COMMIT_SHA], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return out.split('\0').filter(Boolean).map(line => {
+    const [meta, filePath] = line.split('\t');
+    const [, type, sha] = meta.split(' ');
+    return { path: filePath, type, sha };
+  });
+}
+
+async function updateLock(repoDir) {
+  const files = {};
+  for (const item of selectLockEntries(readPinnedTree(repoDir))) {
+    const bytes = await fetchGuarded(`${POSEIDON_RAW_ROOT}/${item.path}`);
+    // The pinned commit authenticates this blob ID, so the SHA-256 below inherits that trust.
+    if (gitBlobSha1Hex(bytes) !== item.sha) {
+      throw new PoseidonFetchError('DIGEST_MISMATCH', `Poseidon blob ID mismatch on ${item.path}`);
+    }
+    files[item.path] = sha256Hex(bytes);
+  }
+  writeFileSync(LOCK_PATH, `${JSON.stringify({ commit: POSEIDON_COMMIT_SHA, files }, null, 1)}\n`, 'utf8');
+  console.log(`Poseidon lock updated: ${Object.keys(files).length} files at ${POSEIDON_COMMIT_SHA}.`);
+}
+
+export async function syncPoseidon({ inputDir, refresh = false, lock = readLock(), fetchOptions = {} }) {
+  const poseidonDir = path.join(inputDir, 'poseidon');
+  mkdirSync(poseidonDir, { recursive: true });
+  const counts = { downloaded: 0, cached: 0 };
+  for (const [lockPath, digest] of Object.entries(lock.files)) {
+    const { pkg, ext } = parseLockPath(lockPath);
+    const outPath = resolveOutputPath(poseidonDir, pkg, ext);
+    if (!refresh && existsSync(outPath) && sha256Hex(readFileSync(outPath)) === digest) {
+      counts.cached++;
+      continue;
+    }
+    writeFileSync(outPath, await fetchLockedFile(lockPath, digest, fetchOptions));
+    counts.downloaded++;
+  }
+  return counts;
 }
 
 async function main() {
-  const { inputDir, refresh } = parseArgs(process.argv.slice(2));
-  if (!inputDir) {
-    console.error('Usage: node scripts/fetch-poseidon-ydna.mjs --input-dir <dir> [--refresh]');
+  const args = parseArgs(process.argv.slice(2));
+  if (args.lockRepo) return updateLock(args.lockRepo);
+  if (!args.inputDir) {
+    console.error('Usage: node scripts/fetch-poseidon-ydna.mjs --input-dir <dir> [--refresh] | --update-lock <clone>');
     process.exit(1);
   }
-  const poseidonDir = path.join(inputDir, 'poseidon');
-  mkdirSync(poseidonDir, { recursive: true });
-
-  const rootItems = await fetchJson(POSEIDON_API_ROOT);
-  if (!Array.isArray(rootItems)) {
-    throw new Error('Failed to list Poseidon community-archive root directory');
-  }
-  const pkgs = rootItems
-    .filter(x => x.type === 'dir' && /^202[3-6]_/.test(x.name))
-    .map(x => x.name)
-    .sort();
-
-  console.log(`Found ${pkgs.length} 2023-2026 Poseidon packages.`);
-
-  let downloadedJanno = 0;
-  let downloadedBib = 0;
-  let cachedCount = 0;
-
-  for (const pkg of pkgs) {
-    const jannoOut = path.join(poseidonDir, `${pkg}.janno`);
-    const bibOut = path.join(poseidonDir, `${pkg}.bib`);
-    if (!refresh && existsSync(jannoOut)) {
-      cachedCount++;
-      continue;
-    }
-    // Try direct canonical naming first (avoids GitHub API rate limits)
-    let jannoText = await fetchText(`${POSEIDON_RAW_ROOT}/${pkg}/${pkg}.janno`);
-    let bibText = await fetchText(`${POSEIDON_RAW_ROOT}/${pkg}/${pkg}.bib`);
-
-    if (!jannoText) {
-      const files = await fetchJson(`${POSEIDON_API_ROOT}/${pkg}`);
-      if (Array.isArray(files)) {
-        const jf = files.find(f => f.name.endsWith('.janno'));
-        const bf = files.find(f => f.name.endsWith('.bib'));
-        if (jf?.download_url) jannoText = await fetchText(jf.download_url);
-        if (bf?.download_url) bibText = await fetchText(bf.download_url);
-      }
-    }
-    if (jannoText) {
-      writeFileSync(jannoOut, jannoText, 'utf8');
-      downloadedJanno++;
-    }
-    if (bibText) {
-      writeFileSync(bibOut, bibText, 'utf8');
-      downloadedBib++;
-    }
-  }
-  console.log(
-    `Poseidon sync complete: ${downloadedJanno} .janno downloaded, ${downloadedBib} .bib downloaded, ${cachedCount} cached.`,
-  );
+  const { downloaded, cached } = await syncPoseidon(args);
+  console.log(`Poseidon sync complete: ${downloaded} files downloaded and verified, ${cached} cached.`);
 }
 
-main().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(err => {
+    console.error(err);
+    process.exit(1);
+  });
+}
