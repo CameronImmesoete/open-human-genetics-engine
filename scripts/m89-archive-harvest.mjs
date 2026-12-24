@@ -201,6 +201,8 @@ const PLACE_ERRATA = Object.freeze([
   [/^Italy_Calabria_GrottaDellaMonaca/, { country: 'Italy', site: 'Grotta della Monaca', lat: 39.62, lon: 16.01, worldScope: 'europe' }],
   [/^Portugal_Centro_LateMedieval/, { country: 'Portugal', site: 'Santarém - Rua dos Barcos', lat: 39.23, lon: -8.69, worldScope: 'europe' }],
   [/^Portugal_Centro_EarlyModern/, { country: 'Portugal', site: 'Castelo de Montemor o Velho', lat: 40.176, lon: -8.683, worldScope: 'europe' }],
+  // Dated by the study from animal bones, because the human dates carry old carbon from fish.
+  [/^Russia_Samara_Ekaterinovka_Meso/, { dateMeanCe: -4750, cal14cMinCe: -5050, cal14cMaxCe: -4450 }],
   [/^Jordan_LBA/, { site: "Baq'ah", lat: 32.08, lon: 35.83 }, r => Math.abs(r.lat - 32.133) < 0.01 && Math.abs(r.lon - 35.561) < 0.01],
 ]);
 
