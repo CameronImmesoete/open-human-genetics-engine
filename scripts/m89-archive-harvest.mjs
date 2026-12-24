@@ -147,19 +147,25 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
   return counts;
 }
 
-/** Published studies that the archives do not hold. The group label is the only link to them. */
+/** Published studies that only the group label identifies, or that an earlier build confused with another one. */
 const LABEL_STUDIES = Object.freeze([
   { doi: '10.1016/j.cell.2026.09.052', label: /^Spain_Cordoba_Lucena_/ },
   { doi: '10.3389/fgene.2026.1864752', label: /^Bulgaria_(?:AquaeCalidae|AulKhanOmurtag)_/ },
+  { doi: '10.1038/s42003-025-09194-2', label: /^Italy_Calabria_GrottaDellaMonaca_/ },
+  { doi: '10.1186/s13059-025-03707-2', label: /^Portugal_Centro_(?:LateMedieval|EarlyModern)_/ },
+  // "VLBA" is Valencina near Seville. The build read it as a Rhine-Meuse sample.
+  { doi: '10.1126/sciadv.abi7038', label: /^Olalde2026_Rhine_(?=VLBA)/, insteadOf: '10.1038/s41586-026-10111-8', name: 'Spain_SW_Iberia_C_', site: 'PP4-Montelirio (Valencina de la Concepción)' },
 ]);
 
-/** Give rows that cite only the AADR data descriptor the study that their group label identifies. */
+/** Give rows the study that their group label identifies, when they cite only the AADR data descriptor or a wrong study. */
 export function adoptLabelCitation(rows) {
   let count = 0;
   for (const row of rows) {
-    const study = row.primaryDoi === AADR_DESCRIPTOR_DOI && LABEL_STUDIES.find(s => s.label.test(row.groupId));
+    const study = LABEL_STUDIES.find(s => s.label.test(row.groupId) && [AADR_DESCRIPTOR_DOI, s.insteadOf].includes(row.primaryDoi));
     if (!study) continue;
-    Object.assign(row, { primaryDoi: study.doi, dois: [study.doi] });
+    const showsPlace = row.display === standardDisplay(row);
+    Object.assign(row, { primaryDoi: study.doi, dois: [study.doi], site: study.site ?? row.site, groupId: study.name ? row.groupId.replace(study.label, study.name) : row.groupId });
+    if (showsPlace) row.display = standardDisplay(row);
     count++;
   }
   return count;
@@ -188,6 +194,10 @@ const PLACE_ERRATA = Object.freeze([
   [/^China_Fujian_N_Qihe/, { country: 'China', site: 'Qihe', lat: 25.4, lon: 117.6, worldScope: 'east_asia' }],
   [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
   [/^LaVentanaCave_/, { country: 'United States' }],
+  [/^Italy_Calabria_GrottaDellaMonaca/, { country: 'Italy', site: 'Grotta della Monaca', lat: 39.62, lon: 16.01, worldScope: 'europe' }],
+  [/^Portugal_Centro_LateMedieval/, { country: 'Portugal', site: 'Santarém - Rua dos Barcos', lat: 39.23, lon: -8.69, worldScope: 'europe' }],
+  [/^Portugal_Centro_EarlyModern/, { country: 'Portugal', site: 'Castelo de Montemor o Velho', lat: 40.176, lon: -8.683, worldScope: 'europe' }],
+  [/^Jordan_LBA/, { site: "Baq'ah", lat: 32.08, lon: 35.83 }, r => Math.abs(r.lat - 32.133) < 0.01 && Math.abs(r.lon - 35.561) < 0.01],
 ]);
 
 export function correctPlaces(rows) {
