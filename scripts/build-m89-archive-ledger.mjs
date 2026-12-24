@@ -32,7 +32,7 @@ const AADR_PASS = new Set(['Pass', 'PROVISIONAL_PASS', 'MERGE_PASS']);
 const REJECT_LABEL_RE = /neand|denis|archaic_?hum|homo_|dup(?:licate)?(?![a-z])|contam|_cont(?![A-Za-z0-9])|ignore|low_?cov|_lc(?![A-Za-z0-9])/i;
 const MIN_COMMUNITY_SNPS = 20_000;
 
-function readTable(file) {
+export function readTable(file) {
   const lines = readFileSync(file, 'utf8').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean);
   const head = lines[0].split('\t');
   return lines.slice(1).map(line => {
@@ -44,7 +44,7 @@ function readTable(file) {
   });
 }
 
-function findFiles(dir, ext) {
+export function findFiles(dir, ext) {
   return readdirSync(dir, { withFileTypes: true })
     .filter(e => e.name !== '.git')
     .flatMap(e => {
