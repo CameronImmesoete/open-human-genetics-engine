@@ -99,7 +99,8 @@ function siteLabel(rawSite, person, neighbors, fallback) {
 
 /**
  * Pins that cite only the AADR data descriptor borrow a generic citation and often a regional
- * midpoint. When such a pin names an archive person, give it that person's study, site, and date.
+ * midpoint, and some cite a study that did not publish them. When such a pin names an archive person,
+ * give it that person's study, site, and date.
  * Any other named pin takes the published site or date when its own contradicts the record.
  */
 export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) {
@@ -110,7 +111,10 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
   for (const [pin, person] of personByPin) {
     const issue = against.get(pin);
     const source = byId.get(person.ids[0]);
-    const doi = pin.primaryDoi === AADR_DESCRIPTOR_DOI && source?.dois.find(d => d !== AADR_DESCRIPTOR_DOI && citedDois.has(d));
+    // Short sample names recur between studies, so a citation changes only when place and date agree.
+    const agrees = source && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) <= 1 && Math.abs(source.date - pin.dateMeanCe) <= 300;
+    const isMiscited = pin.primaryDoi === AADR_DESCRIPTOR_DOI || (agrees && !source.dois.includes(pin.primaryDoi));
+    const doi = isMiscited && source?.dois.find(d => d !== AADR_DESCRIPTOR_DOI && citedDois.has(d));
     if (!source || (!doi && !issue)) continue;
     const showsPlace = pin.display === standardDisplay(pin);
     if (doi) {
