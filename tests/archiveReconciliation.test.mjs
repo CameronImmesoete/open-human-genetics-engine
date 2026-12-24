@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { placeProblems, readBorders } from '../scripts/m89-place-check.mjs';
 import { cleanDoi, mergePeople, prepareRecords, statedDuplicates } from '../scripts/build-m89-archive-ledger.mjs';
-import { adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins } from '../scripts/m89-archive-harvest.mjs';
+import { adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins } from '../scripts/m89-archive-harvest.mjs';
 import {
   AADR_DESCRIPTOR_DOI,
   canonicalId,
@@ -167,6 +167,17 @@ describe('archive reconciliation rules', () => {
     for (const right of fine) assert.deepEqual(placeProblems(right, borders), [], right.groupId);
     assert.equal(correctPlaces([lucena, bornholm, fujian, ...fine]), 3);
     for (const fixed of [lucena, bornholm, fujian]) assert.deepEqual(placeProblems(fixed, borders), [], fixed.groupId);
+  });
+
+  it('gives a named person the study that published them, and keeps a right citation', () => {
+    const cited = ['10.1000/egypt', '10.1000/arc'];
+    const pins = cited.map((doi, i) => row(`Anatolia_IA_i1473${i}`, 1, { primaryDoi: doi, dois: [doi] }));
+    const known = pins.map((p, i) => ({ ids: [`i1473${i}`], lat: p.lat, lon: p.lon, date: p.dateMeanCe, lo: p.dateMeanCe, hi: p.dateMeanCe, dois: ['10.1000/arc'], site: p.site, country: p.country, group: p.groupId }));
+    const counts = adoptArchiveContext(new Map(pins.map((p, i) => [p, known[i]])), known, pins, new Set(cited));
+    assert.deepEqual([counts.citation, pins.map(p => p.primaryDoi)], [1, ['10.1000/arc', '10.1000/arc']]);
+    const namesake = row('Russia_Chelyabinsk_BA_j6', 1, { primaryDoi: cited[0], dois: [cited[0]] });
+    const cambridge = { ...known[0], ids: ['j6'], lat: namesake.lat + 5 };
+    assert.equal(adoptArchiveContext(new Map([[namesake, cambridge]]), [cambridge], [namesake], new Set(cited)).citation, 0);
   });
 
   it('cites a published study that only the group label identifies', () => {
