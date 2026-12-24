@@ -33,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
-import { ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, harvestArchivePins } from './m89-archive-harvest.mjs';
+import { ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins } from './m89-archive-harvest.mjs';
 import { readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
 import {
   AADR_LIB_SID_RE,
@@ -916,6 +916,7 @@ async function main() {
   }
 
   const ledger = readLedger();
+  console.log(`[build-m89] rows returned to their real place: ${correctPlaces([...rawTrackARows, ...rawTrackBRows])}`);
   const first = reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger);
   const reconcileChanges = [...first.changes];
   console.log(`[build-m89] pins that inherited a dropped average's study: ${adoptPoolCitation(first.changes)}`);

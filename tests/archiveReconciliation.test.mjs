@@ -8,8 +8,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { placeProblems, readBorders } from '../scripts/m89-place-check.mjs';
 import { cleanDoi, mergePeople, prepareRecords } from '../scripts/build-m89-archive-ledger.mjs';
-import { adoptLabelCitation, adoptPoolCitation, harvestArchivePins } from '../scripts/m89-archive-harvest.mjs';
+import { adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins } from '../scripts/m89-archive-harvest.mjs';
 import {
   AADR_DESCRIPTOR_DOI,
   canonicalId,
@@ -148,6 +149,24 @@ describe('archive reconciliation rules', () => {
     const { changes } = reconcileWithLedger([...pins, pool], []);
     assert.equal(adoptPoolCitation(changes), 3);
     assert.deepEqual(pins.map(p => p.primaryDoi), Array(3).fill('10.1000/newer'));
+  });
+
+  it('checks a row against its stated country, its label, and its site name', () => {
+    const borders = readBorders();
+    const at = (groupId, country, site, lat, lon) => row(groupId, 1, { country, site, lat, lon });
+    const lucena = at('Spain_Cordoba_Lucena_i36197', 'Argentina', 'Cordoba', -31.417, -64.183);
+    const bornholm = at('Denmark_Baltic_Bornholm_IA_cgg106751', 'Pakistan', 'Balti', 35.297, 75.633);
+    const fujian = at('China_Fujian_LN_Tanshishan', 'China', 'Fujia', 37.105, 118.234);
+    const swapped = at('Russia_Vyatichi_gor001', 'Russia', 'Puzhalova-gora', 42.68, 56.207);
+    for (const wrong of [lucena, bornholm, fujian, swapped]) assert.notEqual(placeProblems(wrong, borders).length, 0, wrong.groupId);
+    const fine = [
+      at('China_C_xingyim11', 'China', 'Xingyi (Yunnan)', 24.19, 102.82), at('Poland_Legowo_Medieval_pca0165', 'Poland', 'Łęgowo', 52.79, 17.17),
+      at('China_Shandong_LateDawenkou_N_g32008', 'China', 'Dawenkou', 35.973, 117.122), at('USA_Guam_Latte_i24239', 'Guam', 'Naton Beach Site', 13.52, 144.81),
+      at('Austria_Avar_o3', 'Eastern Austria (Avar period)', 'Eastern Austria', 48, 16.7),
+    ];
+    for (const right of fine) assert.deepEqual(placeProblems(right, borders), [], right.groupId);
+    assert.equal(correctPlaces([lucena, bornholm, fujian, ...fine]), 3);
+    for (const fixed of [lucena, bornholm, fujian]) assert.deepEqual(placeProblems(fixed, borders), [], fixed.groupId);
   });
 
   it('cites a published study that only the group label identifies', () => {

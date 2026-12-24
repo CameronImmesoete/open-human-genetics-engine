@@ -80,6 +80,8 @@ const SITE_ERRATA = [
   [/pradis/i, 48.368, 2.893, 46.2469, 12.8884],
   [/boncuklu/i, 38.215, 39.753, 37.75, 32.86],
   [/bacho/i, 42.948, 24.43, 42.9467, 25.4303],
+  [/puzhalova/i, 42.6799, 56.2069, 56.2069, 42.6799],
+  [/kelif el boroud|kehf el baroud/i, 33.345, 5.15, 33.96, -6.899],
 ];
 
 /** Correct known site errors, and replace a median that falls outside its own published range. */

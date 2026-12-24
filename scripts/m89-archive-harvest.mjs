@@ -149,6 +149,7 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
 
 /** Published studies that the archives do not hold. The group label is the only link to them. */
 const LABEL_STUDIES = Object.freeze([
+  { doi: '10.1016/j.cell.2026.09.052', label: /^Spain_Cordoba_Lucena_/ },
   { doi: '10.3389/fgene.2026.1864752', label: /^Bulgaria_(?:AquaeCalidae|AulKhanOmurtag)_/ },
 ]);
 
@@ -159,6 +160,44 @@ export function adoptLabelCitation(rows) {
     const study = row.primaryDoi === AADR_DESCRIPTOR_DOI && LABEL_STUDIES.find(s => s.label.test(row.groupId));
     if (!study) continue;
     Object.assign(row, { primaryDoi: study.doi, dois: [study.doi] });
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Rows that an earlier build placed by matching part of a word, or by a culture named after a village.
+ * Positions come from the archives, except the islands and Lower Austria, which are area midpoints.
+ */
+const PLACE_ERRATA = Object.freeze([
+  [/^Spain_Cordoba_Lucena/, { country: 'Spain', site: 'Lucena (Andalusia, Córdoba)', lat: 37.41, lon: -4.48, worldScope: 'europe' }],
+  [/^Austria_Lower_Unetice/, { country: 'Austria', site: 'Lower Austria', lat: 48.55, lon: 16.65, worldScope: 'europe' }],
+  [/^Poland_GreaterPoland_LekiMale/, { country: 'Poland', site: 'Łęki Małe', lat: 52.143, lon: 16.538, worldScope: 'europe' }],
+  [/^Czechia_EBA_Unetice_Classic/, { country: 'Czechia', site: 'Unetice', lat: 50.153, lon: 14.353, worldScope: 'europe' }],
+  [/^Denmark_Baltic_Bornholm/, { country: 'Denmark', site: 'Bornholm', lat: 55.1, lon: 14.9, worldScope: 'europe' }],
+  [/^Sweden_Baltic_Oland/, { country: 'Sweden', site: 'Öland', lat: 56.7, lon: 16.6, worldScope: 'europe' }],
+  [/^Finland_IA_Kaldamaki/, { country: 'Finland', site: 'Kaldamäki', lat: 63.151, lon: 22.178, worldScope: 'europe' }],
+  [/^Belgium_.*Pommeroeul$/, { country: 'Belgium', site: 'Pommeroeul', lat: 50.461, lon: 3.712, worldScope: 'europe' }],
+  [/^Ireland_Megalithic_prs/, { country: 'Ireland', site: 'Primrose Grange', lat: 54.2469, lon: -8.5561, worldScope: 'europe' }],
+  [/^Mongolia_LN_Erdenemandal/, { country: 'Mongolia', site: 'Erdenemandal', lat: 48.5147, lon: 101.3077, worldScope: 'east_asia' }],
+  [/^China_Fujian_LN_Tanshishan/, { country: 'China', site: 'Tanshishan', lat: 26.2, lon: 119.1, worldScope: 'east_asia' }],
+  [/^Bulgaria_AquaeCalidae/, { site: 'Aquae Calidae' }],
+  [/^Denmark_Baltic_Zealand/, { country: 'Denmark', site: 'Zealand', lat: 55.5, lon: 11.8, worldScope: 'europe' }],
+  [/^Finland_.*Levanluhta/, { country: 'Finland', site: 'Levänluhta', lat: 62.95, lon: 22.41, worldScope: 'europe' }],
+  [/^Sweden_.*Gotland_\(Baltic/, { country: 'Sweden', site: 'Gotland', lat: 57.5, lon: 18.5, worldScope: 'europe' }],
+  [/^China_Fujian_N_Qihe/, { country: 'China', site: 'Qihe', lat: 25.4, lon: 117.6, worldScope: 'east_asia' }],
+  [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
+  [/^LaVentanaCave_/, { country: 'United States' }],
+]);
+
+export function correctPlaces(rows) {
+  let count = 0;
+  for (const row of rows) {
+    const fix = PLACE_ERRATA.find(([re, , applies]) => re.test(row.groupId) && (!applies || applies(row)))?.[1];
+    if (!fix || row.epoch === 'modern') continue;
+    const showsPlace = row.display === standardDisplay(row);
+    Object.assign(row, fix);
+    if (showsPlace) row.display = standardDisplay(row);
     count++;
   }
   return count;
