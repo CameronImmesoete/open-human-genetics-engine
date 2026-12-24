@@ -82,6 +82,8 @@ const SITE_ERRATA = [
   [/bacho/i, 42.948, 24.43, 42.9467, 25.4303],
   [/puzhalova/i, 42.6799, 56.2069, 56.2069, 42.6799],
   [/kelif el boroud|kehf el baroud/i, 33.345, 5.15, 33.96, -6.899],
+  [/baq'ah/i, 32.133, 35.561, 32.08, 35.83],
+  [/perachora/i, 37.808, 23.786, 38.03, 22.87],
 ];
 
 /** Correct known site errors, and replace a median that falls outside its own published range. */
@@ -161,7 +163,7 @@ function aadrRecord(r) {
     dois: [cleanDoi(r.AADR_Publication_DOI)].filter(Boolean),
     country: r.AADR_Political_Entity, site: r.AADR_Locality, group: r.Group_Name,
     y: r.AADR_Y_Haplogroup_Terminal_Mutation || r.AADR_Y_Haplogroup_ISOGG, mt: r.AADR_mtDNA_Haplogroup,
-    approved, rejected: !approved,
+    approved, rejected: !approved, same: statedDuplicates(r),
   };
 }
 
@@ -192,7 +194,7 @@ function communityRecord(r, pkg, bib) {
     sex: r.Genetic_Sex,
     ...repairDates({ date: median, lo: start, hi: stop }, dois), dois,
     country: r.Country, site: r.Site || r.Location, group, y: r.Y_Haplogroup, mt: r.MT_Haplogroup,
-    approved: !flagged && Number(r.Nr_SNPs) >= MIN_COMMUNITY_SNPS, rejected: flagged,
+    approved: !flagged && Number(r.Nr_SNPs) >= MIN_COMMUNITY_SNPS, rejected: flagged, same: statedDuplicates(r),
   };
 }
 
@@ -249,6 +251,31 @@ function linkBySkeletonCode(records, find, parent) {
   }
 }
 
+/** One study sequenced earlier samples again under new names: TU904_SX17 is SX17, and Aes22 is Aesch22. */
+const RESEQUENCED_DOI = '10.2144/btn-2020-0100';
+const originalNames = id => [id.replace(/^tu\d{3}(?=[a-z]+\d)/, '')].flatMap(x => [x, x.replace(/^aes(?=\d)/, 'aesch')]);
+
+/** Samples that an archive calls the same skeleton. "Identical" can also mean twins, who are two people. */
+export function statedDuplicates(r) {
+  const text = String(r.AADR_Assessment_Warnings ?? '').replace(/not[ .]detected[ .]as[ .]a[ .]duplicate[^;]*/gi, '');
+  const named = [...text.matchAll(/(?:duplicate[ .]of|same[ .](?:individual|skeleton)[ .]as|identical[ .]to)[ .]([A-Z][A-Za-z]*[-_]?\d\w*)/gi)].map(m => m[1]);
+  const degrees = String(r.Relation_Degree ?? '').split(';');
+  const types = String(r.Relation_Type ?? '').split(';');
+  const related = String(r.Relation_To ?? '').split(';').filter((_, i) => /^\s*identical\s*$/i.test(degrees[i] ?? '') && !/twin/i.test(types[i] ?? types[0] ?? ''));
+  return personIds([...named, ...related]);
+}
+
+/** Join samples that an archive states to be one skeleton, if place, date, and sex allow it. */
+function linkStatedDuplicates(records, byId, find, parent) {
+  records.forEach((r, i) => {
+    for (const j of (r.same ?? []).flatMap(id => byId.get(id) ?? [])) {
+      const o = records[j];
+      const sexClash = /^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex;
+      if (!sexClash && Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 0.25 && Math.abs(r.date - o.date) <= 1000) parent[find(i)] = find(j);
+    }
+  });
+}
+
 /** Merge records that share an identifier at a compatible place and date into unique people. */
 export function mergePeople(records) {
   const parent = records.map((_, i) => i);
@@ -278,6 +305,7 @@ export function mergePeople(records) {
     }
   });
   linkBySkeletonCode(records, find, parent);
+  linkStatedDuplicates(records, byId, find, parent);
   const groups = new Map();
   records.forEach((r, i) => {
     const g = find(i);
@@ -349,6 +377,7 @@ export function loadArchivePeople(archivesDir) {
 /** Correct known errors and add the identifiers that are only safe when they are unique. */
 export function prepareRecords(records) {
   const fixed = records.map(correctRecord);
+  for (const r of fixed) if (r.dois.includes(RESEQUENCED_DOI)) r.ids = [...new Set([...r.ids, ...r.ids.flatMap(originalNames)])];
   addUniqueStems(fixed);
   return fixed;
 }

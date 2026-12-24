@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { placeProblems, readBorders } from '../scripts/m89-place-check.mjs';
-import { cleanDoi, mergePeople, prepareRecords } from '../scripts/build-m89-archive-ledger.mjs';
+import { cleanDoi, mergePeople, prepareRecords, statedDuplicates } from '../scripts/build-m89-archive-ledger.mjs';
 import { adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins } from '../scripts/m89-archive-harvest.mjs';
 import {
   AADR_DESCRIPTOR_DOI,
@@ -216,6 +216,20 @@ describe('archive ledger and harvest', () => {
     assert.equal(mergePeople([record(code), other({ ...code, sex: 'F' })]).length, 2);
     const second = other({ ...code, key: 'study:G13', name: 'G13', names: ['g13'], ids: ['g13'] });
     assert.equal(mergePeople([record(code), other(code), second]).length, 3);
+  });
+
+  it('joins samples that an archive states to be one skeleton, but not twins or a denied match', () => {
+    const says = AADR_Assessment_Warnings => statedDuplicates({ AADR_Assessment_Warnings });
+    assert.deepEqual(says("skeletal code suggests may be a duplicate of I12491 but haven't yet checked genetically"), ['i12491']);
+    assert.deepEqual(says('not.detected.as.a.duplicate.of.SB400B3_lib.SG.or.I5374.suggesting.contamination'), []);
+    assert.deepEqual(statedDuplicates({ Relation_To: 'YPN033;YPN040', Relation_Degree: 'identical;first' }), ['ypn033']);
+    assert.deepEqual(statedDuplicates({ Relation_To: 'A12', Relation_Degree: 'identical', Relation_Type: 'twin' }), []);
+    const same = { dois: ['10.1000/other'], same: record({}).ids };
+    assert.equal(mergePeople([record({}), other(same)]).length, 1);
+    assert.equal(mergePeople([record({}), other({ ...same, lat: record({}).lat + 3 })]).length, 2);
+    const swiss = (key, id, doi) => record({ key, name: id, names: [id], ids: [id], stems: [], codes: [], dois: [doi] });
+    const pairs = [swiss('a', 'sx17', '10.1038/s41467-020-15560-x'), swiss('b', 'tu904sx17', '10.2144/btn-2020-0100'), swiss('c', 'aesch22', '10.1038/s41467-020-15560-x'), swiss('d', 'aes22', '10.2144/btn-2020-0100')];
+    assert.equal(mergePeople(prepareRecords(pairs)).length, 2);
   });
 
   it('keeps samples that differ only by a final number apart, and corrects known archive slips', () => {
