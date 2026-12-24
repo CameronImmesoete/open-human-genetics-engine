@@ -14,6 +14,7 @@ export const ARCHIVE_CITATIONS = Object.freeze([
   ['10.1038/jhg.2016.110', 'Kanzawa-Kiriyama et al.', 2016, 'A partial nuclear genome of the Jomons who lived 3000 years ago in Fukushima, Japan', 'Journal of Human Genetics'],
   ['10.1038/s41586-023-06965-x', 'Majander et al.', 2024, 'Redefining the treponemal history through pre-Columbian genomes from Brazil', 'Nature'],
   ['10.1038/s41586-026-11198-9', 'McColl et al.', 2026, 'Tracing the spread of Celtic languages using ancient genomics', 'Nature'],
+  ['10.3389/fgene.2026.1864752', 'Stamov et al.', 2026, 'Paleogenomic evidence for genetic heterogeneity and prior admixture in Gothic-associated communities of late antique Bulgaria', 'Frontiers in Genetics'],
   ['10.1038/s41598-019-56029-2', 'Nikitin et al.', 2019, 'Interactions between earliest Linearbandkeramik farmers and central European hunter gatherers at the dawn of European Neolithization', 'Scientific Reports'],
 ]);
 
@@ -144,6 +145,23 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
     }
   }
   return counts;
+}
+
+/** Published studies that the archives do not hold. The group label is the only link to them. */
+const LABEL_STUDIES = Object.freeze([
+  { doi: '10.3389/fgene.2026.1864752', label: /^Bulgaria_(?:AquaeCalidae|AulKhanOmurtag)_/ },
+]);
+
+/** Give rows that cite only the AADR data descriptor the study that their group label identifies. */
+export function adoptLabelCitation(rows) {
+  let count = 0;
+  for (const row of rows) {
+    const study = row.primaryDoi === AADR_DESCRIPTOR_DOI && LABEL_STUDIES.find(s => s.label.test(row.groupId));
+    if (!study) continue;
+    Object.assign(row, { primaryDoi: study.doi, dois: [study.doi] });
+    count++;
+  }
+  return count;
 }
 
 /** A dropped site average often cites the study that its own pins lack, so pins of that group take it. */

@@ -1,6 +1,6 @@
 /**
  * Release v3.5.0 (`m89-5`, `H22-A-06`) M89 Wave 3C Individual-Level & Multi-Archive Scaling Regression Suite.
- * Locks all 49 epoch-by-region coverage floors (4 of 6 ancient and early-modern epochs expanded after purging 1-LSB clones,
+ * Locks all 49 epoch-by-region coverage floors (3 of 6 ancient and early-modern epochs expanded after purging 1-LSB clones,
  * superseded placeholder-site legacy pools, and pooled placeholder duplicates), exact cohort/individual/DOI totals,
  * `.ohge v2` compression efficiency (<= 1,850,000 B, <= 47 B/cohort), 25D quantization RMSE <= 0.00015,
  * exact 0.000000 KDE delta, and zero-anomaly invariants using single-source-of-truth `scripts/m89-dedup-helpers.mjs`.

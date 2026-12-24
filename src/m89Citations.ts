@@ -4,7 +4,7 @@ import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
 /** Tight 4 KiB-aligned fail-closed output ceiling guarding M89 Wave 3C citations raw-DEFLATE decoding. */
 export const M89_CITATIONS_MAX_INFLATED_BYTES = 102400 as const;
 
-/** Total canonical lowercase-deduped peer-reviewed primary DOIs across M89 Wave 3C `.ohge v2` shards. */
+/** Total canonical lowercase-deduped primary DOIs (journal papers plus the AADR dataset) across M89 Wave 3C `.ohge v2` shards. */
 export const M89_CITATION_COUNT = 427 as const;
 
 type CompactM89CitRow = readonly [doi: string, authors: string, year: number, title: string, journal: string];
@@ -53,7 +53,7 @@ export function decodeM89CitationsPayload(
   return Object.freeze(out);
 }
 
-/** Null-prototype registry of all 427 canonical peer-reviewed DOIs backing M89 Wave 3C shards (strictly lazy). */
+/** Null-prototype registry of all 427 canonical DOIs backing M89 Wave 3C shards (strictly lazy). */
 export const M89_CITATIONS: Readonly<Record<string, CitationRecord>> = decodeM89CitationsPayload(M89_CITATIONS_Z64);
 
 /** Look up an M89 Wave 3C primary citation by exact or case-insensitive DOI. */

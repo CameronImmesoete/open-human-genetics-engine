@@ -3,7 +3,7 @@
  * Deterministic offline `.ohge v2` columnar shard compiler for M89 Wave 3C (`v3.5.0`).
  *
  * Compiles verified Q-01..Q-16 quarantined Wave 3C individual-level & stratum-granular cohorts:
- *  - Track A (official calibrated 25D cohorts across all 49 epoch x scope shards)
+ *  - Track A (official calibrated 25D cohorts across 48 epoch x scope shards)
  *  - Track B (deduplicated metadata-only open cohorts, `coords: null`, zero fabricated vectors)
  *  = `shared-dict.ohge` + `.ohge v2` shards (`<= 1,850,000 B` total payload,
  *    exact 25D quantization RMSE `<= 0.00015`, `0.000000` `n < 3` & outlier KDE delta,
@@ -23,8 +23,8 @@
  *     [--archives <dir>]   also add archive individuals that no corpus row represents yet
  *     [--report <file>]    write every reconciliation change as JSON
  *
- * Every build reconciles ancient rows with `scripts/m89-archive-ledger.tsv`, so one published
- * person can never back both a named pin and an unnamed pool.
+ * Every build reconciles ancient rows with `scripts/m89-archive-ledger.tsv` and with the corpus's
+ * own pins, so a person the checks recognise is never counted in both a named pin and a pool.
  */
 
 import { createHash } from 'node:crypto';
@@ -33,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
-import { ARCHIVE_CITATIONS, adoptArchiveContext, adoptPoolCitation, harvestArchivePins } from './m89-archive-harvest.mjs';
+import { ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, harvestArchivePins } from './m89-archive-harvest.mjs';
 import { readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
 import {
   AADR_LIB_SID_RE,
@@ -632,7 +632,7 @@ function emitM89CitationsTs(citRows) {
     '/** Tight 4 KiB-aligned fail-closed output ceiling guarding M89 Wave 3C citations raw-DEFLATE decoding. */',
     `export const M89_CITATIONS_MAX_INFLATED_BYTES = ${cap} as const;`,
     '',
-    '/** Total canonical lowercase-deduped peer-reviewed primary DOIs across M89 Wave 3C `.ohge v2` shards. */',
+    '/** Total canonical lowercase-deduped primary DOIs (journal papers plus the AADR dataset) across M89 Wave 3C `.ohge v2` shards. */',
     `export const M89_CITATION_COUNT = ${citRows.length} as const;`,
     '',
     'type CompactM89CitRow = readonly [doi: string, authors: string, year: number, title: string, journal: string];',
@@ -681,7 +681,7 @@ function emitM89CitationsTs(citRows) {
     '  return Object.freeze(out);',
     '}',
     '',
-    `/** Null-prototype registry of all ${citRows.length} canonical peer-reviewed DOIs backing M89 Wave 3C shards (strictly lazy). */`,
+    `/** Null-prototype registry of all ${citRows.length} canonical DOIs backing M89 Wave 3C shards (strictly lazy). */`,
     'export const M89_CITATIONS: Readonly<Record<string, CitationRecord>> = decodeM89CitationsPayload(M89_CITATIONS_Z64);',
     '',
     '/** Look up an M89 Wave 3C primary citation by exact or case-insensitive DOI. */',
@@ -926,6 +926,7 @@ async function main() {
     const people = loadArchivePeople(archivesDir);
     const repaired = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet);
     console.log(`[build-m89] descriptor-cited pins repaired from the archives: ${JSON.stringify(repaired)}`);
+    console.log(`[build-m89] rows cited from their group label: ${adoptLabelCitation(first.rows)}`);
     harvest = harvestArchivePins(people, first.rows, {
       unrepresented: new Set(first.unrepresented.map(p => p.ids[0])),
       pins: first.claimants,

@@ -882,7 +882,7 @@ export async function runArchaeogeneticsChecks() {
           m89IsLegacyPoolSuperseded(row, m89TaUnpooledBySite, m89TaUnpooledByBase);
     if (sup) m89AncientPooledOverlaps++;
   }
-  // Archive ceiling: one published person may back only one corpus individual.
+  // No row may count a person whom the archive ledger or another row already covers.
   const m89Reconciled = reconcileWithLedger(m89AllRows, readLedger());
   if (m89Reconciled.changes.length !== 0) {
     const sample = m89Reconciled.changes.slice(0, 3).map(c => `${c.reason} ${c.row.groupId} ${c.from}->${c.to}`).join('; ');

@@ -3,7 +3,7 @@ message: "If you use open-human-genetics-engine (formerly g25-ancestry-engine) i
 type: software
 title: "open-human-genetics-engine: Pure TypeScript Population Genetics, Global25 Kriging Cartography, Local Genome, and Frontier Archaeogenetics Engine"
 version: 3.5.0
-date-released: 2026-12-22
+date-released: 2026-12-23
 license: Apache-2.0
 url: "https://immesoete.cam/genetics/"
 repository-code: "https://github.com/CameronImmesoete/open-human-genetics-engine"

@@ -1,5 +1,5 @@
 /**
- * Archive reconciliation: one published person may back only one corpus individual. The first suite
+ * Archive reconciliation: a person the checks recognise is counted once. The first suite
  * pins each rule on small synthetic ledgers; the second runs the shipped shards against the ledger.
  */
 
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cleanDoi, mergePeople, prepareRecords } from '../scripts/build-m89-archive-ledger.mjs';
-import { adoptPoolCitation, harvestArchivePins } from '../scripts/m89-archive-harvest.mjs';
+import { adoptLabelCitation, adoptPoolCitation, harvestArchivePins } from '../scripts/m89-archive-harvest.mjs';
 import {
   AADR_DESCRIPTOR_DOI,
   canonicalId,
@@ -148,6 +148,12 @@ describe('archive reconciliation rules', () => {
     const { changes } = reconcileWithLedger([...pins, pool], []);
     assert.equal(adoptPoolCitation(changes), 3);
     assert.deepEqual(pins.map(p => p.primaryDoi), Array(3).fill('10.1000/newer'));
+  });
+
+  it('cites a published study that only the group label identifies', () => {
+    const rows = ['Bulgaria_AquaeCalidae_Gothic_i41150', 'Bulgaria_N_Krepost'].map(id => row(id, 1, { primaryDoi: AADR_DESCRIPTOR_DOI }));
+    assert.equal(adoptLabelCitation(rows), 1);
+    assert.deepEqual(rows.map(r => r.primaryDoi), ['10.3389/fgene.2026.1864752', AADR_DESCRIPTOR_DOI]);
   });
 
   it('holds back burials known only from a preprint, but keeps those a journal has published', () => {
