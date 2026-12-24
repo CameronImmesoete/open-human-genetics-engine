@@ -11,6 +11,8 @@ const EXACT_DISTANCE = 0.0005;
 /** Distance between two averages, relative to what two separate samples of one population would show. */
 const RESTATED_RATIO = 0.6;
 const LABEL_YEARS = 400;
+/** An exact match is proof by itself, so a poorly dated average may still be compared with its own group. */
+const EXACT_YEARS = 1000;
 const NEARBY_DEG = 0.15;
 const KEY_SIZE = 0.006;
 const KEY_DIMS = 6;
@@ -177,10 +179,10 @@ export function poolOverlapFinder(pins) {
     return out;
   };
   return (pool, isLive = () => true) => {
-    const labelled = (byStem.get(`${pool.country}|${groupStem(pool.groupId)}`) ?? [])
-      .filter(p => isLive(p) && years(p, pool) <= LABEL_YEARS);
+    const group = (byStem.get(`${pool.country}|${groupStem(pool.groupId)}`) ?? []).filter(isLive);
+    const labelled = group.filter(p => years(p, pool) <= LABEL_YEARS);
     if (pool.n > MAX_EXACT_POOL) return { members: sameAverage(pool, labelled) ? labelled : [], sharedLabel: labelled };
-    const candidates = isPlaced(pool) ? [...new Set([...labelled, ...nearby(pool)])].filter(p => isPlaced(p) && isLive(p)) : [];
+    const candidates = isPlaced(pool) ? [...new Set([...group.filter(p => years(p, pool) <= EXACT_YEARS), ...nearby(pool)])].filter(p => isPlaced(p) && isLive(p)) : [];
     const members = findExact(pool, candidates);
     if (members) return { members, sharedLabel: labelled };
     // Enough pins of this group exist to form the pool and none of them do, so it holds other people.

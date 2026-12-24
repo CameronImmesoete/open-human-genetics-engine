@@ -51,6 +51,7 @@ import {
   scopedTokensCollide as m89ScopedCollide,
 } from './m89-dedup-helpers.mjs';
 import { pinsAgainstRecord, readLedger, reconcileWithLedger } from './m89-archive-reconcile.mjs';
+import { placeProblems, readBorders } from './m89-place-check.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -396,7 +397,7 @@ export async function runArchaeogeneticsChecks() {
   if (m73SudanOverflow !== 0) failures.push(`M73-B: sub_saharan_africa lat > 22.5N = ${m73SudanOverflow}`);
   if (m73RoopkundChecked === 0) failures.push('M73-B: expected >= 1 Roopkund row verified');
 
-  // 6. M89 Wave 3C high-density .ohge v2 shards (93 shards + shared-dict.ohge, 25,745 cohorts, 77,334 individuals, <= 1,850,000 B)
+  // 6. M89 Wave 3C high-density .ohge v2 shards (93 shards + shared-dict.ohge, 25,545 cohorts, 76,666 individuals, <= 1,850,000 B)
   const m89Manifest = await imp('m89Manifest.js');
   const m89Citations = await imp('m89Citations.js');
   const m89Loader = await imp('m89Loader.js');
@@ -882,11 +883,17 @@ export async function runArchaeogeneticsChecks() {
           m89IsLegacyPoolSuperseded(row, m89TaUnpooledBySite, m89TaUnpooledByBase);
     if (sup) m89AncientPooledOverlaps++;
   }
-  // No row may count a person whom the archive ledger or another row already covers.
+  // Archive ceiling: one published person may back only one corpus individual.
   const m89Reconciled = reconcileWithLedger(m89AllRows, readLedger());
   if (m89Reconciled.changes.length !== 0) {
     const sample = m89Reconciled.changes.slice(0, 3).map(c => `${c.reason} ${c.row.groupId} ${c.from}->${c.to}`).join('; ');
     failures.push(`M89: ${m89Reconciled.changes.length} rows count people beyond the Poseidon archive ledger (${sample})`);
+  }
+  const borders = readBorders();
+  const m89Misplaced = m89AllRows.filter(r => r.epoch !== 'modern').map(r => [r, placeProblems(r, borders)]).filter(([, p]) => p.length > 0);
+  if (m89Misplaced.length !== 0) {
+    const sample = m89Misplaced.slice(0, 3).map(([r, p]) => `${r.groupId}: ${p[0]}`).join('; ');
+    failures.push(`M89: ${m89Misplaced.length} ancient rows lie outside their country or carry a site their label does not name (${sample})`);
   }
   const m89Contradicted = pinsAgainstRecord(m89Reconciled.personByPin);
   if (m89Contradicted.length !== 0) {
@@ -971,20 +978,20 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 93) {
     failures.push(`M89: expected 93 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 25745 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 25,745 cohorts, got ${m89Rows}`);
+  if (m89Rows !== 25545 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 25,545 cohorts, got ${m89Rows}`);
   }
-  if (m89Individuals !== 77334 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 77,334 individuals, got ${m89Individuals}`);
+  if (m89Individuals !== 76666 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 76,666 individuals, got ${m89Individuals}`);
   }
-  if (m89KdeActive < 3051) {
-    failures.push(`M89 zero-duplicate KDE-active cohorts dropped below 3,051 (got ${m89KdeActive})`);
+  if (m89KdeActive < 3030) {
+    failures.push(`M89 zero-duplicate KDE-active cohorts dropped below 3,030 (got ${m89KdeActive})`);
   }
-  if (m89MtIHaploRows < 248) {
-    failures.push(`M89 PhyloTree macro-haplogroup I cohorts dropped below 248 (got ${m89MtIHaploRows})`);
+  if (m89MtIHaploRows < 247) {
+    failures.push(`M89 PhyloTree macro-haplogroup I cohorts dropped below 247 (got ${m89MtIHaploRows})`);
   }
-  if (m89SubStrataRows < 506) {
-    failures.push(`M89 disjoint _sK cemetery sub-strata dropped below 506 (got ${m89SubStrataRows})`);
+  if (m89SubStrataRows < 505) {
+    failures.push(`M89 disjoint _sK cemetery sub-strata dropped below 505 (got ${m89SubStrataRows})`);
   }
   if (m89StructuralUnpooledCount < 10000) {
     failures.push(`structural unpooled row index unexpectedly small (${m89StructuralUnpooledCount} < 10000)`);
@@ -1008,33 +1015,33 @@ export async function runArchaeogeneticsChecks() {
   if (m89DoiSlugLeaks !== 0) failures.push(`M89 raw DOI-slug metadata leaks = ${m89DoiSlugLeaks}`);
   if (m89AadrMultiLibDups !== 0) failures.push(`M89 AADR multi-extract/multi-library s-ID duplicates = ${m89AadrMultiLibDups}`);
   if (m89TruncatedSiteLeaks !== 0) failures.push(`M89 3-char truncated site leaks = ${m89TruncatedSiteLeaks}`);
-  if (m89ByScope.south_asia !== 1098 || m89Manifest.M89_SHARD_MANIFEST.byScope?.south_asia !== 1098) {
-    failures.push(`M89: expected south_asia=1098, got ${m89ByScope.south_asia}`);
+  if (m89ByScope.south_asia !== 1090 || m89Manifest.M89_SHARD_MANIFEST.byScope?.south_asia !== 1090) {
+    failures.push(`M89: expected south_asia=1090, got ${m89ByScope.south_asia}`);
   }
-  if (m89ByScope.sub_saharan_africa !== 751 || m89Manifest.M89_SHARD_MANIFEST.byScope?.sub_saharan_africa !== 751) {
-    failures.push(`M89: expected sub_saharan_africa=751, got ${m89ByScope.sub_saharan_africa}`);
+  if (m89ByScope.sub_saharan_africa !== 749 || m89Manifest.M89_SHARD_MANIFEST.byScope?.sub_saharan_africa !== 749) {
+    failures.push(`M89: expected sub_saharan_africa=749, got ${m89ByScope.sub_saharan_africa}`);
   }
-  if (m89ByScope.americas !== 1517 || m89Manifest.M89_SHARD_MANIFEST.byScope?.americas !== 1517) {
-    failures.push(`M89: expected americas=1517, got ${m89ByScope.americas}`);
+  if (m89ByScope.americas !== 1491 || m89Manifest.M89_SHARD_MANIFEST.byScope?.americas !== 1491) {
+    failures.push(`M89: expected americas=1491, got ${m89ByScope.americas}`);
   }
   for (const [ep, cnt] of Object.entries(m89ByEpoch)) {
     if (m89Manifest.M89_SHARD_MANIFEST.byEpoch[ep] !== cnt) {
       failures.push(`M89: manifest.byEpoch.${ep} (${m89Manifest.M89_SHARD_MANIFEST.byEpoch[ep]}) != decoded (${cnt})`);
     }
   }
-  if (m89ByEpoch.copper_bronze !== 5253 || m89ByEpoch.migration !== 4039 || m89ByEpoch.medieval !== 3548) {
+  if (m89ByEpoch.copper_bronze !== 5219 || m89ByEpoch.migration !== 3994 || m89ByEpoch.medieval !== 3533) {
     failures.push(
-      `M89: expected copper_bronze=5253, migration=4039, medieval=3548, got ${m89ByEpoch.copper_bronze}/${m89ByEpoch.migration}/${m89ByEpoch.medieval}`,
+      `M89: expected copper_bronze=5219, migration=3994, medieval=3533, got ${m89ByEpoch.copper_bronze}/${m89ByEpoch.migration}/${m89ByEpoch.medieval}`,
     );
   }
   // Wave 3C permanent 7x7 epoch-by-region coverage floors (all 49 cells locked post-dedup)
   const m89Wave3cFloors = Object.freeze({
-    'prehistoric|europe': 3017, 'prehistoric|mena': 460, 'prehistoric|south_asia': 0, 'prehistoric|east_asia': 568, 'prehistoric|southeast_asia': 4, 'prehistoric|sub_saharan_africa': 27, 'prehistoric|americas': 114,
-    'copper_bronze|europe': 3194, 'copper_bronze|mena': 548, 'copper_bronze|south_asia': 70, 'copper_bronze|east_asia': 1269, 'copper_bronze|southeast_asia': 28, 'copper_bronze|sub_saharan_africa': 25, 'copper_bronze|americas': 119,
-    'iron_age|europe': 1989, 'iron_age|mena': 340, 'iron_age|south_asia': 66, 'iron_age|east_asia': 803, 'iron_age|southeast_asia': 62, 'iron_age|sub_saharan_africa': 35, 'iron_age|americas': 131,
-    'migration|europe': 3276, 'migration|mena': 144, 'migration|south_asia': 30, 'migration|east_asia': 293, 'migration|southeast_asia': 85, 'migration|sub_saharan_africa': 23, 'migration|americas': 188,
-    'medieval|europe': 2334, 'medieval|mena': 103, 'medieval|south_asia': 28, 'medieval|east_asia': 236, 'medieval|southeast_asia': 98, 'medieval|sub_saharan_africa': 74, 'medieval|americas': 675,
-    'early_modern|europe': 264, 'early_modern|mena': 16, 'early_modern|south_asia': 17, 'early_modern|east_asia': 213, 'early_modern|southeast_asia': 102, 'early_modern|sub_saharan_africa': 66, 'early_modern|americas': 135,
+    'prehistoric|europe': 2972, 'prehistoric|mena': 460, 'prehistoric|south_asia': 0, 'prehistoric|east_asia': 562, 'prehistoric|southeast_asia': 4, 'prehistoric|sub_saharan_africa': 26, 'prehistoric|americas': 114,
+    'copper_bronze|europe': 3163, 'copper_bronze|mena': 546, 'copper_bronze|south_asia': 69, 'copper_bronze|east_asia': 1269, 'copper_bronze|southeast_asia': 28, 'copper_bronze|sub_saharan_africa': 25, 'copper_bronze|americas': 119,
+    'iron_age|europe': 1951, 'iron_age|mena': 341, 'iron_age|south_asia': 64, 'iron_age|east_asia': 795, 'iron_age|southeast_asia': 62, 'iron_age|sub_saharan_africa': 35, 'iron_age|americas': 131,
+    'migration|europe': 3264, 'migration|mena': 142, 'migration|south_asia': 27, 'migration|east_asia': 293, 'migration|southeast_asia': 84, 'migration|sub_saharan_africa': 22, 'migration|americas': 162,
+    'medieval|europe': 2318, 'medieval|mena': 103, 'medieval|south_asia': 26, 'medieval|east_asia': 234, 'medieval|southeast_asia': 103, 'medieval|sub_saharan_africa': 74, 'medieval|americas': 675,
+    'early_modern|europe': 262, 'early_modern|mena': 16, 'early_modern|south_asia': 17, 'early_modern|east_asia': 213, 'early_modern|southeast_asia': 97, 'early_modern|sub_saharan_africa': 66, 'early_modern|americas': 135,
     'modern|europe': 1244, 'modern|mena': 881, 'modern|south_asia': 887, 'modern|east_asia': 605, 'modern|southeast_asia': 203, 'modern|sub_saharan_africa': 501, 'modern|americas': 155,
   });
   for (const [cell, minCnt] of Object.entries(m89Wave3cFloors)) {
@@ -1050,8 +1057,8 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 427 || m89Citations.M89_CITATION_COUNT !== 427) {
-    failures.push(`M89: expected 427 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 428 || m89Citations.M89_CITATION_COUNT !== 428) {
+    failures.push(`M89: expected 428 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   if (m89CrossTrackSampleIdDups !== 0) failures.push(`M89: Track B-in-Track A sample-ID duplicates = ${m89CrossTrackSampleIdDups}`);
   if (m89WithinTrackSampleIdDups !== 0) failures.push(`H21-A-04: M89 within-track sample-ID duplicates = ${m89WithinTrackSampleIdDups}`);

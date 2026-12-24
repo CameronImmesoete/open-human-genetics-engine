@@ -18,6 +18,8 @@ import { poolOverlapFinder } from './m89-pool-overlap.mjs';
 export const LEDGER_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'm89-archive-ledger.tsv');
 /** Data descriptor for the whole AADR, so it never identifies which study a row came from. */
 export const AADR_DESCRIPTOR_DOI = '10.1038/s41597-024-03031-7';
+/** A study whose genomes the archives file under later papers, so its own DOI finds none of its people. */
+const FILED_UNDER_OTHER_STUDIES = new Set(['10.1038/s41586-025-09064-1']);
 
 /**
  * Studies no journal has published yet. Their burials cite only the AADR data descriptor, which hides
@@ -343,7 +345,7 @@ export function reconcileWithLedger(rows, ledger) {
       continue;
     }
     const study = byDoi.get(row.primaryDoi);
-    const anyStudy = row.primaryDoi === AADR_DESCRIPTOR_DOI;
+    const anyStudy = row.primaryDoi === AADR_DESCRIPTOR_DOI || FILED_UNDER_OTHER_STUDIES.has(row.primaryDoi);
     const inDate = p => datesOverlap(row, p.lo, p.hi, DATE_SLACK_YEARS);
     // Reanalysis papers re-release earlier genomes, so any study's people at this site can back a row.
     // People from the cited study come first.
