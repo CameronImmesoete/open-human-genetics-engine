@@ -2,7 +2,7 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
-## [3.5.0] - 2026-12-23
+## [3.5.0] - 2026-12-24
 
 ### Security
 
@@ -10,12 +10,13 @@ All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engi
 
 ### Fixed
 
-- **Double-counted ancient individuals (`m89-8`):** site and regional averages repeated burials that were also present as named pins (rows for one identified burial), under names that the label checks never compared. Three rules remove `13,927` of them from the unreleased Wave 3C build:
-  - `scripts/m89-archive-reconcile.mjs` lets each person in the archive ledger back one corpus individual. This removes `11,414` individuals beyond what the archives list for their site.
-  - Two pins that name the same person become one, even when the archives list neither name. This removes `587`.
-  - `scripts/m89-pool-overlap.mjs` finds averages that restate the corpus's own pins, including studies the archives do not hold. It compares group labels, and it tests whether the average of some pins reproduces the coordinates of the pool. With the older comparison by place, this removes `1,926`.
+- **Double-counted ancient individuals (`m89-8`):** site and regional averages repeated burials that were also present as named pins (rows for one identified burial), under names that the label checks never compared. Three rules remove `14,490` of them from the unreleased Wave 3C build:
+  - `scripts/m89-archive-reconcile.mjs` lets each person in the archive ledger back one corpus individual. This removes `11,921` individuals beyond what the archives list for their site.
+  - Two pins that name the same person become one, including skeletons that the archives state are the same and names that they do not list. This removes `644`.
+  - `scripts/m89-pool-overlap.mjs` finds averages that restate the corpus's own pins, including studies the archives do not hold. It compares group labels, and it tests whether the average of some pins reproduces the coordinates of the pool. With the older comparison by place, this removes `1,925`.
 - **Preprint burials held back:** `434` Iron Age individuals from Wetwang, Pocklington, and Melton in the unreleased build cited only the general AADR paper, but their study is a bioRxiv preprint (`10.64898/2026.08.03.742615`). They stay out until a journal publishes it, and the DOI is on the embargo list. `v3.4.2` did not contain them.
-- **Generic citations and borrowed locations:** `1,366` pins in the unreleased build that cited only the AADR data descriptor now cite their study, taken from the archives or from the average they replaced. `567` pins moved to their published site and `124` took their published date. Rows that cite only the descriptor still rose from `1,673` in `v3.4.2` to `3,173`, because this release adds more individual AADR burials.
+- **Generic citations and borrowed locations:** `1,806` pins in the unreleased build that cited only the AADR data descriptor, or a study that did not publish them, now cite their own study. It comes from the archives or from the average they replaced. `590` pins moved to their published site and `162` took their published date. Rows that cite only the descriptor still rose from `1,673` in `v3.4.2` to `3,011`, because this release adds more individual AADR burials.
+- **Rows in the wrong place:** `208` rows moved to their real site. An older build had matched part of a word, so burials from Bornholm in the Baltic stood in Baltistan, Pakistan. The release gate now checks every ancient row against its stated country, label, and site name.
 - **`H23-B-04`:** `decomposeAncestryComponents` could lose a whole source continent once the extended corpus was enabled. It now solves over all eligible references before pruning. Losses fall on every set of `60` even mixes of references from different continents, drawn at random from the `1,585`-reference extended panel: from `2` to `0` for two-way mixes, `23` to `0` for three-way, and `32` to `1` for four-way. Noise still causes losses. With random noise of `0.005` per dimension, `4` two-way, `6` three-way, and `20` four-way mixes lose a continent, against `4`, `30`, and `43` before.
 - **`H23-B-09`:** affinity grids shade no ocean cells when the caller passes the new `landMask` option. The default `weightExponent` rises from `0.25` to `0.75`, so a `5%` ancestry peaks at `11%` of the maximum intensity instead of `47.9%`. A `120` x `180` Europe grid over `1,585` references takes about `70 ms` instead of about `1 s`.
 - **`H23-B-02`:** language families and subfamilies take the earliest written date among their languages, and dialects take the date of their parent language, so none appears as attested in writing at `5000 BCE`.
@@ -30,21 +31,21 @@ All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engi
 ### Added
 
 - **Archive ledger and gate:** `npm run check:archaeogenetics` fails when a row counts people beyond `scripts/m89-archive-ledger.tsv`, when an average restates named pins, when a burial known only from a preprint returns, or when a named pin contradicts its published site or date.
-- **`699` net-new individuals** harvested by `scripts/m89-archive-harvest.mjs` as Track B pins.
+- **`607` net-new individuals** harvested by `scripts/m89-archive-harvest.mjs` as Track B pins.
 - **Pin citations:** `KnownGroupPin` has optional `citation` and `doi` fields, resolved from `G25_CITATIONS`. They name a paper that documents the source group. The floor itself is an engine calibration, and pins without a suitable registry paper stay uncited.
 - **`m99-1`:** `tests/knownAncestryRegression.test.mjs` pins the known-ancestry estimate, its Kriging distance surface, and the synthetic K13 round trip on public centroids. Twelve drifted or isolate populations exceed the `0.015` residual and are named in the test.
 
 ### Changed
 
-- **M89 Wave 3C (`m89-5`):** `25,745` rows (`21,302` Track A with calibrated 25D coordinates, `4,443` Track B with `coords: null`) covering `77,334` individuals, of which `27,918` are ancient. `v3.4.2` reported `25,828` rows and `103,880` individuals. Row counts still rise for the Migration, Medieval, and Early Modern epochs. KDE-active rows fall from `4,934` to `3,051` because averages that repeated named pins are gone and single burials stay out of density surfaces.
+- **M89 Wave 3C (`m89-5`):** `25,545` rows (`21,209` Track A with calibrated 25D coordinates, `4,336` Track B with `coords: null`) covering `76,666` individuals, of which `27,250` are ancient. `v3.4.2` reported `25,828` rows and `103,880` individuals. Row counts still rise for the Migration, Medieval, and Early Modern epochs. KDE-active rows fall from `4,934` to `3,030` because averages that repeated named pins are gone and single burials stay out of density surfaces.
 - **`decomposeAncestryComponents` can refuse input:** all-zero targets, and fits that miss by more than `35%` of the expected magnitude, throw a `RangeError`. `maxRelativeFitError` raises the limit, and `looksUnscaled` warns about coordinates that may be unscaled.
-- Coverage floors in `scripts/check-archaeogenetics.mjs` and `tests/v350Wave3cScaling.test.mjs` match the reconciled counts, including mtDNA macro-haplogroup `I` at `248` rows.
+- Coverage floors in `scripts/check-archaeogenetics.mjs` and `tests/v350Wave3cScaling.test.mjs` match the reconciled counts, including mtDNA macro-haplogroup `I` at `247` rows.
 - **Contributions:** `CONTRIBUTING.md` states that the repository does not accept outside pull requests and encourages Apache-2.0 forks.
 - **`H22-A-06`:** `clearModernSingleCladeSpike` in `src/yCladeNormalizer.ts` applies from `n >= 2`.
 
 ### Known limits
 
-- These checks can miss a duplicate. `5,489` ancient rows (`9,011` individuals) match nobody in the ledger, including `1,355` rows from studies the archives do not hold. `3,173` ancient rows cite only the general AADR paper, so their exact study is unknown and their site can be wrong. Another `618` rows, nearly all modern, cite the AADR dataset itself, and modern rows have no ledger.
+- These checks can miss a duplicate. `5,446` ancient rows (`8,526` individuals) match nobody in the ledger, including `1,453` rows from studies the archives do not hold. `3,011` ancient rows cite only the general AADR paper, so their exact study is unknown and their site can be wrong. Another `618` rows, nearly all modern, cite the AADR dataset itself, and modern rows have no ledger.
 
 ## [3.4.2] - 2026-12-22
 

@@ -96,7 +96,7 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
   'copper_bronze|southeast_asia': 28,
   'copper_bronze|sub_saharan_africa': 25,
   'copper_bronze|americas': 119,
-  'iron_age|europe': 1952,
+  'iron_age|europe': 1951,
   'iron_age|mena': 341,
   'iron_age|south_asia': 64,
   'iron_age|east_asia': 795,
@@ -139,8 +139,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 93);
-    assert.equal(manifest.totalUniqueCohorts, 25546);
-    assert.equal(manifest.totalUniqueIndividuals, 76670);
+    assert.equal(manifest.totalUniqueCohorts, 25545);
+    assert.equal(manifest.totalUniqueIndividuals, 76666);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 47,
@@ -590,7 +590,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
     assert.equal(usedDois.size, 428);
-    assert.ok(kdeActiveCount >= 3031, `Expected >= 3,031 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
+    assert.ok(kdeActiveCount >= 3030, `Expected >= 3,030 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 247, `Expected >= 247 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
     assert.ok(subStrataRows >= 505, `Expected >= 505 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
     assert.ok(

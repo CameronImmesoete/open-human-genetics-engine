@@ -147,6 +147,8 @@ describe('archive reconciliation rules', () => {
     assert.deepEqual(removed(renamed), [['Denmark_Kaagarden_Viking_SiteMean', 'named-overlap']]);
     const moved = pool('Denmark_Langeland_Viking_SiteMean', 7, average(pins), { lat: 44 });
     assert.deepEqual(removed(moved), [['Denmark_Langeland_Viking_SiteMean', 'named-overlap']]);
+    const misdated = pool('Denmark_Langeland_Viking_SiteMean', 4, average(pins.slice(0, 4)), { lat: 44, dateMeanCe: 60, cal14cMinCe: 0, cal14cMaxCe: 100 });
+    assert.deepEqual(removed(misdated), [['Denmark_Langeland_Viking_SiteMean', 'named-overlap']], 'an exact match outweighs a poor date');
     assert.deepEqual(removed(pool('Denmark_Langeland_Viking_p600CE_s1', 4, at(40), { lat: 44 })), []);
     const outlier = row('Tibet_IA_Piyang_o', 1, { ...outside, coords: at(50) });
     assert.equal(reconcileWithLedger([outlier, pool('Tibet_IA_Piyang', 5, at(41), { lat: 40.5 })], []).changes.length, 0);

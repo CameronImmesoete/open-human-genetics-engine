@@ -82,7 +82,10 @@ export const OHGE_TINY_ISLAND_ALLOWLIST: readonly string[] = Object.freeze([
 const G25_SOURCE_SET: ReadonlySet<string> = new Set<string>(OHGE_G25_SOURCE_ENUM);
 export const EMBARGOED_DOI_SET: ReadonlySet<string> = Object.freeze(new Set<string>(['10.1038/s41586-026-10358-1', '10.64898/2026.08.03.742615']));
 export const EMBARGOED_DOI_SHA256_SET: ReadonlySet<string> = Object.freeze(
-  new Set<string>(['5e274587453001783c8a186921c541f5670d0287c1cd9a0dd54f0106224a4451']),
+  new Set<string>([
+    '5e274587453001783c8a186921c541f5670d0287c1cd9a0dd54f0106224a4451',
+    '98b43ccc834cca4cd1ee8ec2a41a2009cb8d760ba1b5eaa6aef831106528f45d',
+  ]),
 );
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set<string>(['__proto__', 'constructor', 'prototype']);
 const VALID_DOI_RE = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/;

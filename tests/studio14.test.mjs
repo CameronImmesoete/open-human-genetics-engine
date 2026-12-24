@@ -199,7 +199,7 @@ describe('v2.8.0 m70-2 Studio 14 Lazy Architecture, 0 B Eager Root FLJS, 128 Sub
 
     // H8-B-01: EMBARGOED_DOI_SET + EMBARGOED_DOI_SHA256_SET zero-hit proof across all Studio 14 DOIs
     assert.ok(ohgeDecode.EMBARGOED_DOI_SHA256_SET instanceof Set);
-    assert.equal(ohgeDecode.EMBARGOED_DOI_SHA256_SET.size, 1);
+    assert.equal(ohgeDecode.EMBARGOED_DOI_SHA256_SET.size, ohgeDecode.EMBARGOED_DOI_SET.size);
     for (const emb of ohgeDecode.EMBARGOED_DOI_SET) {
       const digest = ohgeCrypto.bytesToHex(ohgeCrypto.sha256BytesSync(new TextEncoder().encode(emb)));
       assert.equal(ohgeDecode.EMBARGOED_DOI_SHA256_SET.has(digest), true);
