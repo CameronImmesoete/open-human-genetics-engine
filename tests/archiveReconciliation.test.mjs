@@ -173,6 +173,9 @@ describe('archive reconciliation rules', () => {
     const rows = ['Bulgaria_AquaeCalidae_Gothic_i41150', 'Bulgaria_N_Krepost'].map(id => row(id, 1, { primaryDoi: AADR_DESCRIPTOR_DOI }));
     assert.equal(adoptLabelCitation(rows), 1);
     assert.deepEqual(rows.map(r => r.primaryDoi), ['10.3389/fgene.2026.1864752', AADR_DESCRIPTOR_DOI]);
+    const [seville, rhine] = ['Olalde2026_Rhine_VLBA020.AG', 'Olalde2026_Rhine_i1.AG'].map(id => row(id, 1, { primaryDoi: '10.1038/s41586-026-10111-8' }));
+    assert.equal(adoptLabelCitation([seville, rhine]), 1);
+    assert.deepEqual([seville.groupId, seville.primaryDoi], ['Spain_SW_Iberia_C_VLBA020.AG', '10.1126/sciadv.abi7038']);
   });
 
   it('holds back burials known only from a preprint, but keeps those a journal has published', () => {
