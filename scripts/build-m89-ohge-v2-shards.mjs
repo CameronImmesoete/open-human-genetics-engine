@@ -35,6 +35,8 @@ import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
 import { ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins } from './m89-archive-harvest.mjs';
 import { readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
+import { readReviews } from './m89-average-reviews.mjs';
+import { quarantineUnfit } from './m89-site-averages.mjs';
 import {
   AADR_LIB_SID_RE,
   COUNTRY_SCOPED_LAB_RE,
@@ -1447,6 +1449,7 @@ async function main() {
   );
   const last = reconcileUntilStable([...trackARows, ...trackBRows], ledger);
   reconcileChanges.push(...last.changes);
+  console.log(`[build-m89] averages that no longer color maps: ${quarantineUnfit(last.rows, ledger, readReviews())}`);
   trackARows.splice(0, trackARows.length, ...last.rows.filter(r => r.coords));
   trackBRows.splice(0, trackBRows.length, ...last.rows.filter(r => !r.coords));
   // The encoder breaks ties on row ID. Implicit IDs are not stored, so derive them from content order

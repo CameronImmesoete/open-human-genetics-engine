@@ -41,6 +41,7 @@ export function cultureOf(groupId) {
 const distance = (a, b) => Math.sqrt(a.reduce((t, x, d) => t + (x - b[d]) ** 2, 0));
 const lonGap = d => Math.abs(((d + 540) % 360) - 180);
 const km = (a, b) => Math.hypot(a.lat - b.lat, lonGap(a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111.2;
+export { km as kmBetween };
 const years = (a, b) => Math.abs(a.dateMeanCe - b.dateMeanCe);
 const meanOf = pins => pins[0].coords.map((_, d) => pins.reduce((t, p) => t + p.coords[d], 0) / pins.length);
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -219,6 +220,17 @@ function isAbout(review, average) {
 
 /** The review that keeps a row of the current corpus from coloring the map, or null. */
 export const currentRefusal = (row, reviews) => reviews.find(v => v.kind === 'current' && v.label === row.groupId && km(v, row) < 1) ?? null;
+
+/** Archive people known at the place and period of an average. */
+const listedAt = (row, ledger) => ledger.filter(p => Math.abs(p.lat - row.lat) < 0.3 && km(p, row) <= DEFAULT_RULES.coverKm &&
+  Math.min(p.lo, p.date) - 200 <= row.dateMeanCe && Math.max(p.hi, p.date) + 200 >= row.dateMeanCe).length;
+
+/** Keep averages that cannot stand for a local population off the density surfaces. Returns how many. */
+export function quarantineUnfit(rows, ledger, reviews) {
+  const unfit = rows.filter(r => r.epoch !== 'modern' && r.n > 1 && !r.excludeFromKde && (currentRefusal(r, reviews) || averageRefusal(r, listedAt(r, ledger))));
+  for (const row of unfit) row.excludeFromKde = true;
+  return unfit.length;
+}
 
 /**
  * Build averages from single burials. `isPlaced(pin)` must be true only for burials whose site is
