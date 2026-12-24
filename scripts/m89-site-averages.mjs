@@ -6,6 +6,8 @@
  * Every average has a status: "map" may color a surface, "review" waits for a person to look at it.
  */
 
+import { outlierLabel } from './m89-archive-outliers.mjs';
+
 export const DEFAULT_RULES = Object.freeze({
   placeKm: 10, spanYears: 200, dateWidthYears: 500, splitDistance: 0.075, trimMads: 3, maxSpread: 0.045, minPeople: 3,
   coverKm: 25, coverYears: 150, regionKm: 500, regionYears: 300, regionMinimum: 5, regionMads: 4,
@@ -17,10 +19,9 @@ const epochOfYear = year => EPOCH_STARTS.findLast(([, start]) => year >= start)[
 
 /** The dead at these places came from elsewhere or died together, so they do not stand for local people. */
 const NOT_RESIDENT_RE = /battle|tollense|(?<![a-z])(?:alken|mursa)(?![a-z])|mass[ _]?grave|napoleon|shipwreck|black[ _]?death|pogrom|crusader|hospital|roopkund|gladiator|sacrific|(?:^|_)army/i;
-/** Tags that authors gave to outliers. The letter after "o" is a capital or digit, so "_Oise" does not match. */
-const OUTLIER_TAG_RE = /[-_.]o(?:\d|[A-Z]|_|$)/;
 /** Words for an outlier, a newcomer, or an average instead of one local person. */
 const NOT_LOCAL_RE = /(?<!non)outlier|african|migrant|foreign|profile\)|date_conflict|country_uncertain/i;
+const isOutlierLabel = groupId => outlierLabel(groupId) !== null || NOT_LOCAL_RE.test(groupId);
 
 /** Named cultures that can share a cemetery without being one population. */
 const CULTURES = Object.entries({
@@ -59,7 +60,7 @@ const medianCoords = rows => rows[0].coords.map((_, d) => median(rows.map(r => r
  */
 export function refusal(pin, isPlaced, rules = DEFAULT_RULES) {
   if (pin.n !== 1 || !pin.coords?.length) return 'no-coordinates';
-  if (pin.isMinorityDiasporaEnclave || OUTLIER_TAG_RE.test(pin.groupId) || NOT_LOCAL_RE.test(pin.groupId)) return 'outlier-or-enclave';
+  if (pin.isMinorityDiasporaEnclave || isOutlierLabel(pin.groupId)) return 'outlier-or-enclave';
   if (NOT_RESIDENT_RE.test(`${pin.site} ${pin.groupId}`)) return 'not-resident';
   if (!isPlaced(pin)) return 'site-not-documented';
   const width = pin.cal14cMaxCe - pin.cal14cMinCe;
@@ -73,7 +74,7 @@ export function refusal(pin, isPlaced, rules = DEFAULT_RULES) {
 export function averageRefusal(row, listed = 0) {
   if (/profile\)/i.test(row.groupId)) return listed < row.n ? 'chosen-by-ancestry' : null;
   if (NOT_RESIDENT_RE.test(`${row.site} ${row.groupId}`)) return 'not-resident';
-  return OUTLIER_TAG_RE.test(row.groupId) || NOT_LOCAL_RE.test(row.groupId) ? 'outlier-or-enclave' : null;
+  return isOutlierLabel(row.groupId) ? 'outlier-or-enclave' : null;
 }
 
 /** Groups in which every burial lies within the limit of every other, so a chain of sites cannot merge. */
@@ -268,7 +269,10 @@ export function buildSiteAverages(rows, { isPlaced = () => true, areRelated = ()
     if (!review) continue;
     const named = a.members.filter(p => isNamed(review, p));
     const settled = named.length < a.n ? averageRow(named) : a;
-    averages[i] = { ...settled, review, dateMeanCe: review.trueYear ?? settled.dateMeanCe };
+    averages[i] = {
+      ...settled, review, dateMeanCe: review.trueYear ?? settled.dateMeanCe,
+      cal14cMinCe: review.minYear ?? settled.cal14cMinCe, cal14cMaxCe: review.maxYear ?? settled.cal14cMaxCe,
+    };
   }
   const all = [...neighbors, ...averages];
   for (const a of averages) {

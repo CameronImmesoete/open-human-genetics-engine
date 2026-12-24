@@ -97,7 +97,7 @@ function correctRecord(r) {
 
 const num = v => (v === '' || v === undefined ? NaN : Number(v));
 
-function personIds(names) {
+export function personIds(names) {
   return [...new Set(names.flatMap(idForms))].filter(isUsableId);
 }
 
