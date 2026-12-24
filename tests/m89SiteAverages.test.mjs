@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { exclusionReason, markOn, outlierLabel, parseOutliers, readOutliers } from '../scripts/m89-archive-outliers.mjs';
+import { exclusionReason, isWithdrawn, markOn, outlierLabel, parseOutliers, readOutliers } from '../scripts/m89-archive-outliers.mjs';
 import { parseReviews, readReviews } from '../scripts/m89-average-reviews.mjs';
 import { averageRefusal, buildSiteAverages, carryOver, currentRefusal, isUnlikeRegion, refusal, withoutRelatives } from '../scripts/m89-site-averages.mjs';
 
@@ -61,6 +61,8 @@ describe('site averages from single burials', () => {
     assert.deepEqual(['Uzbekistan_BA_o1', 'Spain_C-oSteppe.AG', 'Steppe_Maykop_outlier2', 'A;Italy_o.SG'].map(g => Boolean(outlierLabel(g))), [true, true, true, true]);
     assert.deepEqual(['France_Oise_LN', 'Spain_Greek_oLocal', 'Iznik_NonOutlier', 'Uzbekistan_BA-1', 'China_Ordos', 'Hungary_Avar-oLowEastAsia', 'Germany-oRelative'].map(outlierLabel), Array(7).fill(null));
     assert.equal(exclusionReason({ Group_Name: 'Uzbekistan_BA', AADR_Assessment: 'CRITICAL' }), 'rated CRITICAL');
+    assert.deepEqual(['Hungary_Lombards-1', 'Hungary_Lombards-2.AG', 'Russia_Karasuk', undefined].map(isWithdrawn), [false, false, true, false]);
+    assert.equal(outlierLabel('Hungary_Xiongnu-oHighEastAsia'), 'Hungary_Xiongnu-oHighEastAsia');
     const marks = parseOutliers('# header\nxxx001\tA_o1\t52.0\t13.0\n');
     assert.deepEqual([[52.1, 13], [41.7, 44.7]].map(([lat, lon]) => markOn(marks, ['xxx001'], { lat, lon })?.reason ?? null), ['A_o1', null]);
     const pins = cemetery('Uzbekistan_B', 5);

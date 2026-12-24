@@ -7,10 +7,17 @@
 91klm2	WLR_BA_o	42.50	125.41
 a181018	Hungary_EHun-oWest	46.86	19.72
 a181027	Hungary_Transtisza_EHun-oEast	47.86	21.36
+a1811	Hungary_DanubeTisza-oHighEastAsia	46.75	19.74
 aa7738	rated CRITICAL	42.95	24.43
+aed1108	Germany_EarlyMedieval_o2.SG	48.30	11.90
+aed1135b	Germany_EarlyMedieval_o3.SG	48.30	11.90
 aed125b	Germany_AltenerdingKlettham_EarlyMedieval-o	48.30	11.90
+aed249	Germany_EarlyMedieval_o3.SG	48.30	11.90
+aed513	Germany_EarlyMedieval_o3.SG	48.30	11.90
 aes25	Switzerland_LN-oSteppe	47.47	7.60
 aesch16	Swiss_LN_outlier	47.47	7.60
+ahs11	Hungary_Medieval-oLowEastAsia	46.67	17.17
+aig005	Kazakhstan_Sarmatian_IA_o4.AG	44.36	51.34
 aiti55	rated CRITICAL	48.22	10.84
 ala009	Alalakh_MLBA_contam_outlier	36.24	36.38
 ala019	Alalakh_MLBA_outlier	36.24	36.38
@@ -24,6 +31,7 @@ am74	Argentina_StraitofMagellan_100BP_Kaweskar-o	-53.84	-71.17
 amc001	Italy_Sardinia_ImperialRoman_Roman-o	40.57	8.35
 amc001	Italy_Sardinia_Roman_o	40.57	8.35
 ani152	Bulgaria_Varna_C-o	43.21	27.86
+ani153	Bulgaria_Varna_Chalcolithic_o2.AG	43.21	27.86
 ani163	rated CRITICAL	43.21	27.86
 apo023	rated CRITICAL	35.24	24.99
 aro012	rated CRITICAL	41.47	44.68
@@ -34,23 +42,31 @@ ash133	Turkey_AsikliHoyuk_EN_Preceramic_o	38.35	34.23
 ash133	Turkey_AsikliHoyuk_EN_Preceramic_o.SG	38.35	34.23
 ash133	Turkey_PPN-o	38.35	34.23
 ash133mnt	Turkey_AsikliHoyuk_EN_Preceramic_o	38.35	34.23
+aszk1	Romania_Hun-oEastAsia	46.69	24.67
 atp005	rated CRITICAL	42.35	-3.52
+ay2001	Russia_Steppe_Maikop_o2.AG	45.69	43.26
 ay2006	rated CRITICAL	45.69	43.26
 bal051	rated CRITICAL	42.09	1.60
 bb2013	China_Qinghai_DulanWayanReservoirSite_Classical-oWestEurasia	36.22	98.17
 biy001	rated CRITICAL	55.50	73.34
 bla001	rated CRITICAL	49.67	127.89
 blsm45	China_Liaoning_Banlamountain_MN-o	41.41	120.27
+bre001	Kazakhstan_Berel_IA_o1.AG	49.34	86.37
+bre002	Kazakhstan_Berel_IA_o3.AG	49.34	86.37
 bre002	Pazyryk_Berel_300BCE_o	49.33	85.79
 bre002a0101	Pazyryk_Berel_300BCE_o	49.33	85.79
+bre007	Kazakhstan_Berel_IA_o2.AG	49.34	86.37
+bre008	Kazakhstan_Berel_IA_o3.AG	49.34	86.37
 bre011	Pazyryk_Berel_300BCE_o	49.33	85.79
 bre011a0101	Pazyryk_Berel_300BCE_o	49.33	85.79
+bre014	Kazakhstan_Berel_IA_o3.AG	49.34	86.37
 bre021	Kazakhstan_Berel_Hunnic-o	49.34	86.35
 brm001	Germany_WeyheDreye_LN-oOberkassel2	55.32	8.87
 brm001d	Germany_WeyheDreye_LN-oOberkassel2	55.32	8.87
 brn002	rated CRITICAL	50.82	114.84
 brn003	rated CRITICAL	52.07	113.21
 brn008	rated CRITICAL	52.23	116.99
+bsb004	Kazakhstan_Sarmatian_IA_o3.AG	50.65	57.17
 bsk002	Kyrgyzstan_Medieval_BlackDeath-oWestEurasia	42.81	74.69
 bsk004	Kyrgyzstan_Medieval_BlackDeath-oWestEurasia	42.72	75.24
 bsk006	rated CRITICAL	42.81	74.69
@@ -66,9 +82,10 @@ c1259	LSH_IA4_oIran	36.46	81.95
 c1360	China_Xinjiang_Jirentaigoukou_EIA-o	43.79	82.64
 c1368	China_Xinjiang_Jirentaigoukou_EIA-oWestEurasia	43.79	82.64
 c1639	China_Xinjiang_Wutulan_LBA_Andronovo-oSiberia	43.83	82.72
+c1652	China_Xinjiang_Junmachanyilian_Historical-oEastAsia	43.22	81.84
 c1654	JMCY_HE2_oIran	43.22	81.84
 c1655	JMCY_IA2_oAna	43.22	81.84
-c1660	rated CRITICAL	43.54	83.27
+c1660	China_Xinjiang_Ayousaigoukou_IA-oEastAsia	43.54	83.27
 c1661	AYSG_HE_oEA	43.54	83.27
 c1673	KKSX_IA2_oIA1	43.08	81.52
 c1675	China_Xinjiang_Kuokesuxi_EIA-oWestEurasia	43.08	81.52
@@ -76,6 +93,7 @@ c1675	KKSX_IA3_oBMAC	43.08	81.52
 c1677	SMTS_HE_oEA	42.45	81.50
 c1708	BLT_IA_oEA	47.70	86.87
 c1709	TWXC_IA_oEA	47.70	86.87
+c1710	China_Xinjiang_Dongtalede_IA-oEastAsia	48.08	86.36
 c1710	DTLD_IA2_oEA	48.08	86.36
 c1712	DTLD_HE_oEA	48.08	86.36
 c2042	CGGL_IA_oEA	46.48	90.75
@@ -96,15 +114,20 @@ c3622	China_Xinjiang_ShanpulaSampula_Antiquity-oWestEurasia	37.07	80.19
 c3625	rated CRITICAL	37.07	80.19
 c4131	ABST_IA3_oBMAC	43.81	80.81
 c4131	China_Xinjiang_Abusanteer_IA-oWestEurasia	43.81	80.81
+c4263	China_Xinjiang_Tangbalesayi_IA_oWestEurasia_dup.C785.AG.SG	43.60	82.62
+c4268	China_Xinjiang_Abusanteer_IA-oEastAsia	43.81	80.81
 c4273	ABST_IA2_oIA1	43.81	80.81
 c4563	rated CRITICAL	31.60	79.60
 c4565	rated CRITICAL	31.60	79.60
 c628	rated CRITICAL	43.60	82.62
 c783	rated CRITICAL	43.60	82.62
 c785	China_Xinjiang_Tangbalesayi_IA-oWestEurasia	43.60	82.62
+c789	China_Xinjiang_Tangbalesayi_Historical_Nomad_oWestEurasian.AG	43.60	82.62
+c799	China_Xinjiang_Wuzan_IA-oEastAsia	43.22	81.84
 c822	China_Xinjiang_ZhagunlukeZaghunluq_IA-o	38.27	85.33
 c825	ZGLK_IA4_oIran	38.27	85.33
 c837	ZGLK_IA5_oIA1	38.27	85.33
+c845	China_Xinjiang_Wuzan_IA-oEastAsia	43.22	81.84
 cao018	rated CRITICAL	23.04	-81.50
 cc72289	rated CRITICAL	42.95	24.43
 cch007	rated CRITICAL	37.67	32.83
@@ -123,6 +146,7 @@ cch375	rated CRITICAL	37.67	32.83
 cch493	rated CRITICAL	37.67	32.83
 cch574	rated CRITICAL	37.67	32.83
 cch574d	rated CRITICAL	37.67	32.83
+ce004	England_Derbyshire_IA_oEEF.SG	53.08	-1.64
 cgg100797	rated CRITICAL	56.47	10.10
 cgg105976	rated CRITICAL	58.17	13.58
 cgg106007	Sweden_Nastegarden_Steppe-oSteppe2	58.15	13.52
@@ -133,6 +157,8 @@ chn010	Mongolia_Uvs_EIAXiongnuLateMedival_o	50.00	92.05
 chn014	Mongolia_Uvs_EIAXiongnuLateMedival_o	50.00	92.05
 chn014	Mongolia_Uvs_LateMedieval-o	50.00	92.03
 cim358	rated CRITICAL	46.67	29.80
+cl102	Italy_North_EarlyMedieval_Langobards_o1.AG	45.08	7.58
+cl121	Italy_North_EarlyMedieval_Langobards_o3.AG	45.08	7.58
 cl31	rated CRITICAL	45.08	7.58
 clk001	rated CRITICAL	50.56	51.80
 col239	French_LIA_Alsace_o	48.08	7.37
@@ -145,20 +171,28 @@ croi14	rated CRITICAL	48.01	7.39
 csn002	Italy_Tuscany_IA_b_IA_c_Etruscan-oSteppe	43.03	11.33
 csn012	Italy_Tuscany_IA_c_Etruscan-oSteppe	43.03	11.33
 csp001	Kazakhstan_IA_Saka-o	44.49	78.28
+da10	Kazakhstan_CentralSaka_o1.SG	49.13	72.91
 da106	Kyrgyzstan_Medieval_Nomad-o	42.07	76.97
 da127	Kazakhstan_Hun-o	42.67	80.08
 da161	Russia_Alan-o	42.86	44.19
 da161	Russia_Alan_o.SG	42.83	44.12
+da17	Kazakhstan_CentralSaka_o2.SG	51.12	75.64
 da18	Kazakhstan_IA_Nomad-o	51.67	74.67
+da19	Kazakhstan_CentralSaka_o2.SG	43.07	68.25
 da195	Hungary_IA_Scythian-oAegean	46.34	20.16
 da198	Hungary_IA_Scythian-oAegean	46.34	20.16
 da227	Kazakhstan_LateSaka_Wusun-o	43.22	77.85
+da229	Kazakhstan_Kangju_o1.SG	42.46	69.70
 da354	Russia_Irkutsk_EBA-o	53.18	106.96
 da354	Russia_Kurma_EBA_o.SG	53.18	106.96
+da38	Mongolia_Xiongnu_o2.SG	49.27	101.72
 da383	Turkmenistan_C-o	38.72	61.69
 da383final	Turkmenistan_C_Namazga_o.SG	38.72	61.69
+da39	Mongolia_Xiongnu_o1.SG	48.02	101.35
 da41	Mongolia_Khovsgol_XiongnuPeriod-oEurope	49.27	101.72
 da41d	Mongolia_Khovsgol_XiongnuPeriod-oEurope	49.27	101.72
+da53	Kyrgyzstan_TianShan_Saka_o2.SG	41.43	75.33
+da56	Kyrgyzstan_TianShan_Saka_o1.SG	43.07	68.25
 da70	Kyrgyzstan_TianShan_Kenkol-o	41.50	75.79
 da81	Kyrgyzstan_TianShan_Kenkol-o	41.62	74.99
 da85	Kyrgyzstan_TianShan_Kenkol-o	41.62	74.99
@@ -194,8 +228,11 @@ gln270a	rated CRITICAL	47.97	3.56
 glz001	Baikal_BA_outlier	52.28	104.25
 glz002	Baikal_BA_outlier	52.28	104.25
 gro001	Netherlands_Medieval_Saxon-oAfrica2	53.22	6.57
+gro001a	Netherlands_Groningen_Medieval_Saxon_oAfrica2.AG	53.22	6.57
 gro005	Netherlands_Medieval_Saxon-oAfrica1	53.22	6.57
+gro005a	Netherlands_Groningen_Medieval_Saxon_oAfrica1.AG	53.22	6.57
 gro006	Netherlands_Medieval_Saxon-oAfrica1	53.22	6.57
+gro006a	Netherlands_Groningen_Medieval_Saxon_oAfrica1.AG	53.22	6.57
 grsa1	rated CRITICAL	65.64	-16.12
 gun002rodriguez	rated CRITICAL	28.27	-16.61
 gun012	rated CRITICAL	28.27	-16.61
@@ -207,9 +244,13 @@ hmsz50	rated CRITICAL	46.54	19.13
 hop004	Czech_Bohemia_BellBeaker_oAnatolia2	50.08	14.28
 hop004	Czechia_BellBeaker-oAnatolia2	50.08	14.28
 hop004mnt	Czech_Bohemia_BellBeaker_oAnatolia2	50.08	14.28
+hun001	Hungary_Hun-oEastAsia	47.64	19.15
 i0244	Russia_Potapovka_o	53.59	50.57
+i0244	Russia_Potapovka_o1.AG	53.59	50.57
 i0246	Russia_Potapovka_o	52.91	50.99
+i0354	Russia_LBA_Srubnaya_o1.AG	53.03	50.39
 i0354	Russia_Srubnaya_o	53.03	50.39
+i0419	Russia_Potapovka_o2.AG	52.91	50.99
 i0432	Russia_Poltavka_o	53.66	50.67
 i0432	Russia_Samara_MBA_Poltavka-oEEF	53.66	50.67
 i0461	Spain_C-oSteppe	42.40	-3.75
@@ -218,16 +259,22 @@ i0462	Spain_C-oSteppe	42.40	-3.75
 i0700	Bulgaria_MalakPreslavets_N-oLowEEF	43.98	26.40
 i0706	Bulgaria_Dzhulyunitsa_N-oEEF	43.16	25.88
 i0980	Russia_MLBA_Sintashta_o1	52.82	60.47
+i0980	Russia_MLBA_Sintashta_o1.AG	52.82	60.47
+i0983	Russia_MLBA_Sintashta_o1.AG	52.82	60.47
 i0983	Russia_MLBA_Sintashta_o2	52.82	60.47
 i0987	rated CRITICAL	52.82	60.47
 i10058	rated CRITICAL	45.45	17.64
 i1007	Russia_MLBA_Sintashta_o1	52.82	60.47
+i1007	Russia_MLBA_Sintashta_o1.AG	52.82	60.47
 i10100	Israel_MLBA-oCaucasus	32.58	35.19
 i10100	Israel_MLBA_o	32.58	35.02
 i10117	Russia_Omsk_IA_Irmenskaya-o	55.76	74.31
 i1017	Russia_MLBA_Sintashta_o1	52.82	60.47
+i1017	Russia_MLBA_Sintashta_o1.AG	52.82	60.47
 i1020	Russia_MLBA_Sintashta_o2	52.82	60.47
+i1020	Russia_MLBA_Sintashta_o2.AG	52.82	60.47
 i1028	Russia_MLBA_Sintashta_o3	52.82	60.47
+i1028	Russia_MLBA_Sintashta_o3.AG	52.82	60.47
 i10334	DominicanRepublic_PreCeramic-o	17.87	-71.65
 i10345	France_EBA-oEEF	44.48	6.37
 i10345	France_LN_EBA_oEEF	44.48	6.37
@@ -242,8 +289,11 @@ i10397	Moldova_BA-o	45.78	28.57
 i10482	Romania_BA_Arman-o	45.23	26.68
 i10559	Romania_BA_Arman-o	45.23	26.68
 i1056	Russia_MLBA_Sintashta_o2_brother.I1057_brother.I1058	52.82	60.47
+i1056	Russia_MLBA_Sintashta_o2_brother.I1057_brother.I1058.AG	52.82	60.47
 i1057	Russia_MLBA_Sintashta_o2	52.82	60.47
+i1057	Russia_MLBA_Sintashta_o2.AG	52.82	60.47
 i1058	Russia_MLBA_Sintashta_o2_brother.I1057_brother.I1056	52.82	60.47
+i1058	Russia_MLBA_Sintashta_o2_brother.I1057_brother.I1056.AG	52.82	60.47
 i1065	rated CRITICAL	52.82	60.47
 i10865	Spain_ImperialRoman-oAfrica	42.13	3.11
 i10866	Spain_ImperialRoman-oMixed	42.13	3.11
@@ -258,10 +308,13 @@ i11095	Israel_Medieval-oNorthAfrica	31.55	34.73
 i11134	Bulgaria_Dzhulyunitsa_N-o	43.16	25.88
 i11405	Russia_TuzovskieBugry_Eneolithic_o2	53.15	83.82
 i11443	Italy_Sicily_EBA_o2	37.91	13.48
+i11443	Italy_Sicily_EBA_o2.AG	37.91	13.48
 i11461	rated CRITICAL	30.65	61.40
 i11471	rated CRITICAL	30.65	61.40
 i11520	Uzbekistan_BA_Bustan_o2	37.67	67.00
+i11520	Uzbekistan_Bustan_BA_o2.AG	37.67	67.00
 i11521	Uzbekistan_BA_Bustan_o1	37.67	67.00
+i11521	Uzbekistan_Bustan_BA_o1.AG	37.67	67.00
 i11562	rated CRITICAL	36.28	72.41
 i11570	England_EMA_oAfrica	50.60	-2.04
 i11570	England_EarlyMedieval-o	50.60	-2.04
@@ -269,8 +322,12 @@ i11570ssmnt	England_EMA_oAfrica	50.60	-2.04
 i11572	rated CRITICAL	50.60	-2.04
 i11670	Hungary_IA_Scythian-o	47.98	21.06
 i11676	Hungary_LateC_Yamnaya-o	47.98	21.06
+i11736	Kazakhstan_Mereke_MBA_o2.AG	50.77	49.34
 i11829	Russia_Don_EBA_Yamnaya_o3.AG	47.41	40.18
+i1183	Israel_C_o2.AG	32.97	35.33
+i1183d	Israel_C_o2.AG	32.97	35.33
 i11912	Romania_Glavanesti_o1	46.24	27.40
+i11912	Romania_Glavanesti_o1.AG	46.24	27.40
 i12030	Iberia_Visigoth_Girona_o_published	42.02	2.81
 i12030published	Iberia_Visigoth_Girona_o_published	42.02	2.81
 i12091	Netherlands_EN_LateMesolithic_Swifterbant-o	52.02	5.12
@@ -290,13 +347,16 @@ i12825	rated CRITICAL	45.00	26.87
 i12854	rated CRITICAL	36.53	-6.30
 i13035	Armenia_KarmirBlur_IA_Urartian-o	40.15	44.45
 i13166	Montenegro_MLBA-o	42.38	18.74
+i13505	Mongolia_LBA_CenterWest_4_o.AG	46.31	100.76
 i13651	Belgium_N-o	50.54	5.24
 i13762	Tanzania_PastoralN_IA-o	-3.48	35.35
 i13763	Tanzania_PastoralN_IA-oForager	-3.48	35.35
 i13763alt	Tanzania_PastoralN_IA-oForager	-3.48	35.35
 i13786	Czech_LBA_Knoviz_o3	50.08	14.28
+i13786	Czechia_LBA_Knoviz_o3.AG	50.08	14.28
 i13786mnt	Czech_LBA_Knoviz_o3	50.08	14.28
 i13794	Czech_LBA_Knoviz_o3	50.08	14.28
+i13794	Czechia_LBA_Knoviz_o3.AG	50.08	14.28
 i13794mnt	Czech_LBA_Knoviz_o3	50.08	14.28
 i13811	Russia_TuzovskieBugry_Eneolithic_o2	53.15	83.82
 i13833	Albania_Barc_PostMedieval-oTurkish	40.63	20.80
@@ -310,6 +370,7 @@ i13982	Tanzania_PastoralN_IA-oForager	-3.48	35.35
 i13983	Tanzania_PastoralN_IA-oForager	-3.48	35.35
 i1416	rated CRITICAL	31.99	35.98
 i14168	Czech_C_Baalberge_o2	50.15	14.22
+i14168	Czechia_C_Baalberge_o2.AG	50.15	14.22
 i14168mnt	Czech_C_Baalberge_o2	50.15	14.22
 i1423	Ukraine_Odesa_Eneolithic_Usatove-oCaucasus	46.40	30.27
 i14360	England_LIA-o	53.91	-1.38
@@ -328,6 +389,9 @@ i14982mnt	Czech_IA_Hallstatt_o_lc	50.51	14.06
 i15027	France_Medieval-o	47.47	-3.11
 i15028	France_N_o	47.52	-3.15
 i15028mnt	France_N_o	47.52	-3.15
+i1507	Hungary_EN_Koros_oMesolithic.AG	47.56	20.72
+i1507	Hungary_EN_Koros_oMesolithic.DG	47.56	20.72
+i1507	Hungary_EN_Koros_oMesolithic_oKO1.SG	47.56	20.72
 i1508	Hungary_EN_Koros-o	47.32	21.53
 i15229	DominicanRepublic_Ceramic-oEurope	18.39	-68.61
 i1540	Germany_CordedWare_o	51.42	11.68
@@ -337,12 +401,14 @@ i15485	rated CRITICAL	44.73	21.23
 i15499	Serbia_ImperialRoman-oAfrica	44.73	21.23
 i15501	rated CRITICAL	44.73	21.23
 i15538	Serbia_EarlyMedieval_Slav-o	43.65	22.27
+i15623	Romania_C_Bodrogkeresztur_o1.AG	47.75	22.39
 i1565	Germany_BlatterhohleCave_MN-oWHG	51.36	7.55
 i15730	Armenia_NerkinGetashen_LBA-o	40.15	45.26
 i15742	Croatia_Roman_LateAntiquity-o	43.53	16.26
 i15940	Italy_Sardinia_C_oAfrican	40.63	8.32
 i15940	Italy_Sardinia_N-oAfrica	40.63	8.32
 i15961	Czech_LBA_Knoviz_o3	50.08	14.28
+i15961	Czechia_LBA_Knoviz_o3.AG	50.08	14.28
 i15961ssmnt	Czech_LBA_Knoviz_o3	50.08	14.28
 i16092	Czech_IA_Hallstatt_o	50.38	13.79
 i16092mnt	Czech_IA_Hallstatt_o	50.38	13.79
@@ -372,9 +438,12 @@ i17682	Russia_TuzovskieBugry_Eneolithic_o2	53.15	83.82
 i17742	rated CRITICAL	47.87	28.25
 i17747	Moldova_EBA_Yamnaya-o	46.85	29.60
 i1783	Turkmenistan_Gonur_BA_1_o	38.21	62.03
+i1783	Turkmenistan_Gonur_BA_1_o1.AG	38.21	62.03
 i1789	Turkmenistan_Gonur_BA_1_o2	38.21	62.03
+i1789	Turkmenistan_Gonur_BA_1_o2.AG	38.21	62.03
 i1789	rated CRITICAL	38.21	62.03
 i1792	Turkmenistan_Gonur_BA_1_o	38.21	62.03
+i1792	Turkmenistan_Gonur_BA_1_o3.AG	38.21	62.03
 i17973	Moldova_Bursuceni_EN_Zhivotilovka_Gordinesti_Khadzhider-oCaucasus	47.49	28.02
 i17974	Moldova_EN_Zhivotilovka_Gordinesti_Khadzhider-oCaucasus	47.49	28.02
 i17981	Bulgaria_Dzhulyunitsa_N-o	43.16	25.88
@@ -382,6 +451,7 @@ i18099	Hungary_EBA_Yamnaya_o2.AG	47.90	21.37
 i18100	Hungary_EBA_Yamnaya_o.AG	47.90	21.37
 i18100	Hungary_LateC_Yamnaya-o	47.90	21.37
 i18111	Slovakia_N_LBK-o	48.28	18.09
+i18154	Romania_C_Bodrogkeresztur_o2.AG	47.75	22.39
 i18182	Hungary_IA_LaTene-o	47.49	19.91
 i18182	Hungary_IA_LaTene_o	47.49	19.91
 i18182mnt	Hungary_IA_LaTene_o	47.49	19.91
@@ -400,12 +470,14 @@ i18203	Spain_LatePunic-o	37.25	-1.78
 i18204	Spain_Roman-oAfrica2	37.25	-1.78
 i18205	Spain_Roman-oAfrica3	37.25	-1.78
 i18216	Hungary_EIA_Prescythian_Mezocsat_o3	46.69	20.02
+i18216	Hungary_EIA_Prescythian_Mezocsat_o3_lc.AG	46.69	20.02
 i18216mnt	Hungary_EIA_Prescythian_Mezocsat_o3	46.69	20.02
 i18224	DTI_middle_elite_o	47.24	19.63
 i18226	Hungary_IA_LaTene-o	47.94	21.37
 i18226	Hungary_IA_LaTene_o	47.94	21.37
 i18226mnt	Hungary_IA_LaTene_o	47.94	21.37
 i18241	Hungary_EIA_Prescythian_Mezocsat_o1	46.69	20.02
+i18241	Hungary_EIA_Prescythian_Mezocsat_o1.AG	46.69	20.02
 i18241mnt	Hungary_EIA_Prescythian_Mezocsat_o1	46.69	20.02
 i18273	Armenia_Lchashen_LBA-o	40.52	44.93
 i18401	Spain_Roman-oAfrica1	37.25	-1.78
@@ -434,6 +506,7 @@ i18837	Hungary_IA_LaTene_oWest	47.65	16.63
 i18837ssmnt	Hungary_IA_LaTene_oWest	47.65	16.63
 i19023	Croatia_MBA_Cetina-o	43.97	16.43
 i19043	England_MIA_LIA_o1	51.07	-1.29
+i19043	England_MIA_LIA_o1.AG	51.07	-1.29
 i19043ssmnt	England_MIA_LIA_o1	51.07	-1.29
 i19070	Hungary_Conqueror-oEurope	46.70	19.03
 i19072	Hungary_Conqueror-oEurope	46.27	20.14
@@ -445,12 +518,14 @@ i19390	Kenya_Medieval_Swahili-o	-3.95	39.76
 i19418	Kenya_Medieval_Swahili-oEurope	-3.95	39.76
 i19419	rated CRITICAL	-3.95	39.76
 i19457	Bulgaria_TellEzero_EBA-oNorthEurope	42.46	26.03
+i19457enhanced	Bulgaria_EBA_oNorth_in.preparation.AG	42.46	26.03
 i19458	Bulgaria_TellEzero_EBA-oNorthEurope	42.46	26.03
-i19461	rated CRITICAL	42.46	26.03
+i19461	Bulgaria_TellEzero_EBA-oEastAsia	42.46	26.03
 i19488	Bulgaria_Svilengrad_EIA-o	41.77	26.20
 i1952	rated CRITICAL	34.45	48.12
 i19549	rated CRITICAL	-9.06	39.55
 i19550	Tanzania_Swahili-oNearEast	-9.06	39.55
+i1963	Russia_AltaiKrai_N-oEastAsia	52.16	85.96
 i1992	Pakistan_IA-o	34.74	72.31
 i1992	Pakistan_IA_Udegram_o	34.74	72.31
 i20089	Russia_Afanasievo_oOkunevo.AG.TW	53.07	90.42
@@ -475,11 +550,14 @@ i20735	Spain_LBA_o2_lc.AG	43.38	-4.57
 i20735ssmnt	Spain_LBA_o2_lc.AG	43.38	-4.57
 i20798	Late_admixed_other_o1	47.35	21.51
 i2122	Turkmenistan_Gonur_BA_1_o2	38.21	62.03
+i2122	Turkmenistan_Gonur_BA_1_o2.AG	38.21	62.03
 i2144	Russia_Omsk_N-o	54.97	73.37
 i2144	Russia_Omsk_N_o	54.97	73.37
+i2165	Bulgaria_EBA_o2.AG	42.13	25.50
 i21770	Hungary_MN_AVK-oLevant	47.85	21.15
 i2181	Bulgaria_Smyadovo_C-oSteppe	43.06	26.98
 i2181alt	Bulgaria_Smyadovo_C-oSteppe	43.06	26.98
+i2181enhanced	Bulgaria_Chalcolithic_oSteppe.AG	43.06	26.98
 i2189	Israel_MLBA-o	32.58	35.19
 i2189	Israel_MLBA_o_brother.I2200	32.58	35.02
 i21898	Hungary_MN_AVK-oHG1	47.85	21.15
@@ -498,6 +576,7 @@ i22114	Italy_Sardinia_Roman_IA_c_Punic_Nuragic-oEurope	39.87	8.44
 i22119	Italy_Sardinia_Roman_IA_c_Punic_Nuragic-oLevant	39.87	8.44
 i2215	rated CRITICAL	43.98	26.40
 i2216	Bulgaria_MalakPreslavets_N-oHighEEF	43.98	26.40
+i2216enhanced	Bulgaria_MalakPreslavets_N_oHighEEF.AG	43.98	26.40
 i22237	Italy_Sicily_MBA-oAfrica	37.54	12.26
 i22240	Italy_Sicily_MBA-oSteppe	37.54	12.26
 i2359	rated CRITICAL	47.46	20.51
@@ -511,6 +590,7 @@ i24206	Tunisia_Punic-oAfrica	36.95	11.10
 i24215	Tunisia_Punic-oAfrica	36.95	11.10
 i2426	Bulgaria_Sushina_C-o	43.06	26.77
 i24263	rated CRITICAL	13.52	144.81
+i2426enhanced	Bulgaria_Chalcolithic_o.AG	43.06	26.77
 i24341	USA_NorthernMariana_Latte_Chamoru-o	15.21	145.72
 i24341	USA_Saipan_Latte_o.AG	15.21	145.72
 i24499	USA_NorthernMariana_Latte_Chamoru-o	15.21	145.72
@@ -519,17 +599,23 @@ i24514	rated CRITICAL	15.21	145.72
 i24672	Italy_Sicily_IA_b_Punic-oEurope	37.87	12.49
 i24673	Italy_Sicily_IA_b_Punic-oAfrica	37.87	12.49
 i24674	Italy_Sicily_IA_b_Punic-oEurope	37.87	12.49
+i2510	Bulgaria_Dzhulyunitsa_EBA_o1.AG	43.16	25.88
+i2525	Bulgaria_Samovodene_EarlyMedieval-oEastAsia	43.14	25.61
 i2532	Romania_Eneolithic-oEEF	45.47	27.01
 i2533	Romania_Eneolithic-oEEF	44.27	23.90
 i25347	rated CRITICAL	48.58	16.47
 i25349	rated CRITICAL	48.58	16.47
 i2538	rated CRITICAL	-21.44	-70.03
 i25509	Hungary_IA_LaTene_o3	46.88	17.97
+i25509	Hungary_IA_LaTene_o3.AG	46.88	17.97
 i25509mnt	Hungary_IA_LaTene_o3	46.88	17.97
 i25524	Hungary_IA_LaTene_o3	47.73	18.67
+i25524	Hungary_IA_LaTene_o3.AG	47.73	18.67
 i25524mnt	Hungary_IA_LaTene_o3	47.73	18.67
 i25525	Hungary_EIA_o3	47.87	19.37
+i25525	Hungary_EIA_o3.AG	47.87	19.37
 i25525mnt	Hungary_EIA_o3	47.87	19.37
+i25555	Russia_Omsk_EMBA_Irtysh_SeimaTurbino-oEastAsia	55.03	73.57
 i2600	England_C_EBA_o_daughter.I2457	51.13	-1.69
 i2611	England_N-o	54.97	-1.73
 i2611	England_N_o	54.97	-1.73
@@ -539,6 +625,8 @@ i26224	Kazakhstan_KumsayKyrykOba_EBA_Yamnaya-o	49.49	58.51
 i26435	Russia_EBA_Catacomb_o1.AG	47.41	40.18
 i2657	Scotland_N_o	56.42	-5.47
 i2657	rated CRITICAL	56.42	-5.47
+i26703	Croatia_Roman_EarlyImperial_o3.AG	43.52	16.25
+i26705	Croatia_Roman_EarlyImperial_o1.AG	43.52	16.25
 i26709	Croatia_Roman_LateAntiquity-oLevant	43.52	16.14
 i26719	Croatia_LateAntiquity_ImperialRoman-oEurope	43.52	16.14
 i26746	Croatia_EarlyMedieval_EarlySlav-oAegean	45.70	18.56
@@ -573,8 +661,10 @@ i3035	England_N_o	54.14	-2.37
 i3035	England_N_o	54.17	-2.40
 i3035mnt	England_N_o	54.14	-2.37
 i3125	Italy_Sicily_MBA_o2	37.91	13.48
+i3125	Italy_Sicily_MBA_o2.AG	37.91	13.48
 i31735	Tunisia_Punic-oAfrica	36.87	10.35
 i32369	Russia_Omsk_EMBA_Irtysh_SeimaTurbino-oYamnaya	55.03	73.57
+i32375	Russia_Samara_Khazar-oEastAsia	53.23	49.42
 i3238	Spain_C-oSteppe	43.41	-5.98
 i3239	Spain_C-oSteppe	43.41	-5.98
 i3243	Spain_C-oSteppe	43.41	-5.98
@@ -587,6 +677,7 @@ i33810	Croatia_LateAntiquity-oAfrica	43.17	16.44
 i33886	Croatia_Roman_LateAntiquity-oAegean	43.17	16.44
 i33889	Croatia_Roman_LateAntiquity-oEurope	43.17	16.44
 i33893	Croatia_Roman_LateAntiquity-oLevant	43.17	16.44
+i33978	Russia_Udmurtia_EarlyMedieval-oEastAsia	57.68	53.73
 i3401	India-oCentralEurope	30.25	79.74
 i34287	Croatia_Roman_LateAntiquity-oNorthEurope	43.17	16.44
 i34467	Argentina_Cordoba_700BP-oEurope	-30.58	-64.37
@@ -596,12 +687,14 @@ i3496	rated CRITICAL	41.50	2.15
 i3510	Hungary_EBA_Yamnaya_o2.AG	47.24	21.20
 i3511	Hungary_EBA_Yamnaya_o.AG	47.24	21.20
 i35340	Tunisia_Punic-oAfrica	36.87	10.35
+i3537	Hungary_MN_AVK_Szatmar_o.AG	47.78	20.58
 i3583	Iberia_Visigoth_Granada_o_published	37.32	-4.01
 i3583published	Iberia_Visigoth_Granada_o_published	37.32	-4.01
 i3584	rated CRITICAL	36.96	-4.12
 i3587	rated CRITICAL	48.88	12.53
 i3592	rated CRITICAL	48.88	12.53
 i3686	rated CRITICAL	40.75	14.50
+i3719	Ukraine_N_o2.AG	48.91	33.76
 i3719	Ukraine_N_o2_published	48.91	33.76
 i3719il25	Ukraine_N_Deriivka_oEEF.AG.TW	48.91	33.76
 i3719published	Ukraine_N_o2_published	48.91	33.76
@@ -612,6 +705,7 @@ i3860	Kazakhstan_MLBA_OyDzhaylau_o	42.69	73.12
 i3879	Bulgaria_MalakPreslavets_N-oHighEEF	43.98	26.40
 i3883	Iraq_Shanidar_PPNB-o	36.80	44.24
 i3883alt	Iraq_Shanidar_PPNB-o	36.80	44.24
+i3883nodnu	Iraq_Shanidar_o_lc.AG	36.80	44.24
 i3976	Kazakhstan_LBA-o	50.22	81.84
 i3980	Spain_Roman_LateAntiquity-oAfrica	37.18	-3.61
 i3981	Spain_Roman_LateAntiquity-oAfrica	37.18	-3.61
@@ -620,7 +714,9 @@ i3986	Jordan_LBA-o	32.13	35.56
 i4054	Spain_LateAntiquity_ImperialRoman-oAfrica	37.18	-3.61
 i4097	Iran_Hasanlu_LBA-o	37.00	45.46
 i4109	Italy_Sicily_MBA_o3	37.91	13.48
+i4109	Italy_Sicily_MBA_o3.AG	37.91	13.48
 i4110	Ukraine_Kirovohrad_Eneolithic-oHG	48.91	33.76
+i4124	Germany_Lech_BellBeaker_oEEF.AG	48.33	10.90
 i4158	Uzbekistan_BA-o	37.67	67.00
 i4158	Uzbekistan_BA_Bustan_o_lc	37.67	67.00
 i4159	rated CRITICAL	37.67	67.00
@@ -631,6 +727,9 @@ i4246published	Iberia_BellBeaker_o_published	40.44	-3.50
 i4319	Kazakhstan_MLBA_Kairan_o_lc_published	48.74	77.00
 i4319	Kazakhstan_MLBA_Petrovka-o	48.74	77.00
 i4319published	Kazakhstan_MLBA_Kairan_o_lc_published	48.74	77.00
+i4435	Latvia_MN_o3.AG	56.28	25.13
+i4436	Latvia_MN_o2.AG	56.28	25.13
+i4554	Latvia_MN_o3.AG	56.28	25.13
 i4558	Spain_MBA-oNorthEurope	41.29	1.06
 i4566	Kazakhstan_MLBA-o	48.74	77.00
 i4566	Kazakhstan_MLBA_Kairan_o	48.74	77.00
@@ -639,6 +738,7 @@ i4630	Latvia_EarlyMesolithic_HG-oEHG	56.28	25.13
 i4666	Serbia_IronGates_N-oHG	44.55	22.03
 i4780	Kazakhstan_MLBA-o	48.74	77.00
 i4780	Kazakhstan_MLBA_Kairan_o	48.74	77.00
+i4784	Kazakhstan_Kyzlbulak_MLBA_o1.AG	43.25	77.81
 i4785	rated CRITICAL	52.94	76.49
 i4918	Serbia_EN_Starcevo-o	44.49	21.08
 i4930	Italy_Sicily_C-o	37.73	12.96
@@ -660,12 +760,14 @@ i5665	Spain_C-oSteppe	42.73	-3.84
 i5696	Slovenia_MIA-oSouth	45.85	15.69
 i5696	Slovenia_MIA_oSouth	45.85	15.69
 i5696mnt	Slovenia_MIA_oSouth	45.85	15.69
+i5761	Kazakhstan_MLBA_Kairan_o2.AG	48.74	77.00
 i5882	Ukraine_Kirovohrad_N-oHG	48.91	33.76
 i5882il25	Ukraine_EBA_Deriivka_oHG.AG.TW	48.91	33.76
 i6181	rated CRITICAL	44.03	25.39
 i6252	Sudan_Kulubnarti21R2_KulubnartiR_Christian-oNilotic	21.07	30.66
 i6328	Sudan_Kulubnarti21R2_KulubnartiR_Christian-oNilotic	21.07	30.66
 i6354	Bulgaria_MalakPreslavets_N-oLowEEF	43.98	26.40
+i6356	Mongolia_EIA_Sagly_4_o.AG	50.00	92.03
 i6443	Iraq_PPNA-o	36.72	42.85
 i6471	Spain_C-oSteppe	40.49	-3.37
 i6472	Spain_C-oSteppe	40.49	-3.37
@@ -681,19 +783,24 @@ i6667	Turkmenistan_LBA-o	38.35	56.25
 i6667	Turkmenistan_LBA_Parkhai_o	38.35	56.25
 i6670	rated CRITICAL	38.35	56.25
 i6679	England_BellBeaker-o	55.31	-1.55
+i6709	Kazakhstan_LBA_o3.AG	49.12	84.30
 i6717	Russia_KrasnoyarskKrai_MLBA-o	55.19	89.31
 i6717	Russia_MLBA_Krasnoyarsk_o	55.19	89.31
+i6744	England_Mesolithic_o1.AG	51.32	-2.75
 i6748	England_EN-o	51.32	-2.95
 i6748	England_N_o	51.32	-2.95
 i6748mnt	England_N_o	51.32	-2.95
 i6776	rated CRITICAL	51.20	-3.13
 i6778	England_BellBeaker-o	51.15	-1.81
 i6792	Kazakhstan_MLBA_Alakul_Maitan_o	50.09	74.44
+i6792	Kazakhstan_Maitan_MLBA_Alakul_o1.AG	50.09	74.44
 i6795	Kazakhstan_MLBA_Alakul_Maitan_o	50.09	74.44
+i6795	Kazakhstan_Maitan_MLBA_Alakul_o2.AG	50.09	74.44
 i6828	Russia_Eneolithic_Chernoozersky_o2	55.76	74.31
 i6848	Russia_Eneolithic_o2	56.46	74.88
 i6884	Russia_Don_EBA_Yamnaya_o1.AG.TW	47.22	40.10
 i6884	Russia_Rostov_EBA_Yamnaya-o	47.22	40.10
+i6893	Pakistan_SaiduSharif_H_o2.AG	34.76	72.36
 i6904	Russia_Samara_Eneolithic-o	52.98	51.11
 i6904	Russia_Steppe_Eneolithic_o	52.98	51.11
 i6912	Austria_N_LBK-oHG	48.12	16.29
@@ -705,9 +812,11 @@ i6920	Russia_Volgograd_EBA_Yamnaya_o.AG	48.18	44.67
 i6935	India_Roopkund-oNearEast	30.25	79.74
 i6963	Russia_Eneolithic_Chernoozersky_o2	55.76	74.31
 i6963	Russia_Eneolithic_Chernoozersky_o2.SG	55.76	74.31
+i7026	Mongolia_EIA_Sagly_4_o.AG	50.00	92.03
 i7126	Romania_N-o	47.75	22.39
 i7173	rated CRITICAL	38.21	62.03
 i7193	Czech_C_Baalberge_o1	50.15	14.22
+i7193	Czechia_C_Baalberge_o1.AG	50.15	14.22
 i7193mnt	Czech_C_Baalberge_o1	50.15	14.22
 i7258	rated CRITICAL	37.80	12.44
 i7267	rated CRITICAL	37.80	12.44
@@ -720,6 +829,7 @@ i7588	rated CRITICAL	37.24	-4.24
 i7597	Iberia_LN_o_lc	38.70	-0.49
 i7597	Spain_MLN-o	38.70	-0.49
 i7632	rated CRITICAL	50.84	-0.27
+i7671	Russia_MBA_Poltavka_o2.AG	53.17	50.67
 i7722	Pakistan_H_SaiduSharif_o	34.76	72.36
 i7760	rated CRITICAL	52.92	103.66
 i7840dil25	Ukraine_SeredniiStih_Eneolithic_o1_lc.AG	49.54	37.70
@@ -753,6 +863,7 @@ i8505	rated CRITICAL	37.19	61.03
 i8508	rated CRITICAL	0.00	0.00
 i8525	rated CRITICAL	37.19	61.03
 i8561	Italy_Sicily_EBA_o1	37.95	14.08
+i8561	Italy_Sicily_EBA_o1.AG	37.95	14.08
 i8570	rated CRITICAL	40.14	0.11
 i8802	Kenya_IA_Pastoral-o	-0.18	35.81
 i8804	Kenya_PastoralN_o	-0.36	35.70
@@ -771,6 +882,7 @@ ibe116	rated CRITICAL	48.22	21.81
 iki032	rated CRITICAL	41.61	35.87
 il4	Peru_1600BP-o	-16.20	-69.70
 ind009	Germany_AltInden_EarlyMedieval-oLevant	50.85	6.36
+ind009a	Germany_AltInden_EarlyMedieval_Saxon_oLevant.AG	50.85	6.36
 ir1	Hungary_LBA_EIA_Kyjatice_Piliny-o	47.73	20.09
 ire8	Sweden_PittedWare-o	57.29	18.21
 irk007	rated CRITICAL	53.99	105.85
@@ -829,28 +941,34 @@ khi001	Mongolia_Khovd_MLBA-o	47.35	91.96
 khi001	Mongolia_Khovd_MLBAXiongnuLatEMedieval_o	47.06	91.84
 kil007	rated CRITICAL	54.01	-8.20
 kil030	Ireland_EarlyMedieval-oSteppe	54.01	-8.20
+kil030a	Ireland_Kilteasheen_EarlyMedieval_AngloSaxon_Norman_oSteppe.AG	54.01	-8.20
 kin003	DemocraticRepublicoftheCongo_Protohistoric-o	-5.09	15.13
 kivutkalns194	rated CRITICAL	56.85	24.27
 knt004	Kazakhstan_LIA-o	41.42	68.80
 knt005	Kazakhstan_LIA-o	41.42	68.80
 ko1	Hungary_EN_Koros-oWHG	47.56	20.72
 ko1alt	Hungary_EN_Koros-oWHG	47.56	20.72
+ko2	Hungary_EN_Koros_o.SG	47.32	21.53
 kob003	rated CRITICAL	50.01	15.23
 kop001	Czech_Bohemia_BellBeaker_oAnatolia2	50.01	15.21
 kop001	Czechia_BellBeaker-oAnatolia2	50.01	15.21
 kop001mnt	Czech_Bohemia_BellBeaker_oAnatolia2	50.01	15.21
 kova2	Iceland_Early_Christian-o	64.11	-21.91
+kova238	Iceland_Early_Christian_o.SG	64.11	-21.91
 kpt005	Russia_Irkutsk_EBA-o	53.04	105.51
 kra001	rated CRITICAL	56.19	95.82
 kretuonas2	rated CRITICAL	55.26	26.10
 kretuonas2d	rated CRITICAL	55.26	26.10
 kretuonas5	Lithuania_EMN_Narva_twin_o_Kretuonas2	0.00	0.00
+ksk002	Kazakhstan_Sarmatian_IA_o1.AG	51.98	69.21
 kug002	Steppe_Maykop_outlier2	44.02	43.89
 kug003	Steppe_Maykop_outlier2	44.02	43.89
 kug004	Steppe_Maykop_outlier2	44.02	43.89
 kug005	Steppe_Maykop_outlier2	44.02	43.89
 kup015	Hungary_MiddleLateAvar-oEurope	47.08	19.24
+kv3367	Hungary_Elite-oHighEastAsia	46.62	19.44
 kv3369	rated CRITICAL	46.62	19.44
+kv3456	Hungary_Elite-oHighEastAsia	46.62	19.44
 l5138	rated CRITICAL	38.10	67.28
 l5138d	rated CRITICAL	38.10	67.28
 lai001	rated CRITICAL	59.05	-2.85
@@ -862,21 +980,38 @@ ljm14	China_Qinghai_Lajiasite_LN-o	36.51	101.80
 ljm25	China_Qinghai_Lajiasite_LN-o	36.51	101.80
 lsc011	rated CRITICAL	41.43	13.24
 lu01	ASO_o1_lc.SG	42.22	-83.07
+lu01	Canada_ASO_o1_lc.SG	42.22	-83.07
 lu02	ASO_o2_lc.SG	42.22	-83.07
+lu02	Canada_ASO_o2_lc.SG	42.22	-83.07
 lu06	Canada_ASO_600BP-o	42.22	-83.07
 m1489	England_IA-o	53.73	-0.52
+m151	China_Xinjian_IA_o1.SG	43.61	93.17
+m152	China_Xinjian_IA_o1.SG	43.61	93.17
 m240	Nepal_2125BP-o	28.86	83.92
+m820	China_Xinjian_IA_o1.SG	43.61	93.17
 ma110	Italy_Sardinia_BA_Nuragic_o	39.44	9.17
+ma110	Italy_Sardinia_BA_Nuragic_o.AG	39.44	9.17
 ma112	Italy_Sardinia_BA_Nuragic_o	39.95	8.40
+ma112	Italy_Sardinia_BA_Nuragic_o.AG	39.95	8.40
 ma112renamed	Italy_Sardinia_BA_Nuragic_o	39.95	8.40
+ma112renamed	Italy_Sardinia_BA_Nuragic_o.AG	39.95	8.40
 ma138	Italy_Sardinia_BA_Nuragic_o	39.95	8.40
+ma138	Italy_Sardinia_BA_Nuragic_o.AG	39.95	8.40
 ma78	Italy_Sardinia_EBA_o	39.87	9.24
+ma78	Italy_Sardinia_EBA_o.AG	39.87	9.24
 ma79	Italy_Sardinia_N_o	39.87	9.24
+ma79	Italy_Sardinia_N_o.AG	39.87	9.24
 ma82	Italy_Sardinia_BA_Nuragic_o	39.87	9.24
+ma82	Italy_Sardinia_BA_Nuragic_o.AG	39.87	9.24
+ma826rise00	Estonia_CordedWare_o1.SG	59.42	27.04
 ma85	Italy_Sardinia_EBA_o	39.87	9.24
+ma85	Italy_Sardinia_EBA_o.AG	39.87	9.24
 ma87	Italy_Sardinia_BA_Nuragic_o	39.87	9.24
+ma87	Italy_Sardinia_BA_Nuragic_o_lc.AG	39.87	9.24
 ma88	Italy_Sardinia_EBA_o	39.87	9.24
+ma88	Italy_Sardinia_EBA_o.AG	39.87	9.24
 ma89	Italy_Sardinia_C_o	39.16	8.53
+ma969	Estonia_CordedWare_o2.SG	59.10	25.37
 marc481	Canada_MDorset-o	50.70	-57.40
 mas001	Italy_Tuscany_IA_c_IA_d_Etruscan-oLevant	42.54	11.33
 maz001	rated CRITICAL	49.98	20.28
@@ -890,17 +1025,26 @@ mid001	rated CRITICAL	59.16	-3.10
 mig012	rated CRITICAL	49.99	15.78
 mj06	Ukraine_EBA_Yamnaya-o	49.33	35.37
 mj08	Ukraine_EIA_LateSrubna-o	49.33	35.37
+mj13	Ukraine_EIA_Scythian_o1.SG	50.21	35.29
 mj13	Ukraine_IA_WesternScythian_o.SG	50.21	35.29
+mj14	Ukraine_EIA_Scythian_o1.SG	49.37	30.78
 mj14	Ukraine_IA_WesternScythian_o.SG	49.41	30.85
+mj16	Ukraine_EIA_Scythian_o1.SG	49.37	30.78
 mj31	Ukraine_Cimmerians_o1.SG	46.97	32.00
+mj31	Ukraine_EIA_Cimmerian_o1.SG	46.97	32.00
 mj32	Ukraine_Cimmerians_o2.SG	49.97	35.39
+mj33	Ukraine_EIA_Scythian_o1.SG	49.37	30.78
 mj36	Ukraine_Chernyakhiv_o.SG	48.54	26.97
 mj36	Ukraine_Roman_BuhDniester-o	48.54	26.97
 mj37	Ukraine_Roman-o	49.87	34.00
 mj40	Russia_EasternScythian-o	52.53	58.49
 mj40	Russia_EasternScythian_SouthernUrals_o.SG	52.53	58.49
 mj52	Kazakhstan_CentralTasmola_o1.SG	48.75	73.70
+mj52	Kazakhstan_Central_Tasmola_o1.SG	48.75	73.70
 mj53	Kazakhstan_CentralTasmola_o2.SG	49.11	75.16
+mj53	Kazakhstan_Central_Tasmola_o2.SG	49.11	75.16
+mk5005	Russia_Steppe_Maikop_o2.AG	43.91	43.52
+mk5005c0101	Russia_Steppe_Maikop_o2.AG	43.91	43.52
 mk5012	Russia_MBA_Catacomb-o	43.91	43.52
 mk5022	rated CRITICAL	43.91	43.52
 mok17a	Serbia_EBA_Maros-oAegean	45.93	20.40
@@ -910,9 +1054,11 @@ mok31	Serbia_Mokrin_EBA_Maros_oAegean.SG	45.93	20.40
 mon029	Spain_SW_Iberia_C-o	37.41	-6.06
 montecanelas337a	Portugal_LN_C-o	37.21	-8.59
 mor6	France_GrandEst_BasRhin_EN-o	48.82	7.63
+msg1	Romania_Hun_oEastAsian_identical.to.data.from.ASZK1.SG	46.69	24.67
 mx251	Germany_Singen_EBA-o	47.77	8.87
 mx299	Switzerland_LN-o	47.26	7.66
 n19	Poland_TRB-o	52.62	18.96
+n22	Poland_BKG_o2.SG	52.61	18.90
 n31	Poland_BKG_o2.SG	52.61	18.80
 n42	Poland_BKG_o1.SG	52.61	18.80
 n44	Poland_CWC_o.SG	52.62	18.96
@@ -936,6 +1082,7 @@ neo962	Denmark_EN-oWHG	55.77	11.39
 niecap3c	rated CRITICAL	48.54	10.23
 nik006	Russia_Yaroslav_EMBA-o	57.53	39.67
 nw255a	Germany_BurgweintingNordWest2_EarlyMedieval-oSteppe	48.99	12.15
+nw54	Germany_EarlyMedieval_o1.SG	48.99	12.15
 oak003	rated CRITICAL	-33.97	22.58
 oak004	rated CRITICAL	-33.97	22.58
 oak011	rated CRITICAL	-33.97	22.58
@@ -960,7 +1107,8 @@ paglicci108	Italy_Apulia_Gravettian-o	41.65	15.61
 paglicci108d	Italy_Apulia_Gravettian-o	41.65	15.61
 papv137	Panama_Colonial-oEurope	9.01	-79.49
 papv137	Panama_IsthmoColombian_oEuropean_lc.SG	9.01	-79.49
-papv26	rated CRITICAL	9.01	-79.49
+papv26	Panama_Colonial-oEastAsia	9.01	-79.49
+papv26	Panama_IsthmoColombian_Colonial_oEastAsian_lc.SG	9.01	-79.49
 papv27	Panama_Colonial-oNativeAmerican	9.01	-79.49
 papv27	Panama_IsthmoColombian_Colonial_oNativeAmerican_lc.SG	9.01	-79.49
 papv52	Panama_Colonial-oAfrica	9.01	-79.49
@@ -977,6 +1125,7 @@ pca009mnt	PuertoRico_PuntaCandelero_Ceramic_o	18.09	-65.79
 pca0110	Poland_IA_Wielbark-oEEF	50.72	23.89
 pca0113	Poland_IA_Wielbark-oEEF	50.72	23.89
 pca0158	rated CRITICAL	52.71	18.22
+pca0159	Poland_IA-oEastAsia	52.71	18.22
 pca0165	rated CRITICAL	52.79	17.17
 pcw062	Poland_CordedWare-o	49.92	22.86
 pdi003	PuertoRico_Ceramic-o	18.45	-66.40
@@ -986,6 +1135,8 @@ pen001real1	France_EN-o	43.81	7.51
 pf28	Italy_Pesaro_LateAntiquity-oLevant	43.91	12.92
 pf32	Italy_Pesaro_LateAntiquity-oLevant	43.91	12.92
 pir001	rated CRITICAL	37.44	-4.20
+ple216	Hungary_Commoner-oEastAsia	47.37	21.12
+ple216d	Hungary_Commoner-oEastAsia	47.37	21.12
 pmi002	Czechia_EBA_Unetice-o	50.16	14.54
 por002	rated CRITICAL	42.35	-3.52
 poz1039	rated CRITICAL	51.49	20.76
@@ -1050,6 +1201,7 @@ r105	Italy_LA_oCentralEuropean.SG	41.89	12.48
 r105	Italy_Lazio_LateAntiquity_Roman-oCentralEurope	41.89	12.48
 r10503	Portugal_LateAntiquity_Roman-oAfrica	38.73	-9.37
 r106	Italy_LA_oCentralEuropean.SG	41.89	12.48
+r106	Italy_LateAntiquity_o2CentralEuropean.SG	41.89	12.48
 r10654	Austria_LateAntiquity_ImperialRoman-oLevant	48.31	16.32
 r10658	Austria_LateAntiquity_ImperialRoman-oLevant	48.31	16.32
 r10660	Austria_LateAntiquity_ImperialRoman-oLevant	48.31	16.32
@@ -1061,6 +1213,7 @@ r109	Italy_LA_oCentralEuropean.SG	41.89	12.48
 r109	Italy_Lazio_LateAntiquity_Roman-oCentralEurope	41.89	12.48
 r110	Italy_LA_oCentralEuropean.SG	41.89	12.48
 r110	Italy_Lazio_LateAntiquity_Roman-oCentralEurope	41.89	12.48
+r111	Italy_Imperial_o2.SG	41.92	12.49
 r11118	Italy_Lazio_LateAntiquity_ImperialRoman_Roman-oEurope	41.75	12.26
 r11121	Italy_Lazio_LateAntiquity_ImperialRoman_Roman-oEurope	41.75	12.26
 r11550	France_GrandEst_LateAntiquity_ImperialRoman_Roman-oLevant	48.73	7.05
@@ -1122,6 +1275,7 @@ r3742	Croatia_Zadar_Roman_oLevant.SG	44.10	15.28
 r42	Italy_Lazio_ImperialRoman_Roman-oLevant	41.75	12.26
 r437	Italy_IA_Republic_oEasternMediterranean.SG	41.80	12.78
 r437	Italy_Lazio_IA_a_IA_c_Latini-oEastMediterranean	41.80	12.78
+r45	Italy_Imperial_o1.SG	41.75	12.26
 r475	Italy_IA_Republic_oEasternMediterranean.SG	42.09	11.77
 r475	Italy_Lazio_IA_b_Etruscan-oEastMediterranean	42.09	11.77
 r55	Italy_Lazio_Medieval_EarlyModern-oCentralEurope	41.68	13.11
@@ -1138,6 +1292,7 @@ r6769	Serbia_ImperialRoman_Roman-oLevant	43.33	21.90
 r6769	Serbia_Naissus_LateAntiquity_oLevant.SG	43.33	21.90
 r68	Italy_Lazio_ImperialRoman_Roman-oAnatoliaCaucasus	41.83	12.47
 r70	Italy_Lazio_ImperialRoman_Roman-oLevant	41.83	12.47
+r80	Italy_Imperial_o1.SG	41.92	12.49
 r850	Italy_IA_Republic_oEasternMediterranean.SG	41.60	12.51
 r850	Italy_Lazio_IA_RomanRepublic-oEastMediterranean	41.60	12.51
 r970	Italy_Lazio_Medieval_EarlyModern-o	41.96	12.75
@@ -1148,31 +1303,44 @@ rise254	Hungary_MBA_Vatya-o	47.33	18.96
 rise391	Kazakhstan_MLBA_Sintashta-o	50.59	56.83
 rise391	Kazakhstan_Sintashta_MLBA_o.SG	50.59	56.83
 rise42	Denmark_LN-o	55.66	12.15
+rise435	Germany_CordedWare_o1.SG	48.93	12.26
+rise436	Germany_CordedWare_o1.SG	48.93	12.26
+rise479	Hungary_MBA_Vatya_o2.SG	47.34	18.90
 rise492	Russia_Karasuk-oAegean	53.15	91.05
+rise494	Russia_Karasuk_oRISE.SG	53.15	91.05
 rise497	Russia_Karasuk_o.SG	52.95	90.19
+rise497	Russia_Karasuk_o1.SG	52.95	90.19
 rise512	Russia_Andronovo-o	53.46	85.45
+rise555	Russia_EBA_o1.SG	48.72	44.50
 rise559	Germany_AugsburgHugoEckenerStrasse_BellBeaker-oEEF	48.33	10.90
 rix2	France_GrandEst_HautRhin_EBA-o	47.74	7.40
 rkc004	Hungary_MiddleLateAvar-oEurope	47.08	20.23
 rkf171	rated CRITICAL	47.08	20.23
+s120	China_Wuzhuangguoliang_LN_o_lc.EC	37.82	109.05
 s19x091	Estonia_BA_o.SG	59.51	25.53
 sa6010	Russia_StavropolKrai_EBA-o	45.43	43.70
 sa6013	Russia_Steppe_Maikop-o	45.43	43.70
 sa6013	Steppe_Steppe_Maykop_outlier	45.73	43.99
+sbl001	Kazakhstan_Sarmatian_IA_o2.AG	49.90	56.44
 sc02	LSCI_o_lc.SG	32.90	-118.50
+scy193	Moldova_Glinoe_Scythian_o1.SG	46.67	29.80
 scy193	Moldova_Scythian_o1.SG	46.67	29.80
+scy303	Moldova_Glinoe_Scythian_o2.SG	46.67	29.80
 scy303	Moldova_Scythian_o2.SG	46.67	29.80
 scy304	rated CRITICAL	46.65	29.81
 scy305	rated CRITICAL	46.65	29.81
+scy332	Moldova_Glinoe_Scythian_o3_lc.SG	46.67	29.80
 scy332	Moldova_Scythian_o3_lc.SG	46.67	29.80
 sed016	England_Saxon-oIran	52.90	0.54
 sf11	Sweden_Mesolithic-o	57.28	17.97
 sfi11	rated CRITICAL	33.90	35.51
 sfi43	Lebanon_IA3_o1_1d.rel.SFI-44.SG	33.90	35.51
+sfi43	Lebanon_IA3_o1_1d.rel.SFI44.SG	33.90	35.51
 sfi44	Lebanon_IA3_o2.SG	33.90	35.51
 sh81	rated CRITICAL	47.31	21.21
 sha012	rated CRITICAL	28.33	56.87
 si39	Lebanon_Medieval_o2.SG	33.56	35.40
+si40	Lebanon_Medieval_o5.SG	33.56	35.40
 si40	Lebanon_Medieval_o6.SG	33.56	35.40
 si41	Lebanon_Medieval_o1.SG	33.56	35.40
 si44	Lebanon_Medieval_o3.SG	33.56	35.40
@@ -1186,7 +1354,10 @@ sn12	USA_CA_Late_SanNicolas_o.SG	33.26	-119.54
 sn43	USA_CA_Late_SanNicolas_o.SG	33.26	-119.54
 sn60	rated CRITICAL	33.25	-119.50
 snb017	rated CRITICAL	56.55	16.63
+snn001	Italy_Sardinia_Medieval_o1.AG	40.73	8.56
+snn002	Italy_Sardinia_Medieval_o2.AG	40.73	8.56
 std003	Czech_Bohemia_CordedWare_o1	50.61	13.96
+std003	Czechia_EBA_CordedWare_o1.AG	50.61	13.96
 std003mnt	Czech_Bohemia_CordedWare_o1	50.61	13.96
 sth213	rated CRITICAL	-15.92	-5.71
 sth245	rated CRITICAL	-15.92	-5.71
@@ -1207,9 +1378,29 @@ sth514	rated CRITICAL	-15.92	-5.71
 sth520	rated CRITICAL	-15.92	-5.71
 stmm12	rated CRITICAL	41.29	114.23
 storaforvar11	rated CRITICAL	57.29	18.21
+str228	Germany_EarlyMedieval_o3.SG	48.89	12.57
+str248b	Germany_EarlyMedieval_o3.SG	48.89	12.57
+str300b	Germany_EarlyMedieval_o1.SG	48.89	12.57
+str310	Germany_EarlyMedieval_o1.SG	48.89	12.57
+str328c	Germany_EarlyMedieval_o2.SG	48.89	12.57
+str360c	Germany_EarlyMedieval_o4.SG	48.89	12.57
+str502b	Germany_EarlyMedieval_o1.SG	48.89	12.57
+str535	Germany_EarlyMedieval_o1.SG	48.89	12.57
 sunghir6	rated CRITICAL	56.18	40.50
 sus001	rated CRITICAL	44.28	40.33
 swa002	rated CRITICAL	52.58	5.58
+sz18	Hungary_Langobard_o2.AG	46.28	17.85
+sz19	Hungary_Langobard_o1.AG	46.28	17.85
+sz27	Hungary_Langobard_o2.AG	46.28	17.85
+sz28	Hungary_Langobard_o2.AG	46.28	17.85
+sz31	Hungary_Langobard_o1.AG	46.28	17.85
+sz32	Hungary_Langobard_o1.AG	46.28	17.85
+sz36	Hungary_Langobard_o1.SG	46.28	17.85
+sz37	Hungary_Langobard_o1.AG	46.28	17.85
+sz40	Hungary_Langobard_o1.AG	46.28	17.85
+sz43	Hungary_Langobard_o1.SG	46.28	17.85
+sz45	Hungary_Langobard_o2.SG	46.28	17.85
+sz6	Hungary_Langobard_o2_brother.SZ14_brother.SZ8.AG	46.28	17.85
 tep001	Anatolia_TepecikCiftlik_N_o.SG	38.17	34.49
 tep001	Turkey_N-o	38.17	34.49
 tep001wgc	Turkey_N-o	38.17	34.49
@@ -1238,9 +1429,13 @@ ugo002	Mongolia_Dornod_LatEMedieval_o	47.90	112.94
 ugo002	Mongolia_Dornod_LateMedieval-o	47.90	112.94
 ugu002	Mongolia_Selenge_XiongnuMedieval_o1	49.25	105.38
 ugu003	Mongolia_Selenge_XiongnuMedieval_o1	49.25	105.38
+ugu003	Mongolia_Selenge_XiongnuMedieval_o1.AG	49.25	105.38
 ugu004	Mongolia_Selenge_XiongnuMedieval_o1_dup.or.1d.rel.UGU002	49.25	105.38
+ugu004	Mongolia_Selenge_XiongnuMedieval_o1_dup.or.1d.rel.UGU002.AG	49.25	105.38
 ugu005	Mongolia_Selenge_XiongnuMedieval_o2	49.25	105.38
+ugu005	Mongolia_Selenge_XiongnuMedieval_o2.AG	49.25	105.38
 ugu010	Mongolia_Selenge_XiongnuMedieval_o2	49.25	105.38
+ugu010	Mongolia_Selenge_XiongnuMedieval_o2.AG	49.25	105.38
 unta5868sk1	Germany_HaunstettenUntererTalweg5862_BellBeaker-oEEF	48.32	10.89
 uzz026	rated CRITICAL	38.11	12.79
 vad005	Spain_BA-oSteppe	42.44	-2.88
@@ -1248,11 +1443,15 @@ vbj003	Sweden_Gotland_Vasterbjers_PittedWare_BattleAxe_o.SG	57.58	18.70
 vbj003	Sweden_Gotland_Vasterbjers_PittedWare_BattleAxe_o_minus.SG	57.58	18.70
 vbj003minus	Sweden_Gotland_Vasterbjers_PittedWare_BattleAxe_o_minus.SG	57.58	18.70
 vbj018	rated CRITICAL	57.58	18.70
+vek006	Russia_Caucasus_KuraAraxes_o2_1d.rel.VEK007_1d.rel.VEK008.AG	42.18	48.07
 ven002	Italy_Basilicata_LateAntiquity_Roman-o	40.97	15.83
 vet005	Italy_Tuscany_IA_c_Etruscan-oSteppe	42.92	10.97
 vet0069	Italy_Tuscany_IA_c_IA_d_Etruscan-oEastMediterranean	42.92	10.97
 vet008	Italy_Tuscany_IA_c_Etruscan-oEastMediterranean	42.92	10.97
 vik84035	rated CRITICAL	59.62	17.72
+vikkal006	Sweden_Viking_o1.SG	59.62	17.72
+vikkal009	Sweden_Viking_o1.SG	59.62	17.72
+vikstg020	Sweden_Viking_o1.SG	59.62	17.72
 vk113	Norway_Medieval-o	63.43	10.39
 vk113	Norway_Medieval_o.SG	63.43	10.39
 vk113mnt	Norway_Medieval_o.SG	63.43	10.39
@@ -1286,6 +1485,7 @@ vk205mnt	Scotland_Viking_o.SG	58.93	-2.75
 vk21	Russia_Viking-o	60.00	32.30
 vk21	Russia_Viking_o.SG	60.00	32.30
 vk21mnt	Russia_Viking_o.SG	60.00	32.30
+vk222	Russia_Viking_o2_lc.SG	54.78	31.87
 vk245	Faroes_EarlyModern_o1.SG	61.85	-6.80
 vk245mnt	Faroes_EarlyModern_o1.SG	61.85	-6.80
 vk247	Denmark_Viking-o	55.60	11.95
@@ -1307,6 +1507,7 @@ vk517	Sweden_Viking_o1.SG	59.86	17.65
 vk517mnt	Sweden_Viking_o1.SG	59.86	17.65
 vk518	Norway_Viking_o1.SG	67.69	12.70
 vk518mnt	Norway_Viking_o1.SG	67.69	12.70
+vk519	Norway_Viking_o2.SG	67.93	14.96
 vk530	Norway_Viking_o2.SG	67.28	14.39
 vk530mnt	Norway_Viking_o2.SG	67.28	14.39
 vk533	Sweden_Viking_o2.SG	56.81	16.73
@@ -1320,20 +1521,25 @@ vk542	Ukraine_Viking_o.SG	51.49	31.31
 vk542mnt	Ukraine_Viking_o.SG	51.49	31.31
 vk9	Greenland_EarlyNorse_o2.SG	60.99	-45.42
 vk9mnt	Greenland_EarlyNorse_o2.SG	60.99	-45.42
+vlba029	Spain_SW_Iberia_CA_o.AG	37.41	-6.06
 vli008	Czech_Bohemia_CordedWare_o1	50.37	14.45
+vli008	Czechia_EBA_CordedWare_o1.AG	50.37	14.45
 vli008mnt	Czech_Bohemia_CordedWare_o1	50.37	14.45
 vli009	Czech_Bohemia_CordedWare_o2	50.37	14.45
+vli009	Czechia_EBA_CordedWare_o2.AG	50.37	14.45
 vli009mnt	Czech_Bohemia_CordedWare_o2	50.37	14.45
 vli025	Czech_Bohemia_BellBeaker_oAnatolia2	50.37	14.45
 vli025	Czechia_BellBeaker-oAnatolia2	50.37	14.45
 vli025mnt	Czech_Bohemia_BellBeaker_oAnatolia2	50.37	14.45
 vli051	Czechia_EBA_Unetice-o	50.37	14.45
 vli079	Czech_Bohemia_CordedWare_o3	50.37	14.45
+vli079	Czechia_EBA_CordedWare_o3.AG	50.37	14.45
 vli079mnt	Czech_Bohemia_CordedWare_o3	50.37	14.45
 vor003a	Russia_EIA_IA_Sargatka-o	56.50	63.38
 vpb167	rated CRITICAL	46.80	17.31
 vpb279	rated CRITICAL	46.80	17.31
 vpb310	rated CRITICAL	46.80	17.31
+vz12673	Hungary_Hun_oEastAsian.SG	47.64	19.15
 wehr1564	rated CRITICAL	48.25	10.81
 wez16	Germany_Tollense_BA_o1.SG	53.74	13.31
 wez56	Germany_Tollense_BA_o2.SG	53.74	13.31
