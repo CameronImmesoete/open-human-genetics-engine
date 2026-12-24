@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { aadrPairs, communityPairs, parseKinship, readKinship, relatedness } from '../scripts/m89-archive-kinship.mjs';
 import { AADR_DESCRIPTOR_DOI } from '../scripts/m89-archive-reconcile.mjs';
-import { describeChanges, findUnsound, toCsv, toHtml } from '../scripts/m89-map-changes.mjs';
+import { OUTCOMES, describeChanges, findUnsound, toCsv, toHtml } from '../scripts/m89-map-changes.mjs';
 
 describe('archive kinship', () => {
   it('reads close pairs from both archive formats and ignores distant ones', () => {
@@ -53,15 +53,25 @@ describe('changes to a published map', () => {
   });
 
   it('explains every point once, in a table that is safe to open', () => {
-    const [gone, covered, kept, waiting] = ['=Gone', 'Covered', 'Kept', '<b>Waiting'].map((id, i) => point(id, i));
-    const entries = describeChanges([gone, covered, kept, waiting], new Map([[gone, { reason: 'repeat', other: covered }]]), {
+    const [gone, covered, kept, waiting, moved] = ['=Gone', 'Covered', 'Kept', '<b>Waiting', 'Moved'].map((id, i) => point(id, i));
+    const review = { reason: 'The study lists these people farther south.', source: '10.1000/s' };
+    const entries = describeChanges([gone, covered, kept, waiting, moved], new Map([[gone, { reason: 'repeat', other: covered }]]), {
       covered: [{ row: covered, cover: point('New', 9, { site: 'Szolad' }) }], refused: [],
-      kept: [{ ...kept, reviewReason: null }, { ...waiting, reviewReason: 'people-unknown' }],
+      kept: [{ ...kept, reviewReason: null }, { ...waiting, reviewReason: 'people-unknown' }, { ...moved, lat: 45.8, original: moved, review, reviewReason: null }],
     });
-    assert.deepEqual(entries.map(e => e.outcome), ['repeat', 'covered', 'carried-over', 'people-unknown']);
+    assert.deepEqual(entries.map(e => e.outcome), ['repeat', 'covered', 'carried-over', 'people-unknown', 'moved']);
+    assert.deepEqual([entries[4].movedKm, entries[4].explanation, entries[4].checkedIn], [111, review.reason, '10.1000/s']);
     assert.ok(entries.every(e => e.explanation.length > 20));
     assert.ok(toCsv(entries).includes(`"'=Gone"`));
     const page = toHtml(entries, 'Changes');
     assert.ok(page.includes('&lt;b&gt;Waiting') && !page.includes('<b>Waiting') && !/https?:\/\//.test(page));
+    assert.match(page, /<p><strong>5 points are on the live map\. .*1 of them are now shown more than 10 km/);
+    assert.equal(page.match(/ data-m>/g).length, 1);
+  });
+
+  it('explains every result in words, without the internal codes', () => {
+    for (const [code, [name, meaning]] of Object.entries(OUTCOMES)) {
+      assert.ok(meaning.length > 40 && !(code.includes('-') && `${name} ${meaning}`.includes(code)), code);
+    }
   });
 });

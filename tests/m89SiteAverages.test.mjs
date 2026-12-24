@@ -2,7 +2,9 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildSiteAverages, carryOver, isUnlikeRegion, refusal, withoutRelatives } from '../scripts/m89-site-averages.mjs';
+import { outlierLabel, readOutliers } from '../scripts/m89-archive-outliers.mjs';
+import { parseReviews, readReviews } from '../scripts/m89-average-reviews.mjs';
+import { averageRefusal, buildSiteAverages, carryOver, currentRefusal, isUnlikeRegion, refusal, withoutRelatives } from '../scripts/m89-site-averages.mjs';
 
 /** Two clearly different populations in 25D, with small personal differences. */
 const LOCAL = Array.from({ length: 25 }, (_, d) => (d < 3 ? 0.12 - d * 0.02 : 0.004));
@@ -55,6 +57,17 @@ describe('site averages from single burials', () => {
     for (const fine of ['France_Hauts-de-France_Oise_LN_bur258', 'Turkey_Iznik_NonOutlier_i5']) assert.equal(why(fine), null, fine);
   });
 
+  it('leaves out people an archive marks as outliers, unless a person checked them by name', () => {
+    assert.deepEqual(['Uzbekistan_BA_o1', 'Spain_C-oSteppe.AG', 'Steppe_Maykop_outlier2', 'A;Italy_o.SG'].map(g => Boolean(outlierLabel(g))), [true, true, true, true]);
+    assert.deepEqual(['France_Oise_LN', 'Spain_Greek_oLocal', 'Iznik_NonOutlier', 'Uzbekistan_BA-1', 'China_Ordos'].map(outlierLabel), [null, null, null, null, null]);
+    const pins = cemetery('Uzbekistan_B', 5);
+    const isMarkedOutlier = p => p === pins[4];
+    assert.deepEqual(sizes(buildSiteAverages(pins, { isMarkedOutlier })), [4]);
+    const review = { kind: 'new', decision: 'map', lat: 46.8, lon: 17.8, members: pins.map(p => p.groupId.split('_').at(-1)) };
+    assert.deepEqual(sizes(buildSiteAverages(pins, { isMarkedOutlier, reviews: [review] })), [5]);
+    assert.ok(readOutliers().size > 1000);
+  });
+
   it('keeps unrelated people only, and as many of a large pedigree as possible', () => {
     const siblings = cemetery('Hungary_A', 3);
     const areRelated = (a, b) => siblings.includes(a) && siblings.includes(b);
@@ -101,5 +114,56 @@ describe('averages carried over from the previous map', () => {
     assert.deepEqual([family.kept.length, family.refused[0].reason], [0, 'mostly-relatives']);
     const [unknown] = carry([point()], [], people(1)).kept;
     assert.deepEqual([unknown.status, unknown.relativesChecked], ['review', false]);
+  });
+
+  it('refuses the dead of a battle and people picked for their ancestry, and shows one population once', () => {
+    const names = ['Denmark_Alken_Enge_SiteMean', 'Poland_IA_(Baltic_Profile)_(n=5)', 'Poland_X-oSteppe'];
+    const out = carry(names.map((groupId, i) => point({ groupId, lat: 40 + i * 2 })), [], people(4));
+    assert.deepEqual(out.refused.map(x => x.reason), ['not-resident', 'chosen-by-ancestry', 'outlier-or-enclave']);
+    const fine = [['Netherlands_Valkenburg_Roman', 9], ['Bulgaria_Mursalevo', 9], ['Poland_Lad_(Baltic_Profile)_(n=4)', 4]];
+    assert.deepEqual(fine.map(([groupId, listed]) => averageRefusal(point({ groupId, n: 4 }), listed)), [null, null, null]);
+    const [small, large, other] = [point({ n: 4, groupId: 'A' }), point({ n: 9, groupId: 'B' }), point({ n: 3, groupId: 'C', coords: EASTERN })];
+    const pair = carry([small, large, other], [], people(4));
+    assert.deepEqual([pair.kept.map(k => k.groupId), pair.covered.map(c => c.row.groupId)], [['B', 'C'], ['A']]);
+  });
+});
+
+describe('decisions made by hand', () => {
+  const row = (over = {}) => ({
+    kind: 'published', label: 'Portugal_X', lat: 46.8, lon: 17.8, year: 560, decision: 'map', people: 9, unrelated: 9, trueSite: 'Santarem', trueLat: 39.2, trueLon: -8.7,
+    trueYear: 1250, minYear: 1200, maxYear: 1300, trueDoi: '10.1000/true', members: [], reason: 'listed', source: '10.1000/true', ...over,
+  });
+  const decide = (review, map = []) => carryOver([point({ groupId: 'Portugal_X' })], map, { peopleAt: () => [], reviews: [review] });
+
+  it('corrects the place, period, and study before testing whether the map already covers it', () => {
+    const [k] = decide(row()).kept;
+    assert.deepEqual([k.status, k.epoch, k.lat, k.site, k.primaryDoi, k.original.lat], ['map', 'medieval', 39.2, 'Santarem', '10.1000/true', 46.8]);
+    assert.equal(decide(row(), [point({ lat: 39.2, lon: -8.7, dateMeanCe: 1250, epoch: 'medieval' })]).covered.length, 1);
+    assert.deepEqual(['pins', 'out'].map(decision => decide(row({ decision })).refused[0].reason), ['pins-only', 'unsupported']);
+    assert.equal(decide(row({ year: 561 })).kept[0].status, 'review');
+  });
+
+  it('confirms a waiting cemetery only while its people are the ones that were checked', () => {
+    const flagged = cemetery('Russia_K', 6, { isOutlier: true });
+    const [settled] = buildSiteAverages(flagged, { reviews: [row({ kind: 'new', members: ['szo0x', 'szo1x', 'szo2x', 'szo3x'] })] }).averages;
+    assert.deepEqual([settled.status, settled.n, settled.dateMeanCe], ['map', 4, 1250]);
+    const [waiting] = buildSiteAverages(flagged, { reviews: [row({ kind: 'new', members: ['szo0x', 'szo1x', 'szo2x'] })] }).averages;
+    assert.deepEqual([waiting.status, waiting.n], ['review', 6]);
+  });
+
+  it('can keep a point of the current corpus off the map', () => {
+    const review = row({ kind: 'current', decision: 'pins' });
+    assert.equal(currentRefusal({ groupId: 'Portugal_X', lat: 46.8, lon: 17.8 }, [review]), review);
+    assert.equal(currentRefusal({ groupId: 'Portugal_X', lat: 48, lon: 17.8 }, [review]), null);
+  });
+
+  it('needs a reason, a source, and three unrelated people for every point it puts on the map', () => {
+    const head = ['kind', 'label', 'lat', 'lon', 'year', 'decision', 'unrelated', 'members', 'reason', 'source'];
+    const parse = over => parseReviews([head, Object.values({ kind: 'published', label: 'A', lat: 1, lon: 2, year: 3, decision: 'map', unrelated: 3, members: '', reason: 'r', source: 's', ...over })].map(l => l.join('\t')).join('\n'));
+    assert.equal(parse({}).length, 1);
+    for (const bad of [{ decision: 'maybe' }, { unrelated: 2 }, { reason: '' }, { source: '' }]) assert.throws(() => parse(bad), /review line 2/);
+    const all = readReviews();
+    assert.equal(new Set(all.map(r => [r.kind, r.label, r.lat, r.lon, r.year].join('|'))).size, all.length);
+    assert.ok(all.every(r => /^10\.\d{4,}\//.test(r.source)));
   });
 });
