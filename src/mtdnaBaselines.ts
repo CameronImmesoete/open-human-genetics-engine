@@ -12,7 +12,8 @@ export { MTDNA_CORPUS_COUNTS, type AncientMtDnaSiteRecord, type ModernMtDnaProfi
 /**
  * Compiled maternal mtDNA corpus (src/mtdnaBaselines.ts):
  *   - Real AADR v66.p1 (DOI 10.7910/DVN/FFIDCW) PASS ancient burials across all 7 world regions x 4 ancient epochs
- *   - Peer-reviewed modern population mtDNA frequency baselines across all 190 core MODERN_POPULATIONS
+ *   - Approximate regional mtDNA profiles for the 190 core MODERN_POPULATIONS. These are typed estimates,
+ *     and the paper on a profile is background reading that often does not cover the population.
  *
  * Stored as an RFC 1951 raw-DEFLATE Base64 payload decoded synchronously with bounded output cap.
  * Loaded lazily via `loadMtDnaBaselines()` or subpath `./mtdna-baselines` / `./mtdnaBaselines`.
@@ -94,7 +95,7 @@ export function getAadrAncientMtDnaSites(): readonly AncientMtDnaSiteRecord[] {
   return cachedAncientSites;
 }
 
-/** Look up the peer-reviewed modern mtDNA frequency profile for a core ModernPopulation ID. */
+/** Look up the approximate (not measured) modern mtDNA profile for a core ModernPopulation ID. */
 export function getCoreModernMtDnaProfile(popId: string): ModernMtDnaProfileEntry | undefined {
   const p = getPayload();
   if (!Object.hasOwn(p.modMap, popId)) return undefined;

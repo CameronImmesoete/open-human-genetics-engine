@@ -878,7 +878,7 @@ export interface MtDnaMapOptions {
 /**
  * Mode 1 & Mode 2 (Haplogroups & Subclades / Ancestral): Compute georeferenced maternal mtDNA
  * pie points across any of the 5 epochs and any MapRegionId using real AADR v66.p1 PASS ancient
- * burials and peer-reviewed modern frequency baselines (mirroring computeHaplogroupMapPoints).
+ * burials and approximate modern profiles that are not measured (mirroring computeHaplogroupMapPoints).
  */
 export function computeMtDnaMapPoints(
   epoch: MapEpoch,

@@ -1682,6 +1682,8 @@ function sharesToSlices(shares: Readonly<Record<string, number>>): readonly MapP
 /**
  * Return geolocated Y-DNA pie points across Modern populations or any historical archaeological
  * epoch (`copper_bronze`, `iron_age`, `migration`, `medieval`), respecting Macro vs. Subclade mode.
+ * Shares of the core populations and cohorts are estimates, not counts of tested men, and `n` is the
+ * autosomal sample size.
  */
 export function computeHaplogroupMapPoints(
   epoch: MapEpoch,

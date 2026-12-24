@@ -88,7 +88,7 @@ export function getAadrAncientMtDnaSites(): readonly AncientMtDnaSiteRecord[] {
   return registeredProvider ? registeredProvider.getAadrAncientMtDnaSites() : [];
 }
 
-/** Look up the peer-reviewed modern mtDNA frequency profile for a core ModernPopulation ID. */
+/** Look up the approximate (not measured) modern mtDNA profile for a core ModernPopulation ID. */
 export function getCoreModernMtDnaProfile(popId: string): ModernMtDnaProfileEntry | undefined {
   return registeredProvider ? registeredProvider.getCoreModernMtDnaProfile(popId) : undefined;
 }
