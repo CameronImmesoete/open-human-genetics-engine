@@ -84,15 +84,17 @@ const SITE_ERRATA = [
   [/kelif el boroud|kehf el baroud/i, 33.345, 5.15, 33.96, -6.899],
   [/baq'ah/i, 32.133, 35.561, 32.08, 35.83],
   [/perachora/i, 37.808, 23.786, 38.03, 22.87],
+  // The community archive files this Primrose Grange burial under a Scottish cairn from the same study.
+  [/^prs009.*midhowe/i, 59.157, -3.099, 54.2469, -8.5561, { site: 'Primrose Grange', country: 'Ireland' }],
 ];
 
 /** Correct known site errors, and replace a median that falls outside its own published range. */
 function correctRecord(r) {
-  const fix = !/^cay/i.test(r.name) && SITE_ERRATA.find(([re, lat, lon]) => re.test(r.site) && Math.abs(r.lat - lat) < 0.05 && Math.abs(r.lon - lon) < 0.05);
+  const fix = !/^cay/i.test(r.name) && SITE_ERRATA.find(([re, lat, lon]) => re.test(`${r.name} ${r.site}`) && Math.abs(r.lat - lat) < 0.05 && Math.abs(r.lon - lon) < 0.05);
   const lo = Math.min(r.lo, r.hi);
   const hi = Math.max(r.lo, r.hi);
   const outside = Number.isFinite(lo) && Number.isFinite(hi) && (r.date < lo - 1 || r.date > hi + 1);
-  return { ...r, ...(fix ? { lat: fix[3], lon: fix[4] } : {}), ...(outside ? { date: (lo + hi) / 2, lo, hi } : {}) };
+  return { ...r, ...(fix ? { lat: fix[3], lon: fix[4], ...fix[5] } : {}), ...(outside ? { date: (lo + hi) / 2, lo, hi } : {}) };
 }
 
 const num = v => (v === '' || v === undefined ? NaN : Number(v));

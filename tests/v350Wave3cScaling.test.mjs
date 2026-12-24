@@ -82,46 +82,46 @@ const DOI_SLUG_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
 const CGG_RE = /(?<![A-Za-z0-9])cgg(?:_\d_)?(\d{5,6})(?![A-Za-z0-9])/gi;
 
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 3017,
+  'prehistoric|europe': 2972,
   'prehistoric|mena': 460,
   'prehistoric|south_asia': 0,
-  'prehistoric|east_asia': 568,
+  'prehistoric|east_asia': 562,
   'prehistoric|southeast_asia': 4,
-  'prehistoric|sub_saharan_africa': 27,
+  'prehistoric|sub_saharan_africa': 26,
   'prehistoric|americas': 114,
-  'copper_bronze|europe': 3194,
-  'copper_bronze|mena': 548,
-  'copper_bronze|south_asia': 70,
+  'copper_bronze|europe': 3163,
+  'copper_bronze|mena': 546,
+  'copper_bronze|south_asia': 69,
   'copper_bronze|east_asia': 1269,
   'copper_bronze|southeast_asia': 28,
   'copper_bronze|sub_saharan_africa': 25,
   'copper_bronze|americas': 119,
-  'iron_age|europe': 1989,
-  'iron_age|mena': 340,
-  'iron_age|south_asia': 66,
-  'iron_age|east_asia': 803,
+  'iron_age|europe': 1952,
+  'iron_age|mena': 341,
+  'iron_age|south_asia': 64,
+  'iron_age|east_asia': 795,
   'iron_age|southeast_asia': 62,
   'iron_age|sub_saharan_africa': 35,
   'iron_age|americas': 131,
-  'migration|europe': 3276,
-  'migration|mena': 144,
-  'migration|south_asia': 30,
+  'migration|europe': 3264,
+  'migration|mena': 142,
+  'migration|south_asia': 27,
   'migration|east_asia': 293,
-  'migration|southeast_asia': 85,
-  'migration|sub_saharan_africa': 23,
-  'migration|americas': 188,
-  'medieval|europe': 2334,
+  'migration|southeast_asia': 84,
+  'migration|sub_saharan_africa': 22,
+  'migration|americas': 162,
+  'medieval|europe': 2318,
   'medieval|mena': 103,
-  'medieval|south_asia': 28,
-  'medieval|east_asia': 236,
-  'medieval|southeast_asia': 98,
+  'medieval|south_asia': 26,
+  'medieval|east_asia': 234,
+  'medieval|southeast_asia': 103,
   'medieval|sub_saharan_africa': 74,
   'medieval|americas': 675,
-  'early_modern|europe': 264,
+  'early_modern|europe': 262,
   'early_modern|mena': 16,
   'early_modern|south_asia': 17,
   'early_modern|east_asia': 213,
-  'early_modern|southeast_asia': 102,
+  'early_modern|southeast_asia': 97,
   'early_modern|sub_saharan_africa': 66,
   'early_modern|americas': 135,
   'modern|europe': 1244,
@@ -139,8 +139,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 93);
-    assert.equal(manifest.totalUniqueCohorts, 25745);
-    assert.equal(manifest.totalUniqueIndividuals, 77334);
+    assert.equal(manifest.totalUniqueCohorts, 25546);
+    assert.equal(manifest.totalUniqueIndividuals, 76670);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 47,
@@ -589,10 +589,10 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 427);
-    assert.ok(kdeActiveCount >= 3051, `Expected >= 3,051 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
-    assert.ok(mtIRows >= 248, `Expected >= 248 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
-    assert.ok(subStrataRows >= 506, `Expected >= 506 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
+    assert.equal(usedDois.size, 428);
+    assert.ok(kdeActiveCount >= 3031, `Expected >= 3,031 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
+    assert.ok(mtIRows >= 247, `Expected >= 247 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
+    assert.ok(subStrataRows >= 505, `Expected >= 505 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
     assert.ok(
       structuralUnpooledCount >= 10000,
       `Expected >= 10,000 structurally indexed unpooled rows (non-vacuous overlap gate), got ${structuralUnpooledCount}`,

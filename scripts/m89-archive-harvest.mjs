@@ -153,7 +153,9 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
 
 /** Published studies that only the group label identifies, or that an earlier build confused with another one. */
 const LABEL_STUDIES = Object.freeze([
-  { doi: '10.1016/j.cell.2026.09.052', label: /^Spain_Cordoba_Lucena_/ },
+  { doi: '10.1016/j.cell.2026.09.052', label: /^Spain_(?:Cordoba_Lucena|Girona_Pla_de_l'Horta)_/ },
+  // The archives list the nine people of this average under the 2019 study.
+  { doi: '10.1126/science.aav4040', label: /^Spain_Girona_Pla_de_lHorta_LateAntiquity_/, insteadOf: '10.1016/j.cell.2026.09.052' },
   { doi: '10.3389/fgene.2026.1864752', label: /^Bulgaria_(?:AquaeCalidae|AulKhanOmurtag)_/ },
   { doi: '10.1038/s42003-025-09194-2', label: /^Italy_Calabria_GrottaDellaMonaca_/ },
   { doi: '10.1186/s13059-025-03707-2', label: /^Portugal_Centro_(?:LateMedieval|EarlyModern)_/ },
@@ -175,29 +177,34 @@ export function adoptLabelCitation(rows) {
   return count;
 }
 
+const outside = (lat, lon) => r => Math.hypot(r.lat - lat, r.lon - lon) > 0.8;
+
 /**
  * Rows that an earlier build placed by matching part of a word, or by a culture named after a village.
- * Positions come from the archives, except the islands and Lower Austria, which are area midpoints.
+ * Positions come from the archives, except the islands and Lower Austria. Those are area midpoints, so a
+ * row that already has a place in the area keeps it.
  */
 const PLACE_ERRATA = Object.freeze([
   [/^Spain_Cordoba_Lucena/, { country: 'Spain', site: 'Lucena (Andalusia, Córdoba)', lat: 37.41, lon: -4.48, worldScope: 'europe' }],
-  [/^Austria_Lower_Unetice/, { country: 'Austria', site: 'Lower Austria', lat: 48.55, lon: 16.65, worldScope: 'europe' }],
+  [/^Austria_Lower_Unetice/, { country: 'Austria', site: 'Lower Austria', lat: 48.55, lon: 16.65, worldScope: 'europe' }, outside(48.55, 16.65)],
   [/^Poland_GreaterPoland_LekiMale/, { country: 'Poland', site: 'Łęki Małe', lat: 52.143, lon: 16.538, worldScope: 'europe' }],
   [/^Czechia_EBA_Unetice_Classic/, { country: 'Czechia', site: 'Unetice', lat: 50.153, lon: 14.353, worldScope: 'europe' }],
-  [/^Denmark_Baltic_Bornholm/, { country: 'Denmark', site: 'Bornholm', lat: 55.1, lon: 14.9, worldScope: 'europe' }],
-  [/^Sweden_Baltic_Oland/, { country: 'Sweden', site: 'Öland', lat: 56.7, lon: 16.6, worldScope: 'europe' }],
+  [/^Denmark_Baltic_Bornholm/, { country: 'Denmark', site: 'Bornholm', lat: 55.1, lon: 14.9, worldScope: 'europe' }, outside(55.1, 14.9)],
+  [/^Sweden_Baltic_Oland/, { country: 'Sweden', site: 'Öland', lat: 56.7, lon: 16.6, worldScope: 'europe' }, outside(56.7, 16.6)],
   [/^Finland_IA_Kaldamaki/, { country: 'Finland', site: 'Kaldamäki', lat: 63.151, lon: 22.178, worldScope: 'europe' }],
   [/^Belgium_.*Pommeroeul$/, { country: 'Belgium', site: 'Pommeroeul', lat: 50.461, lon: 3.712, worldScope: 'europe' }],
   [/^Ireland_Megalithic_prs/, { country: 'Ireland', site: 'Primrose Grange', lat: 54.2469, lon: -8.5561, worldScope: 'europe' }],
   [/^Mongolia_LN_Erdenemandal/, { country: 'Mongolia', site: 'Erdenemandal', lat: 48.5147, lon: 101.3077, worldScope: 'east_asia' }],
   [/^China_Fujian_LN_Tanshishan/, { country: 'China', site: 'Tanshishan', lat: 26.2, lon: 119.1, worldScope: 'east_asia' }],
   [/^Bulgaria_AquaeCalidae/, { site: 'Aquae Calidae' }],
-  [/^Denmark_Baltic_Zealand/, { country: 'Denmark', site: 'Zealand', lat: 55.5, lon: 11.8, worldScope: 'europe' }],
+  [/^Denmark_Baltic_Zealand/, { country: 'Denmark', site: 'Zealand', lat: 55.5, lon: 11.8, worldScope: 'europe' }, outside(55.5, 11.8)],
   [/^Finland_.*Levanluhta/, { country: 'Finland', site: 'Levänluhta', lat: 62.95, lon: 22.41, worldScope: 'europe' }],
-  [/^Sweden_.*Gotland_\(Baltic/, { country: 'Sweden', site: 'Gotland', lat: 57.5, lon: 18.5, worldScope: 'europe' }],
+  [/^Sweden_.*Gotland_\(Baltic/, { country: 'Sweden', site: 'Gotland', lat: 57.5, lon: 18.5, worldScope: 'europe' }, outside(57.5, 18.5)],
   [/^China_Fujian_N_Qihe/, { country: 'China', site: 'Qihe', lat: 25.4, lon: 117.6, worldScope: 'east_asia' }],
   [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
   [/^LaVentanaCave_/, { country: 'United States' }],
+  [/^Spain_Girona_Pla_de_l'?Horta/, { country: 'Spain', site: "Pla de l'Horta", lat: 42.0166, lon: 2.8149, worldScope: 'europe' }],
+  [/^Netherlands_.*_Valkenburg(?:_|$)/, { country: 'Netherlands', site: 'Valkenburg Marktveld', lat: 52.1744, lon: 4.437, worldScope: 'europe' }, outside(52.1744, 4.437)],
   [/^Italy_Calabria_GrottaDellaMonaca/, { country: 'Italy', site: 'Grotta della Monaca', lat: 39.62, lon: 16.01, worldScope: 'europe' }],
   [/^Portugal_Centro_LateMedieval/, { country: 'Portugal', site: 'Santarém - Rua dos Barcos', lat: 39.23, lon: -8.69, worldScope: 'europe' }],
   [/^Portugal_Centro_EarlyModern/, { country: 'Portugal', site: 'Castelo de Montemor o Velho', lat: 40.176, lon: -8.683, worldScope: 'europe' }],

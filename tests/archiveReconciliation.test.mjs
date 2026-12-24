@@ -127,6 +127,15 @@ describe('archive reconciliation rules', () => {
     assert.deepEqual(summary(large), [['Site_IA', 9]]);
   });
 
+  it('counts a study that the archives file under later papers against the same people', () => {
+    const people = ['a01', 'a02', 'a03', 'a04'].map(id => person(id));
+    const pins = people.slice(0, 3).map(p => row(`Denmark_IA_${p.ids[0]}`, 1));
+    const average = doi => row('Denmark_Simonsborg_SiteMean', 3, { primaryDoi: doi, dois: [doi] });
+    const kept = doi => reconcileUntilStable([...pins, average(doi)], people).rows.find(r => /Simonsborg/.test(r.groupId))?.n;
+    assert.equal(kept('10.1038/s41586-025-09064-1'), 1);
+    assert.equal(kept('10.1000/new-people'), 3);
+  });
+
   it('finds a pool that restates pins under another name or place, and leaves separate people alone', () => {
     const at = i => Array.from({ length: 25 }, (_, d) => Number((0.03 * Math.sin((i + 1) * (d + 2) * 1.7)).toFixed(4)));
     const outside = { primaryDoi: '10.1000/newer', dois: ['10.1000/newer'], lat: 40, lon: 20 };
@@ -167,6 +176,8 @@ describe('archive reconciliation rules', () => {
     for (const right of fine) assert.deepEqual(placeProblems(right, borders), [], right.groupId);
     assert.equal(correctPlaces([lucena, bornholm, fujian, ...fine]), 3);
     for (const fixed of [lucena, bornholm, fujian]) assert.deepEqual(placeProblems(fixed, borders), [], fixed.groupId);
+    const exact = at('Denmark_Baltic_Bornholm_IA_cgg106751', 'Denmark', 'Slusegård', 54.9997, 14.9985);
+    assert.equal(correctPlaces([exact]), 0, 'an island midpoint must not replace a known cemetery');
   });
 
   it('gives a named person the study that published them, and keeps a right citation', () => {
@@ -252,6 +263,8 @@ describe('archive ledger and harvest', () => {
     assert.equal(fixed.date, -670);
     const [boncuklu, cayonu] = prepareRecords(['Bon005', 'cay011'].map(name => record({ name, stems: [], site: 'Boncuklu', lat: 38.2153, lon: 39.7526 })));
     assert.deepEqual([boncuklu.lat, cayonu.lat], [37.75, 38.2153]);
+    const [primrose] = prepareRecords([record({ name: 'prs009-ALL_DATA.SG', stems: [], site: 'Midhowe Chambered Cairn', country: 'United Kingdom', lat: 59.15654, lon: -3.09914 })]);
+    assert.deepEqual([primrose.site, primrose.country, primrose.lat], ['Primrose Grange', 'Ireland', 54.2469]);
   });
 
   it('harvests only provably new people and reports why the others were refused', () => {
