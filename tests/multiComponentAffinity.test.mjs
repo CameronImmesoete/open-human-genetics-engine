@@ -289,6 +289,10 @@ describe('v2.8.2 m84-2 (./multi-component-affinity): Golden Single, 2-Way Interc
     assert.throws(() => mca.evaluateMultiComponentAffinitySurface(winRes.decomposition.components, allRefs, { blendMode: 'bogus' }), RangeError);
     assert.throws(() => mca.evaluateMultiComponentGeoGrid(null), RangeError);
     assert.throws(() => mca.evaluateWindowedMultiComponentAffinity([], allRefs), RangeError);
+    const oneWindow = coords => [{ chrom: '1', startBp: 0, endBp: 100, coords }];
+    const irishCoords = byId.get('mod_irish').coords;
+    assert.throws(() => mca.evaluateWindowedMultiComponentAffinity(oneWindow(irishCoords.map(() => 0)), allRefs), /no ancestry signal/);
+    assert.throws(() => mca.evaluateWindowedMultiComponentAffinity(oneWindow(irishCoords.map(v => v * 10)), allRefs), /do not fit/);
     assert.throws(() => mca.evaluateWindowedMultiComponentAffinity([{ chrom: '1', startBp: 100, endBp: 50, coords: byId.get('mod_irish').coords }], allRefs), RangeError);
   });
 });

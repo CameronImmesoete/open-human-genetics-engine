@@ -33,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
-import { ARCHIVE_CITATIONS, adoptArchiveContext, harvestArchivePins } from './m89-archive-harvest.mjs';
+import { ARCHIVE_CITATIONS, adoptArchiveContext, adoptPoolCitation, harvestArchivePins } from './m89-archive-harvest.mjs';
 import { readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
 import {
   AADR_LIB_SID_RE,
@@ -105,7 +105,7 @@ const CANONICAL_EPOCH_BOUNDS = Object.freeze({
 
 const PREPRINT_DOI_RE =
   /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.64898\/|10\.21203\/rs\.|10\.48550\/arXiv|10\.31219\/|10\.2139\/ssrn|10\.20944\/)/i;
-const EMBARGOED_DOIS = new Set(['10.1038/s41586-026-10358-1']);
+const EMBARGOED_DOIS = new Set(['10.1038/s41586-026-10358-1', '10.64898/2026.08.03.742615']);
 const VALID_DOI_RE = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/;
 const HAPLO_PH_RE =
   /^(?:n\/?a(?:\s*\(.*\))?|na|none|other|unknown|female|male|not\s+determined|not\s+enough\s+data|no[_\s-]*data|low\.?cov|\.\.+|-+|\?+)$|\.\.$|\?$/i;
@@ -166,7 +166,7 @@ const COUNTRY_NORMALIZATION_MAP = Object.freeze({
   UAE: 'United Arab Emirates',
 });
 
-// CODE-V350-R2-01: full PhyloTree Build 17 mtDNA allowlist (includes L0-L6, I, O, HV, JT, CZ, +, -, @, *, ')
+// full PhyloTree Build 17 mtDNA allowlist (includes L0-L6, I, O, HV, JT, CZ, +, -, @, *, ')
 const VALID_MT_CLADE_RE =
   /^(?:L[0-6](?:[a-z0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|(?:HV|JT|CZ|pre-?HV|pre-?JT)(?:[0-9+\-*@'(_][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|[A-KM-Z](?:[0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,25})?)$/;
 const BANNED_MT_TOKEN_RE =
@@ -248,7 +248,7 @@ function normalizeCountryAndScope(rawCountry, rawSite, rawScope, lat, lon) {
     country = normC;
   }
 
-  // CODE-V350-R2-06: expand 3-char truncated site codes even when rawCountry was already expanded
+  // expand 3-char truncated site codes even when rawCountry was already expanded
   if (
     site.length === 3 &&
     ((site === 'Gre' && GRE_ALLOWED_COUNTRIES.has(country)) ||
@@ -385,15 +385,15 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
   if (expectedTrack === 'track_a' && raw.epoch === 'prehistoric' && PREHISTORIC_CROSS_WIRE_RE.test(`${groupId} ${display}`)) {
     return null;
   }
-  // CODE-V350-R2-04: drop rows with raw DOI/journal slugs in site or groupId (e.g., date-shifted Cassidy2020_s41586-020-237_*)
+  // drop rows with raw DOI/journal slugs in site or groupId (e.g., date-shifted Cassidy2020_s41586-020-237_*)
   if (DOI_SLUG_IN_META_RE.test(`${raw.site} ${groupId} ${display}`)) {
     return null;
   }
-  // CODE-V350-R7-01: drop AADR-flagged literal biological/WGS duplicate rows (Possible_*_Duplicate, duplicateToWGS)
+  // drop AADR-flagged literal biological/WGS duplicate rows (Possible_*_Duplicate, duplicateToWGS)
   if (LITERAL_DUP_GROUP_RE.test(groupId)) {
     return null;
   }
-  // CODE-V350-R2-04: drop anachronistically dated iron_age (>400 CE) or middle_bronze_ag (>-800 CE) duplicates
+  // drop anachronistically dated iron_age (>400 CE) or middle_bronze_ag (>-800 CE) duplicates
   if (/_iron_age_/i.test(groupId) && Number(raw.dateMeanCe) > 400) {
     return null;
   }
@@ -449,13 +449,13 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
   } else if (/Roman_Empire[-_]Late_Antiquity|Late_Antiquity/i.test(labelTxt) && dm < 0) {
     dm = 325; dmn = 250; dmx = 450; epoch = 'migration';
   } else if (/Rome_Imperial/i.test(groupId) && dm === -200) {
-    // CODE-V350-R9-03: repair fallback -200 BCE date on ITA_Rome_Imperial_* (Roman Empire began 27 BCE; Imperial midpoint ~100 CE)
+    // repair fallback -200 BCE date on ITA_Rome_Imperial_* (Roman Empire began 27 BCE; Imperial midpoint ~100 CE)
     dm = 100; dmn = 0; dmx = 300; epoch = 'iron_age';
   } else if (
     (primaryDoi === '10.1016/j.isci.2022.104094' && dm > 0 && /_(?:e|m|l)?ia_/i.test(groupId)) ||
     (/_mnt(?:_|$)/i.test(groupId) && /_(?:e|m|l)?ia_/i.test(groupId) && dm > 250)
   ) {
-    // CODE-V350-R8-04: repair sign-flipped BCE->CE Minotaur Iron Age dates (e.g. Fischer 2022 French IA +100..+713 -> -100..-713 BCE)
+    // repair sign-flipped BCE->CE Minotaur Iron Age dates (e.g. Fischer 2022 French IA +100..+713 -> -100..-713 BCE)
     const oldMin = dmn, oldMax = dmx;
     dm = -dm;
     dmn = -oldMax;
@@ -464,7 +464,7 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
     groupId = groupId.replace(/_p(\d{2,4})CE(?=_|$)/gi, '_p$1BCE');
     display = display.replace(/_p(\d{2,4})CE\b/gi, '_p$1BCE');
   } else if (primaryDoi === '10.1186/s13059-025-03509-6' && dm <= -6000) {
-    // CODE-V350-R8-04: repair BP-stored-as-BCE German Middle Neolithic dates (~6750 BP -> ~4800 BCE)
+    // repair BP-stored-as-BCE German Middle Neolithic dates (~6750 BP -> ~4800 BCE)
     dm += 1950;
     dmn += 1950;
     dmx += 1950;
@@ -523,7 +523,7 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
     finalExcludeFromKde = true;
   }
 
-  // H21-A-04 & CODE-V350-R9-01: reconcile embedded _(n=K) / (n=K) tags so neither groupId nor display contradicts row.n
+  // H21-A-04: reconcile embedded _(n=K) / (n=K) tags so neither groupId nor display contradicts row.n
   if (/\(n=(\d+)\)/.test(groupId) || /\(n=(\d+)\)/.test(display)) {
     const mDisp = /\(n=(\d+)\)/.exec(display);
     const mGid = /\(n=(\d+)\)/.exec(groupId);
@@ -564,7 +564,7 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
       }
     }
   }
-  // CODE-V350-R2-06: remove leftover 3-char country abbreviation site token right after expanded country ("Austria Aus NE" -> "Austria NE")
+  // remove leftover 3-char country abbreviation site token right after expanded country ("Austria Aus NE" -> "Austria NE")
   const postCtryTrunc = new RegExp(
     `^(${normGeo.country.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s+(Aus|Bul|Cha|Cro|Cze|Den|Eng|Est|Far|Fra|Ger|Gre|Hun|Ice|Ire|Isl|Ita|Lat|Lux|Mac|Net|Nor|Pol|Por|Rom|Rus|Sco|Ser|Slo|Spa|Swe|Tur|Ukr|Wal)\\s+`,
   ).exec(display);
@@ -918,6 +918,7 @@ async function main() {
   const ledger = readLedger();
   const first = reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger);
   const reconcileChanges = [...first.changes];
+  console.log(`[build-m89] pins that inherited a dropped average's study: ${adoptPoolCitation(first.changes)}`);
   let harvest = { pins: [], rejected: {} };
   if (archivesDir) {
     for (const cit of ARCHIVE_CITATIONS) if (!citMap.has(cit[0])) citMap.set(cit[0], [...cit]);
@@ -985,7 +986,7 @@ async function main() {
   }
 
   function pruneSupersededLegacyPools(rows) {
-    // CODE-V350-R2..R9: prune superseded ancient legacy pools (exact-site, placeholder/same-base-site <= 0.05 deg,
+    // prune superseded ancient legacy pools (exact-site, placeholder/same-base-site <= 0.05 deg,
     // _SiteMean*, and _w5 pools) plus prefix-superseded and siteBase+DOI unsuffixed-vs-suffixed n=1 duplicates.
     const hasStagedW3c = rows.some(r => /^w3c/i.test(r.id));
     const unpooledBySite = new Map();
@@ -1181,7 +1182,7 @@ async function main() {
         droppedBinRenamed++;
         continue;
       }
-      // CODE-V350-R7-01, R8-02, & R9-01: pooled (n >= 2) bin-stripped placeholder/same-base-site proximity dedup
+      // pooled (n >= 2) bin-stripped placeholder/same-base-site proximity dedup
       const pooledKey = r.n >= 2 ? `${cLow}|${stripC14BinOnly(stripLibAndProcSuffixes(r.groupId)).toLowerCase()}` : null;
       if (pooledKey && seenPooledByKey.has(pooledKey)) {
         const prevPooled = seenPooledByKey.get(pooledKey);
@@ -1196,7 +1197,7 @@ async function main() {
           continue;
         }
       }
-      // CODE-V350-R2-03, R4-02, & R8-03: same-group n=1 dedup within |dt| <= 100 and dist <= 0.05
+      // same-group n=1 dedup within |dt| <= 100 and dist <= 0.05
       const strippedGid = stripC14BinAndSubTags(r.groupId).toLowerCase();
       const n1Key = r.n === 1 ? `${cLow}|${strippedGid}` : null;
       if (n1Key && seenN1ByKey.has(n1Key)) {
@@ -1237,7 +1238,7 @@ async function main() {
     return { kept, droppedSuperseded: pre.droppedSuperseded, droppedSid, droppedVec, droppedTriple, droppedBinRenamed, droppedN1Dup, droppedPooledDup };
   }
 
-  // H21-A-04 & CODE-V350-R2..R8: within-track & cross-track deduplication
+  // H21-A-04: within-track & cross-track deduplication
   const taDedup = dedupWithinTrack(rawTrackARows, true);
   const trackARows = taDedup.kept;
   const tbDedup = dedupWithinTrack(rawTrackBRows, false);
@@ -1324,7 +1325,7 @@ async function main() {
       continue;
     }
     const tbToks = [...extractSampleIdTokens(r)];
-    // CODE-V350-R8-01 & R9-04: symmetric cross-track pool pruning (TB pool covered by TA unpooled, or TB unpooled covered by TA pool)
+    // symmetric cross-track pool pruning (TB pool covered by TA unpooled, or TB unpooled covered by TA pool)
     if (r.epoch !== 'modern' && r.n >= 2 && !isStructUnpooledCross(r)) {
       if (isLegacyPoolSuperseded(r, taUnpooledBySite, taUnpooledByBase)) {
         prunedCrossTrackDups++;

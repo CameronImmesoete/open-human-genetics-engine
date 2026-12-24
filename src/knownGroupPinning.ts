@@ -298,10 +298,15 @@ export function decodeKnownGroupPinningPayload(
 
 let cachedPinCatalog: KnownGroupPinCatalog | null = null;
 
-/** Decode and memoize all Layer 1-3 known-group pinning tables lazily on first access. */
+function freezeTree<T extends object>(node: T): T {
+  for (const child of Object.values(node)) if (child !== null && typeof child === 'object') freezeTree(child);
+  return Object.freeze(node);
+}
+
+/** Decode, freeze, and memoize all Layer 1-3 known-group pinning tables lazily on first access. */
 export function getKnownGroupPinCatalog(): KnownGroupPinCatalog {
   if (!cachedPinCatalog) {
-    cachedPinCatalog = decodeKnownGroupPinningPayload(KNOWN_GROUP_PINNING_Z64);
+    cachedPinCatalog = freezeTree(decodeKnownGroupPinningPayload(KNOWN_GROUP_PINNING_Z64));
   }
   return cachedPinCatalog;
 }
@@ -607,7 +612,8 @@ const CONTINENTAL_GERMAN_RULES: ReadonlySet<string> = new Set([
 /**
  * Source groups a modern target must not be modeled with. The Gothic (Wielbark and Chernyakhiv)
  * `East Germanic` centroid sits close to Elbe Germanic in 25D space, so without this it absorbs
- * West Germanic ancestry in modern Germans, Austrians, Alsatians, and Swiss Germans.
+ * West Germanic ancestry. Applies to subgroup sources of the Iron Age and Migration Period for every
+ * modern German, Austrian, Alsatian, and Swiss German target.
  */
 export function getExcludedSourceGroups(
   target: KnownPinTargetDescriptor,
@@ -616,11 +622,12 @@ export function getExcludedSourceGroups(
 ): readonly string[] {
   if (granularity !== 'subgroup' || (sourceBasis !== 'iron_age' && sourceBasis !== 'migration')) return [];
   const ctx = normalizeCtx(target);
-  if (ctx.targetEpoch !== 'modern' || ctx.isDemographicComposite) return [];
+  if (ctx.targetEpoch !== 'modern' || ctx.isDemographicComposite || !isGermanic(ctx) || !isNonDiaspora(ctx)) return [];
+  if (ctx.country === 'germany' || /\bmod_de_/.test(ctx.id)) return ['East Germanic'];
   const rule = REGIONAL_OVERRIDE_MATCHERS.find(r => r.match(ctx));
   const german = rule
     ? CONTINENTAL_GERMAN_RULES.has(rule.id)
-    : isNonDiaspora(ctx) && /^(?:East-Contact|Continental West) Germanic/.test(ctx.subgroup);
+    : /^(?:East-Contact|Continental West) Germanic/.test(ctx.subgroup);
   return german ? ['East Germanic'] : [];
 }
 

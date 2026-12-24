@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { labelConflictsWithDate } from './m89-archive-harvest.mjs';
 import { LEDGER_PATH, canonicalId, foldPlace, isUsableId } from './m89-archive-reconcile.mjs';
 import { stripLibAndProcSuffixes } from './m89-dedup-helpers.mjs';
 
@@ -71,6 +72,25 @@ function bibDois(dir) {
   return out;
 }
 
+/**
+ * Sites that an archive places wrongly: the wrong coordinates it gives, then the correct ones. AADR
+ * also files the Çayönü samples (cay...) under "Boncuklu", but with Çayönü's own coordinates.
+ */
+const SITE_ERRATA = [
+  [/pradis/i, 48.368, 2.893, 46.2469, 12.8884],
+  [/boncuklu/i, 38.215, 39.753, 37.75, 32.86],
+  [/bacho/i, 42.948, 24.43, 42.9467, 25.4303],
+];
+
+/** Correct known site errors, and replace a median that falls outside its own published range. */
+function correctRecord(r) {
+  const fix = !/^cay/i.test(r.name) && SITE_ERRATA.find(([re, lat, lon]) => re.test(r.site) && Math.abs(r.lat - lat) < 0.05 && Math.abs(r.lon - lon) < 0.05);
+  const lo = Math.min(r.lo, r.hi);
+  const hi = Math.max(r.lo, r.hi);
+  const outside = Number.isFinite(lo) && Number.isFinite(hi) && (r.date < lo - 1 || r.date > hi + 1);
+  return { ...r, ...(fix ? { lat: fix[3], lon: fix[4] } : {}), ...(outside ? { date: (lo + hi) / 2, lo, hi } : {}) };
+}
+
 const num = v => (v === '' || v === undefined ? NaN : Number(v));
 
 function personIds(names) {
@@ -102,12 +122,37 @@ function addUniqueSkeletonIds(records) {
   }
 }
 
+/**
+ * Archives sometimes shorten "DA24_1" to "DA24". Accept the short form only when one sample in the
+ * study has that stem: LP111_2 and LP111_8 are different people.
+ */
+function addUniqueStems(records) {
+  const owners = new Map();
+  for (const r of records) {
+    for (const doi of r.dois) {
+      for (const stem of r.stems) {
+        const k = `${doi}|${stem}`;
+        const set = owners.get(k) ?? new Set();
+        set.add(r.names[0]);
+        owners.set(k, set);
+      }
+    }
+  }
+  for (const r of records) {
+    const unique = r.stems.filter(
+      stem => isUsableId(stem) && r.dois.length > 0 && r.dois.every(doi => owners.get(`${doi}|${stem}`).size === 1),
+    );
+    r.ids = [...new Set([...r.ids, ...unique])];
+  }
+}
+
 function aadrRecord(r) {
   const approved = AADR_PASS.has(r.AADR_Assessment) && !REJECT_LABEL_RE.test(`${r.Group_Name} ${r.AADR_Genetic_ID}`);
   return {
     archive: 'aadr', key: `aadr:${r.AADR_Individual_ID.toLowerCase()}`, name: r.AADR_Individual_ID,
     ids: personIds([r.AADR_Individual_ID, r.AADR_Genetic_ID]),
     names: [r.AADR_Individual_ID, r.AADR_Genetic_ID].flatMap(idForms),
+    stems: stemForms([r.AADR_Individual_ID, r.AADR_Genetic_ID]),
     lat: num(r.Latitude), lon: num(r.Longitude), pkg: 'aadr', sex: r.Genetic_Sex,
     codes: [r.AADR_Skeletal_Code, ...r.AADR_Skeletal_Code.split(/[;,|]/)].map(canonicalId).filter(c => c.length >= 2),
     date: num(r.Date_BC_AD_Median), lo: num(r.Date_BC_AD_Start), hi: num(r.Date_BC_AD_Stop),
@@ -140,6 +185,7 @@ function communityRecord(r, pkg, bib) {
     archive: 'community', key: `${pkg}:${r.Poseidon_ID}`, name: r.Poseidon_ID,
     ids: personIds([r.Poseidon_ID, r.Individual_ID, ...(r.Alternative_IDs ?? '').split(';')]),
     names: [r.Poseidon_ID, r.Individual_ID].flatMap(idForms),
+    stems: stemForms([r.Poseidon_ID, r.Individual_ID]),
     lat: num(r.Latitude), lon: num(r.Longitude), codes: [canonicalId(r.Collection_ID)].filter(c => c.length >= 2), pkg,
     sex: r.Genetic_Sex,
     ...repairDates({ date: median, lo: start, hi: stop }, dois), dois,
@@ -148,14 +194,23 @@ function communityRecord(r, pkg, bib) {
   };
 }
 
+function plainName(value) {
+  return String(value ?? '').trim()
+    .replace(/\.[A-F]0\d{3}(?:\.TF\d+(?:\.\d+)*)?(?=[._]|$)/i, '')
+    .replace(/[._]sorted[._]bam(?:[._].*)?$|[._]fixedh[a-z]*$/i, '')
+    .replace(/^s19_/i, '')
+    .replace(/[._\s-](?:antiquity|suzdal|ss|st_a|tol_[ab]|all(?:[._]data)?|d|minus|plus)(?=\.|$)/i, '');
+}
+
 /** Sample IDs with and without the library and processing suffixes that archives append. */
 function idForms(value) {
-  const raw = String(value ?? '').trim();
-  const plain = raw
-    .replace(/\.[A-F]0\d{3}(?:\.TF\d+(?:\.\d+)*)?(?=[._]|$)/i, '')
-    .replace(/^s19_/i, '')
-    .replace(/_(?:antiquity|suzdal|ss|st_a|tol_[ab]|all|d)$/i, '');
-  return [raw, stripLibAndProcSuffixes(plain), stripLibAndProcSuffixes(plain.replace(/_\d(?=\.|$)/, ''))].map(canonicalId);
+  return [String(value ?? '').trim(), stripLibAndProcSuffixes(plainName(value))].map(canonicalId);
+}
+
+/** Sample IDs without a final "_1", which may be a replicate number or part of the name. */
+function stemForms(values) {
+  return [...new Set(values.map(plainName).filter(v => /_\d(?=\.|$)/.test(v))
+    .map(v => canonicalId(stripLibAndProcSuffixes(v.replace(/_\d(?=\.|$)/, '')))))];
 }
 
 /**
@@ -212,7 +267,8 @@ export function mergePeople(records) {
       const list = byId.get(id) ?? [];
       for (const j of list) {
         const o = records[j];
-        const apart = Math.hypot(r.lat - o.lat, r.lon - o.lon) > 1.5 || Math.abs(r.date - o.date) > 1500;
+        // AADR individual numbers are unique worldwide, so a site error must not split one person.
+        const apart = (!/^i\d{4,6}$/.test(id) && Math.hypot(r.lat - o.lat, r.lon - o.lon) > 1.5) || Math.abs(r.date - o.date) > 1500;
         if (!apart) parent[find(i)] = find(j);
       }
       list.push(i);
@@ -285,7 +341,14 @@ export function loadArchivePeople(archivesDir) {
       }
     }
   }
-  return mergePeople(records);
+  return mergePeople(prepareRecords(records));
+}
+
+/** Correct known errors and add the identifiers that are only safe when they are unique. */
+export function prepareRecords(records) {
+  const fixed = records.map(correctRecord);
+  addUniqueStems(fixed);
+  return fixed;
 }
 
 export function firstPlaceName(site) {
@@ -299,13 +362,13 @@ function formatLedger(people, commits) {
     .map(p => [
       p.ids.join(','), f(p.lat, 3), f(p.lon, 3), f(p.date, 0),
       f(Number.isFinite(p.lo) ? p.lo : p.date, 0), f(Number.isFinite(p.hi) ? p.hi : p.date, 0),
-      p.dois.join(','), firstPlaceName(p.site),
+      p.dois.join(','), firstPlaceName(p.site), ...(labelConflictsWithDate(p.group, p.date) ? ['date?'] : []),
     ].join('\t'))
     .sort();
   return [
     '# Unique ancient individuals in the Poseidon archives. Generated by scripts/build-m89-archive-ledger.mjs.',
     ...commits.map(([name, sha]) => `# ${name} ${sha}`),
-    '# ids\tlat\tlon\tdate\tdate_min\tdate_max\tdois\tplace',
+    '# ids\tlat\tlon\tdate\tdate_min\tdate_max\tdois\tplace\tdate? when the group name contradicts the date',
     ...lines,
   ].join('\n') + '\n';
 }

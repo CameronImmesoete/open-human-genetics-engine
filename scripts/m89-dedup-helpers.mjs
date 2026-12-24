@@ -3,7 +3,7 @@
  * imported identically by `scripts/build-m89-ohge-v2-shards.mjs`,
  * `scripts/check-archaeogenetics.mjs`, and `tests/v350Wave3cScaling.test.mjs`.
  *
- * Eliminates 3-way parity drift (`CRS-R8-05`) and enforces linear O(L) regexes.
+ * Eliminates 3-way parity drift and enforces linear O(L) regexes.
  */
 
 export const SAMPLE_ID_TOKEN_RE =
@@ -56,7 +56,7 @@ export function canonicalizeCggToken(tok) {
 }
 
 export function stripLibAndProcSuffixes(groupId) {
-  // CODE-V350-R6..R9: normalize explicit same-prefix twin-extract / _mer merges, kinship _rel<N>, _SiteMean*,
+  // normalize explicit same-prefix twin-extract / _mer merges, kinship _rel<N>, _SiteMean*,
   // _(n=K), and .SG_s19_<id>_[12]_sg BEFORE stripping _t2 so kinship tags like "to_pcw061_t2_pcw062",
   // digit-suffixed site prefixes (Primrose13_prs013_merged, OAI011_I0792_merge), and sub-indices (pg2012_699) stay intact.
   let s = String(groupId)
@@ -138,7 +138,7 @@ export function extractTrailingSampleToken(groupId) {
   if (cggM) return canonicalizeCggToken(cggM[1]);
   const studyTokM = /(?:^|_)([A-Za-z]{2,8}\d{2,5}_(?:saag|i))$/i.exec(stripped);
   if (studyTokM) return studyTokM[1].toLowerCase();
-  // CODE-V350-R10-01: capture 3-part burial+skeleton sub-IDs (e.g. blg_m13_89) and Baligang blg_h/m codes
+  // capture 3-part burial+skeleton sub-IDs (e.g. blg_m13_89) and Baligang blg_h/m codes
   // while strictly rejecting NON_SAMPLE_SUFFIX_RE period/outlier tokens (EBA, LN, IA, MLBA, o1) and 2-token country_M0xxx strings.
   const burialM = /(?:^|_)([A-Za-z]{2,4})_([mMhH]\d{1,4})(?:_([A-Za-z0-9]{1,5}))?$/.exec(stripped);
   if (
@@ -201,7 +201,7 @@ export function extractSampleIdTokens(row) {
   let m;
   while ((m = SAMPLE_ID_TOKEN_RE.exec(txt)) !== null) {
     const raw = m[1].toLowerCase();
-    // CODE-V350-R9-03: canonicalize RMPR<N> <-> italy:r<N> (Antonio et al. 2019 Rome/Italy individuals)
+    // canonicalize RMPR<N> <-> italy:r<N> (Antonio et al. 2019 Rome/Italy individuals)
     const rmprM = /^rmpr(\d{1,4})$/.exec(raw);
     if (rmprM) {
       out.add(`italy:r${rmprM[1]}`);
@@ -223,14 +223,14 @@ export function extractSampleIdTokens(row) {
     while ((m = COUNTRY_SCOPED_LAB_RE.exec(`${cleanGid} ${row.display}`)) !== null) {
       out.add(`${cLow}:${m[1].toLowerCase()}`);
     }
-    // CODE-V350-R9-03: Italy R1..R99999 lab IDs (guarded against R1a/R1b haplogroups by (?![A-Za-z0-9]))
+    // Italy R1..R99999 lab IDs (guarded against R1a/R1b haplogroups by (?![A-Za-z0-9]))
     if (cLow === 'italy') {
       ITALY_R_LAB_RE.lastIndex = 0;
       while ((m = ITALY_R_LAB_RE.exec(`${cleanGid} ${row.groupId}`)) !== null) {
         out.add(`italy:r${m[1]}`);
       }
     }
-    // CODE-V350-R9-02 & R9-03: emit BOTH merged IDs from dual-ID _mer merges (e.g. joy006_029_mer -> joy006 + joy029, r37_r11115_mer -> r37 + r11115)
+    // emit BOTH merged IDs from dual-ID _mer merges (e.g. joy006_029_mer -> joy006 + joy029, r37_r11115_mer -> r37 + r11115)
     const dualMerRe = /(?:^|_)([A-Za-z]{1,8})(\d{1,6})_(?:\1(\d{1,6})|(\d{3}))_mer(?:g(?:ed|e_b|e_s|e)?)?(?=_|$)/gi;
     while ((m = dualMerRe.exec(row.groupId)) !== null) {
       const pfx = m[1].toLowerCase();
@@ -382,7 +382,7 @@ export function isLegacyPoolSuperseded(poolRow, unpooledBySiteKey, unpooledByBas
       (isClampedSiteMean && e.dm >= -5500 && e.dm <= -2850));
   const exactEntries = unpooledBySiteKey.get(`${cLow}|${normSite(poolRow.site)}|${base}|${poolRow.primaryDoi}`);
   if (exactEntries && exactEntries.some(inWindow)) return true;
-  // CODE-V350-R8-01: catch placeholder-site / same-base-site legacy pools within <= 0.05 deg of unpooled rows
+  // catch placeholder-site / same-base-site legacy pools within <= 0.05 deg of unpooled rows
   const baseEntries = unpooledByBaseKey.get(`${cLow}|${base}|${poolRow.primaryDoi}`);
   if (
     baseEntries &&
@@ -399,7 +399,7 @@ export function isLegacyPoolSuperseded(poolRow, unpooledBySiteKey, unpooledByBas
 }
 
 export function isCoveredByAncientPool(row, poolByBaseKey) {
-  // CODE-V350-R9-04: symmetric check for Track B unpooled rows already covered by a calibrated 25D Track A pool
+  // symmetric check for Track B unpooled rows already covered by a calibrated 25D Track A pool
   const cLow = row.country.toLowerCase();
   const bases = new Set([
     baseGroupWithoutSample(row.groupId, row.n),
@@ -422,7 +422,7 @@ export function isCoveredByAncientPool(row, poolByBaseKey) {
 }
 
 export function isW5PoolSuperseded(w5Row, nonW5ByCountryDoi) {
-  // CODE-V350-R9-04: legacy Wave 5 (_w5) ancient pool superseded by same-DOI, <= 0.05 deg, same-window non-_w5 cohorts
+  // legacy Wave 5 (_w5) ancient pool superseded by same-DOI, <= 0.05 deg, same-window non-_w5 cohorts
   const list = nonW5ByCountryDoi.get(`${w5Row.country.toLowerCase()}|${w5Row.primaryDoi}`);
   if (!list) return false;
   return list.some(
@@ -436,7 +436,7 @@ export function isW5PoolSuperseded(w5Row, nonW5ByCountryDoi) {
 }
 
 export function isW5N1Superseded(w5Row, suffixedN1BySiteDoi) {
-  // CODE-V350-R9-04 & R10-03: unsuffixed legacy _w5 n=1 superseded by same-(country, normSiteBase, primaryDoi) suffixed n=1
+  // unsuffixed legacy _w5 n=1 superseded by same-(country, normSiteBase, primaryDoi) suffixed n=1
   if (w5Row.n !== 1 || hasSampleSuffix(w5Row) || !/_w5(?=_|$)/i.test(w5Row.groupId)) return false;
   const sb = normSiteBase(w5Row.site);
   if (sb.length < 4) return false;
@@ -453,7 +453,7 @@ export function isW5N1Superseded(w5Row, suffixedN1BySiteDoi) {
 }
 
 export function isCrossTrackSiteBaseN1Superseded(tbRow, taSuffixedN1BySite) {
-  // CODE-V350-R9-04 & R10-03: unsuffixed Track B n=1 superseded by Track A suffixed n=1 at exact same normSiteBase
+  // unsuffixed Track B n=1 superseded by Track A suffixed n=1 at exact same normSiteBase
   if (tbRow.n !== 1 || hasSampleSuffix(tbRow)) return false;
   const sb = normSiteBase(tbRow.site);
   if (sb.length < 4) return false;
@@ -471,7 +471,7 @@ export function isCrossTrackSiteBaseN1Superseded(tbRow, taSuffixedN1BySite) {
 }
 
 export function hasCrossSetSampleCollision(otherSampleIds, otherScopedMap, row, rowToks, rowTrailTok) {
-  // CODE-V350-R10-02: symmetric 4-way cross-set collision check between extractSampleIdTokens (cLow:tok)
+  // symmetric 4-way cross-set collision check between extractSampleIdTokens (cLow:tok)
   // and extractTrailingSampleToken (cLow|tok) so dual-_mer, preAadrRe, and twinRe duplicates never evade gates.
   const cLow = row.country.toLowerCase();
   for (const tok of rowToks) {

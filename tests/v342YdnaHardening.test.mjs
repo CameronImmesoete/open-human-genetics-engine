@@ -206,7 +206,7 @@ describe('v3.4.2 m95-5: Canonical ISOGG-to-SNP Y-DNA Normalizer', () => {
 describe('v3.4.2 m95-5 + H22-A-06: All 93 M89 .ohge v2 Shards Y-DNA & Display Hygiene', () => {
   it('contains 0 raw ISOGG keys, 0 Other>=0.99 rows, 0 modern n>=2 single-clade spikes, and 0 doubled country prefixes', () => {
     const { dict, rows } = loadAllDecodedM89Rows();
-    assert.equal(rows.length, 26298);
+    assert.equal(rows.length, 25745);
 
     for (const sh of dict.yShares) {
       for (const k of Object.keys(sh)) {

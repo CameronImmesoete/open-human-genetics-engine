@@ -484,6 +484,30 @@ function targetScale(
   return { signal: typical > 0 ? own / typical : 1, magnitude: Math.max(own, typical) };
 }
 
+function readFitLimit(options: DecomposeComponentsOptions): number {
+  const limit = options.maxRelativeFitError === undefined ? MAX_RELATIVE_FIT_ERROR : options.maxRelativeFitError;
+  if (!isFin(limit) || limit <= 0 || limit > 2) {
+    throw new RangeError('maxRelativeFitError must be finite in (0, 2]');
+  }
+  return limit;
+}
+
+function assertSignal(signal: number, nearestDist: number): void {
+  if (signal < NO_SIGNAL && nearestDist > EXACT_FIT) {
+    throw new RangeError('targetCoords are all zero or near zero, so they carry no ancestry signal');
+  }
+}
+
+/** A target that even the best available blend misses has no meaningful components. */
+function assertFit(residual: number, magnitude: number, limit: number): void {
+  if (residual <= limit * magnitude) return;
+  throw new RangeError(
+    `targetCoords do not fit this reference panel: error ${residual.toFixed(4)} is ` +
+      `${Math.round((100 * residual) / magnitude)}% of the expected magnitude ` +
+      `(limit ${Math.round(100 * limit)}%). Check coordinate scaling and panel coverage`,
+  );
+}
+
 /**
  * True when the nearest single reference is an intermediate rather than a relative of any component.
  * A reference at least twice as close to a component as to the target counts as that one's relative.
@@ -648,11 +672,7 @@ export function decomposeAncestryComponents(
   if (!Number.isInteger(maxIterations) || maxIterations < 20 || maxIterations > 5000) {
     throw new RangeError('maxIterations must be integer in [20, 5000]');
   }
-  const maxRelativeFitError =
-    options.maxRelativeFitError === undefined ? MAX_RELATIVE_FIT_ERROR : options.maxRelativeFitError;
-  if (!isFin(maxRelativeFitError) || maxRelativeFitError <= 0 || maxRelativeFitError > 2) {
-    throw new RangeError('maxRelativeFitError must be finite in (0, 2]');
-  }
+  const maxRelativeFitError = readFitLimit(options);
 
   // Baseline single nearest reference
   let bestSingleIdx = 0;
@@ -665,9 +685,7 @@ export function decomposeAncestryComponents(
     }
   }
   const { signal, magnitude } = targetScale(cleanTarget, refs);
-  if (signal < NO_SIGNAL && bestSingleDist > EXACT_FIT) {
-    throw new RangeError('targetCoords are all zero or near zero, so they carry no ancestry signal');
-  }
+  assertSignal(signal, bestSingleDist);
 
   const offsets = new Float64Array(refs.length * dims);
   for (let i = 0; i < refs.length; i++) {
@@ -753,13 +771,7 @@ export function decomposeAncestryComponents(
 
   const full = fitSimplex(offsets, dims, everyRef, 0, maxIterations);
   // No subset can beat the full panel, so a poor fit here means the components would be meaningless
-  if (full.residual > maxRelativeFitError * magnitude) {
-    throw new RangeError(
-      `targetCoords do not fit this reference panel: error ${full.residual.toFixed(4)} is ` +
-        `${Math.round((100 * full.residual) / magnitude)}% of the expected magnitude ` +
-        `(limit ${Math.round(100 * maxRelativeFitError)}%). Check coordinate scaling and panel coverage`,
-    );
-  }
+  assertFit(full.residual, magnitude, maxRelativeFitError);
 
   // Trace members go smallest first; near the cap, drop whichever costs the least accuracy instead
   let pruned = full;
@@ -1308,6 +1320,7 @@ export function evaluateWindowedMultiComponentAffinity(
   if (!Number.isInteger(maxComponents) || maxComponents < 1 || maxComponents > 8) {
     throw new RangeError('maxComponents invalid');
   }
+  const fitLimit = readFitLimit(options);
 
   let snpCountPresent = 0;
   for (let i = 0; i < windows.length; i++) {
@@ -1442,6 +1455,8 @@ export function evaluateWindowedMultiComponentAffinity(
   const residual = euclid(meanTarget, recon);
   const reduction = bestSingleDist > 1e-12 ? z(Math.max(0, (bestSingleDist - residual) / bestSingleDist)) : 0;
   const { signal, magnitude } = targetScale(meanTarget, refs);
+  assertSignal(signal, bestSingleDist);
+  assertFit(residual, magnitude, fitLimit);
 
   const decomposition: AncestryDecompositionResult = {
     dimensions: dims,

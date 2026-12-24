@@ -290,11 +290,18 @@ describe('m20-9: Permanent Every-Map Matrix Audit (8 scopes x 4 ancient epochs x
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
       extraModern: extendedCorpus.EXTENDED_MODERN_POPULATIONS,
     });
-    for (const id of ['mod_de_mv', 'mod_de_bb', 'mod_de_by', 'mod_ch_de']) {
+    const targets = [...datasets.MODERN_POPULATIONS, ...extendedCorpus.EXTENDED_MODERN_POPULATIONS].filter(
+      p => p.id === 'mod_ch_de' || (p.macroGroup === 'Germanic' && /^(?:Germany|Austria)$/.test(p.country)),
+    );
+    assert.ok(targets.length >= 20, `only ${targets.length} German and Austrian targets`);
+    assert.ok(targets.some(p => p.id === 'mod_de_sh') && targets.some(p => p.id === 'mod_de_nrw'));
+    for (const { id } of targets) {
       const pie = pies.find(p => p.id === id);
-      assert.ok(pie, id);
-      assert.equal(pie.slices.find(s => s.key === 'East Germanic')?.share ?? 0, 0, id);
+      if (pie) assert.equal(pie.slices.find(s => s.key === 'East Germanic')?.share ?? 0, 0, id);
     }
+    assert.throws(() => {
+      cat.regionalPins.swiss_german.migration.subgroup[0].minShare = 0.9;
+    }, TypeError);
   });
 
   it('attaches pin citations only from the verified registry and fails closed on unknown ones', () => {

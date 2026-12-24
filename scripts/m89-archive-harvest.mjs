@@ -4,8 +4,9 @@
  * Every rejected person is counted under a named reason so nothing disappears silently.
  */
 
-import { AADR_DESCRIPTOR_DOI, foldPlace } from './m89-archive-reconcile.mjs';
+import { AADR_DESCRIPTOR_DOI, foldPlace, pinsAgainstRecord } from './m89-archive-reconcile.mjs';
 import { normSiteBase } from './m89-dedup-helpers.mjs';
+import { groupStem } from './m89-pool-overlap.mjs';
 
 /** Crossref-verified records for studies that enter the M89 citation table with this harvest. */
 export const ARCHIVE_CITATIONS = Object.freeze([
@@ -22,6 +23,11 @@ const COUNTRY_NAMES = Object.freeze({
   'United Kingdom of Great Britain and Northern Ireland': 'United Kingdom',
   'Russian Federation': 'Russia',
   Crimea: 'Ukraine',
+  'Czech Republic': 'Czechia',
+  'Republic of Korea': 'South Korea',
+  'Canary Islands': 'Spain',
+  'St.Lucia': 'Saint Lucia',
+  'Bosnia-Herzegovina': 'Bosnia and Herzegovina',
 });
 const MAX_DATE_SPAN_YEARS = 1500;
 const MAX_NEIGHBOR_DEG = 12;
@@ -36,6 +42,13 @@ const LABEL_NOT_BEFORE = [
   [/(?<!preimperial)(?<!pre)roman(?!ia)/i, -550],
   [/late_?antiquity/i, 0],
   [/ottoman|earlymodern|postmedieval/i, 1200],
+  [/yamnaya/i, -3500],
+];
+
+/** Period names that cannot postdate the given year. */
+const LABEL_NOT_AFTER = [
+  [/(?:^|_)PPN[A-C]?(?=_|$)/, -6600],
+  [/(?:^|_)(?:EN|MN|LN|N)(?=_|$)|mesolithic|paleolithic|epigravettian/i, -500],
 ];
 
 const clean = v => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -64,8 +77,9 @@ function nearest(rows, person, accept) {
 }
 
 /** True when a label states a period or a BP age that the calendar date contradicts. */
-function labelConflictsWithDate(label, date) {
+export function labelConflictsWithDate(label, date) {
   if (LABEL_NOT_BEFORE.some(([re, year]) => re.test(label) && date < year)) return true;
+  if (LABEL_NOT_AFTER.some(([re, year]) => re.test(label) && date > year)) return true;
   const bp = /(?<![A-Za-z0-9])(\d{3,5})[_\s-]*BP(?![A-Za-z0-9])/i.exec(label);
   return Boolean(bp && Number(bp[1]) <= 6000 && Math.abs(date - (1950 - Number(bp[1]))) > 500);
 }
@@ -85,23 +99,27 @@ function siteLabel(rawSite, person, neighbors, fallback) {
 /**
  * Pins that cite only the AADR data descriptor borrow a generic citation and often a regional
  * midpoint. When such a pin names an archive person, give it that person's study, site, and date.
+ * Any other named pin takes the published site or date when its own contradicts the record.
  */
 export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) {
   const byId = new Map(people.map(p => [p.ids[0], p]));
+  const against = new Map(pinsAgainstRecord(personByPin).map(x => [x.pin, x]));
   const byCountry = Map.groupBy(corpusRows.filter(r => r.epoch !== 'modern'), r => r.country);
   const counts = { citation: 0, location: 0, date: 0 };
   for (const [pin, person] of personByPin) {
-    if (pin.primaryDoi !== AADR_DESCRIPTOR_DOI) continue;
+    const issue = against.get(pin);
     const source = byId.get(person.ids[0]);
-    const doi = source?.dois.find(d => d !== AADR_DESCRIPTOR_DOI && citedDois.has(d));
-    if (!doi) continue;
+    const doi = pin.primaryDoi === AADR_DESCRIPTOR_DOI && source?.dois.find(d => d !== AADR_DESCRIPTOR_DOI && citedDois.has(d));
+    if (!source || (!doi && !issue)) continue;
     const showsPlace = pin.display === standardDisplay(pin);
-    pin.primaryDoi = doi;
-    pin.dois = [doi];
-    counts.citation++;
+    if (doi) {
+      pin.primaryDoi = doi;
+      pin.dois = [doi];
+      counts.citation++;
+    }
     const country = COUNTRY_NAMES[source.country] ?? source.country;
     const placed = Number.isFinite(source.lat) && Number.isFinite(source.lon) && !(source.lat === 0 && source.lon === 0);
-    if (placed && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) > 0.1) {
+    if (placed && (doi || issue.place) && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) > 0.1) {
       const neighbor = nearest(byCountry.get(country) ?? [], source, r => r !== pin);
       if (neighbor.deg <= MAX_NEIGHBOR_DEG) {
         Object.assign(pin, {
@@ -114,9 +132,11 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
     }
     const date = Math.round(source.date);
     const epoch = EPOCHS.find(([, lo, hi]) => date >= lo && date <= hi)?.[0];
-    if (epoch && Math.abs(date - pin.dateMeanCe) > 100 && !labelConflictsWithDate(pin.groupId, date)) {
+    const redate = issue?.date || (doi && Math.abs(date - pin.dateMeanCe) > 100 && !labelConflictsWithDate(pin.groupId, date));
+    if (epoch && redate && !labelConflictsWithDate(source.group, date)) {
+      const groupId = pin.groupId.replace(/_p\d{1,5}B?CE(?=_|$)/i, '');
       Object.assign(pin, {
-        epoch, dateMeanCe: date,
+        epoch, dateMeanCe: date, display: pin.display.replace(pin.groupId, () => groupId), groupId,
         cal14cMinCe: Number.isFinite(source.lo) ? Math.round(Math.min(source.lo, date)) : date,
         cal14cMaxCe: Number.isFinite(source.hi) ? Math.round(Math.max(source.hi, date)) : date,
       });
@@ -124,6 +144,21 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
     }
   }
   return counts;
+}
+
+/** A dropped site average often cites the study that its own pins lack, so pins of that group take it. */
+export function adoptPoolCitation(changes) {
+  let count = 0;
+  for (const { row: pool, reason, pins } of changes) {
+    if (reason !== 'named-overlap' || pool.primaryDoi === AADR_DESCRIPTOR_DOI) continue;
+    const stem = groupStem(pool.groupId);
+    for (const pin of pins) {
+      if (pin.primaryDoi !== AADR_DESCRIPTOR_DOI || !pin.groupId.startsWith(stem)) continue;
+      Object.assign(pin, { primaryDoi: pool.primaryDoi, dois: [pool.primaryDoi] });
+      count++;
+    }
+  }
+  return count;
 }
 
 export function harvestArchivePins(people, corpusRows, claimedIds) {
