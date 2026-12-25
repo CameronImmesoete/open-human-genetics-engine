@@ -15,10 +15,10 @@ const OUTLIERS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'm
 const SUPERSEDED_RE = /AADR_v5\d_/;
 const PREVIOUS_RE = /AADR_v62_/;
 /**
- * "_o", "-o2" or "_oSteppe", but not "_Oise". Some such tags do not mean an outlier: "oLocal" is a local
+ * "_o", "-o2", "_oSteppe" or "-olowEEF", but not "_Oise". Some such tags do not mean an outlier: "oLocal" is a local
  * in a foreign colony, "oRelative" is a relative, and "oLowEastAsia" grades the ancestry of most Avars.
  */
-const TAG_RE = /[-_.]o(?!Local|Relative)(?:\d|[A-Z]|[_.]|$)|outlier/;
+const TAG_RE = /[-_.]o(?!Local|Relative)(?:\d|(?:low|high|medium)?[A-Z]|[_.]|$)|outlier/;
 const AVAR_GRADE_RE = /(?<=avar.*)[-_.]o(?:Low|High)?EastAsia(?:Medium)?/i;
 
 /** The first label that marks an outlier, or null. */

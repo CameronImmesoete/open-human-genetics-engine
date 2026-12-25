@@ -57,10 +57,10 @@ const medianCoords = rows => rows[0].coords.map((_, d) => median(rows.map(r => r
  * the region, which would discard whole cemeteries, so flagged people are allowed here and the finished
  * average goes to review when they are the majority.
  */
-export function refusal(pin, isPlaced, rules = DEFAULT_RULES) {
+export function refusal(pin, isPlaced, rules = DEFAULT_RULES, isExcluded = () => false) {
   if (pin.n !== 1 || !pin.coords?.length) return 'no-coordinates';
   if (pin.isMinorityDiasporaEnclave || isOutlierLabel(pin.groupId)) return 'outlier-or-enclave';
-  if (NOT_RESIDENT_RE.test(`${pin.site} ${pin.groupId}`)) return 'not-resident';
+  if (NOT_RESIDENT_RE.test(`${pin.site} ${pin.groupId}`) || isExcluded(pin)) return 'not-resident';
   if (!isPlaced(pin)) return 'site-not-documented';
   const width = pin.cal14cMaxCe - pin.cal14cMinCe;
   return width > rules.dateWidthYears * (pin.epoch === 'prehistoric' ? 2 : 1) ? 'date-too-wide' : null;
@@ -185,13 +185,23 @@ function averageRow(members) {
   };
 }
 
+/** At least five averages of the same period and region, or else as many single burials, or else nobody. */
+function neighborsOf(average, others, rules, burials) {
+  const isNear = o => o !== average && o.coords && km(o, average) <= rules.regionKm && years(o, average) <= rules.regionYears;
+  const around = others.filter(isNear);
+  if (around.length >= rules.regionMinimum) return around;
+  const single = burials.filter(p => isNear(p) && !average.members.includes(p));
+  return single.length >= rules.regionMinimum ? single : [];
+}
+
 /**
  * True when an average is far from what its neighbors in the same period show. Such a cemetery can be
- * genuine, but it would color a whole region, so its study has to confirm it first.
+ * genuine, but it would color a whole region, so its study has to confirm it first. Where fewer than five other
+ * averages lie near, single burials stand in for them. With fewer than five of those too, nothing can be compared.
  */
-export function isUnlikeRegion(average, others, rules = DEFAULT_RULES) {
-  const around = others.filter(o => o !== average && o.coords && km(o, average) <= rules.regionKm && years(o, average) <= rules.regionYears);
-  if (around.length < rules.regionMinimum) return false;
+export function isUnlikeRegion(average, others, rules = DEFAULT_RULES, burials = []) {
+  const around = neighborsOf(average, others, rules, burials);
+  if (around.length === 0) return false;
   const center = medianCoords(around);
   const gaps = around.map(o => distance(o.coords, center));
   const usual = median(gaps);
@@ -209,11 +219,12 @@ function isAbout(review, average) {
 /**
  * Build averages from single burials. `isPlaced(pin)` must be true only for burials whose site is
  * documented, `areRelated(a, b)` for first and second degree relatives, and `isMarkedOutlier(pin)` for
- * people an archive marks as outliers, who are used only if a review names them. `reviews` are entries of
+ * people an archive marks as outliers, who are used only if a review names them, and `isExcluded(pin)` for people
+ * whom their study describes as strangers, victims, or a mixture. `reviews` are entries of
  * `m89-average-reviews.tsv`, and one applies only while at least two thirds of the average are the people it names. Refused
  * burials are counted by reason.
  */
-export function buildSiteAverages(rows, { isPlaced = () => true, areRelated = () => false, isMarkedOutlier = () => false, reviews = [], rules = {} } = {}) {
+export function buildSiteAverages(rows, { isPlaced = () => true, areRelated = () => false, isMarkedOutlier = () => false, isExcluded = () => false, reviews = [], rules = {} } = {}) {
   const r = { ...DEFAULT_RULES, ...rules };
   const refused = {};
   const reviewedPeople = new Set(reviews.flatMap(v => v.members));
@@ -223,7 +234,7 @@ export function buildSiteAverages(rows, { isPlaced = () => true, areRelated = ()
   };
   const eligible = rows.filter(p => {
     if (p.n !== 1 || p.epoch === 'modern') return false;
-    const reason = refusal(p, isPlaced, r) ?? (isRefusedOutlier(p) ? 'outlier-or-enclave' : null);
+    const reason = refusal(p, isPlaced, r, isExcluded) ?? (isRefusedOutlier(p) ? 'outlier-or-enclave' : null);
     if (reason) count(reason, 1);
     return !reason;
   });
@@ -261,8 +272,9 @@ export function buildSiteAverages(rows, { isPlaced = () => true, areRelated = ()
     };
   }
   for (const a of averages) {
-    a.reviewReason = a.review ? null : isUnlikeRegion(a, averages, r) ? 'unlike-region' : a.flaggedShare >= 0.5 ? 'mostly-flagged' : null;
+    a.reviewReason = a.review ? null : isUnlikeRegion(a, averages, r, eligible) ? 'unlike-region' : a.flaggedShare >= 0.5 ? 'mostly-flagged' : null;
     a.status = a.reviewReason ? 'review' : 'map';
+    a.isCompared = neighborsOf(a, averages, r, eligible).length > 0;
   }
   return { averages, refused, eligible: eligible.length };
 }

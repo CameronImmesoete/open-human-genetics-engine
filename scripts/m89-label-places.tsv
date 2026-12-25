@@ -2,6 +2,16 @@
 # The first matching line counts. A row farther than "km" from the position moves there. Positions are towns or
 # area midpoints from public maps, and a large "km" marks an area.
 # label start	site	lat	lon	km
+Austria_Lower_Unetice_EBA_dsh	Drasenhofen (Lower Austria)	48.757	16.649	3
+Austria_Lower_Unetice_EBA_slb	Schleinbach (Lower Austria)	48.418	16.471	3
+Austria_Lower_Unetice_EBA_ulk	Ulrichskirchen (Lower Austria)	48.401	16.491	1
+Austria_Lower_Unetice_EBA_uzh	Unterhautzenthal (Lower Austria)	48.434	16.144	3
+Austria_Lower_Unetice_EBA_zwd	Zwingendorf (Lower Austria)	48.70	16.233	3
+Moldova_Trypillia_Late_pocrovca	Pocrovca V (Dondușeni District)	48.331	27.857	10
+Peru_South_500BP_pp	Southern Peru	-15.0	-72.0	150
+Japan_Chiba_Saihiro	Saihiro Shell Midden (Chiba)	35.55	140.16	0.1
+Japan_Chiba_Kikumatenaga	Kikumatenaga Shell Midden (Chiba)	35.55	140.16	0.1
+Japan_Chiba_Gionbara	Gionbara Shell Midden (Chiba)	35.55	140.16	0.1
 China_Beijing_Donghulin	Donghulin (Beijing)	39.98	115.73	20
 China_Beijing_Qianweigou	Qianweigou (Beijing)	39.90	116.40	40
 China_Changan_	Chang'an (Xi'an)	34.16	108.94	30

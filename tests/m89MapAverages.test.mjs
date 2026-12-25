@@ -5,9 +5,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { averagesOf } from '../scripts/build-m89-map-averages.mjs';
+import { averagesOf, toRows } from '../scripts/build-m89-map-averages.mjs';
 import { readLedger } from '../scripts/m89-archive-reconcile.mjs';
-import { mapAverageProblems } from '../scripts/m89-map-gate.mjs';
+import { mapAverageProblems, staleAverages } from '../scripts/m89-map-gate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = f => import(pathToFileURL(path.join(ROOT, 'dist', f)).href);
@@ -65,7 +65,11 @@ describe('shipped map averages', () => {
     const rows = M89_SHARD_MANIFEST.shards.filter(e => e.epoch !== 'modern').flatMap(e => loader.decodeM89ShardBytes(e.shardPath, read(e.shardPath), dict).pooledRows);
     const layer = M.decodeM89MapAverages(bytes);
     assert.deepEqual(mapAverageProblems(layer, rows), []);
-    const { averages } = averagesOf(rows, readLedger());
-    assert.equal(averages.filter(a => a.status === 'map').length, layer.length, 'a rebuild gives the same averages');
+    const rebuilt = toRows(averagesOf(rows, readLedger()).averages.filter(a => a.status === 'map'));
+    assert.deepEqual(staleAverages(layer, rebuilt), [], 'a rebuild gives the same averages');
+    for (const change of [{ lat: layer[0].lat + 0.01 }, { dateMeanCe: 1 }, { country: 'Elsewhere' }, { dois: [] }, { cal14cMinCe: -9999 }]) {
+      assert.equal(staleAverages([{ ...layer[0], ...change }, ...layer.slice(1)], rebuilt).length, 1, Object.keys(change)[0]);
+    }
+    assert.match(staleAverages([], rebuilt)[0], /0 averages shipped/);
   });
 });

@@ -16,7 +16,7 @@ import { deflateRawSync } from 'node:zlib';
 import { readKinship, relatedness } from './m89-archive-kinship.mjs';
 import { markOn, readOutliers } from './m89-archive-outliers.mjs';
 import { AADR_DESCRIPTOR_DOI, foldPlace, readLedger, reconcileWithLedger, sampleKeys } from './m89-archive-reconcile.mjs';
-import { readReviews } from './m89-average-reviews.mjs';
+import { readExclusions, readReviews } from './m89-average-reviews.mjs';
 import { buildSiteAverages, kmBetween } from './m89-site-averages.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,6 +24,8 @@ const LAYER_PATH = 'm89-map/averages.bin';
 const VECTOR_SCALE = 10_000;
 const EPOCHS = ['prehistoric', 'copper_bronze', 'iron_age', 'migration', 'medieval', 'early_modern'];
 const SCOPES = ['europe', 'mena', 'south_asia', 'east_asia', 'southeast_asia', 'sub_saharan_africa', 'americas'];
+/** Islands and regions that stand in for a site, so their burials may come from places far apart. */
+const AREA_RE = /^(?:.?land|gotland|zealand|bornholm|lower austria|southern peru|south|centro|henan|aragon|valencia|south ?tyrol|mesoamerica|canary islands|gran canaria|el hierro|fuerteventura)$/i;
 /** A documented burial lies this close to the place its archive record gives. */
 const DOCUMENTED_KM = 10;
 
@@ -42,20 +44,23 @@ export function averagesOf(rows, ledger) {
   const { personByPin } = reconcileWithLedger(rows, ledger);
   const idsOf = p => new Set([...(personByPin.get(p)?.ids ?? []), ...sampleKeys(p)]);
   const marks = readOutliers();
+  const exclusions = readExclusions();
   const isPlaced = p => {
+    if (AREA_RE.test(p.site)) return false;
     const person = personByPin.get(p);
     if (person) return kmBetween(person, p) <= DOCUMENTED_KM;
     return p.primaryDoi !== AADR_DESCRIPTOR_DOI && foldPlace(p.site) !== foldPlace(p.country) && sampleKeys(p).size > 0;
   };
   return buildSiteAverages(rows, {
     isPlaced, areRelated: relatedness(readKinship(), idsOf), isMarkedOutlier: p => markOn(marks, idsOf(p), p) !== null, reviews: readReviews(),
+    isExcluded: p => exclusions.some(x => x.re.test(`${p.site} ${p.groupId}`)),
   });
 }
 
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Layer rows in one stable order. */
-function toRows(averages) {
+/** Layer rows in one stable order, as the file stores them. */
+export function toRows(averages) {
   const all = averages.map(a => ({ ...a, members: a.members.map(p => p.groupId).sort() }));
   const key = r => [EPOCHS.indexOf(r.epoch), SCOPES.indexOf(r.worldScope), r.country, r.site, r.lat.toFixed(4), r.lon.toFixed(4), r.dateMeanCe, r.n, r.members[0]].join('\u0000');
   return all.map(r => [key(r), r]).sort((a, b) => compare(a[0], b[0])).map(([, r]) => r);

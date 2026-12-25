@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { placeFromLabel, placeProblems, readBorders, readLocalities } from '../scripts/m89-place-check.mjs';
-import { cleanDoi, libraryOwner, mergePeople, prepareRecords, sharedLibraries, statedDuplicates } from '../scripts/build-m89-archive-ledger.mjs';
+import { cleanDoi, libraryOwner, mergePeople, olderNames, prepareRecords, sharedLibraries, splitMixedNumbers, statedDuplicates } from '../scripts/build-m89-archive-ledger.mjs';
 import { adoptArchiveContext, adoptLabelCitation, correctPlaces, harvestArchivePins, placeByLabel } from '../scripts/m89-archive-harvest.mjs';
 import { isAssumedDate, isMisdated, settleAssumedDates } from '../scripts/m89-dates.mjs';
 import {
@@ -292,12 +292,12 @@ describe('archive reconciliation rules', () => {
   it('gives a named person the study that published them, and keeps a right citation', () => {
     const cited = ['10.1000/egypt', '10.1000/arc'];
     const pins = cited.map((doi, i) => row(`Anatolia_IA_i1473${i}`, 1, { primaryDoi: doi, dois: [doi] }));
-    const known = pins.map((p, i) => ({ ids: [`i1473${i}`], lat: p.lat, lon: p.lon, date: p.dateMeanCe, lo: p.dateMeanCe, hi: p.dateMeanCe, dois: ['10.1000/arc'], site: p.site, country: p.country, group: p.groupId }));
+    const known = pins.map((p, i) => ({ ids: [`i1473${i}`], lat: p.lat, lon: p.lon, date: p.dateMeanCe, lo: p.dateMeanCe, hi: p.dateMeanCe, dois: ['10.1000/arc'], site: p.site, places: ['dover'], country: p.country, group: p.groupId }));
     const counts = adoptArchiveContext(new Map(pins.map((p, i) => [p, known[i]])), known, pins, new Set(cited));
     assert.deepEqual([counts.citation, pins.map(p => p.primaryDoi)], [1, ['10.1000/arc', '10.1000/arc']]);
     const oise = { ...known[0], ids: ['oi1'], site: 'Les Marmousets', lat: 40 };
     const borrower = row('France_LaTene_i14730', 1, { site: 'Les Marmousets', primaryDoi: cited[1], dois: [cited[1]] });
-    const owner = { ...known[0], site: 'Bucy-le-Long' };
+    const owner = { ...known[0], site: 'Bucy-le-Long', places: ['bucylelong'] };
     const adopted = adoptArchiveContext(new Map([[borrower, owner]]), [owner, oise], [borrower], new Set(cited));
     assert.deepEqual([adopted.site, borrower.site], [1, 'Bucy-le-Long'], 'the site name belongs to another cemetery');
     const woman = row('Germany_BA_i14730', 1, { ySubcladeShares: { 'R-L2': 1 }, mtSubcladeShares: { N: 1 }, primaryDoi: cited[1], dois: [cited[1]] });
@@ -305,9 +305,48 @@ describe('archive reconciliation rules', () => {
     const sexed = [{ ...known[0], sex: 'F', mt: 'U4a' }, { ...known[1], sex: 'M', mt: 'k1a' }];
     assert.equal(adoptArchiveContext(new Map([[woman, sexed[0]], [man, sexed[1]]]), sexed, [woman, man], new Set(cited)).haplogroup, 2);
     assert.deepEqual([woman.ySubcladeShares, woman.mtSubcladeShares, man.ySubcladeShares, man.mtSubcladeShares], [undefined, undefined, { 'R-L2': 1 }, { K1a: 1 }]);
+    const lineage = row('Mexico_i14731', 1, { ySubcladeShares: { I2a1a: 1 }, primaryDoi: cited[1], dois: [cited[1]] });
+    adoptArchiveContext(new Map([[lineage, { ...known[1], sex: 'M', y: 'Q-M3' }]]), [{ ...known[1], sex: 'M', y: 'Q-M3' }], [lineage], new Set(cited));
+    assert.equal(lineage.ySubcladeShares, undefined, 'the record has another main lineage');
     const namesake = row('Russia_Chelyabinsk_BA_j6', 1, { primaryDoi: cited[0], dois: [cited[0]] });
     const cambridge = { ...known[0], ids: ['j6'], lat: namesake.lat + 5 };
     assert.equal(adoptArchiveContext(new Map([[namesake, cambridge]]), [cambridge], [namesake], new Set(cited)).citation, 0);
+  });
+
+  it('takes the place and date of the record when a row does not fit it', () => {
+    const cited = new Set([DOI]);
+    const adopt = (over, facts) => {
+      const r = row('Hungary_EMA_afm273', 1, over);
+      const p = { ...person('afm273'), site: 'Farkas-major', places: ['farkasmajor'], country: 'United Kingdom', group: 'Hungary_EMA', ...facts };
+      adoptArchiveContext(new Map([[r, p]]), [p], [r, row('England_x1', 1)], cited);
+      return r;
+    };
+    assert.deepEqual([adopt({}).site, adopt({ lat: 51.4 }).lat], ['Farkas-major', 51.1]);
+    const late = adopt({ dateMeanCe: 760, cal14cMinCe: 760, cal14cMaxCe: 800 });
+    assert.deepEqual([late.dateMeanCe, late.cal14cMinCe, late.cal14cMaxCe], [600, 500, 700], 'outside the published range');
+    const single = adopt({ dateMeanCe: 650, cal14cMinCe: 650, cal14cMaxCe: 650 });
+    assert.deepEqual([single.dateMeanCe, single.cal14cMinCe, single.cal14cMaxCe], [650, 500, 700], 'a single year hides the range');
+    assert.equal(adopt({ dateMeanCe: 650, cal14cMinCe: 640, cal14cMaxCe: 660 }).cal14cMinCe, 640, 'a narrower date can be the better one');
+    assert.equal(adopt({ dateMeanCe: 300, cal14cMinCe: 280, cal14cMaxCe: 320 }, { dateDoubt: true }).dateMeanCe, 300, 'the archive doubts its own date');
+  });
+
+  it('knows a burial by its grave or collection code within one study and site', () => {
+    const buried = person('buk059', { codes: ['414'] });
+    const at = over => row('England_Dover Buckland_p475CE_414', 1, { coords: null, dateMeanCe: 480, ...over });
+    const matched = (r, l) => reconcileWithLedger([r], l).personByPin.has(r);
+    assert.ok(matched(at(), [buried]));
+    assert.ok(!matched(at({ primaryDoi: '10.1000/other' }), [buried]), 'every cemetery has such numbers');
+    assert.ok(!matched(at({ lat: 53 }), [buried]));
+    assert.ok(!matched(at(), [buried, person('buk060', { codes: ['414'] })]), 'two people fit');
+    const graves = [person('uoo049', { codes: ['5773107'] }), person('uoo004', { codes: ['577326'] })];
+    assert.ok(matched(row('Yuzhniy Oleniy Ostrov_p6025BCE_5773_107_grave', 1, { coords: null }), graves));
+  });
+
+  it('leaves out names without coordinates when their study also has another series with them', () => {
+    const at = { primaryDoi: '10.1000/outside', dois: ['10.1000/outside'] };
+    const rows = [row('China_Fujia_hrr101', 1, at), row('China_Fujia_hrr102', 1, { ...at, coords: null }), row('China_Fujia_a119', 1, { ...at, coords: null })];
+    rows[0].coords = [0.1];
+    assert.deepEqual(drops(reconcileWithLedger(rows, [person('i1')], new Map())), [['China_Fujia_a119', 'second-name-series']]);
   });
 
   it('cites a published study that only the group label identifies', () => {
@@ -330,12 +369,12 @@ describe('archive reconciliation rules', () => {
     const at = { primaryDoi: doi, dois: [doi] };
     const vector = x => Array.from({ length: 25 }, (_, i) => (i === 0 ? x : 0));
     const placed = [0.1, 0.2, 0.3].map((x, i) => row(`China_Fujia_hrr10${i}`, 1, { ...at, coords: vector(x) }));
-    const unplaced = ['a119', 'a120', 'a121'].map(id => row(`China_Fujia_${id}`, 1, { ...at, coords: null }));
+    const unplaced = ['hrr201', 'hrr202', 'hrr203'].map(id => row(`China_Fujia_${id}`, 1, { ...at, coords: null }));
     const kept = (...sizes) => labels(reconcileWithLedger([...unplaced, ...placed], [person('i1')], new Map([[doi, sizes]])));
     const whole = people => ({ people, names: [''] });
     assert.equal(kept(whole(6)).length, 6);
     assert.deepEqual(kept(whole(3)), placed.map(r => r.groupId), 'people with coordinates stay first');
-    assert.equal(kept(whole(6), { people: 1, names: ['_a1'] }).length, 4, 'one site of the study has a limit of its own');
+    assert.equal(kept(whole(6), { people: 1, names: ['_hrr20'] }).length, 4, 'one site of the study has a limit of its own');
   });
 
   it('holds back burials known only from a preprint, but keeps those a journal has published', () => {
@@ -379,7 +418,8 @@ describe('archive ledger and harvest', () => {
   });
 
   it('joins two numbers that share a DNA library, but not twins, a shifted column, or people who differ', () => {
-    assert.deepEqual(['S32545.Y1.E1.L1', 'GRG008.A0101', 'ACGper19_S28_L001'].map(libraryOwner), ['i32545', 'grg008', '']);
+    const libraries = { 'S32545.Y1.E1.L1': 'i32545', 'GRG008.A0101': 'grg008', 'GRG102.A0101_merged': 'grg102', NEO202: 'neo202', 'ACGper19_S28_L001': '', e1l1p1: '', 'Shigatse0.9k': '' };
+    for (const [library, owner] of Object.entries(libraries)) assert.equal(libraryOwner(library), owner, library);
     const old = record({ key: 'aadr:I11048', name: 'I11048', names: ['i11048'], ids: ['i11048'], mt: 'G2a1', libraries: ['S11048.E1.L1', 'S32545.Y1.E1.L1'] });
     const now = over => other({ name: 'I32545', names: ['i32545'], ids: ['i32545'], mt: 'G2a1', dois: ['10.1000/newer'], ...over });
     const count = list => mergePeople(list).length;
@@ -411,6 +451,28 @@ describe('archive ledger and harvest', () => {
     const swiss = (key, id, doi) => record({ key, name: id, names: [id], ids: [id], stems: [], codes: [], dois: [doi] });
     const pairs = [swiss('a', 'sx17', '10.1038/s41467-020-15560-x'), swiss('b', 'tu904sx17', '10.2144/btn-2020-0100'), swiss('c', 'aesch22', '10.1038/s41467-020-15560-x'), swiss('d', 'aes22', '10.2144/btn-2020-0100')];
     assert.equal(mergePeople(prepareRecords(pairs)).length, 2);
+  });
+
+  it('reads the other names that older releases give a sample, but not relatives', () => {
+    assert.deepEqual(olderNames({ Alternative_IDs: 'I7342; NEO248', Group_Name: 'Estonia_CordedWare_dup.NEO306.SG' }), ['i7342', 'neo248', 'neo306']);
+    assert.deepEqual(olderNames({ Group_Name: 'Scotland_N_1d.rel.or.dup.I2657' }), []);
+  });
+
+  it('separates people whom an archive filed under one number', () => {
+    const file = (AADR_Genetic_ID, AADR_Libraries, AADR_Skeletal_Code) => ({ AADR_Individual_ID: 'I12365', AADR_Genetic_ID, AADR_Libraries, AADR_Skeletal_Code });
+    const split = splitMixedNumbers([file('I12365.AG', 'S12367.Y1.E1.L1', '57JM'), file('I12365_alt1.AG', 'S12365.Y1.E1.L1', '55JM'), file('I12365_d.AG', 'S12365.Y1.E1.L1,S12367.Y1.E1.L1', '55JM')]);
+    assert.deepEqual(split.map(r => [r.AADR_Individual_ID, r.AADR_Skeletal_Code]), [['I12367', '57JM'], ['I12365', '55JM']], 'a sister and a brother');
+  });
+
+  it('prefers a radiocarbon date, and one corrected for old carbon', () => {
+    const dated = (first, second) => {
+      const [p] = mergePeople([record(first), other({ names: ['x001'], ids: ['x001'], ...second })]);
+      return [p.date, p.lo, p.hi];
+    };
+    assert.deepEqual(dated({ date: 750, lo: 500, hi: 1000 }, { date: 520, lo: 430, hi: 600, isDirect: true }), [520, 430, 600]);
+    const old = { date: -5508, lo: -5624, hi: -5482, isDirect: true };
+    assert.deepEqual(dated(old, { date: -5347, lo: -5473, hi: -5222, isCarbonCorrected: true }), [-5347, -5473, -5222]);
+    assert.deepEqual(dated(old, { date: -5900, lo: -6000, hi: -5800, isCarbonCorrected: true }), [-5508, -5624, -5482], 'old carbon never makes a bone look younger');
   });
 
   it('keeps samples that differ only by a final number apart, and corrects known archive slips', () => {
@@ -453,7 +515,7 @@ describe('archive ledger and harvest', () => {
   });
 
   it('gives a reused sample name the record of the right person', () => {
-    const twins = [record({ ids: ['ne2'], dois: ['10.1000/hungary'] }), record({ ids: ['ne2'], date: 900, lo: 850, hi: 950, dois: ['10.1000/china'] })];
+    const twins = [record({ ids: ['ne2'], places: ['example'], dois: ['10.1000/hungary'] }), record({ ids: ['ne2'], places: ['example'], date: 900, lo: 850, hi: 950, dois: ['10.1000/china'] })];
     const pin = row('Germany_EMA_ne2', 1, { country: 'Germany', lat: 50, lon: 10, primaryDoi: AADR_DESCRIPTOR_DOI, dois: [AADR_DESCRIPTOR_DOI] });
     adoptArchiveContext(new Map([[pin, twins[0]]]), twins, [pin], new Set(['10.1000/hungary', '10.1000/china']));
     assert.equal(pin.primaryDoi, '10.1000/hungary');
@@ -483,6 +545,9 @@ describe('archive ledger and harvest', () => {
     assert.equal(pins.length, 1);
     assert.equal(pins[0].coords, null);
     assert.equal(pins[0].groupId, 'Germany_EMA_x001');
+    const neighbors = ['x021', 'x022', 'x023'].map(id => ({ ...base, ids: [id], name: id.toUpperCase(), lat: 52, lon: 11 }));
+    const crowded = harvestArchivePins(neighbors, corpus, { unrepresented: new Set(neighbors.map(personKey)), pins: new Set() });
+    assert.deepEqual([crowded.pins.length, crowded.rejected], [2, { 'possible-corpus-twin': 1 }], 'one unmatched row can only be one of them');
     delete cases.kept;
     assert.deepEqual(rejected, Object.fromEntries(Object.keys(cases).map(k => [k, 1])));
   });

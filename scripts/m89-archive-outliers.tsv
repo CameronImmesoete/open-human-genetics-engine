@@ -337,6 +337,8 @@ i12138	Pakistan_IA_Loebanr_o_published	34.75	72.40
 i12138published	Pakistan_IA_Loebanr_o_published	34.75	72.40
 i12173	Iberia_Tartessian_o_published_lc	37.52	-5.98
 i12173published	Iberia_Tartessian_o_published_lc	37.52	-5.98
+i12312	Scotland_N-olowEEF	56.47	-6.17
+i12314	Scotland_N-olowEEF	56.41	-5.49
 i12391	rated CRITICAL	-1.33	35.94
 i12488	Russia_Eneolithic_o4	52.05	106.77
 i12517	Spain_Punic-oEurope	36.51	-6.28
@@ -344,12 +346,19 @@ i12686	Russia_Rostov_EBA_Yamnaya-o	47.41	40.18
 i12706	Ukraine_Odesa_Eneolithic-oCaucasus	46.40	30.27
 i12707	Ukraine_Odesa_Eneolithic_Usatove-oCaucasus2	46.40	30.27
 i12710	Ukraine_Odesa_Eneolithic-oCaucasus	46.40	30.27
+i12774	England_IA-ohighEEF	53.08	-1.64
+i12776	England_EBA_C-ohighEEF	53.08	-1.64
+i12779	England_MIA-olowEEF	53.08	-1.64
 i12825	rated CRITICAL	45.00	26.87
 i12854	rated CRITICAL	36.53	-6.30
+i12935	England_EBA-ohighEEF	51.70	-1.69
 i13035	Armenia_KarmirBlur_IA_Urartian-o	40.15	44.45
 i13166	Montenegro_MLBA-o	42.38	18.74
 i13505	Mongolia_LBA_CenterWest_4_o.AG	46.31	100.76
+i13617	England_LBA-ohighEEF	51.33	0.48
 i13651	Belgium_N-o	50.54	5.24
+i13711	England_LBA-olowEEF	51.33	1.35
+i13716	England_MBA-ohighEEF	51.33	0.48
 i13762	Tanzania_PastoralN_IA-o	-3.48	35.35
 i13763	Tanzania_PastoralN_IA-oForager	-3.48	35.35
 i13763alt	Tanzania_PastoralN_IA-oForager	-3.48	35.35
@@ -378,12 +387,16 @@ i14360	England_LIA-o	53.91	-1.38
 i14360	England_LIA_o	53.91	-1.38
 i14360	England_LIA_o	53.91	-1.39
 i14360ssmnt	England_LIA_o	53.91	-1.39
+i14378	England_MIA-olowEEF	51.33	1.37
 i14497	Montenegro_MLBA_Cetina-o	42.38	18.74
 i14499	Montenegro_MLBA_Cetina-o	42.38	18.74
 i14539	England_EarlyMedieval-o	50.79	0.08
 i14764	Turkey_Urartian-o	38.34	43.45
+i14803	England_MIA-ohighEEF	51.75	-0.99
 i14827	rated CRITICAL	34.02	-118.79
 i14828	rated CRITICAL	34.02	-118.79
+i14861	England_LBA-ohighEEF	51.33	1.37
+i14865	England_LBA-ohighEEF	51.33	1.37
 i14982	Czech_IA_Hallstatt_o_lc	50.51	14.06
 i14982	Czechia_IA_Hallstatt-o	50.52	14.05
 i14982mnt	Czech_IA_Hallstatt_o_lc	50.51	14.06
@@ -426,6 +439,7 @@ i16817	Guam_LateUnai-o	13.52	144.81
 i16817	USA_Guam_LateUnai_contam_o_lc.AG	13.52	144.81
 i16818	rated CRITICAL	13.52	144.81
 i16995	Montenegro_Mesolithic_LN_Hvar-oWHG	42.89	18.87
+i17017	England_MIA-ohighEEF	51.31	-2.89
 i1704	rated CRITICAL	31.99	35.98
 i1707	rated CRITICAL	31.99	35.98
 i1723	rated CRITICAL	44.03	43.13
@@ -435,6 +449,7 @@ i17346	Slovakia_N_LBK-o	48.28	18.09
 i17419	rated CRITICAL	-2.10	41.02
 i17582	Russia_TuzovskieBugry_Eneolithic_o2	53.15	83.82
 i17633	Albania_Cinamak_IA-o	42.02	20.37
+i1767	England_BellBeaker-ohighEEF	54.52	-1.31
 i17682	Russia_TuzovskieBugry_Eneolithic_o2	53.15	83.82
 i17742	rated CRITICAL	47.87	28.25
 i17747	Moldova_EBA_Yamnaya-o	46.85	29.60
@@ -506,6 +521,7 @@ i18837	Hungary_IA_LaTene-oWest	47.65	16.63
 i18837	Hungary_IA_LaTene_oWest	47.65	16.63
 i18837ssmnt	Hungary_IA_LaTene_oWest	47.65	16.63
 i19023	Croatia_MBA_Cetina-o	43.97	16.43
+i19037	England_LIA_MIA-ohighEEF	51.07	-1.29
 i19043	England_MIA_LIA_o1	51.07	-1.29
 i19043	England_MIA_LIA_o1.AG	51.07	-1.29
 i19043ssmnt	England_MIA_LIA_o1	51.07	-1.29
@@ -527,6 +543,7 @@ i1952	rated CRITICAL	34.45	48.12
 i19549	rated CRITICAL	-9.06	39.55
 i19550	Tanzania_Swahili-oNearEast	-9.06	39.55
 i1963	Russia_AltaiKrai_N-oEastAsia	52.16	85.96
+i19867	England_EIA-ohighEEF	51.05	-1.79
 i1992	Pakistan_IA-o	34.74	72.31
 i1992	Pakistan_IA_Udegram_o	34.74	72.31
 i20089	Russia_Afanasievo_oOkunevo.AG.TW	53.07	90.42
@@ -540,6 +557,7 @@ i20167	Italy_Sicily_Himera_IA_b_Greek-oEast	37.97	13.82
 i20196	Moldova_Eneolithic_Zhivotilovka_Gordinesti_Khadzhider-oCaucasus	47.13	29.32
 i20505	Czech_IA_LaTene_o	50.05	14.36
 i20505ssmnt	Czech_IA_LaTene_o	50.05	14.36
+i20583	England_MIA-ohighEEF	51.75	-1.42
 i20609	Spain_Medieval-oNearEast	37.02	-4.55
 i20615	England_LIA_o	50.60	-2.04
 i20615ssmnt	England_LIA_o	50.60	-2.04
@@ -586,6 +604,10 @@ i2383	rated CRITICAL	47.86	21.43
 i24087	Russia_Don_EBA_Yamnaya_o1.AG	47.41	40.18
 i24087d	Russia_Don_EBA_Yamnaya_o1.AG	47.41	40.18
 i24092	Russia_Don_EBA_Yamnaya_o1_dup.I12686.AG	47.41	40.18
+i2413	Scotland_EBA_C-ohighEEF	55.95	-2.47
+i2416	England_BellBeaker-ohighEEF	51.17	-1.77
+i2417	England_BellBeaker-olowEEF	51.17	-1.77
+i2419	England_BellBeaker_mediumEEF-omediumEEF	51.17	-1.77
 i24205	Tunisia_Punic-oAfrica	36.95	11.10
 i24206	Tunisia_Punic-oAfrica	36.95	11.10
 i24215	Tunisia_Punic-oAfrica	36.95	11.10
@@ -594,9 +616,14 @@ i24263	rated CRITICAL	13.52	144.81
 i2426enhanced	Bulgaria_Chalcolithic_o.AG	43.06	26.77
 i24341	USA_NorthernMariana_Latte_Chamoru-o	15.21	145.72
 i24341	USA_Saipan_Latte_o.AG	15.21	145.72
+i2446	England_BellBeaker-ohighWHG	51.80	-1.31
 i24499	USA_NorthernMariana_Latte_Chamoru-o	15.21	145.72
 i24499	USA_Saipan_Latte_o.AG	15.21	145.72
 i24514	rated CRITICAL	15.21	145.72
+i2454	England_BellBeaker-olowEEF	52.34	0.03
+i2458	England_MBA-ohighEEF	51.17	-1.77
+i2459	England_BellBeaker-olowEEF	51.17	-1.77
+i2462	England_Thanet_EBA_C-ohighEEF	51.36	1.34
 i24672	Italy_Sicily_IA_b_Punic-oEurope	37.87	12.49
 i24673	Italy_Sicily_IA_b_Punic-oAfrica	37.87	12.49
 i24674	Italy_Sicily_IA_b_Punic-oEurope	37.87	12.49
@@ -617,6 +644,7 @@ i25525	Hungary_EIA_o3	47.87	19.37
 i25525	Hungary_EIA_o3.AG	47.87	19.37
 i25525mnt	Hungary_EIA_o3	47.87	19.37
 i25555	Russia_Omsk_EMBA_Irtysh_SeimaTurbino-oEastAsia	55.03	73.57
+i2596	England_EBA_C-olowEEF	51.17	-1.77
 i2600	England_C_EBA_o_daughter.I2457	51.13	-1.69
 i2611	England_N-o	54.97	-1.73
 i2611	England_N_o	54.97	-1.73
@@ -661,8 +689,15 @@ i3035	England_N-o	54.14	-2.37
 i3035	England_N_o	54.14	-2.37
 i3035	England_N_o	54.17	-2.40
 i3035mnt	England_N_o	54.14	-2.37
+i3041	Scotland_N-olowEEF	56.40	-5.48
+i3050	England_BellBeaker-olowEEF	51.47	-0.31
+i3071	England_BellBeaker-ohighEEF	50.92	-2.02
+i3079	England_LBA-olowEEF	54.16	-2.47
 i3125	Italy_Sicily_MBA_o2	37.91	13.48
 i3125	Italy_Sicily_MBA_o2.AG	37.91	13.48
+i3135	Scotland_N-olowEEF	56.40	-5.48
+i3139	Scotland_RaschoilleCave_N-olowEEF	56.40	-5.48
+i3139alt	Scotland_RaschoilleCave_N-olowEEF	56.40	-5.48
 i31735	Tunisia_Punic-oAfrica	36.87	10.35
 i32369	Russia_Omsk_EMBA_Irtysh_SeimaTurbino-oYamnaya	55.03	73.57
 i32375	Russia_Samara_Khazar-oEastAsia	53.23	49.42
@@ -757,6 +792,9 @@ i5124	Hungary_EN_SeredniiStihMigrant-oKhvalynsk	46.69	20.02
 i5232	Serbia_IronGates_Mesolithic-o	44.61	22.00
 i5232	Serbia_Mesolithic_IronGates_o	44.60	22.01
 i5249	rated CRITICAL	41.15	36.49
+i5373	England_EBA_C-olowEEF	53.08	-1.64
+i5440	Wales_MBA-olowEEF	51.49	-3.27
+i5472	Scotland_EBA_C-ohighEEF	55.95	-2.47
 i5515	Scotland_EBA_C-oEEF	56.06	-3.42
 i5665	Spain_C-oSteppe	42.73	-3.84
 i5696	Slovenia_MIA-oSouth	45.85	15.69
@@ -786,6 +824,7 @@ i6667	Turkmenistan_LBA-o	38.35	56.25
 i6667	Turkmenistan_LBA_Parkhai_o	38.35	56.25
 i6670	rated CRITICAL	38.35	56.25
 i6679	England_BellBeaker-o	55.31	-1.55
+i6680	England_BellBeaker_mediumEEF-omediumEEF	55.31	-1.55
 i6709	Kazakhstan_LBA_o3.AG	49.12	84.30
 i6717	Russia_KrasnoyarskKrai_MLBA-o	55.19	89.31
 i6717	Russia_MLBA_Krasnoyarsk_o	55.19	89.31
@@ -793,6 +832,7 @@ i6744	England_Mesolithic_o1.AG	51.32	-2.75
 i6748	England_EN-o	51.32	-2.95
 i6748	England_N_o	51.32	-2.95
 i6748mnt	England_N_o	51.32	-2.95
+i6774	England_BellBeaker-olowEEF	50.86	-0.12
 i6776	rated CRITICAL	51.20	-3.13
 i6778	England_BellBeaker-o	51.15	-1.81
 i6792	Kazakhstan_MLBA_Alakul_Maitan_o	50.09	74.44
@@ -828,6 +868,7 @@ i7423	Spain_NazariPeriod_Muslim-o	36.95	-3.55
 i7423published	Iberia_NazariPeriod_Muslim_o_published	36.95	-3.55
 i7493	Uzbekistan_BA-o	37.42	66.83
 i7493	Uzbekistan_BA_SappaliTepe_o	37.42	66.83
+i7580	England_MBA-olowEEF	52.12	-0.51
 i7588	rated CRITICAL	37.24	-4.24
 i7597	Iberia_LN_o_lc	38.70	-0.49
 i7597	Spain_MLN-o	38.70	-0.49
@@ -932,6 +973,8 @@ k233	Hungary_Elite-oEurope	48.46	21.81
 k233d	Hungary_Elite-oEurope	48.46	21.81
 k252	rated CRITICAL	48.46	21.81
 kag001	rated CRITICAL	53.95	105.89
+kal006	Sweden_Viking_o1.SG	59.62	17.72
+kal009	Sweden_Viking_o1.SG	59.62	17.72
 kd048	rated CRITICAL	59.33	-3.01
 kd051	rated CRITICAL	59.33	-3.01
 kd052	rated CRITICAL	59.33	-3.01
@@ -1363,6 +1406,7 @@ snn002	Italy_Sardinia_Medieval_o2.AG	40.73	8.56
 std003	Czech_Bohemia_CordedWare_o1	50.61	13.96
 std003	Czechia_EBA_CordedWare_o1.AG	50.61	13.96
 std003mnt	Czech_Bohemia_CordedWare_o1	50.61	13.96
+stg020	Sweden_Viking_o1.SG	59.62	17.72
 sth213	rated CRITICAL	-15.92	-5.71
 sth245	rated CRITICAL	-15.92	-5.71
 sth248	rated CRITICAL	-15.92	-5.71

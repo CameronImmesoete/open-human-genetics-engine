@@ -78,6 +78,9 @@ export const isInventedDate = (r, person) => isAssumedDate(r) && !(person && Mat
 /** What a row may claim when only its period is known. The oldest burials with such a label are Mesolithic. */
 const PERIOD_START = { prehistoric: -10000 };
 
+/** True for a row that states a whole period, because nothing better was known when it was built. */
+export const isWholePeriod = r => EPOCHS.some(([name, first, last]) => r.cal14cMinCe === (PERIOD_START[name] ?? first) && r.cal14cMaxCe === last);
+
 /**
  * Replace made-up dates. A row that names an archive person takes the date of that person. Any other states
  * its whole period, and is held back when its label contradicts even that. So is a row that has no person and

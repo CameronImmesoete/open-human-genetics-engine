@@ -2,7 +2,7 @@
  * Ancient site averages for density maps (`./m89-map-averages`).
  *
  * The M89 atlas keeps single burials off density surfaces. This layer groups them into averages of one
- * place, one narrow period, and one population. Every average names its burials, and nobody is in two. It
+ * place, at most 200 years, and similar ancestry. Every average names its burials, and nobody is in two. It
  * describes people the atlas already counts, so never add its `n` to corpus totals.
  */
 
@@ -21,7 +21,7 @@ export interface M89MapAverage {
   readonly site: string;
   readonly lat: number;
   readonly lon: number;
-  /** Unrelated people behind the average. Weigh small groups less on a surface. */
+  /** People behind the average, without close relatives as far as an archive or paper names them. Weigh small groups less. */
   readonly n: number;
   readonly dateMeanCe: number;
   readonly cal14cMinCe: number;

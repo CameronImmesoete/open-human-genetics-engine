@@ -939,8 +939,8 @@ async function main() {
   if (archivesDir) {
     const citLowerSet = new Set(citMap.keys());
     const people = loadArchivePeople(archivesDir);
-    const { citation, location, site, date, haplogroup } = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet);
-    Object.assign(repairs, { archiveStudies: citation, archivePlaces: location, archiveSites: site, archiveDates: date, wrongHaplogroups: haplogroup, labelStudies: repairs.labelStudies + adoptLabelCitation(first.rows) });
+    const { citation, location, site, date, range, haplogroup } = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet);
+    Object.assign(repairs, { archiveStudies: citation, archivePlaces: location, archiveSites: site, archiveDates: date, archiveRanges: range, wrongHaplogroups: haplogroup, labelStudies: repairs.labelStudies + adoptLabelCitation(first.rows) });
     harvest = harvestArchivePins(people, first.rows, {
       unrepresented: new Set(first.unrepresented.map(personKey)),
       pins: first.claimants,

@@ -31,6 +31,8 @@ const PUBLISHED_VERSION = Object.freeze({
   '10.1101/2025.11.03.686206': '10.1038/s41598-026-62891-8',
 });
 const AADR_PASS = new Set(['Pass', 'PROVISIONAL_PASS', 'MERGE_PASS']);
+/** I20505 lived between 1653 and 1950 CE by its radiocarbon date, and one archive table puts it at 300 BCE. An old date of Bockstein was replaced. */
+const WITHDRAWN_RE = /^(?:I20505(?:_|$)|Bockstein_published)/;
 const ARCHAIC_RE = /neand|denisova(?:_|\.|$|\d+$)|vindija/i;
 const REJECT_LABEL_RE = /neand|denis|archaic_?hum|homo_|dup(?:licate)?(?![a-z])|contam|_cont(?![A-Za-z0-9])|ignore|low_?cov|_lc(?![A-Za-z0-9])/i;
 const MIN_COMMUNITY_SNPS = 20_000;
@@ -247,6 +249,8 @@ function aadrRecord(r) {
     dois: [cleanDoi(r.AADR_Publication_DOI)].filter(Boolean),
     country: r.AADR_Political_Entity, site: r.AADR_Locality, group: r.Group_Name,
     y: r.AADR_Y_Haplogroup_Terminal_Mutation || r.AADR_Y_Haplogroup_ISOGG, mt: r.AADR_mtDNA_Haplogroup,
+    // "X69 (same individual as X129)"
+    sameCode: canonicalId(/same individual as (\w+)/i.exec(r.AADR_Skeletal_Code)?.[1]),
     approved, rejected: !approved, same: statedDuplicates(r),
     // "C4778_2nd_kin" names the relative of somebody else.
     libraries: (r.AADR_Libraries ?? '').split(/[;,\s]+/).filter(l => l && !/kin/i.test(l)), isTwin: /\btwins?\b/i.test(r.AADR_Assessment_Warnings ?? ''),
@@ -401,7 +405,7 @@ const RESPELLED = new Map([
 export function libraryOwner(library) {
   const own = /^S(\d{4,6})(?:\.|$)/.exec(library)?.[1];
   // "e1l1p1" and "Shigatse0.9k" name a batch or a group.
-  const sample = /^([A-Za-z]{1,8}[-_]?\d{1,6}[A-Z]?)(?:\.[A-Z]\d{4}(?:\..*)?)?$/.exec(library.replace(/_merged$/i, ''))?.[1];
+  const sample = /^([A-Za-z]{1,8}[-_]?\d{1,6}(?:\.?[A-Z])?)(?:\.[A-Z]\d{4}(?:\..*)?)?$/.exec(library.replace(/_merged$/i, ''))?.[1];
   return own ? `i${own}` : canonicalId(sample ?? '');
 }
 const libraryOwners = r => [...new Set((r.libraries ?? []).map(libraryOwner))].filter(Boolean);
@@ -488,9 +492,16 @@ const SAMPLED_TWICE = [
   // Later releases redated these by more than 1,500 years.
   ['chaudardes1', 'chaudardes1publishedd'], ['goyetq531', 'goyetq531publishedd'], ['mom6', 'mom6'],
   // Shared radiocarbon numbers. The author's table and AADR differ by one line in sex and maternal line for these.
-  ['ra42', 'snpra42'], ['ra57', 'snpra57'], ['ra58', 'snpra58'], ['ra59', 'snpra59'], ['ra61', 'snpra61'], ['ra64', 'snpra64'],
+  ['ra42', 'snpra42'], ['ra57', 'snpra57'], ['ra58', 'snpra58'], ['ra61', 'snpra61'], ['ra64', 'snpra64'],
+  // Kotias Klde 1, and a Blatterhohle skeleton whose bones carry several numbers.
+  ['kk1', 'neo281'], ['bla45', 'i1565'],
+  // AADR reads another maternal line from its merged file than the authors do from both samples.
+  ['hid002', 'hid002a'],
+  ['yak021', 'i15933'], ['keb1keb8', 'keb1plus8'], ['ra59furtwangler', 'snpra59'],
+  // One burial at Peschanitsa. The dates of its two samples differ by more than 1,500 years.
+  ['pes001', 'neo202'],
   ['frs002', 'i0996'], ['jbt019', 'i9056'], ['hohlefels1079', 'hohlefels79'], ['bir007', 'da17'], ['bir003', 'mj54'], ['per1150503', 'per503'],
-  ['s10', 's10s13'], ['bur1', 'bur1bur4'], ['bur7', 'bur7bur9'], ['r37', 'r11115'], ['keb1', 'keb1plus8'],
+  ['s10', 's10s13'], ['bur1', 'bur1bur4'], ['bur7', 'bur7bur9'], ['r37', 'r11115'],
   ['olv054', 'st2889'], ['olv071', 'st2043'], ['olv021', 'st0162'], ['olv050', 'st2954'], ['olv055', 'st3000'],
 ];
 
@@ -502,10 +513,15 @@ function maternalClash(a, b) {
 
 /** Join samples that an archive states to be one skeleton, if place, date, sex, and maternal line allow it. */
 function linkStatedDuplicates(records, byId, find, parent) {
+  const clashes = (r, o) => (/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex) || maternalClash(r, o);
   records.forEach((r, i) => {
+    if (r.sameCode) {
+      const j = records.findIndex(o => o !== r && o.dois[0] === r.dois[0] && canonicalId(o.skeletons[0].split(/[ (]/)[0]) === r.sameCode && Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 0.25);
+      if (j >= 0 && !clashes(r, records[j])) parent[find(i)] = find(j);
+    }
     for (const j of (r.same ?? []).flatMap(id => byId.get(id) ?? [])) {
       const o = records[j];
-      const clash = (/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex) || maternalClash(r, o);
+      const clash = clashes(r, o);
       if (!clash && Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 0.25 && !(Math.abs(r.date - o.date) > 1000)) parent[find(i)] = find(j);
     }
   });
@@ -755,7 +771,7 @@ export function loadArchivePeople(archivesDir) {
   // Neanderthals and Denisovans are not in the corpus. Their short names, such as "Altai" or "Goyet", are places.
   for (const r of records) fillFromOlder(r, r.names.map(name => oldFacts.get(name)).find(Boolean));
   addOlderNames(records, older);
-  return mergePeople(prepareRecords(records.filter(r => !ARCHAIC_RE.test(`${r.group} ${r.name}`))));
+  return mergePeople(prepareRecords(records.filter(r => !WITHDRAWN_RE.test(r.name) && !ARCHAIC_RE.test(`${r.group} ${r.name}`))));
 }
 
 /** Correct known errors and add the identifiers that are only safe when they are unique. */

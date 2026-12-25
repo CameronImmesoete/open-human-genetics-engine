@@ -168,10 +168,12 @@ function siteBorrowing(people) {
 }
 
 const WIDE_YEARS = 500;
+/** The release gate takes a longer range for a unit mix-up. */
+const MAX_RANGE_YEARS = 5000;
 /** A single year, or a narrow range for a burial that is only roughly dated, claims more than the record says. */
 function widenRange(pin, from, to) {
   const width = pin.cal14cMaxCe - pin.cal14cMinCe;
-  if (width > 0 && !(to - from > WIDE_YEARS && width < to - from)) return 0;
+  if (to - from > MAX_RANGE_YEARS || (width > 0 && !(to - from > WIDE_YEARS && width < to - from))) return 0;
   const [lo, hi] = [Math.min(from, pin.dateMeanCe), Math.max(to, pin.dateMeanCe)];
   if (lo === pin.cal14cMinCe && hi === pin.cal14cMaxCe) return 0;
   Object.assign(pin, { cal14cMinCe: lo, cal14cMaxCe: hi });
@@ -225,9 +227,10 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
         counts.location++;
       }
     } else if (isBorrowed) {
-      pin.site = siteLabel(source.site, source, byCountry.get(country) ?? [], country);
+      const site = siteLabel(source.site, source, byCountry.get(country) ?? [], country);
+      if (site !== pin.site) counts.site++;
+      pin.site = site;
       if (showsPlace) pin.display = standardDisplay(pin);
-      counts.site++;
     }
     const date = Math.round(source.date);
     const epoch = epochOf(date);
@@ -354,7 +357,7 @@ const outside = (lat, lon, deg = 0.8) => r => Math.hypot(r.lat - lat, r.lon - lo
  */
 const PLACE_ERRATA = Object.freeze([
   [/^Spain_Cordoba_Lucena/, { country: 'Spain', site: 'Lucena (Andalusia, Córdoba)', lat: 37.41, lon: -4.48, worldScope: 'europe' }],
-  [/^Austria_Lower_Unetice/, { country: 'Austria', site: 'Lower Austria', lat: 48.55, lon: 16.65, worldScope: 'europe' }, outside(48.55, 16.65)],
+  [/^Austria_Lower_Unetice/, { country: 'Austria', site: 'Lower Austria', lat: 48.55, lon: 16.65, worldScope: 'europe' }, r => r.site !== 'Lower Austria' && !/\(Lower Austria\)$/.test(r.site)],
   [/^Poland_GreaterPoland_LekiMale/, { country: 'Poland', site: 'Łęki Małe', lat: 52.143, lon: 16.538, worldScope: 'europe' }],
   [/^Denmark_Baltic_Bornholm/, { country: 'Denmark', site: 'Bornholm', lat: 55.1, lon: 14.9, worldScope: 'europe' }, outside(55.1, 14.9)],
   [/^Sweden_Baltic_Oland/, { country: 'Sweden', site: 'Öland', lat: 56.7, lon: 16.6, worldScope: 'europe' }, outside(56.7, 16.6)],
@@ -366,8 +369,7 @@ const PLACE_ERRATA = Object.freeze([
   [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
   // The archive package gives this cave the position of its namesake in Arizona.
   [/^LaVentanaCave_/, { country: 'Mexico', site: 'La Ventana Cave (Chihuahua, Sierra Tarahumara)', lat: 27, lon: -107.25, worldScope: 'americas' }],
-  // Radiocarbon dates of 1653 to 1950 CE and 3504 to 3348 BCE contradict these labels.
-  [/^Czech_IA_LaTene_o_i20505$/, { groupId: 'Czech_EarlyModern_i20505' }],
+  // A radiocarbon date of 3504 to 3348 BCE contradicts this label.
   [/^Czech_IA_Hallstatt_o_i16092$/, { groupId: 'Czech_Eneolithic_i16092' }],
   [/^Hungary_Conqueror_[Cc]ommoner_sh_?(?:12|98|66)(?=_)/, { site: 'Sárrétudvari-Hízóföld (Hajdú-Bihar County)', lat: 47.3053, lon: 21.2141 }],
   [/^Hungary_LateAvar\.SG_obh_52_/, { site: 'Orosháza-Béketsz-Homokbánya (Békés County)', lat: 46.5999, lon: 20.7384 }],

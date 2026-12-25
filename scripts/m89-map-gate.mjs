@@ -3,6 +3,15 @@
 /** Corpus and layer both store coordinates to four decimals, so an honest mean can differ by this much. */
 const ROUNDING = 0.00011;
 
+const FIELDS = ['epoch', 'worldScope', 'country', 'site', 'lat', 'lon', 'dateMeanCe', 'cal14cMinCe', 'cal14cMaxCe', 'dois', 'members', 'coords'];
+const asStored = v => JSON.stringify(typeof v === 'number' ? Number(v.toFixed(4)) + 0 : Array.isArray(v) ? v.map(x => (typeof x === 'number' ? Math.round(x * 10_000) + 0 : x)) : v);
+
+/** Every field in which the shipped layer differs from averages that were just rebuilt from the corpus, in the same order. */
+export function staleAverages(layer, rebuilt) {
+  if (layer.length !== rebuilt.length) return [`${layer.length} averages shipped, but the corpus gives ${rebuilt.length}`];
+  return layer.flatMap((a, i) => FIELDS.filter(f => asStored(a[f]) !== asStored(rebuilt[i][f])).map(f => `${a.site} (${a.dateMeanCe}): ${f} does not follow from the corpus`));
+}
+
 /** Why the layer cannot ship, one sentence per problem. `rows` are the ancient rows of the corpus. */
 export function mapAverageProblems(layer, rows) {
   const problems = [];

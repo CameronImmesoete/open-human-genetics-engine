@@ -95,10 +95,11 @@ export function fragmentHost(row) {
     for (let k = 1; k <= 5; k++) if (parts.slice(i, i + k).join('') === site) return null;
   }
   const host = words.find(w => fold(w).includes(site));
-  if (!host || fold(host) === fold(row.country)) return null;
+  // A word with a digit is a sample code, such as "pca0230magolun" from Gołuń.
+  if (!host || /\d/.test(host) || fold(host) === fold(row.country)) return null;
   if (fold(host.slice(0, site.length)) === site && /\p{Lu}/u.test(host[site.length])) return null;
-  // "xingyim4" is a sample from Xingyi, and "Yashkulsky" is the adjective of Yashkul.
-  const isDerived = new RegExp(`^${site}(?:[a-z]?\\d.*|o|iy|sky|skiy)$`).test(fold(host));
+  // "Yashkulsky" is the adjective of Yashkul, and "Wanggousite" is Wanggou.
+  const isDerived = new RegExp(`^${site}(?:o|iy|sky|skiy|site)$`).test(fold(host));
   return isDerived ? null : host;
 }
 
@@ -201,6 +202,7 @@ function siteFromLabel(row) {
   const words = label.replace(/\.(?:AG|SG|DG|TW|HO).*$/, '').replace(/_p\d+B?CE.*$/, '').replace(/_(?:ad|bc)(?:_.*)?$/i, '').split('_').slice(1);
   while (words.length > 0 && /^[a-z\d]/.test(words.at(-1))) words.pop();
   const place = words.filter(w => !isPeriod(w)).join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ (?:Western|Eastern|Northern|Country|Town)$/, '');
+  if (/^(?:north|south|east|west|central|middle|coast|highlands?)$/i.test(place)) return row.country;
   return place.length >= 4 && fold(place) !== site ? place : null;
 }
 

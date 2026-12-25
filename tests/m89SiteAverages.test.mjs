@@ -2,8 +2,9 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { aadrPairs, familyNotePairs, groupNamePairs } from '../scripts/m89-archive-kinship.mjs';
 import { exclusionReason, isWithdrawn, markOn, outlierLabel, parseOutliers, readOutliers } from '../scripts/m89-archive-outliers.mjs';
-import { parseReviews, readReviews } from '../scripts/m89-average-reviews.mjs';
+import { parseExclusions, parseReviews, readExclusions, readReviews } from '../scripts/m89-average-reviews.mjs';
 import { buildSiteAverages, isUnlikeRegion, refusal, withoutRelatives } from '../scripts/m89-site-averages.mjs';
 
 /** Two clearly different populations in 25D, with small personal differences. */
@@ -57,8 +58,8 @@ describe('site averages from single burials', () => {
     for (const fine of ['France_Hauts-de-France_Oise_LN_bur258', 'Turkey_Iznik_NonOutlier_i5']) assert.equal(why(fine), null, fine);
   });
 
-  it('leaves out people an archive marks as outliers, unless a person checked them by name', () => {
-    assert.deepEqual(['Uzbekistan_BA_o1', 'Spain_C-oSteppe.AG', 'Steppe_Maykop_outlier2', 'A;Italy_o.SG'].map(g => Boolean(outlierLabel(g))), [true, true, true, true]);
+  it('leaves out people an archive marks as outliers, unless a review names them', () => {
+    assert.deepEqual(['Uzbekistan_BA_o1', 'Spain_C-oSteppe.AG', 'Steppe_Maykop_outlier2', 'A;Italy_o.SG', 'England_BA-olowEEF'].map(g => Boolean(outlierLabel(g))), Array(5).fill(true));
     assert.deepEqual(['France_Oise_LN', 'Spain_Greek_oLocal', 'Iznik_NonOutlier', 'Uzbekistan_BA-1', 'China_Ordos', 'Hungary_Avar-oLowEastAsia', 'Germany-oRelative'].map(outlierLabel), Array(7).fill(null));
     assert.equal(exclusionReason({ Group_Name: 'Uzbekistan_BA', AADR_Assessment: 'CRITICAL' }), 'rated CRITICAL');
     assert.deepEqual(['Hungary_Lombards-1', 'Hungary_Lombards-2.AG', 'Russia_Karasuk', undefined].map(isWithdrawn), [false, false, true, false]);
@@ -83,13 +84,36 @@ describe('site averages from single burials', () => {
     assert.deepEqual(withoutRelatives([parent, ...children], (a, b) => a === parent || b === parent), children);
   });
 
+  it('reads relatives from every form the archives use', () => {
+    assert.deepEqual(aadrPairs('1.0d daughter-mother:AV1:AV2,3.0d:CL102:CL84'), [['AV1', 'AV2']]);
+    const notes = [
+      ['Bohemia Family A (3 members) (2d: PRU002-PRU004 | 3d: PRU005-PRU002, PRU005-PRU004)', [['PRU002', 'PRU004']]],
+      ['Szeged FamilyA(2Members)(2d:SZF-43-SZF-26)', [['SZF-43', 'SZF-26']]],
+      ['England Family E (2 members) (I13752 and I5511 are siblings)', [['I13752', 'I5511']]],
+      ['Cross Site Family B(2Members)(4+d:TMH-199-SZOD-829)', []],
+    ];
+    for (const [text, pairs] of notes) assert.deepEqual(familyNotePairs(text), pairs, text);
+    assert.deepEqual(groupNamePairs('MIB011', 'Czech_EBA_Unetice_father.MIB012'), [['MIB011', 'MIB012']]);
+    assert.deepEqual(groupNamePairs('X1', 'Hungary_Sonkad_IA'), []);
+  });
+
+  it('keeps victims and strangers out when their study says so', () => {
+    const [rule] = parseExclusions('pattern\treason\tsource\n^Szolad\tkilled\t10.1000/a');
+    const out = buildSiteAverages(cemetery('Hungary_A', 5), { isExcluded: p => rule.re.test(p.site) });
+    assert.deepEqual([out.averages.length, out.refused['not-resident']], [0, 5]);
+    assert.throws(() => parseExclusions('pattern\treason\tsource\n^Szolad\tkilled\t'), /lacks a reason or source/);
+    assert.ok(readExclusions().some(x => x.re.test('Salme (Saare County) Estonia_EarlyViking_vk480')));
+  });
+
   it('sends a genuine but regionally unusual cemetery to review instead of the map', () => {
     const region = Array.from({ length: 8 }, (_, k) => cemetery(`Austria_R${k}`, 3, i => ({ lat: 45 + k * 0.4, lon: 16 + k * 0.3, coords: near(LOCAL, k * 3 + i) }))).flat();
     const status = center => buildSiteAverages([...region, ...cemetery('Austria_Avar', 6, i => ({ lat: 46.5, lon: 18.5, coords: near(center, i) }))]).averages.find(a => a.n === 6).status;
     assert.deepEqual([status(EASTERN), status(LOCAL)], ['review', 'map']);
     const [flagged] = buildSiteAverages(cemetery('Russia_Khvalynsk', 5, { isOutlier: true })).averages;
     assert.deepEqual([flagged.n, flagged.status], [5, 'review']);
-    assert.equal(isUnlikeRegion(point({ coords: EASTERN }), [point(), point(), point()]), false);
+    const stranger = point({ coords: EASTERN, members: [] });
+    assert.equal(isUnlikeRegion(stranger, [point(), point(), point()]), false, 'nothing to compare with');
+    assert.equal(isUnlikeRegion(stranger, [point()], undefined, cemetery('Hungary_A', 6)), true, 'single burials stand in');
   });
 });
 

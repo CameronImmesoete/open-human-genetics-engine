@@ -1,0 +1,13 @@
+pattern	reason	source
+^Asparn.Schletz	Most of these people died in a massacre.	10.1038/s41562-024-02034-z
+^Poto.ani 	Victims of one massacre.	10.1371/journal.pone.0247332
+^Koszyce-3	One extended family, killed together and buried in a mass grave.	10.1073/pnas.1820210116
+^Bury \(Oise\)	The grave holds two populations from before and after a gap, and the labels do not say who belongs to which.	10.1038/s41559-026-03027-z
+_(?:shimao|sm)_dm_	Skulls from pits of sacrificed people at the East Gate.	10.1038/s41586-025-09799-x
+^Salme	Warriors from Sweden who died abroad and were buried in their ships.	10.15184/aqy.2016.106
+^St John's College Oxford	Men killed together and buried in a mass grave.	10.1111/j.1468-0092.2011.00380.x
+_si_\d+	A pit with people killed in battle, some of them Crusaders from Europe.	10.1016/j.ajhg.2019.03.015
+_ych\d+	Boys from a ritual burial, among them twins and other close relatives.	10.1038/s41586-024-07509-7
+^Kronan 	Crew of a warship that sank.	10.1016/j.cell.2022.11.024
+^Skt\. J.rgensg.rden	Cemetery of a leprosy hospital, which took in patients from elsewhere.	10.1186/s13059-025-03925-8
+_i7495(?:_|$)	Member of a second group in this cemetery.	10.1126/science.aat7487

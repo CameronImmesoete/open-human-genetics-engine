@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isAssumedDate, labelConflictsWithDate } from './m89-dates.mjs';
+import { isAssumedDate, isWholePeriod, labelConflictsWithDate } from './m89-dates.mjs';
 import { countryNamed, readBorders } from './m89-place-check.mjs';
 import { GLOBAL_ACCESSION_RE, hasSampleSuffix } from './m89-dedup-helpers.mjs';
 
@@ -130,10 +130,11 @@ const LABEL_ALIASES = [
   [/^(Karavaikha|Yazykovo)(?:_p\d+BCE)?[ _](\d{4})$/, m => `${m[2]}${m[1].toLowerCase()}`],
   // AADR v54 dropped a digit of I11537, and one Cambridge skeleton has a number from each of two lists.
   [/^Sarmatian_IA_(?:p\d+BCE_)?i1153$/, () => 'i11537'], [/_jds005(?=_|$)/, () => 'psn31j05'],
-  [/^Spain_EN(?:\.SG)?_mur(?:_|$)/, () => '=mur'], [/^Germany_Bockstein_Mesolithic(?:_|$)/, () => '=bockstein'],
+  [/^Spain_EN(?:\.SG)?_mur(?:_|$)/, () => 'mz93sf'], [/^Germany_Bockstein_Mesolithic(?:_|$)/, () => 'variai1'],
   // Museum and grave numbers of people whom the archives list under a laboratory number.
   [/^PAK_Katelai_LBA_614_/, () => 'i5399'], [/_Mierzanowice_EBA_pos1039_/, () => 'poz1039'], [/_Avar_Elite_CS-465$/, () => 'a1801'],
-  [/_KMA-15A-1$/, () => 'kma15a1'], [/^Russia_Ivanovogorsky .*_i7351_/, () => 'iva001'], [/_yak021$/, () => 'i15933'],
+  [/^Czechia_Prague_Unetice_EBA_2338_/, () => 'i16110'], [/_bla45_/, () => 'i1565'], [/_800BP_I42335$/, () => 'i30898'],
+  [/_KMA-15A-1$/, () => 'kma15a1'], [/^Russia_Ivanovogorsky .*_i7351_/, () => 'iva001'],
   // The two samples of this skeleton were later merged.
   [/(?:^|_)mlz00[35](?=_|$)/i, () => 'mlz005003'],
   // AADR adds the sex to two names from Bergsgraven.
@@ -193,6 +194,9 @@ export function sampleKeys(row) {
   if (out.size > 0) return out;
   const tagged = SITE_TAGGED_RE.exec(row.groupId);
   if (tagged) return out.add(tagged[1].toLowerCase());
+  // Two samples of one skeleton, as in "bur1_bur4", are known by either name.
+  const merged = /_([a-z]+)(\d+)_\1(\d+)$/.exec(row.groupId);
+  if (merged) for (const number of merged.slice(2)) out.add(`${merged[1]}${number}`);
   const label = stripLabelTags(row.groupId).replace(PROCESSING_TAIL_RE, '');
   const sample = /(?:^|_)([a-z][a-z0-9]*(?:[_-][a-z0-9]+)*)$/.exec(label)?.[1] ?? /_([A-Za-z]{2,6}-?\d{2,6})$/.exec(label)?.[1];
   const key = canonicalId(sample?.replace(PROCESSING_HEAD_RE, ''));
@@ -214,10 +218,12 @@ const NAMED_RE = /_Bela_of_Macso$|_Ladislaus_I_/;
  * A row without one, as in "Armenia_LBA_Keti", may be anybody, so nobody can check that it counts a new person.
  */
 export function namesBurial(row) {
+  // The sample name is lost, and only the date and the coverage are left.
+  if (/_p_(?:ad|bc)_\d+_cov/.test(row.groupId)) return false;
   if (sampleKeys(row).size > 0 || hasSampleSuffix(row)) return true;
   // Three letters without a number after "MP" or "SP" are what is left of a longer code.
   if (/^[MS]P(?:_|$)|profile\)/i.test(row.groupId)) return false;
-  const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$/, '').replace(/_p_(?:ad|bc)_\d+(?:_cov.*)?$/, '')).replace(PROCESSING_TAIL_RE, '');
+  const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$/, '')).replace(PROCESSING_TAIL_RE, '');
   if (/_(?:s\d{2}|S\d{1,2}|s\d_(?:ad|bc)|[a-z]{1,4}\d{0,3}_\d{1,2}|[A-Z]{1,4}\d?-[A-Z]?\d{1,3})(?=_|\.|$)/.test(row.groupId.replace(/_(?:ad|bc)_\d.*$/, m => m.slice(0, 3))) || /(?<=[_ -])[A-Z]?\d{2,}[a-zA-Z\d-]*(?=_|$)/.test(label)) return true;
   const last = label.split('_').at(-1);
   if (/^(?![opOP]\d|w5$|[EML]?(?:N|BA|IA|MA)\d)[a-zA-Z]{1,2}\d{1,3}[ns]?$/.test(last) || NAMED_RE.test(row.groupId)) return true;
@@ -256,7 +262,7 @@ function namesPerson(row, person, id, isOnlyOwner) {
   const deg = separation(row, person);
   if (ACCESSION_RE.test(id)) return true;
   const isOwnStudy = row.primaryDoi !== AADR_DESCRIPTOR_DOI && person.dois.includes(row.primaryDoi);
-  const isUndated = isAssumedDate(row) && !labelConflictsWithDate(row.groupId, person.date);
+  const isUndated = (isAssumedDate(row) || isWholePeriod(row)) && !labelConflictsWithDate(row.groupId, person.date);
   const years = person.dateDoubt || isUndated || !Number.isFinite(person.date) ? 0 : Math.abs(row.dateMeanCe - person.date);
   // A published position can be rounded, so a matching date lets a name such as Mota lie a little further off.
   const isInRange = person.date >= row.cal14cMinCe && person.date <= row.cal14cMaxCe;
@@ -265,6 +271,8 @@ function namesPerson(row, person, id, isOnlyOwner) {
   if (id.startsWith('~')) return deg <= 0.5 && (years <= 300 || isInRange);
   if (id.startsWith('?')) return deg <= 0.5 || (deg <= 5 && (years <= 100 || isInRange));
   if (id.startsWith('=')) return (deg <= 0.3 && years <= 1500) || (deg <= 2 && years <= 300 && id.length >= 5);
+  // A row without a study of its own often stands at a neighboring site.
+  if (row.primaryDoi === AADR_DESCRIPTOR_DOI && isOnlyOwner && id.length >= 4 && years <= 200 && deg <= 3) return true;
   if (deg <= 1) return years <= (id.length >= 4 ? 3000 : 500) || (isOnlyOwner && id.length >= 5 && deg <= 0.3);
   return (id.length >= 5 && years <= 1500 && deg <= 12) || (isOwnStudy && isOnlyOwner && years <= 500 && deg <= 5);
 }
@@ -298,6 +306,9 @@ const REPUBLISHED = new Map([
   ['10.1038/s41586-025-09195-5', r => r.country !== 'Egypt'],
   ['10.1038/s41586-023-05754-w', r => !AFRICAN_COAST.has(r.country)],
 ]);
+/** A person of the last centuries whom an older table dates to the Iron Age. */
+const RECENT_RE = /_i20505$/;
+
 /** True for a row whose cited paper only reused the genome. The person is published, and usually listed, elsewhere. */
 export const isRepublished = row => row.epoch !== 'modern' && Boolean(REPUBLISHED.get(row.primaryDoi)?.(row));
 
@@ -393,7 +404,10 @@ function labelCodes(groupId) {
 /** The one person of the row's own study and site whose grave or collection code ends the label, or null. */
 function personByCode(row, byId) {
   for (const code of labelCodes(row.groupId)) {
-    const here = (byId.get(`#${code}|${row.primaryDoi}`) ?? []).filter(p => separation(row, p) <= CODE_SITE_DEG);
+    // Older builds often misplaced a row whose label names the right site.
+    const here = (byId.get(`#${code}|${row.primaryDoi}`) ?? []).filter(
+      p => separation(row, p) <= CODE_SITE_DEG || (separation(row, p) <= 1 && p.place.length >= 5 && foldPlace(row.groupId).includes(p.place)),
+    );
     if (here.length === 1) return Math.abs(here[0].date - row.dateMeanCe) > 500 && !here[0].dateDoubt ? null : here[0];
     if (here.length > 1) return null;
   }
@@ -457,6 +471,10 @@ export function reconcileWithLedger(rows, ledger, sizes = readStudySizes()) {
   };
   for (const pin of pins) {
     const isAncient = pin.epoch !== 'modern';
+    if (isAncient && RECENT_RE.test(pin.groupId)) {
+      drop(pin, 'recent');
+      continue;
+    }
     const match = isAncient ? personNamedBy(pin, byId) : null;
     if (isAncient && isPreprintOnly(pin, match)) {
       drop(pin, 'preprint-only');

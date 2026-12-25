@@ -20,4 +20,15 @@ export function parseReviews(text) {
   });
 }
 
+/** Burials that may not enter an average, by a pattern for "site label", with the reason and its source. */
+export function parseExclusions(text) {
+  return text.trim().split(/\r?\n/).slice(1).map(line => {
+    const [pattern, reason, source] = line.split('\t');
+    if (!reason || !/^10\.\d{4}/.test(source ?? '')) throw new Error(`exclusion "${pattern}" lacks a reason or source`);
+    return { re: new RegExp(pattern, 'i'), reason, source };
+  });
+}
+
+export const readExclusions = () => parseExclusions(readFileSync(new URL('./m89-average-exclusions.tsv', import.meta.url), 'utf8'));
+
 export const readReviews = () => parseReviews(readFileSync(new URL('./m89-average-reviews.tsv', import.meta.url), 'utf8'));

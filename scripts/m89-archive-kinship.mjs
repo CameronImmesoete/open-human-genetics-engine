@@ -51,7 +51,7 @@ export function groupNamePairs(name, groups) {
 
 /** Relatives whom only the text of a paper names, with its DOI. */
 const PUBLISHED_PAIRS = [
-  ['imd003', 'joy001', '10.1126/sciadv.ady8614'], ['mbv250', 'mbv251', '10.1126/sciadv.aeb8588'], ['mbv330', 'mbv332', '10.1126/sciadv.aeb8588'],
+  ['imd003', 'joy001', '10.1126/sciadv.ady8614'], ['dsh008', 'dsh009', '10.1038/s41467-025-67906-y'], ['dsh008', 'dsh009', '10.1038/s41467-025-67906-y'], ['mbv250', 'mbv251', '10.1126/sciadv.aeb8588'], ['mbv330', 'mbv332', '10.1126/sciadv.aeb8588'],
 ];
 
 /** Pairs from the parallel lists that community packages use, such as "a;b" and "first;third". */
