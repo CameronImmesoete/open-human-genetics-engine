@@ -29,6 +29,7 @@ export const PREPRINT_ONLY_STUDIES = Object.freeze([
 
 const SAME_SITE_DEG = 0.03;
 const SITE_RADIUS_DEG = 0.15;
+const CODE_SITE_DEG = 0.3;
 const DATE_SLACK_YEARS = 200;
 
 export function canonicalId(value) {
@@ -44,20 +45,25 @@ export function isUsableId(id) {
   return id.length >= 3 && /\d/.test(id) && /[a-z]/.test(id);
 }
 
+const CODE_WORD_RE = /^(?:grave|grab|gr|burial|bur|br|tomb|skeleton|skelett|sk|individual|ind|inhumation|inh)(?=\d)/;
+/** A grave or collection code without the word for a grave, so "Br 38" and "burial 38" are the same. */
+export const plainCode = text => canonicalId(text).replace(CODE_WORD_RE, '');
+
 export function foldPlace(value) {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
 /**
- * Columns: ids, lat, lon, date, date min, date max, DOIs, localities joined by "|", and "date?" when the archive's own
- * group name contradicts its date, so that date is not used as evidence.
+ * Columns: ids, lat, lon, date, date min, date max, DOIs, localities joined by "|", "date?" when the archive's own
+ * group name contradicts its date, so that date is not used as evidence, and grave or collection codes.
  */
 export function parseLedger(text) {
   return text.split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(line => {
-    const [ids, lat, lon, date, lo, hi, dois, place, doubt] = line.split('\t');
+    const [ids, lat, lon, date, lo, hi, dois, place, doubt, codes] = line.split('\t');
     return {
       ids: ids.split(','), lat: Number(lat), lon: Number(lon), date: Number(date),
       lo: Number(lo), hi: Number(hi), dois: dois ? dois.split(',') : [], place: (place ?? '').split('|')[0], places: (place ?? '').split('|'), dateDoubt: doubt === 'date?',
+      codes: codes ? codes.split(',') : [],
     };
   });
 }
@@ -91,7 +97,7 @@ function stripLabelTags(groupId) {
 const PERIOD_CODE_RE = /^(?:[a-z]{1,4}[1-9]?|ppn[abc]?\d?|t2|w5|1240k|2m)$/i;
 
 /** Lowercase label endings that describe processing, not a person. */
-const PROCESSING_TAIL_RE = /(?:_(?:published|all(?:_data)?|merged?|cov?|new|final|shotgun|sg|dg|ag|tw|mnt|trim|minus|plus|w?non?udg?|sorted_bam|fixedh[a-z]*|[a-f]))+$/i;
+const PROCESSING_TAIL_RE = /(?:_(?:nou|published|all(?:_data)?|merged?|cov?|new|final|shotgun|sg|dg|ag|tw|mnt|trim|minus|plus|w?non?udg?|sorted_bam|fixedh[a-z]*|[a-f]))+$/i;
 /** The same kind of tag in front of a sample name, as in "BattleAxe_minus.SG_hem005_minus". */
 const PROCESSING_HEAD_RE = /^(?:(?:t2|w5|minus|plus|all|s19)_)+/;
 
@@ -124,6 +130,10 @@ const LABEL_ALIASES = [
   [/^(Karavaikha|Yazykovo)(?:_p\d+BCE)?[ _](\d{4})$/, m => `${m[2]}${m[1].toLowerCase()}`],
   // AADR v54 dropped a digit of I11537, and one Cambridge skeleton has a number from each of two lists.
   [/^Sarmatian_IA_(?:p\d+BCE_)?i1153$/, () => 'i11537'], [/_jds005(?=_|$)/, () => 'psn31j05'],
+  [/^Spain_EN(?:\.SG)?_mur(?:_|$)/, () => '=mur'], [/^Germany_Bockstein_Mesolithic(?:_|$)/, () => '=bockstein'],
+  // Museum and grave numbers of people whom the archives list under a laboratory number.
+  [/^PAK_Katelai_LBA_614_/, () => 'i5399'], [/_Mierzanowice_EBA_pos1039_/, () => 'poz1039'], [/_Avar_Elite_CS-465$/, () => 'a1801'],
+  [/_KMA-15A-1$/, () => 'kma15a1'], [/^Russia_Ivanovogorsky .*_i7351_/, () => 'iva001'], [/_yak021$/, () => 'i15933'],
   // The two samples of this skeleton were later merged.
   [/(?:^|_)mlz00[35](?=_|$)/i, () => 'mlz005003'],
   // AADR adds the sex to two names from Bergsgraven.
@@ -190,6 +200,9 @@ export function sampleKeys(row) {
   return out;
 }
 
+/** The letters in front of a sample number, as "shimaohct" in "shimao_hct11". */
+const nameSeries = row => ([...sampleKeys(row)][0] ?? canonicalId(row.groupId.split('_').at(-1))).replace(/\d.*$/, '');
+
 /** Lowercase words at the end of a label that name a group or a processing step, or that lost their number. */
 const NO_NAME_RE = /^(?:published|minus|plus|all|cov?|c|x|ukraine|odesa|russia|saratov|moldova|eneoli|archai|lhelle|mhl|wuzhuangguolia|muzhuzhuliang)$/;
 
@@ -204,7 +217,7 @@ export function namesBurial(row) {
   if (sampleKeys(row).size > 0 || hasSampleSuffix(row)) return true;
   // Three letters without a number after "MP" or "SP" are what is left of a longer code.
   if (/^[MS]P(?:_|$)|profile\)/i.test(row.groupId)) return false;
-  const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$/, '')).replace(PROCESSING_TAIL_RE, '');
+  const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$/, '').replace(/_p_(?:ad|bc)_\d+(?:_cov.*)?$/, '')).replace(PROCESSING_TAIL_RE, '');
   if (/_(?:s\d{2}|S\d{1,2}|s\d_(?:ad|bc)|[a-z]{1,4}\d{0,3}_\d{1,2}|[A-Z]{1,4}\d?-[A-Z]?\d{1,3})(?=_|\.|$)/.test(row.groupId.replace(/_(?:ad|bc)_\d.*$/, m => m.slice(0, 3))) || /(?<=[_ -])[A-Z]?\d{2,}[a-zA-Z\d-]*(?=_|$)/.test(label)) return true;
   const last = label.split('_').at(-1);
   if (/^(?![opOP]\d|w5$|[EML]?(?:N|BA|IA|MA)\d)[a-zA-Z]{1,2}\d{1,3}[ns]?$/.test(last) || NAMED_RE.test(row.groupId)) return true;
@@ -242,15 +255,18 @@ export const personKey = p => `${p.ids.join(',')}|${Number(p.date).toFixed(0)}`;
 function namesPerson(row, person, id, isOnlyOwner) {
   const deg = separation(row, person);
   if (ACCESSION_RE.test(id)) return true;
+  const isOwnStudy = row.primaryDoi !== AADR_DESCRIPTOR_DOI && person.dois.includes(row.primaryDoi);
   const isUndated = isAssumedDate(row) && !labelConflictsWithDate(row.groupId, person.date);
-  const years = person.dateDoubt || isUndated ? 0 : Math.abs(row.dateMeanCe - person.date);
+  const years = person.dateDoubt || isUndated || !Number.isFinite(person.date) ? 0 : Math.abs(row.dateMeanCe - person.date);
   // A published position can be rounded, so a matching date lets a name such as Mota lie a little further off.
   const isInRange = person.date >= row.cal14cMinCe && person.date <= row.cal14cMaxCe;
+  // Without a published place, the study or the date has to agree.
+  if (!Number.isFinite(deg)) return !/^[=~?]/.test(id) && isOnlyOwner && (isOwnStudy || (id.length >= 5 && years <= 300));
   if (id.startsWith('~')) return deg <= 0.5 && (years <= 300 || isInRange);
   if (id.startsWith('?')) return deg <= 0.5 || (deg <= 5 && (years <= 100 || isInRange));
   if (id.startsWith('=')) return (deg <= 0.3 && years <= 1500) || (deg <= 2 && years <= 300 && id.length >= 5);
   if (deg <= 1) return years <= (id.length >= 4 ? 3000 : 500) || (isOnlyOwner && id.length >= 5 && deg <= 0.3);
-  return id.length >= 5 && years <= 1500 && deg <= 12;
+  return (id.length >= 5 && years <= 1500 && deg <= 12) || (isOwnStudy && isOnlyOwner && years <= 500 && deg <= 5);
 }
 
 /**
@@ -357,11 +373,31 @@ const groupBy = (map, key, value) => {
   else map.set(key, [value]);
 };
 
-/** People by every identifier the archives give them. */
+/** People by every identifier the archives give them. A grave code counts only within one study: "#38|<doi>". */
 export function indexPeople(ledger) {
   const byId = new Map();
-  for (const person of ledger) for (const id of person.ids) groupBy(byId, id, person);
+  for (const person of ledger) {
+    for (const id of person.ids) groupBy(byId, id, person);
+    for (const code of person.codes ?? []) for (const doi of person.dois) groupBy(byId, `#${code}|${doi}`, person);
+  }
   return byId;
+}
+
+/** Codes at the end of a label, longest first: "5773_107_grave" gives 5773107 and 107. */
+function labelCodes(groupId) {
+  const parts = stripLabelTags(groupId).replace(/_grave\d*$/i, '').replace(PROCESSING_TAIL_RE, '').split(/[_\s]+/).filter(Boolean);
+  const codes = [4, 3, 2, 1].map(n => plainCode(parts.slice(-n).join('')));
+  return [...new Set(codes)].filter(code => /\d/.test(code) && code.length >= 2);
+}
+
+/** The one person of the row's own study and site whose grave or collection code ends the label, or null. */
+function personByCode(row, byId) {
+  for (const code of labelCodes(row.groupId)) {
+    const here = (byId.get(`#${code}|${row.primaryDoi}`) ?? []).filter(p => separation(row, p) <= CODE_SITE_DEG);
+    if (here.length === 1) return Math.abs(here[0].date - row.dateMeanCe) > 500 && !here[0].dateDoubt ? null : here[0];
+    if (here.length > 1) return null;
+  }
+  return null;
 }
 
 /** The archive person that a row names, or null. A name with a number is more specific than any name without one. */
@@ -374,11 +410,11 @@ export function personNamedBy(row, byId) {
     const owners = byId.get(id.replace(/^[~?]/, '')) ?? [];
     const people = owners.filter(p => namesPerson(row, p, id, owners.length === 1));
     if (people.length > 0) {
-      match = people.reduce((a, b) => (separation(b, row) < separation(a, row) ? b : a));
+      match = people.reduce((a, b) => (separation(b, row) < separation(a, row) || !Number.isFinite(a.lat) ? b : a));
       matchLength = weight;
     }
   }
-  return match;
+  return match ?? (row.primaryDoi === AADR_DESCRIPTOR_DOI ? null : personByCode(row, byId));
 }
 
 /** Run one reconciliation pass. A reconciled corpus yields zero changes. */
@@ -398,7 +434,9 @@ export function reconcileWithLedger(rows, ledger, sizes = readStudySizes()) {
 
   // Pass 1: the preferred pin per person keeps the claim.
   const preference = r => [
-    r.coords ? 1 : 0, r.primaryDoi === AADR_DESCRIPTOR_DOI ? 0 : 1, r.cal14cMaxCe > r.cal14cMinCe ? 1 : 0,
+    r.coords ? 1 : 0,
+    // Two published versions of a skeleton can disagree, as at Sedgeford, where one of them looks West African.
+    r.isOutlier ? 0 : 1, r.primaryDoi === AADR_DESCRIPTOR_DOI ? 0 : 1, r.cal14cMaxCe > r.cal14cMinCe ? 1 : 0,
   ];
   const pins = rows.filter(r => r.n === 1 && !dropped.has(r)).sort((a, b) => {
     const pa = preference(a);
@@ -490,10 +528,18 @@ export function reconcileWithLedger(rows, ledger, sizes = readStudySizes()) {
     else drop(pin, 'archive-count');
   }
 
+  // One build took such a study from its table of coordinates, another from its list of samples, under other names.
+  // Nobody can tell which of them are the same people, so the names without coordinates give way.
+  const isOutside = r => r.epoch !== 'modern' && !dropped.has(r) && !heldStudies.has(r.primaryDoi) && r.primaryDoi !== AADR_DESCRIPTOR_DOI;
+  for (const list of Map.groupBy(rows.filter(isOutside), r => r.primaryDoi).values()) {
+    const series = new Set(list.filter(r => r.coords?.length).map(nameSeries));
+    if (series.size === 0) continue;
+    for (const row of list) if (!row.coords?.length && !series.has(nameSeries(row))) drop(row, 'second-name-series');
+  }
+
   // Pass 3: a study the archives do not hold cannot count more people than it published. Records without
   // coordinates often name the same people under another code, so they give way first, nearest site first.
-  const isOutside = r => r.epoch !== 'modern' && !dropped.has(r) && sizes.has(r.primaryDoi) && !heldStudies.has(r.primaryDoi);
-  for (const list of Map.groupBy(rows.filter(isOutside), r => r.primaryDoi).values()) {
+  for (const list of Map.groupBy(rows.filter(r => isOutside(r) && sizes.has(r.primaryDoi)), r => r.primaryDoi).values()) {
     const located = list.filter(r => r.coords?.length);
     const apart = new Map(list.map(r => [r, r.coords?.length ? Infinity : Math.min(1e6, ...located.map(p => separation(p, r)))]));
     const left = new Map(sizes.get(list[0].primaryDoi).map(s => [s, s.people]));

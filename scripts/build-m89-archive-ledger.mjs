@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { AADR_DESCRIPTOR_DOI, LEDGER_PATH, canonicalId, foldPlace, isUsableId } from './m89-archive-reconcile.mjs';
+import { AADR_DESCRIPTOR_DOI, LEDGER_PATH, canonicalId, foldPlace, isUsableId, plainCode } from './m89-archive-reconcile.mjs';
 import { labelConflictsWithDate } from './m89-dates.mjs';
 import { stripLibAndProcSuffixes } from './m89-dedup-helpers.mjs';
 
@@ -117,6 +117,10 @@ const SITE_ERRATA = [
   [/maddalena di muccia/i, 45.1353, 11.7572, 43.075, 13.059],
   [/domah[aá]za/i, 48.1786, 20.1032, 47.5592, 20.7212],
   [/apc.?berekalya/i, 47.167, 19.833, 47.7962, 19.681],
+  [/zvejnieki/i, 56.2833, 25.1333, 57.775, 25.229],
+  // La Ventana Cave in the Sierra Tarahumara, not its namesake in Arizona.
+  [/la ventana cave/i, 32.3534, -112.233, 27, -107.25, { country: 'Mexico' }],
+  [/la ventana cave/i, 32.7942, -112.2446, 27, -107.25, { country: 'Mexico' }],
   // The archives moved the graves of the Grossgartach culture at Trebur to the village of that name.
   [/^tr\d+.*trebur/i, 49.144, 9.117, 49.928, 8.405, { site: 'Trebur' }],
   [/^trebur|^\S*tr\S* trebur/i, 49.144, 9.117, 49.928, 8.405, { site: 'Trebur' }],
@@ -156,6 +160,8 @@ function correctRecord(raw) {
   const lo = Math.min(r.lo, r.hi);
   const hi = Math.max(r.lo, r.hi);
   const outside = Number.isFinite(lo) && Number.isFinite(hi) && (r.date < lo - 1 || r.date > hi + 1);
+  // The newest release gives six graves of this Wielbark cemetery, in use from about 1 to 220 CE, years BCE.
+  if (r.date < 0 && /kowalewko/i.test(r.site) && r.dois.includes('10.1186/s13059-023-03013-9')) return { ...r, date: -r.date, lo: -hi, hi: -lo };
   return { ...r, ...(fix ? { lat: fix[3], lon: fix[4], ...(typeof fix[5] === 'function' ? fix[5](r) : fix[5]) } : {}), ...(outside ? { date: (lo + hi) / 2, lo, hi } : {}) };
 }
 
@@ -242,8 +248,11 @@ function aadrRecord(r) {
     country: r.AADR_Political_Entity, site: r.AADR_Locality, group: r.Group_Name,
     y: r.AADR_Y_Haplogroup_Terminal_Mutation || r.AADR_Y_Haplogroup_ISOGG, mt: r.AADR_mtDNA_Haplogroup,
     approved, rejected: !approved, same: statedDuplicates(r),
-    libraries: (r.AADR_Libraries ?? '').split(/[;,\s]+/).filter(Boolean), isTwin: /\btwins?\b/i.test(r.AADR_Assessment_Warnings ?? ''),
+    // "C4778_2nd_kin" names the relative of somebody else.
+    libraries: (r.AADR_Libraries ?? '').split(/[;,\s]+/).filter(l => l && !/kin/i.test(l)), isTwin: /\btwins?\b/i.test(r.AADR_Assessment_Warnings ?? ''),
+    isDoubtful: /possible[ .]wrong[ .]bam/i.test(r.AADR_Assessment_Warnings ?? ''),
     // AADR has no context for this study and gives its hospital burials of 1195 to 1511 the years 1550 to 1900.
+    isDirect: r.Date_Type === 'C14',
     dateDoubt: /^no information/i.test(r.AADR_Skeletal_Code) && /sciadv\.adi5903/.test(r.AADR_Publication_DOI),
   };
 }
@@ -280,6 +289,7 @@ function communityRecord(r, pkg, bib, oldCodes = new Map()) {
     ...repairDates({ date: median, lo: start, hi: stop }, dois), dois,
     country: r.Country, site: r.Site || r.Location, group, y: r.Y_Haplogroup, mt: r.MT_Haplogroup,
     approved: !flagged && Number(r.Nr_SNPs) >= MIN_COMMUNITY_SNPS, rejected: flagged, same: statedDuplicates(r),
+    isCarbonCorrected: /corrected for fresh-?water reservoir/i.test(r.Date_Note ?? ''), isDirect: r.Date_Type === 'C14',
     isTwin: /twin/i.test(`${r.Relation_Type ?? ''} ${r.Relation_Note ?? ''} ${pkg}`),
   };
 }
@@ -288,7 +298,8 @@ function plainName(value) {
   return String(value ?? '').trim()
     .replace(/\.[A-F]0\d{3}(?:\.TF\d+(?:\.\d+)*)?(?=[._]|$)/i, '')
     .replace(/[._]sorted[._]bam(?:[._].*)?$|[._]fixedh[a-z]*$/i, '')
-    .replace(/^s19_/i, '')
+    // "s19_" and "vik_" mark the study, not the skeleton: vik_stg020 is STG020.
+    .replace(/^(?:s19|vik)_/i, '')
     // The 2025 steppe study processed older samples again, as in "I20190_IL25".
     .replace(/_IL25(?=[._]|$)/i, '')
     .replace(/[._](?:bam(?:[._][a-z]+)*|fixedheader|final(?:[._]provisional)?|lib|saag(?:[._]?alt)?|all[._]published)(?=\.|$)/i, '')
@@ -386,16 +397,18 @@ const RESPELLED = new Map([
   ['10.1126/sciadv.adr0695', id => [id.replace(/^(ukr\d{3}[ab]*)(?:i|ls25)$/, '$1')]],
 ]);
 
-/** The person a library was prepared from: S32545.Y1.E1.L1 belongs to I32545, and GRG008.A0101 to GRG008. */
+/** The person a library was prepared from: S32545.Y1.E1.L1 belongs to I32545, GRG008.A0101 to GRG008, and NEO202 to itself. */
 export function libraryOwner(library) {
-  const own = /^S(\d{4,6})\./.exec(library)?.[1];
-  return own ? `i${own}` : canonicalId(/^([A-Z]{2,4}\d{3})\.[A-Z]\d{4}/.exec(library)?.[1] ?? '');
+  const own = /^S(\d{4,6})(?:\.|$)/.exec(library)?.[1];
+  // "e1l1p1" and "Shigatse0.9k" name a batch or a group.
+  const sample = /^([A-Za-z]{1,8}[-_]?\d{1,6}[A-Z]?)(?:\.[A-Z]\d{4}(?:\..*)?)?$/.exec(library.replace(/_merged$/i, ''))?.[1];
+  return own ? `i${own}` : canonicalId(sample ?? '');
 }
 const libraryOwners = r => [...new Set((r.libraries ?? []).map(libraryOwner))].filter(Boolean);
 
 /** Sex, maternal line, place, and date all allow two records to be one skeleton. */
 const mayBeOne = (r, o) => !(/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex) && !maternalClash(r, o) &&
-  Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 1.5 && !(Math.abs(r.date - o.date) > 1000);
+  Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 1.5 && !(Math.abs(r.date - o.date) > 1500);
 
 /**
  * True when `p` holds a library that bears the name of `o`. At Raschoille Cave the column is shifted by one
@@ -404,6 +417,8 @@ const mayBeOne = (r, o) => !(/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.s
  */
 function holdsLibraryOf(p, o) {
   if (p.isTwin || o.isTwin || !mayBeOne(p, o)) return false;
+  // AADR doubts that some files belong to their label, so another site then means another person.
+  if (p.isDoubtful && Math.hypot(p.lat - o.lat, p.lon - o.lon) > 0.15) return false;
   const [mine, theirs] = [p.libraries ?? [], o.libraries ?? []];
   if (theirs.length > 0) return mine.some(l => theirs.includes(l));
   const numbers = p.ids.filter(id => /^i\d{4,6}$/.test(id));
@@ -417,7 +432,7 @@ function linkLibraries(records, byId, find, parent) {
     records.forEach((r, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), r]));
     const join = field => list => [...new Set(list.flatMap(r => r[field] ?? []))];
     return new Map([...groups].map(([root, list]) => [root, {
-      ...list[0], ids: join('ids')(list), libraries: join('libraries')(list), isTwin: list.some(r => r.isTwin),
+      ...list[0], ids: join('ids')(list), libraries: join('libraries')(list), isTwin: list.some(r => r.isTwin), isDoubtful: list.some(r => r.isDoubtful),
       sex: list.map(r => r.sex).find(x => /^[MF]$/.test(x)) ?? '', mt: list.map(r => r.mt).find(x => /^[A-Z]/.test(x ?? '')) ?? '',
       date: list.map(r => r.date).find(Number.isFinite) ?? NaN,
     }]));
@@ -472,6 +487,10 @@ const SAMPLED_TWICE = [
   ['prs006alldata', 'prs006011'], ['prs013alldata', 'prs013014'], ['vk347', 'vk348'], ['xan003007', 'xan003'], ['xan003007', 'xan007'],
   // Later releases redated these by more than 1,500 years.
   ['chaudardes1', 'chaudardes1publishedd'], ['goyetq531', 'goyetq531publishedd'], ['mom6', 'mom6'],
+  // Shared radiocarbon numbers. The author's table and AADR differ by one line in sex and maternal line for these.
+  ['ra42', 'snpra42'], ['ra57', 'snpra57'], ['ra58', 'snpra58'], ['ra59', 'snpra59'], ['ra61', 'snpra61'], ['ra64', 'snpra64'],
+  ['frs002', 'i0996'], ['jbt019', 'i9056'], ['hohlefels1079', 'hohlefels79'], ['bir007', 'da17'], ['bir003', 'mj54'], ['per1150503', 'per503'],
+  ['s10', 's10s13'], ['bur1', 'bur1bur4'], ['bur7', 'bur7bur9'], ['r37', 'r11115'], ['keb1', 'keb1plus8'],
   ['olv054', 'st2889'], ['olv071', 'st2043'], ['olv021', 'st0162'], ['olv050', 'st2954'], ['olv055', 'st3000'],
 ];
 
@@ -487,7 +506,7 @@ function linkStatedDuplicates(records, byId, find, parent) {
     for (const j of (r.same ?? []).flatMap(id => byId.get(id) ?? [])) {
       const o = records[j];
       const clash = (/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex) || maternalClash(r, o);
-      if (!clash && Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 0.25 && Math.abs(r.date - o.date) <= 1000) parent[find(i)] = find(j);
+      if (!clash && Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 0.25 && !(Math.abs(r.date - o.date) > 1000)) parent[find(i)] = find(j);
     }
   });
   for (const [a, b] of SAMPLED_TWICE) {
@@ -526,6 +545,26 @@ function nameTheUnnumbered(people) {
     } else if (ids.length > 0) out.push({ ...p, ids });
   }
   return out;
+}
+
+const MAX_CARBON_SHIFT_YEARS = 800;
+/**
+ * The date of a person. A radiocarbon date beats one from context. Old carbon from fish makes bones look too old, and one study corrected its dates for that
+ * after AADR took them over. A shift the other way, or a larger one, points to a mix-up of samples.
+ */
+function dateOf(best, list) {
+  const fixed = list.find(r => r.isCarbonCorrected && r.date > best.date && r.date - best.date <= MAX_CARBON_SHIFT_YEARS);
+  const chosen = fixed ?? (best.isDirect ? null : list.find(r => r.isDirect && Number.isFinite(r.date) && Number.isFinite(r.lo)));
+  return chosen ? { date: chosen.date, lo: chosen.lo, hi: chosen.hi, isDirect: true, dateDoubt: false } : {};
+}
+
+/** Grave, bone, and collection codes of a person, as far as they hold a number. A dated bone can have several. */
+function codesOf(texts) {
+  const parts = texts.flatMap(text => {
+    const plain = String(text ?? '').replace(/no information/gi, '');
+    return [...plain.split(/[;,|()]/), ...plain.split(/[\s;,|()]+/).filter(word => /\d{3}/.test(word))];
+  });
+  return [...new Set(parts.map(plainCode))].filter(code => /\d/.test(code) && code.length >= 2 && code.length <= 16);
 }
 
 /** Merge records that share an identifier at a compatible place and date into unique people. */
@@ -576,16 +615,19 @@ export function mergePeople(records) {
     const pick = field => best[field] || list.map(r => r[field]).find(Boolean) || '';
     return {
       ...best,
+      ...dateOf(best, list),
+      codes: codesOf(list.flatMap(r => r.skeletons ?? [])),
       archives: [...new Set(list.map(r => r.pkg))],
       aadr: [...new Set(list.filter(r => r.archive === 'aadr').map(r => r.name.toLowerCase()))],
       ids: [...new Set([...best.ids, ...list.flatMap(r => r.ids)])],
-      libraries: [...new Set(list.flatMap(r => r.libraries ?? []))], isTwin: list.some(r => r.isTwin),
+      libraries: [...new Set(list.flatMap(r => r.libraries ?? []))], isTwin: list.some(r => r.isTwin), isDoubtful: list.some(r => r.isDoubtful),
       dois: [...new Set([...best.dois, ...list.flatMap(r => r.dois)])],
       // Community packages come from the study authors, so their site name wins when both exist.
       site: list.find(r => r.archive === 'community' && r.site)?.site ?? pick('site'),
       // An archive may give a region where another names the site, so keep both for reading labels.
       places: [...new Set(list.map(r => firstPlaceName(r.site)).filter(Boolean))],
       country: pick('country'), y: pick('y'), mt: pick('mt'),
+      sex: [best, ...list].map(r => r.sex).find(sex => /^[MF]$/.test(sex)) ?? best.sex,
       approved: list.some(r => r.approved) && !list.some(r => r.rejected && r.archive === 'aadr'),
     };
   });
@@ -619,35 +661,100 @@ function flagPossibleTwins(people) {
   });
 }
 
+/**
+ * AADR numbers that hold samples of several people, as I12365 does for a brother and a sister. Their sex or maternal
+ * line differs, and the archive's own merged data came out contaminated.
+ */
+const MIXED_NUMBERS = new Set(['YCH017', 'C390', 'I12365', 'LEO056', 'UGU002']);
+
+/** The newest release swapped the names of twin sisters buried at Kaba-Dögös (KD-29) and Orosháza (OBH-52). */
+const RENAMED = new Map([['KD-29', 'OBH-52'], ['KD-29_OBH-52_twins', 'KD-29']]);
+
+/** Give every sample of a mixed number its own name, and leave out records that merge several of them. */
+export function splitMixedNumbers(rows) {
+  return rows.flatMap(r => {
+    const name = RENAMED.get(r.AADR_Individual_ID);
+    if (name) return [{ ...r, AADR_Individual_ID: name, AADR_Genetic_ID: name, AADR_Libraries: '' }];
+    if (!MIXED_NUMBERS.has(r.AADR_Individual_ID)) return [r];
+    const series = canonicalId(r.AADR_Individual_ID).replace(/\d.*$/, '');
+    const libraries = [...new Set((r.AADR_Libraries ?? '').split(/[;,\s]+/).map(libraryOwner).filter(Boolean))];
+    if (libraries.length > 1) return [];
+    // Some libraries have a number of another kind, and then the skeleton code is the sample name.
+    const own = [libraries[0] ?? '', canonicalId(r.AADR_Skeletal_Code)].find(id => new RegExp(`^${series}\\d+$`).test(id));
+    return own ? [{ ...r, AADR_Individual_ID: own.toUpperCase(), AADR_Genetic_ID: own.toUpperCase() }] : [r];
+  });
+}
+
+/** Other names that an older AADR release gives a sample: "Alternative_IDs", or "dup.X" in the group name. */
+export function olderNames(r) {
+  const stated = [...(r.Group_Name ?? '').matchAll(/(?<!or[._])dup\.([A-Za-z]+[-_]?\d[\w-]*?)(?=[._;]|$)/g)].map(m => m[1]);
+  return personIds([...(r.Alternative_IDs ?? '').split(/[;,]/), ...stated]);
+}
+
+/** Take a missing place or date from an older AADR release, when the rest agrees. */
+function fillFromOlder(r, old) {
+  if (!old) return;
+  const isPlaced = Number.isFinite(r.lat);
+  const isDated = Number.isFinite(r.date);
+  if (isPlaced && Math.hypot(r.lat - old.lat, r.lon - old.lon) > 1.5) return;
+  if (isDated && Math.abs(r.date - old.date) > 500) return;
+  if (!isPlaced) Object.assign(r, { lat: old.lat, lon: old.lon, site: r.site || old.site });
+  if (!isDated) Object.assign(r, { date: old.date, lo: old.lo, hi: old.hi });
+}
+
+/** Give records the names that older releases connect with them. Names that belong to another record make a link. */
+function addOlderNames(records, older) {
+  const byId = new Map();
+  records.forEach(r => r.ids.forEach(id => byId.set(id, [...(byId.get(id) ?? []), r])));
+  const at = (id, o) => (byId.get(id) ?? []).filter(r => !(Math.hypot(r.lat - o.lat, r.lon - o.lon) > 0.25));
+  for (const o of older) {
+    const own = o.ids.flatMap(id => at(id, o));
+    const named = o.names.flatMap(id => at(id, o));
+    for (const r of own) r.same = [...new Set([...(r.same ?? []), ...o.names])];
+    if (own.length === 0) for (const r of named) r.ids = [...new Set([...r.ids, ...o.ids])];
+    const missing = o.names.filter(id => !byId.has(id));
+    for (const r of own) r.ids = [...new Set([...r.ids, ...missing])];
+  }
+}
+
 export function loadArchivePeople(archivesDir) {
   const records = [];
-  // Older AADR releases are read only for the bone behind a number that the newest release dropped.
+  // Older AADR releases are read only for the bone behind a number that the newest release dropped, and for other names.
   const oldCodes = new Map();
+  const older = [];
+  const oldFacts = new Map();
   for (const file of findFiles(path.join(archivesDir, 'aadr-archive'), '.janno')) {
     if (AADR_PACKAGES.includes(path.basename(file, '.janno'))) continue;
     for (const r of readTable(file)) {
       const code = r.AADR_Skeletal_Code || r.Collection_ID;
       const id = canonicalId(r.Poseidon_ID);
       if (code) oldCodes.set(id, [...new Set([...(oldCodes.get(id) ?? []), code])]);
+      const known = { lat: num(r.Latitude), lon: num(r.Longitude), date: num(r.Date_BC_AD_Median), lo: num(r.Date_BC_AD_Start), hi: num(r.Date_BC_AD_Stop), site: r.Site || r.Location };
+      if (!Number.isFinite(known.date)) known.date = (known.lo + known.hi) / 2;
+      oldFacts.set(id, known);
+      const names = olderNames(r);
+      if (names.length > 0) older.push({ ids: personIds([r.Poseidon_ID]), names, lat: num(r.Latitude), lon: num(r.Longitude) });
     }
   }
   // NEO184 is library CGG_2_017427 in an older release only.
   const withLibraries = r => ({ ...r, codes: [...r.codes, ...(oldCodes.get(canonicalId(r.name)) ?? []).flatMap(c => c.match(/CGG_\d_\d{6}/g) ?? []).map(canonicalId)] });
   for (const pkg of AADR_PACKAGES) {
-    for (const r of readTable(path.join(archivesDir, 'aadr-archive', pkg, `${pkg}.janno`))) {
-      if (r.Date_Type && r.Date_Type !== 'modern') records.push(withLibraries(aadrRecord(r)));
-    }
+    const rows = readTable(path.join(archivesDir, 'aadr-archive', pkg, `${pkg}.janno`)).filter(r => r.Date_Type && r.Date_Type !== 'modern');
+    for (const r of splitMixedNumbers(rows)) records.push(withLibraries(aadrRecord(r)));
   }
   for (const archive of ['community-archive', 'minotaur-archive']) {
     for (const file of findFiles(path.join(archivesDir, archive), '.janno')) {
       const dois = bibDois(path.dirname(file));
       const pkg = path.basename(file, '.janno');
       for (const r of readTable(file)) {
-        if (r.Date_Type && r.Date_Type !== 'modern') records.push(communityRecord(r, pkg, dois, oldCodes));
+        // A burial without a date still has a name, a place, and a grave.
+        if (r.Date_Type !== 'modern') records.push(communityRecord(r, pkg, dois, oldCodes));
       }
     }
   }
   // Neanderthals and Denisovans are not in the corpus. Their short names, such as "Altai" or "Goyet", are places.
+  for (const r of records) fillFromOlder(r, r.names.map(name => oldFacts.get(name)).find(Boolean));
+  addOlderNames(records, older);
   return mergePeople(prepareRecords(records.filter(r => !ARCHAIC_RE.test(`${r.group} ${r.name}`))));
 }
 
@@ -673,13 +780,15 @@ function formatLedger(people, commits) {
     .map(p => [
       p.ids.join(','), f(p.lat, 3), f(p.lon, 3), f(p.date, 0),
       f(Number.isFinite(p.lo) ? p.lo : p.date, 0), f(Number.isFinite(p.hi) ? p.hi : p.date, 0),
-      p.dois.join(','), [...new Set([firstPlaceName(p.site), ...(p.places ?? [])])].join('|'), ...(p.dateDoubt || labelConflictsWithDate(p.group, p.date) ? ['date?'] : []),
-    ].join('\t'))
+      p.dois.join(','), [...new Set([firstPlaceName(p.site), ...(p.places ?? [])])].join('|'),
+      // A bone dated by radiocarbon outweighs the period in a group name.
+      p.dateDoubt || (!p.isDirect && labelConflictsWithDate(p.group, p.date)) ? 'date?' : '', p.codes.filter(code => !p.ids.includes(code)).join(','),
+    ].join('\t').trimEnd())
     .sort();
   return [
     '# Ancient individuals in the Poseidon archives. Generated by scripts/build-m89-archive-ledger.mjs.',
     ...commits.map(([name, sha]) => `# ${name} ${sha}`),
-    '# ids\tlat\tlon\tdate\tdate_min\tdate_max\tdois\tplaces\tdate? when the group name contradicts the date or the archive has no record for it',
+    '# ids\tlat\tlon\tdate\tdate_min\tdate_max\tdois\tplaces\tdate? when the group name contradicts an indirect date or the archive has no record for it\tgrave and collection codes',
     ...lines,
   ].join('\n') + '\n';
 }

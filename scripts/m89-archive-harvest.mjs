@@ -111,7 +111,7 @@ function siteLabel(rawSite, person, neighbors, fallback) {
 }
 
 const maternalRoot = mt => /^(?:L\d|HV|JT|[A-Z])/i.exec(String(mt).trim())?.[0].toUpperCase();
-/** Remove a Y lineage from a woman, and a maternal line that the record of the person contradicts. An older build read "N/A" as N. */
+/** Remove a Y lineage from a woman, and a paternal or maternal line that the record of the person contradicts. An older build read "N/A" as N. */
 function dropWrongHaplogroups(pin, source) {
   let count = 0;
   if (source.sex === 'F' && pin.ySubcladeShares && Object.keys(pin.ySubcladeShares).length > 0) {
@@ -124,6 +124,12 @@ function dropWrongHaplogroups(pin, source) {
     delete pin.mtSubcladeShares;
     count++;
   }
+  const lineage = Object.keys(pin.ySubcladeShares ?? {});
+  const [mine, theirs] = [lineage[0], source.y].map(y => /^([CDEGHIJLNOQRST])(?:$|[\d-])/.exec(y ?? '')?.[1]);
+  if (lineage.length === 1 && mine && theirs && mine !== theirs) {
+    delete pin.ySubcladeShares;
+    count++;
+  }
   return count;
 }
 
@@ -132,6 +138,18 @@ const BORROWED_KM = 25;
 const STRAY_KM = 100;
 /** A period in place of a site, as in "BA_Trzciniec". */
 const PERIOD_SITE_RE = /^(?:(?:[EML]*BA|IA)_)+/;
+
+/** The archive knows only the county of these hospital burials, and the corpus knows the hospital. */
+const COUNTY_ONLY_RE = /^(?:cambridgeshire|england|none|unknown)$/;
+/** True when nothing in the site name of a row fits the places that the archives give for its person. */
+function namesOtherSite(pin, person) {
+  const own = foldPlace(clean(pin.site).split(/[(,;/]/)[0]);
+  const published = person.places.filter(p => p.length >= 3 && !COUNTY_ONLY_RE.test(p));
+  return published.length > 0 && !published.some(p => foldPlace(pin.site).includes(p) || (own.length >= 3 && p.includes(own)));
+}
+
+/** A row farther than this from the site of its person stands at a neighbor or in the middle of a region. */
+const MISPLACED_KM = 10;
 
 /** Tells whether a named pin carries another place's name: the archives know that name, but only far from this person. */
 function siteBorrowing(people) {
@@ -149,18 +167,29 @@ function siteBorrowing(people) {
   };
 }
 
+const WIDE_YEARS = 500;
+/** A single year, or a narrow range for a burial that is only roughly dated, claims more than the record says. */
+function widenRange(pin, from, to) {
+  const width = pin.cal14cMaxCe - pin.cal14cMinCe;
+  if (width > 0 && !(to - from > WIDE_YEARS && width < to - from)) return 0;
+  const [lo, hi] = [Math.min(from, pin.dateMeanCe), Math.max(to, pin.dateMeanCe)];
+  if (lo === pin.cal14cMinCe && hi === pin.cal14cMaxCe) return 0;
+  Object.assign(pin, { cal14cMinCe: lo, cal14cMaxCe: hi });
+  return 1;
+}
+
 /**
  * Pins that cite only the AADR data descriptor borrow a generic citation and often a regional
  * midpoint, and some cite a study that did not publish them. When such a pin names an archive person,
  * give it that person's study, site, and date.
- * Any other named pin takes the published site or date when its own contradicts the record.
+ * Any other named pin takes the published site or date when its own does not fit the record.
  */
 export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) {
   const byKey = new Map(people.map(p => [personKey(p), p]));
   const against = new Map(pinsAgainstRecord(personByPin).map(x => [x.pin, x]));
   const byCountry = Map.groupBy(corpusRows.filter(r => r.epoch !== 'modern'), r => r.country);
   const borrowsSite = siteBorrowing(people);
-  const counts = { citation: 0, location: 0, site: 0, date: 0, haplogroup: 0 };
+  const counts = { citation: 0, location: 0, site: 0, date: 0, range: 0, haplogroup: 0 };
   for (const [pin, person] of personByPin) {
     const issue = against.get(pin);
     const source = byKey.get(personKey(person));
@@ -169,8 +198,15 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
     const isMiscited = pin.primaryDoi === AADR_DESCRIPTOR_DOI || (agrees && !source.dois.includes(pin.primaryDoi));
     const doi = isMiscited && source?.dois.find(d => d !== AADR_DESCRIPTOR_DOI && citedDois.has(d));
     if (source) counts.haplogroup += dropWrongHaplogroups(pin, source);
-    const isBorrowed = Boolean(source) && borrowsSite(pin, source);
-    if (!source || (!doi && !issue && !isBorrowed)) continue;
+    const isBorrowed = Boolean(source) && (borrowsSite(pin, source) || namesOtherSite(pin, person));
+    if (!source) continue;
+    const placed = Number.isFinite(source.lat) && Number.isFinite(source.lon) && !(source.lat === 0 && source.lon === 0);
+    const isMisplaced = placed && kmBetween(source, pin) > MISPLACED_KM;
+    const hasRange = Number.isFinite(source.lo) && Number.isFinite(source.hi) && source.lo !== source.hi;
+    const [from, to] = [Math.min(source.lo, source.hi), Math.max(source.lo, source.hi)];
+    const isOutside = hasRange && !person.dateDoubt && (pin.dateMeanCe < from - 25 || pin.dateMeanCe > to + 25);
+    if (hasRange && !person.dateDoubt && !isOutside) counts.range += widenRange(pin, Math.round(from), Math.round(to));
+    if (!doi && !issue && !isBorrowed && !isMisplaced && !isOutside) continue;
     const showsPlace = pin.display === standardDisplay(pin);
     if (doi) {
       pin.primaryDoi = doi;
@@ -178,8 +214,7 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
       counts.citation++;
     }
     const country = COUNTRY_NAMES[source.country] ?? source.country;
-    const placed = Number.isFinite(source.lat) && Number.isFinite(source.lon) && !(source.lat === 0 && source.lon === 0);
-    if (placed && (doi || issue?.place || isBorrowed) && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) > 0.1) {
+    if (isMisplaced) {
       const neighbor = nearest(byCountry.get(country) ?? [], source, r => r !== pin);
       if (neighbor.deg <= MAX_NEIGHBOR_DEG) {
         Object.assign(pin, {
@@ -198,8 +233,8 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
     const epoch = epochOf(date);
     // A date inside the published range can be the more exact one, so it stays.
     const isInRange = pin.dateMeanCe >= source.lo && pin.dateMeanCe <= source.hi;
-    const redate = issue?.date || (doi && !person.dateDoubt && Math.abs(date - pin.dateMeanCe) > 100 && !isInRange && !labelConflictsWithDate(pin.groupId, date));
-    if (epoch && redate && !labelConflictsWithDate(source.group, date)) {
+    const redate = issue?.date || isOutside || (doi && !person.dateDoubt && Math.abs(date - pin.dateMeanCe) > 100 && !isInRange && !labelConflictsWithDate(pin.groupId, date));
+    if (epoch && redate && (source.isDirect || !labelConflictsWithDate(source.group, date))) {
       const groupId = pin.groupId.replace(/_p\d{1,5}B?CE(?=_|$)/i, '');
       Object.assign(pin, {
         epoch, dateMeanCe: date, display: pin.display.replace(pin.groupId, () => groupId), groupId,
@@ -329,7 +364,13 @@ const PLACE_ERRATA = Object.freeze([
   [/^Denmark_Baltic_Zealand/, { country: 'Denmark', site: 'Zealand', lat: 55.5, lon: 11.8, worldScope: 'europe' }, outside(55.5, 11.8)],
   [/^Finland_.*Levanluhta/, { country: 'Finland', site: 'Levänluhta', lat: 62.95, lon: 22.41, worldScope: 'europe' }],
   [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
-  [/^LaVentanaCave_/, { country: 'United States' }],
+  // The archive package gives this cave the position of its namesake in Arizona.
+  [/^LaVentanaCave_/, { country: 'Mexico', site: 'La Ventana Cave (Chihuahua, Sierra Tarahumara)', lat: 27, lon: -107.25, worldScope: 'americas' }],
+  // Radiocarbon dates of 1653 to 1950 CE and 3504 to 3348 BCE contradict these labels.
+  [/^Czech_IA_LaTene_o_i20505$/, { groupId: 'Czech_EarlyModern_i20505' }],
+  [/^Czech_IA_Hallstatt_o_i16092$/, { groupId: 'Czech_Eneolithic_i16092' }],
+  [/^Hungary_Conqueror_[Cc]ommoner_sh_?(?:12|98|66)(?=_)/, { site: 'Sárrétudvari-Hízóföld (Hajdú-Bihar County)', lat: 47.3053, lon: 21.2141 }],
+  [/^Hungary_LateAvar\.SG_obh_52_/, { site: 'Orosháza-Béketsz-Homokbánya (Békés County)', lat: 46.5999, lon: 20.7384 }],
   [/^Thailand_BanChiang_BAIA_I2948/, { country: 'Vietnam', site: 'Nui Nap', lat: 19.8, lon: 105.78, worldScope: 'southeast_asia', groupId: 'Vietnam_NuiNap_BAIA_I2948' }],
   [/^Spain_Girona_Pla_de_l'?Horta/, { country: 'Spain', site: "Pla de l'Horta", lat: 42.0166, lon: 2.8149, worldScope: 'europe' }],
   [/^Spain_Zaragoza_[ÉE]pila/, { country: 'Spain', site: 'Las Lomas del Molino (Épila)', lat: 41.6, lon: -1.28, worldScope: 'europe' }],
@@ -413,6 +454,7 @@ export function harvestArchivePins(people, corpusRows, claimed) {
   const byCountry = Map.groupBy(ancient, r => r.country);
   const pinsWithoutPerson = ancient.filter(r => r.n === 1 && !claimed.pins.has(r));
   const byId = indexPeople(people);
+  const holding = new Set();
   const pins = [];
   const rejected = {};
   const reject = reason => {
@@ -436,14 +478,14 @@ export function harvestArchivePins(people, corpusRows, claimed) {
     if (p.possibleTwin) { reject('possible-archive-twin'); continue; }
     const sameCountry = nearest(byCountry.get(country) ?? [], p, () => true);
     if (sameCountry.deg > MAX_NEIGHBOR_DEG) { reject('coordinates-far-from-country'); continue; }
-    // A corpus pin with an unrecognised name at this place and date may already be this person.
-    const maybePresent = pinsWithoutPerson.some(
+    // A corpus pin with an unrecognised name at this place and date may already be this person. It can only be one.
+    const holder = pinsWithoutPerson.find(
       r =>
-        Math.abs(r.lat - p.lat) <= 0.05 && Math.abs(r.lon - p.lon) <= 0.05 &&
+        !holding.has(r) && Math.abs(r.lat - p.lat) <= 0.05 && Math.abs(r.lon - p.lon) <= 0.05 &&
         r.cal14cMinCe - 100 <= hi && r.cal14cMaxCe + 100 >= lo &&
         (p.dois.includes(r.primaryDoi) || r.primaryDoi === AADR_DESCRIPTOR_DOI),
     );
-    if (maybePresent) { reject('possible-corpus-twin'); continue; }
+    if (holder) { holding.add(holder); reject('possible-corpus-twin'); continue; }
 
     const site = siteLabel(p.site, p, byCountry.get(country), country);
     const group = slug(p.group);
