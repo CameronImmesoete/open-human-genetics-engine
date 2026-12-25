@@ -17,7 +17,6 @@ export const ARCHIVE_CITATIONS = Object.freeze([
   ['10.1016/j.jasrep.2025.105559', 'Silva et al.', 2026, 'Genetic and historical perspectives on the early medieval inhumations from the Menga dolmen, Antequera (Spain)', 'Journal of Archaeological Science: Reports'],
   ['10.1038/jhg.2016.110', 'Kanzawa-Kiriyama et al.', 2016, 'A partial nuclear genome of the Jomons who lived 3000 years ago in Fukushima, Japan', 'Journal of Human Genetics'],
   ['10.1038/s41586-023-06965-x', 'Majander et al.', 2024, 'Redefining the treponemal history through pre-Columbian genomes from Brazil', 'Nature'],
-  ['10.1038/s41586-026-11198-9', 'McColl et al.', 2026, 'Tracing the spread of Celtic languages using ancient genomics', 'Nature'],
   ['10.3389/fgene.2026.1864752', 'Stamov et al.', 2026, 'Paleogenomic evidence for genetic heterogeneity and prior admixture in Gothic-associated communities of late antique Bulgaria', 'Frontiers in Genetics'],
   ['10.1038/s41598-022-10899-1', 'Scorrano et al.', 2022, 'Bioarchaeological and palaeogenomic portrait of two Pompeians that died during the eruption of Vesuvius in 79 AD', 'Scientific Reports'],
   ['10.1038/s41598-019-56029-2', 'Nikitin et al.', 2019, 'Interactions between earliest Linearbandkeramik farmers and central European hunter gatherers at the dawn of European Neolithization', 'Scientific Reports'],

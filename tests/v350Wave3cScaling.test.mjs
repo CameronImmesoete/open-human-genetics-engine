@@ -96,21 +96,21 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
   'copper_bronze|southeast_asia': 30,
   'copper_bronze|sub_saharan_africa': 21,
   'copper_bronze|americas': 109,
-  'iron_age|europe': 1880,
+  'iron_age|europe': 1875,
   'iron_age|mena': 319,
   'iron_age|south_asia': 54,
   'iron_age|east_asia': 735,
   'iron_age|southeast_asia': 60,
   'iron_age|sub_saharan_africa': 34,
   'iron_age|americas': 119,
-  'migration|europe': 3227,
+  'migration|europe': 3217,
   'migration|mena': 135,
   'migration|south_asia': 27,
   'migration|east_asia': 293,
   'migration|southeast_asia': 84,
   'migration|sub_saharan_africa': 22,
   'migration|americas': 162,
-  'medieval|europe': 2069,
+  'medieval|europe': 2072,
   'medieval|mena': 97,
   'medieval|south_asia': 18,
   'medieval|east_asia': 217,
@@ -139,8 +139,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 93);
-    assert.equal(manifest.totalUniqueCohorts, 24100);
-    assert.equal(manifest.totalUniqueIndividuals, 73944);
+    assert.equal(manifest.totalUniqueCohorts, 24088);
+    assert.equal(manifest.totalUniqueIndividuals, 73921);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 46.5,
@@ -599,8 +599,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 422);
-    assert.ok(kdeActiveCount >= 2924, `Expected >= 2,924 KDE-active cohorts, got ${kdeActiveCount}`);
+    assert.equal(usedDois.size, 421);
+    assert.ok(kdeActiveCount >= 2923, `Expected >= 2,923 KDE-active cohorts, got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 247, `Expected >= 247 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
     assert.ok(subStrataRows >= 488, `Expected >= 488 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
     assert.ok(

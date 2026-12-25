@@ -21,11 +21,13 @@ import { stripLibAndProcSuffixes } from './m89-dedup-helpers.mjs';
 
 const AADR_PACKAGES = ['AADR_v66_p1_2M', 'AADR_v66_p1_HO'];
 const PREPRINT_RE = /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.(?:64898|21203|48550|31219|2139|20944)\/)/i;
-/** Preprints whose journal version was confirmed by title and first author in Crossref. */
+/** The journal paper that published the genomes an archive files under a preprint, confirmed in Crossref. */
 const PUBLISHED_VERSION = Object.freeze({
   '10.1101/2020.03.25.004606': '10.1038/s41586-021-03336-2',
   '10.1101/2024.05.29.596386': '10.1126/sciadv.adq5864',
-  '10.1101/2025.02.28.640770': '10.1038/s41586-026-11198-9',
+  // AADR files 712 genomes under this preprint. Its journal version (10.1038/s41586-026-11198-9) credits
+  // them to an accompanying study, which generated them.
+  '10.1101/2025.02.28.640770': '10.1038/s41586-025-09064-1',
   '10.1101/2025.11.03.686206': '10.1038/s41598-026-62891-8',
 });
 const AADR_PASS = new Set(['Pass', 'PROVISIONAL_PASS', 'MERGE_PASS']);

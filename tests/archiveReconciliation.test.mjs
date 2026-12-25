@@ -223,7 +223,7 @@ describe('archive reconciliation rules', () => {
     assert.deepEqual(summary(large), [['Site_IA', 9]]);
   });
 
-  it('counts a study that the archives file under later papers against the same people', () => {
+  it('counts the averages of a study that pools published genomes against the same people', () => {
     const people = ['a01', 'a02', 'a03', 'a04'].map(id => person(id));
     const pins = people.slice(0, 3).map(p => row(`Denmark_IA_${p.ids[0]}`, 1));
     const average = doi => row('Denmark_Simonsborg_SiteMean', 3, { primaryDoi: doi, dois: [doi] });
@@ -363,7 +363,7 @@ describe('archive ledger and harvest', () => {
 
   it('accepts journal DOIs under 10.1101, upgrades known preprints, and rejects the rest', () => {
     assert.equal(cleanDoi('https://doi.org/10.1101/gr.276728.122'), '10.1101/gr.276728.122');
-    assert.equal(cleanDoi('10.1101/2025.02.28.640770'), '10.1038/s41586-026-11198-9');
+    assert.equal(cleanDoi('10.1101/2025.02.28.640770'), '10.1038/s41586-025-09064-1', 'the study that generated the genomes');
     assert.equal(cleanDoi('10.1101/2024.01.01.123456'), '');
   });
 
