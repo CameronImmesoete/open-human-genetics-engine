@@ -94,6 +94,8 @@ const SITE_ERRATA = [
   [/perachora/i, 37.808, 23.786, 38.03, 22.87],
   [/pacific ?grove/i, 36.617, -36.617, 36.617, -121.917],
   [/la ?lechuza/i, 16.5, -89.417, -29.9, -59.93],
+  [/monte da cabida/i, 39.669, -8.13, 38.44, -7.84],
+  [/torre velha 3/i, 37.199, -8.588, 38.3, -7.9],
   // Lost minus signs, one swapped pair, and Abusir el-Meleq filed under Abusir near Saqqara.
   [/mayahak/i, 16.49, 88.91, 16.49, -88.91],
   [/sierra de cubitas/i, 21.562, 77.844, 21.562, -77.844],
@@ -164,6 +166,8 @@ function correctRecord(raw) {
   const outside = Number.isFinite(lo) && Number.isFinite(hi) && (r.date < lo - 1 || r.date > hi + 1);
   // The newest release gives six graves of this Wielbark cemetery, in use from about 1 to 220 CE, years BCE.
   if (r.date < 0 && /kowalewko/i.test(r.site) && r.dois.includes('10.1186/s13059-023-03013-9')) return { ...r, date: -r.date, lo: -hi, hi: -lo };
+  // The Bronze Age of this Portuguese study, 1800 to 500 BCE, stands there without its minus sign, also for a Copper Age grave.
+  if (r.lo === 500 && r.hi === 1800 && r.dois.includes('10.1186/s13059-025-03707-2')) return /_BA/.test(r.group) ? { ...r, date: -1150, lo: -1800, hi: -500 } : { ...r, dateDoubt: true };
   return { ...r, ...(fix ? { lat: fix[3], lon: fix[4], ...(typeof fix[5] === 'function' ? fix[5](r) : fix[5]) } : {}), ...(outside ? { date: (lo + hi) / 2, lo, hi } : {}) };
 }
 
@@ -524,6 +528,8 @@ const SAMPLED_TWICE = [
   // One radiocarbon number at Gökhem, one skeleton number at Liangdao, and one find or grave number for the Danish and French pairs.
   ['gokhem7', 'fra105'], ['gokhem4', 'gok4'], ['tai001', 'ld1'], ['tai002', 'ld2'],
   ['vk582', 'cgg019201'], ['vk315', 'cgg106827'], ['vk296', 'cgg107518'], ['vk292', 'cgg106774'], ['vk362', 'cgg106782'], ['bft228', 'cgg022443'],
+  // Monte da Cabida. The Portuguese study names the AADR numbers of these two itself.
+  ['i7689', 'lp1133'], ['i7691', 'lp1135'],
   // Kurgan 13 of Ergeninskiy, grave 260 of Masłomęcz, tooth 3 of S'Orcu 'e Tueri, and the only burial at Mienakker.
   ['i3787', 'erg012'], ['pca0113', 'pl085'], ['orc005', 'i10554'], ['i12902', 's33742'], ['i12902', 'i33742'],
 ];

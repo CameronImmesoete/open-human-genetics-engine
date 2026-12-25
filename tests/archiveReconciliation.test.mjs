@@ -185,7 +185,7 @@ describe('archive reconciliation rules', () => {
   it('drops a numbered pin that no study claims when place, date, and coordinates repeat a known person', () => {
     const coords = Array.from({ length: 25 }, (_, d) => Number((0.03 * Math.sin(d + 1)).toFixed(4)));
     const known = row('Belgium_EarlyMedieval_st0132', 1, { coords, dateMeanCe: 878 });
-    const grave = date => row('Belgium_Sint-Truiden_olv143', 1, { coords, dateMeanCe: date, primaryDoi: AADR_DESCRIPTOR_DOI });
+    const grave = date => row('Belgium_Sint-Truiden_olv944', 1, { coords, dateMeanCe: date, primaryDoi: AADR_DESCRIPTOR_DOI });
     const dropped = date => reconcileWithLedger([known, grave(date)], [person('st0132', { date: 878 })]).changes.length;
     assert.deepEqual([dropped(872), dropped(600)], [1, 0]);
   });
@@ -357,6 +357,13 @@ describe('archive reconciliation rules', () => {
     assert.equal(reconcileWithLedger([pin], [woman, man]).personByPin.get(pin), man);
   });
 
+  it('knows a person by the second code that the study itself gives', () => {
+    const loule = { lat: 37.14, lon: -8.02, date: 1300, lo: 1200, hi: 1400 };
+    const at = { lat: 37.14, lon: -8.02, dateMeanCe: 1300, cal14cMinCe: 1250, cal14cMaxCe: 1350, epoch: 'medieval' };
+    const out = reconcileWithLedger([row('Portugal_Algarve_LateMedieval_PT_24180', 1, at), row('Portugal_Islamic_lp115_1', 1, { ...at, coords: null })], [person('lp1151', loule), person('lp1156', loule)]);
+    assert.deepEqual([labels(out), drops(out)], [['Portugal_Algarve_LateMedieval_PT_24180'], [['Portugal_Islamic_lp115_1', 'same-person']]]);
+  });
+
   it('counts a number the archives miss in a series they list as a new person, but not a shortened name', () => {
     const listed = [person('da237'), person('vas792')];
     const kept = id => {
@@ -517,6 +524,8 @@ describe('archive ledger and harvest', () => {
     assert.equal(fixed.date, -670);
     const [zongri] = prepareRecords([record({ stems: [], date: -2383, lo: -24562, hi: -2298 })]);
     assert.deepEqual([zongri.date, zongri.lo], [-2383, -2456], 'one digit too many');
+    const cabida = group => prepareRecords([record({ stems: [], group, date: 1150, lo: 500, hi: 1800, dois: ['10.1186/s13059-025-03707-2'] })])[0];
+    assert.deepEqual([cabida('Portugal_BA').date, cabida('Portugal_BA').lo, cabida('Portugal_C').dateDoubt], [-1150, -1800, true], 'the minus sign is lost');
     const [boncuklu, cayonu] = prepareRecords(['Bon005', 'cay011'].map(name => record({ name, stems: [], site: 'Boncuklu', lat: 38.2153, lon: 39.7526 })));
     assert.deepEqual([boncuklu.lat, cayonu.lat, cayonu.site], [37.75, 38.2153, 'Çayönü']);
     const [altai] = prepareRecords([record({ name: 'RISE507', stems: [], site: 'Herxheim', country: 'Germany', lat: 49.1425, lon: 8.2193 })]);

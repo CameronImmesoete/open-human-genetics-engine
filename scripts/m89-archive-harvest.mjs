@@ -13,6 +13,7 @@ import { kmBetween, placeFromLabel, readBorders, readLabelPlaces, readLocalities
 
 /** Crossref-verified records for studies that enter the M89 citation table with this harvest. */
 export const ARCHIVE_CITATIONS = Object.freeze([
+  ['10.1038/s42003-023-05642-z', 'Anastasiadou et al.', 2024, 'Detection of chromosomal aneuploidy in ancient genomes', 'Communications Biology'],
   ['10.1038/s41467-025-61601-8', 'Croze et al.', 2025, 'Genomic diversity and structure of prehistoric alpine individuals from the Tyrolean Iceman\'s territory', 'Nature Communications'],
   ['10.1093/molbev/msae168', 'Scheib et al.', 2024, 'Low Genetic Impact of the Roman Occupation of Britain in Rural Communities', 'Molecular Biology and Evolution'],
   ['10.1038/s41467-025-63789-1', 'Lee et al.', 2025, 'Slab Grave expansion disrupted long co-existence of distinct Bronze Age herders in central Mongolia', 'Nature Communications'],
@@ -284,6 +285,8 @@ const LABEL_STUDIES = Object.freeze([
   { doi: '10.1186/s12915-025-02299-4', label: /^China_Guizhou_Anshun_Songshan_/ },
   // The 2025 study is about Songshan and has nobody from this cave.
   { doi: '10.1093/nsr/nwag398', label: /^China_Guizhou_Huishui_XianrenqiaoCave_/, insteadOf: '10.1186/s12915-025-02299-4' },
+  { doi: '10.1186/s13059-025-03570-1', label: /^Spain_Valencia_.*_gog0\d\d(?=_|$)/i, insteadOf: '10.1126/science.aav4040' },
+  { doi: '10.1038/s42003-023-05642-z', label: /^England_.*_(?:c10427|c11119)_/, insteadOf: '10.1038/s41586-021-04287-4' },
   { doi: '10.1016/j.xgen.2025.100976', label: /_ShanNaShuZha_BA1708$/, insteadOf: '10.1016/j.cell.2026.07.050' },
   { doi: '10.1038/s41467-025-61601-8', label: /^Italy_Trentino_CA_MEZ02$/, insteadOf: '10.1016/j.cub.2021.04.022' },
   { doi: '10.1038/s41586-023-06865-0', label: /^Denmark_.*_NEO(?:953|874)$/, insteadOf: '10.1038/s41586-023-06862-3' },
@@ -406,6 +409,8 @@ const PLACE_ERRATA = Object.freeze([
   [/_Kisapostag_s(?:6|13)_bc_/, { site: 'Balatonkeresztúr-Réti-dűlő', lat: 46.699, lon: 17.372 }],
   [/^Mongolia_Late_Xiongnu_TAK006$/, { site: 'Takhiltyn-Khotgor-1 (Khovd Province, Mankhan District)', lat: 47.4031, lon: 92.1049, dateMeanCe: 5, cal14cMinCe: -45, cal14cMaxCe: 55 }],
   [/^Mongolia_Late_Xiongnu_tak\d/, { site: 'Takhiltyn-Khotgor-1 (Khovd Province, Mankhan District)', lat: 47.4031, lon: 92.1049 }],
+  // No open source has these two numbers, so the site and the study of an older table are not confirmed.
+  [/^England_Roman_i14491_i14492$/, { site: 'United Kingdom', lat: 52.5, lon: -1.5, primaryDoi: AADR_DESCRIPTOR_DOI, dois: [AADR_DESCRIPTOR_DOI] }, r => r.primaryDoi !== AADR_DESCRIPTOR_DOI],
   // Dates that the study of each burial gives for its sample code.
   [/^Portugal_Centro_MN_pt_222(?:00|04|07|12|13)_|^Portugal_Centro_MN_pt_22194_/, { epoch: 'prehistoric', dateMeanCe: -3088, cal14cMinCe: -3263, cal14cMaxCe: -2913 }],
   [/^Ukraine_Igren_BA_neo510(?=_|$)/, { epoch: 'medieval', dateMeanCe: 1350, cal14cMinCe: 1300, cal14cMaxCe: 1400, groupId: 'Ukraine_Igren_Medieval_neo510' }],

@@ -79,28 +79,28 @@ const DOI_SLUG_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
 const CGG_RE = /(?<![A-Za-z0-9])cgg(?:_\d_)?(\d{5,6})(?![A-Za-z0-9])/gi;
 
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 2717,
+  'prehistoric|europe': 2711,
   'prehistoric|mena': 472,
   'prehistoric|south_asia': 0,
   'prehistoric|east_asia': 449,
   'prehistoric|southeast_asia': 2,
   'prehistoric|sub_saharan_africa': 21,
   'prehistoric|americas': 111,
-  'copper_bronze|europe': 3107,
+  'copper_bronze|europe': 3112,
   'copper_bronze|mena': 565,
   'copper_bronze|south_asia': 99,
   'copper_bronze|east_asia': 1056,
   'copper_bronze|southeast_asia': 24,
   'copper_bronze|sub_saharan_africa': 19,
   'copper_bronze|americas': 110,
-  'iron_age|europe': 2162,
+  'iron_age|europe': 2163,
   'iron_age|mena': 344,
   'iron_age|south_asia': 51,
   'iron_age|east_asia': 746,
   'iron_age|southeast_asia': 63,
   'iron_age|sub_saharan_africa': 35,
   'iron_age|americas': 122,
-  'migration|europe': 3453,
+  'migration|europe': 3452,
   'migration|mena': 152,
   'migration|south_asia': 33,
   'migration|east_asia': 314,
@@ -114,7 +114,7 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
   'medieval|southeast_asia': 140,
   'medieval|sub_saharan_africa': 89,
   'medieval|americas': 842,
-  'early_modern|europe': 279,
+  'early_modern|europe': 276,
   'early_modern|mena': 19,
   'early_modern|south_asia': 17,
   'early_modern|east_asia': 214,
@@ -136,8 +136,8 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 94);
-    assert.equal(manifest.totalUniqueCohorts, 25516);
-    assert.equal(manifest.totalUniqueIndividuals, 70456);
+    assert.equal(manifest.totalUniqueCohorts, 25512);
+    assert.equal(manifest.totalUniqueIndividuals, 70452);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 46.5,
@@ -525,7 +525,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 437);
+    assert.equal(usedDois.size, 438);
     assert.ok(kdeActiveCount >= 2177, `Expected >= 2,177 KDE-active cohorts, got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 252, `Expected >= 252 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
     for (const [cell, minCnt] of Object.entries(WAVE3C_7X7_FLOORS)) {

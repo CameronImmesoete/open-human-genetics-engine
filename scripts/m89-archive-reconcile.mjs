@@ -137,7 +137,8 @@ const LABEL_ALIASES = [
   [/_nl122(?=_|$)/, () => 'nck001'], [/_Kisapostag_s(6|13)(?=_|$)/, m => `kepbkiis${m[1]}`],
   // AADR names the two Trumpington skeletons by number only.
   [/(?:_trptn|^England_N(?:_p\d+BCE)?)_(61[13])(?=_|$)/, m => `=${m[1]}`],
-  [/_zbc_ipb001_/, () => 'zbcipb001bc0101luk2pinarbasi'], [/_KMA-15A-1$/, () => 'kma15a1'], [/^Russia_Ivanovogorsky .*_i7351_/, () => 'iva001'],
+  // AADR calls this one H6, which is too short to be an identifier.
+  [/_Wadian_LN_h6$/, () => '2023wd6t0726h622'], [/_zbc_ipb001_/, () => 'zbcipb001bc0101luk2pinarbasi'], [/_KMA-15A-1$/, () => 'kma15a1'], [/^Russia_Ivanovogorsky .*_i7351_/, () => 'iva001'],
   // The two samples of this skeleton were later merged.
   [/(?:^|_)mlz00[35](?=_|$)/i, () => 'mlz005003'],
   // AADR adds the sex to two names from Bergsgraven.
@@ -147,6 +148,9 @@ const LABEL_ALIASES = [
   // Labelled as London plague burials. AADR lists the same skeleton numbers from Cambridge.
   [/^England_Blackdeath_(?:Post)?Medieval_(?:j_)?(\d{2,4})(?=_|$)/i, m => `cambridgeshire${m[1]}`],
 ];
+
+/** Archive names by the second code that a study gives the same person, as "pt24180" for LP115_6. */
+const SECOND_CODES = new Map(readTable('./m89-second-codes.tsv').map(([, own, archive]) => [canonicalId(own), canonicalId(archive)]));
 
 function labelIds(groupId) {
   const parts = stripLabelTags(groupId).split(/[_\s]+/).filter(Boolean);
@@ -172,6 +176,7 @@ function labelIds(groupId) {
     const number = m[2].replace(/^0+/, '');
     for (const id of new Set([number, number.padStart(3, '0')])) if (number && id !== m[2]) out.add(`~${m[1].toLowerCase()}${id}`);
   }
+  for (const id of [...out]) if (SECOND_CODES.has(id)) out.add(SECOND_CODES.get(id));
   for (const [re, id] of LABEL_ALIASES) {
     const hit = re.exec(groupId);
     if (hit) out.add(id(hit));
