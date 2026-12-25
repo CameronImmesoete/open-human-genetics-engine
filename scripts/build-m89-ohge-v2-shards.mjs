@@ -34,12 +34,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
 import {
-  ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, citeBackingStudy, citeOriginalStudy, correctCitations, correctLibraryDates, correctPlaces,
+  ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, citeOriginalStudy, correctCitations, correctLibraryDates, correctPlaces,
   harvestArchivePins, placeByLabel, releaseWrongStudies,
 } from './m89-archive-harvest.mjs';
 import { personKey, readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
-import { redateByPeople, settleAssumedDates } from './m89-dates.mjs';
-import { findRestatedAverages } from './m89-pool-overlap.mjs';
+import { settleAssumedDates } from './m89-dates.mjs';
 import {
   AADR_LIB_SID_RE,
   COUNTRY_SCOPED_LAB_RE,
@@ -505,9 +504,7 @@ function normalizeRow(raw, expectedTrack, citLowerSet, yNorm) {
     display = display.replace(/USA_1600BP_/gi, 'USA_SanNicolas_');
   }
   // Fix extra-digit C14 span typo on Zongri (-24562 -> -2456) and cap non-prehistoric C14 spans <= 5000 yr
-  if (dmn === -24562 && dm === -2372) {
-    dmn = -2456;
-  }
+  if (dmn === -24562) dmn = -2456;
   if (epoch !== 'prehistoric' && dmx - dmn > 5000) {
     dmn = Math.max(dmn, dm - 1000);
     dmx = Math.min(dmx, dm + 1000);
@@ -926,7 +923,7 @@ async function main() {
   const ledger = readLedger();
   const repairs = { libraryDates: correctLibraryDates([...rawTrackARows, ...rawTrackBRows]), places: correctPlaces([...rawTrackARows, ...rawTrackBRows]) };
   if (archivesDir) {
-    // The studies come first, because an average with the wrong one would be counted against the wrong people.
+    // The studies come first, because a study limits how many people its rows can count.
     for (const cit of ARCHIVE_CITATIONS) if (!citMap.has(cit[0])) citMap.set(cit[0], [...cit]);
     repairs.labelStudies = adoptLabelCitation([...rawTrackARows, ...rawTrackBRows]);
   }
@@ -937,21 +934,16 @@ async function main() {
   const first = reconcileUntilStable(named.rows, ledger);
   first.changes.unshift(...named.changes);
   const reconcileChanges = [...first.changes];
-  const settled = settleAssumedDates(first.rows, r => first.peopleByRow.get(r) ?? [], r => first.personByPin.has(r));
+  const personOf = r => (first.personByPin.has(r) ? [first.personByPin.get(r)] : []);
+  const settled = settleAssumedDates(first.rows, personOf, r => first.personByPin.has(r));
   first.rows = first.rows.filter(r => !settled.held.includes(r));
-  settled.archive += redateByPeople(first.rows, r => first.peopleByRow.get(r) ?? [], r => first.personByPin.has(r));
   Object.assign(repairs, { datesFromArchive: settled.archive, datesByPeriod: settled.period, undatable: settled.held.length });
-  const restated = new Map(findRestatedAverages(first.rows.filter(r => r.epoch !== 'modern'), r => first.personByPin.has(r)).map(x => [x.row, x.members]));
-  first.rows = first.rows.filter(r => !restated.has(r));
-  for (const [row, members] of restated) reconcileChanges.push({ row, from: row.n, to: 0, reason: 'restates-pins', keptBy: members[0], pins: members });
-  repairs.inheritedStudies = adoptPoolCitation(first.changes);
-  repairs.originalStudies = citeOriginalStudy(first.rows, r => first.peopleByRow.get(r) ?? [], new Set(citMap.keys()));
-  repairs.originalStudies += citeBackingStudy(first.rows, r => first.peopleByRow.get(r) ?? [], ledger, new Set(citMap.keys()));
+  repairs.originalStudies = citeOriginalStudy(first.rows, first.personByPin, new Set(citMap.keys()));
   let harvest = { pins: [], rejected: {} };
   if (archivesDir) {
     const citLowerSet = new Set(citMap.keys());
     const people = loadArchivePeople(archivesDir);
-    const { citation, location, site, date, haplogroup } = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet, r => first.peopleByRow.get(r) ?? []);
+    const { citation, location, site, date, haplogroup } = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet);
     Object.assign(repairs, { archiveStudies: citation, archivePlaces: location, archiveSites: site, archiveDates: date, wrongHaplogroups: haplogroup, labelStudies: repairs.labelStudies + adoptLabelCitation(first.rows) });
     harvest = harvestArchivePins(people, first.rows, {
       unrepresented: new Set(first.unrepresented.map(personKey)),
@@ -1496,10 +1488,9 @@ async function main() {
   const keptHarvest = trackBRows.filter(r => harvestedIds.has(r.groupId)).length;
   const tally = {};
   for (const c of reconcileChanges) {
-    const k = `${c.reason}:${c.to === 0 ? 'removed' : 'reduced'}`;
-    tally[k] = tally[k] ?? { rows: 0, individuals: 0 };
-    tally[k].rows++;
-    tally[k].individuals += c.from - c.to;
+    tally[c.reason] ??= { rows: 0, individuals: 0 };
+    tally[c.reason].rows++;
+    tally[c.reason].individuals += c.row.n;
   }
   console.log('[build-m89] repairs:', JSON.stringify(repairs));
   console.log('[build-m89] archive reconciliation:', JSON.stringify(tally));
@@ -1508,7 +1499,7 @@ async function main() {
     const brief = r => (r ? { groupId: r.groupId, site: r.site, dateMeanCe: r.dateMeanCe, primaryDoi: r.primaryDoi } : null);
     writeFileSync(reportPath, JSON.stringify({
       tally, repairs, harvest: { candidates: harvest.pins.length, kept: keptHarvest, rejected: harvest.rejected },
-      changes: reconcileChanges.map(c => ({ ...brief(c.row), from: c.from, to: c.to, reason: c.reason, keptBy: brief(c.keptBy) })),
+      changes: reconcileChanges.map(c => ({ ...brief(c.row), n: c.row.n, reason: c.reason, keptBy: brief(c.keptBy) })),
     }, null, 1), 'utf8');
   }
   const allRows = [...trackARows, ...trackBRows];

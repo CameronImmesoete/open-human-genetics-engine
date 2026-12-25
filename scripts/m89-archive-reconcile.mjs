@@ -1,30 +1,24 @@
 /**
  * Archive reconciliation for the M89 ancient corpus.
  *
- * The ledger lists the ancient individuals of the Poseidon AADR, Community, and Minotaur archives. Each person can back at most one corpus individual: pins that name a person
- * claim that person first, and unnamed rows (pools and unlabelled singletons) keep only as many
- * individuals as remain unclaimed at their site and date. Studies outside the archives are checked
- * against the corpus's own pins, by label and by coordinates, and never count more people than they published. The compiler applies the result, and
- * `scripts/check-archaeogenetics.mjs` fails when running it again would still change a row.
+ * Every ancient row is one named burial. The ledger lists the ancient individuals of the Poseidon AADR,
+ * Community, and Minotaur archives, and each of them can back at most one row. Averages of unnamed people and
+ * burials without a sample name are left out, because nobody can check whom they count. Burials the archives do
+ * not list are compared with the corpus's own rows, by sample name and by coordinates, and a study never counts
+ * more people than it published. The compiler applies the result, and `scripts/check-archaeogenetics.mjs`
+ * fails when running it again would still change a row.
  */
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { epochOf, isAssumedDate, labelConflictsWithDate } from './m89-dates.mjs';
-import { countryNamed, kmBetween, kmOutside, readBorders, readLocalities, siteOfAverage } from './m89-place-check.mjs';
+import { isAssumedDate, labelConflictsWithDate } from './m89-dates.mjs';
+import { countryNamed, readBorders } from './m89-place-check.mjs';
 import { GLOBAL_ACCESSION_RE, hasSampleSuffix } from './m89-dedup-helpers.mjs';
-import { poolOverlapFinder } from './m89-pool-overlap.mjs';
 
 export const LEDGER_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'm89-archive-ledger.tsv');
 /** Data descriptor for the whole AADR, so it never identifies which study a row came from. */
 export const AADR_DESCRIPTOR_DOI = '10.1038/s41597-024-03031-7';
-/**
- * Studies whose averages also hold people of other papers: one averages people published before it, and the Danish
- * averages of the other mix it with later and earlier genomes.
- */
-const AVERAGES_OTHER_STUDIES = new Set(['10.1038/s41586-025-09064-1', '10.1038/s41586-023-06862-3']);
-
 /**
  * Studies no journal has published yet. Their burials cite only the AADR data descriptor, which hides
  * the preprint, so they are recognised by label and held back.
@@ -36,9 +30,6 @@ export const PREPRINT_ONLY_STUDIES = Object.freeze([
 const SAME_SITE_DEG = 0.03;
 const SITE_RADIUS_DEG = 0.15;
 const DATE_SLACK_YEARS = 200;
-const COUNTRY_KM = 300;
-const LEGACY_POOL_RE = /_sitemean(?:_[a-z0-9]+)?(?=_|$)|\(n=\d+\)|_w5(?=_|$)/i;
-const DISJOINT_STRATUM_RE = /_s[1-9]\d?$/i;
 
 export function canonicalId(value) {
   return String(value ?? '')
@@ -178,9 +169,11 @@ function labelIds(groupId) {
   // The corpus writes R4 of the Rome study as RMPR4.
   const rome = /(?:^|_)rmpr(\d{1,4})[a-z]?(?=_|$)/i.exec(groupId);
   if (rome) out.add(isUsableId(`r${rome[1]}`) ? `r${rome[1]}` : `=r${rome[1]}`);
-  // AADR library S30890.Y1.E1.L1 was prepared from individual I30890.
-  const library = /(?:^|_)s(\d{4,6})_(?:y\d+_)?e\d/i.exec(groupId);
-  if (library) out.add(`i${library[1]}`);
+  // AADR library S30890.Y1.E1.L1 was prepared from individual I30890. A plain "s3010" can also be a grave number.
+  const library = /(?:^|_)s(\d{4,6})(_(?:y\d+_)?e\d)?(?=_|$|\d)/i.exec(groupId);
+  if (library) out.add(`${library[2] ? '' : '?'}i${library[1]}`);
+  const individual = /(?:^|_)i(\d{4,6})(?=_|$)/i.exec(groupId);
+  if (individual) out.add(`?s${individual[1]}`);
   return out;
 }
 
@@ -201,6 +194,27 @@ export function sampleKeys(row) {
   return out;
 }
 
+/** Lowercase words at the end of a label that name a group or a processing step, or that lost their number. */
+const NO_NAME_RE = /^(?:published|minus|plus|all|cov?|c|x|ukraine|odesa|russia|saratov|moldova|eneoli|archai|lhelle|mhl|wuzhuangguolia|muzhuzhuliang)$/;
+
+/** Two princes and a numbered grave that the label rules do not recognize. */
+const NAMED_RE = /_Bela_of_Macso$|_Ladislaus_I_|_Burial39_/;
+
+/**
+ * True when a label singles out one burial, by a sample code, a grave number, or a name such as "mendel".
+ * A row without one, as in "Armenia_LBA_Keti", may be anybody, so nobody can check that it counts a new person.
+ */
+export function namesBurial(row) {
+  if (sampleKeys(row).size > 0 || hasSampleSuffix(row)) return true;
+  // Three letters without a number after "MP" or "SP" are what is left of a longer code.
+  if (/^[MS]P(?:_|$)|profile\)/i.test(row.groupId)) return false;
+  const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$/, '')).replace(PROCESSING_TAIL_RE, '');
+  if (/_(?:s\d{2}|S\d{1,2}|s\d_(?:ad|bc)|[a-z]{1,4}\d{0,3}_\d{1,2}|[A-Z]{2}-M\d+)(?=_|\.|$)/.test(row.groupId.replace(/_(?:ad|bc)_\d.*$/, m => m.slice(0, 3))) || /(?<=[_ -])[A-Z]?\d{2,}[a-zA-Z\d-]*(?=_|$)/.test(label)) return true;
+  const last = label.split('_').at(-1);
+  if (/^(?![opOP]\d|w5$|[EML]?(?:N|BA|IA|MA)\d)[a-zA-Z]{1,2}\d{1,3}[ns]?$/.test(last) || NAMED_RE.test(row.groupId)) return true;
+  return label.includes('_') && /^[a-z]{3,}$/.test(last) && !NO_NAME_RE.test(last);
+}
+
 /** True when two pins with one sample name also agree on place and date. */
 function sameSkeleton(a, b, key) {
   const deg = separation(a, b);
@@ -210,8 +224,6 @@ function sameSkeleton(a, b, key) {
   return deg <= 2 ? years <= 500 : a.country === b.country && deg <= 5 && years <= (/^i\d{4,6}$/.test(key) ? 500 : 5);
 }
 
-// Pool sizes stay out of the claim order: reconciliation changes them, and a second pass must agree.
-const sortLabel = row => row.groupId.replace(/\(n=\d+\)/g, '');
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const separation = (a, b) => Math.hypot(a.lat - b.lat, Math.abs(((a.lon - b.lon + 540) % 360) - 180));
 
@@ -239,6 +251,7 @@ function namesPerson(row, person, id, isOnlyOwner) {
   // A published position can be rounded, so a matching date lets a name such as Mota lie a little further off.
   const isInRange = person.date >= row.cal14cMinCe && person.date <= row.cal14cMaxCe;
   if (id.startsWith('~')) return deg <= 0.5 && (years <= 300 || isInRange);
+  if (id.startsWith('?')) return deg <= 0.5 || (deg <= 5 && (years <= 100 || isInRange));
   if (id.startsWith('=')) return (deg <= 0.3 && years <= 1500) || (deg <= 2 && years <= 300 && id.length >= 5);
   if (deg <= 1) return years <= (id.length >= 4 ? 3000 : 500) || (isOnlyOwner && id.length >= 5 && deg <= 0.3);
   return id.length >= 5 && years <= 1500 && deg <= 12;
@@ -326,10 +339,10 @@ const TWIN_DEG = 0.3;
 const REGION_DEG = 3;
 /** Of 188,761 pairs of different named people at one site and time, 0.01% lie this close in 25D. */
 const TWIN_DISTANCE = 0.012;
-/** None of 12,043 named people has a neighbor this close, so it holds for two burials that nobody names. */
-const UNNAMED_TWIN_DISTANCE = 0.008;
+/** Two G25 versions of one genome differ by up to about this much. */
+const SAME_SITE_TWIN_DISTANCE = 0.02;
 
-/** The named pin that an unnamed burial repeats: the same place and practically the same coordinates. */
+/** The burial with practically the same coordinates, or null. */
 function calibratedTwin(row, pins, limit = TWIN_DISTANCE) {
   if (!row.coords?.length) return null;
   let best = null;
@@ -342,82 +355,42 @@ function calibratedTwin(row, pins, limit = TWIN_DISTANCE) {
   return best;
 }
 
+const groupBy = (map, key, value) => {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+};
+
 /** Run one reconciliation pass. A reconciled corpus yields zero changes. */
-/** Names of a person's site from every archive. "Ivanovka 1" and "Ivanovka" are one name. */
-const placesOf = p => (p.places ?? [p.place]).map(place => place.replace(/(?<=\D{5})\d+$/, '')).filter(place => place.length >= 5);
-
-/** Two G25 versions of one genome differ by up to about this much. */
-const SAME_SITE_TWIN_DISTANCE = 0.02;
-const coordinateDistance = (a, b) => (a.coords?.length && b.coords?.length ? Math.sqrt(a.coords.reduce((t, x, d) => t + (x - b.coords[d]) ** 2, 0)) : Infinity);
-
-const countryLists = new WeakMap();
-
-/** Everyone the archives list inside a country, or nobody for a name the borders do not know. */
-function peopleOfCountry(ledger, name, borders) {
-  if (!countryLists.has(ledger)) countryLists.set(ledger, new Map());
-  const lists = countryLists.get(ledger);
-  if (!lists.has(name)) {
-    const rings = borders.get(name) ?? [];
-    const lats = rings.flatMap(ring => ring.map(p => p[1]));
-    const [south, north] = [lats.reduce((a, b) => Math.min(a, b), 90) - 1, lats.reduce((a, b) => Math.max(a, b), -90) + 1];
-    lists.set(name, ledger.filter(p => p.lat >= south && p.lat <= north && kmOutside(p, rings) <= 80));
-  }
-  return lists.get(name);
-}
-
-const siteLists = new WeakMap();
-
-/** Everyone the archives list at the site an average is named after, whatever study published them. */
-function peopleOfNamedSite(row, ledger) {
-  if (!siteLists.has(ledger)) siteLists.set(ledger, { localities: readLocalities(ledger.flatMap(p => placesOf(p).map(place => ({ place, lat: p.lat, lon: p.lon })))), known: new Map() });
-  const { localities, known } = siteLists.get(ledger);
-  const key = `${row.groupId}|${row.lat}|${row.lon}`;
-  if (!known.has(key)) {
-    const site = siteOfAverage(row, localities);
-    known.set(key, site ? ledger.filter(p => kmBetween(p, site) <= 25 && placesOf(p).some(place => place.startsWith(site.word) || place.startsWith(site.name))) : []);
-  }
-  return known.get(key);
-}
-
 export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStudyLimits()) {
   const byId = new Map();
-  const byDoi = new Map();
-  for (const person of ledger) {
-    for (const id of person.ids) {
-      const list = byId.get(id);
-      if (list) list.push(person);
-      else byId.set(id, [person]);
-    }
-    for (const doi of person.dois) {
-      const list = byDoi.get(doi);
-      if (list) list.push(person);
-      else byDoi.set(doi, [person]);
-    }
-  }
-  const nearPeople = gridIndex(ledger.filter(p => Number.isFinite(p.lat)), 0.25);
+  for (const person of ledger) for (const id of person.ids) groupBy(byId, id, person);
+  const heldStudies = new Set(ledger.flatMap(p => p.dois));
   const claimedBy = new Map();
   const personByPin = new Map();
   const changes = [];
-  const result = new Map(rows.map(r => [r, r]));
-  const drop = (row, reason, keptBy = null, pins = []) => {
-    result.set(row, null);
-    changes.push({ row, from: row.n, to: 0, reason, keptBy, pins });
+  const dropped = new Set();
+  const drop = (row, reason, keptBy = null) => {
+    dropped.add(row);
+    changes.push({ row, reason, keptBy });
   };
 
-  // Pass 1: named pins. The preferred pin per person keeps the claim.
-  for (const row of rows) if (withheld.has(row.groupId)) drop(row, withheld.get(row.groupId));
-  const ancient = rows.filter(r => r.epoch !== 'modern' && result.get(r));
+  for (const row of rows) {
+    if (withheld.has(row.groupId)) drop(row, withheld.get(row.groupId));
+    else if (row.epoch !== 'modern' && row.n !== 1) drop(row, 'unnamed-average');
+  }
+
+  // Pass 1: the preferred pin per person keeps the claim.
   const preference = r => [
     r.coords ? 1 : 0, r.primaryDoi === AADR_DESCRIPTOR_DOI ? 0 : 1, r.cal14cMaxCe > r.cal14cMinCe ? 1 : 0,
   ];
-  const pins = rows.filter(r => r.n === 1 && result.get(r)).sort((a, b) => {
+  const pins = rows.filter(r => r.n === 1 && !dropped.has(r)).sort((a, b) => {
     const pa = preference(a);
     const pb = preference(b);
     for (let i = 0; i < pa.length; i++) if (pa[i] !== pb[i]) return pb[i] - pa[i];
     return compareText(a.groupId, b.groupId) || a.dateMeanCe - b.dateMeanCe;
   });
-  const named = new Set();
-  const unmatchedNames = new Set();
+  const unlisted = [];
   const bySample = new Map();
   const twinOf = (pin, keys, match) => {
     for (const key of keys) {
@@ -429,25 +402,26 @@ export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStud
     return null;
   };
   for (const pin of pins) {
+    const isAncient = pin.epoch !== 'modern';
     let match = null;
     let matchLength = 0;
-    for (const id of pin.epoch === 'modern' ? [] : labelIds(pin.groupId)) {
+    for (const id of isAncient ? labelIds(pin.groupId) : []) {
       // A name with a number is more specific than any name without one.
-      const weight = /^[=~]/.test(id) ? id.length / 100 : id.length;
+      const weight = /^[=~?]/.test(id) ? id.length / 100 : id.length;
       if (weight <= matchLength) continue;
-      const owners = byId.get(id.replace('~', '')) ?? [];
+      const owners = byId.get(id.replace(/^[~?]/, '')) ?? [];
       const people = owners.filter(p => namesPerson(pin, p, id, owners.length === 1));
       if (people.length > 0) {
         match = people.reduce((a, b) => (separation(b, pin) < separation(a, pin) ? b : a));
         matchLength = weight;
       }
     }
-    if (pin.epoch !== 'modern' && isPreprintOnly(pin, match)) {
+    if (isAncient && isPreprintOnly(pin, match)) {
       drop(pin, 'preprint-only');
       continue;
     }
-    if (!match && !pin.coords && isRepublished(pin)) {
-      drop(pin, 'republished');
+    if (isAncient && !match && (isRepublished(pin) || !namesBurial(pin))) {
+      drop(pin, isRepublished(pin) ? 'republished' : 'unnamed');
       continue;
     }
     const keys = sampleKeys(pin);
@@ -456,249 +430,96 @@ export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStud
       drop(pin, 'same-person', owner);
       continue;
     }
-    for (const key of keys) {
-      const list = bySample.get(key);
-      if (list) list.push(pin);
-      else bySample.set(key, [pin]);
-    }
+    for (const key of keys) groupBy(bySample, key, pin);
     // The archives cover ancient people only, so modern pins are just compared with each other.
-    if (pin.epoch === 'modern') continue;
     if (match) {
       claimedBy.set(match, pin);
       personByPin.set(pin, match);
-      named.add(pin);
-    } else if (carriesPersonCode(pin) && !isRepublished(pin)) {
-      // A grave number the archives do not list is still one of the people they published for that
-      // study and site, so it has to use up one of them in the next pass. A global accession they do
-      // not list is a different person.
-      const accession = [...labelIds(pin.groupId)].some(id => GLOBAL_ACCESSION_RE.test(id));
-      const covered = !accession && pin.primaryDoi !== AADR_DESCRIPTOR_DOI && nearPeople(pin, SITE_RADIUS_DEG).some(
-        p => p.dois.includes(pin.primaryDoi) && datesOverlap(pin, p.lo, p.hi, DATE_SLACK_YEARS),
-      );
-      (covered ? unmatchedNames : named).add(pin);
-    }
+    } else if (isAncient) unlisted.push(pin);
   }
 
-  // Pass 2: unnamed rows, most specific first, may only use people nobody has claimed.
-  const nearNamed = gridIndex([...named], 0.25);
+  // Pass 2: a burial the archives do not list by name can still be one of theirs, or repeat another row.
   const borders = readBorders();
   // Some rows state "NE Hungary" or "Southern Norway". A region such as "Levant" counts what lies nearby.
   const countries = new Map();
   const countryOf = row => {
     const start = row.groupId.split(/[_.]/)[0];
     const key = `${row.country}|${start}`;
-    if (!countries.has(key)) countries.set(key, countryNamed(row.country, borders) ?? countryNamed(start, borders) ?? row.country);
+    if (!countries.has(key)) countries.set(key, countryNamed(row.country, borders) ?? countryNamed(start, borders));
     return countries.get(key);
   };
-  const namedIn = Map.groupBy([...named].filter(p => p.coords?.length), countryOf);
-  const sameCountry = row => namedIn.get(countryOf(row)) ?? nearNamed(row, REGION_DEG);
+  const placed = [...personByPin.keys(), ...unlisted].filter(p => p.coords?.length);
+  const inCountry = Map.groupBy(placed, countryOf);
+  const nearPlaced = gridIndex(placed, 0.25);
   const twinsOf = row => {
-    if (isLoose(row)) return sameCountry(row);
-    const sameDate = sameCountry(row).filter(p => Math.abs(p.dateMeanCe - row.dateMeanCe) <= 100);
-    return [...new Set([...nearNamed(row, TWIN_DEG), ...sameDate])];
+    const country = countryOf(row);
+    const region = country ? inCountry.get(country) ?? [] : nearPlaced(row, REGION_DEG);
+    const isClose = p => isLoose(row) || Math.abs(p.dateMeanCe - row.dateMeanCe) <= 100;
+    return [...new Set([...nearPlaced(row, TWIN_DEG), ...region.filter(isClose)])].filter(p => p !== row && !dropped.has(p));
   };
-  // A label can end in a lowercase word that is no sample name, as in "Popova_zemlja" or "mendel".
-  for (const pin of named) {
-    if (personByPin.has(pin)) continue;
-    // A name with a number that no study claims, as in "olv143", repeats a pin only when the dates agree too or it has none.
+  const nearPeople = gridIndex(ledger.filter(p => Number.isFinite(p.lat)), 0.25);
+  for (const pin of unlisted) {
     const isNumbered = /\d/.test(stripLabelTags(pin.groupId));
-    if (isNumbered && pin.primaryDoi !== AADR_DESCRIPTOR_DOI) continue;
-    const twin = calibratedTwin(pin, twinsOf(pin).filter(
-      p => result.get(p) && (!isNumbered || (personByPin.has(p) && (isLoose(pin) || Math.abs(p.dateMeanCe - pin.dateMeanCe) <= 100))),
-    ));
-    if (twin) drop(pin, 'same-person', twin);
-  }
-  const specificity = r => (unmatchedNames.has(r) ? -1 : LEGACY_POOL_RE.test(r.groupId) ? 2 : DISJOINT_STRATUM_RE.test(r.groupId) ? 0 : 1);
-  const unnamed = ancient
-    .filter(r => !named.has(r) && result.get(r))
-    .sort((a, b) =>
-      specificity(a) - specificity(b) || Number(Boolean(b.coords)) - Number(Boolean(a.coords)) ||
-      compareText(sortLabel(a), sortLabel(b)) || a.dateMeanCe - b.dateMeanCe || a.lat - b.lat || a.lon - b.lon);
-  const inCountry = (person, row) => {
-    const name = countryNamed(row.country, borders);
-    return !name || kmOutside(person, borders.get(name)) <= 80;
-  };
-  const findOverlap = poolOverlapFinder(ancient.filter(r => r.n === 1));
-  const isLive = r => Boolean(result.get(r));
-  // Named pins can be checked one by one, so they win unless they cover less than half of a pool its study can back.
-  const absorbing = new Set();
-  const limitsOf = row => (byDoi.has(row.primaryDoi) ? [] : (sizes.get(row.primaryDoi) ?? []).filter(s => s.names.some(name => row.groupId.includes(name))));
-  const studyLimit = row => Math.min(Infinity, ...limitsOf(row).map(s => s.people));
-  const settleOverlap = (pool, inside) => {
-    if (inside.length * 2 >= pool.n || pool.n > studyLimit(pool)) drop(pool, 'named-overlap', inside[0], inside);
-    else {
-      for (const pin of inside) drop(pin, 'inside-larger-pool', pool);
-      absorbing.add(pool);
-    }
-  };
-  const keptSingles = new Map();
-  const mayRepeat = (a, b) => isLoose(a) || isLoose(b) || separation(a, b) <= TWIN_DEG || Math.abs(a.dateMeanCe - b.dateMeanCe) <= 100;
-  const shrink = (row, allowed, reason) => {
-    const effectiveN = Math.round(Math.min(row.effectiveN, (row.effectiveN * allowed) / row.n) * 100) / 100;
-    const retag = label => label.replace(/\(n=\d+\)/g, `(n=${allowed})`);
-    result.set(row, {
-      ...row, groupId: retag(row.groupId), display: retag(row.display), n: allowed, effectiveN, excludeFromKde: row.excludeFromKde || allowed < 3 || effectiveN < 3,
-    });
-    changes.push({ row, from: row.n, to: allowed, reason, keptBy: null });
-  };
-  const deferred = [];
-  const settle = (row, isLast) => {
-    if (!isLive(row)) return;
-    // People whose genomes a paper only reused are counted under the studies that published them.
-    if (row.n >= 2 && isRepublished(row)) {
-      drop(row, 'republished');
-      return;
-    }
-    if (row.n >= 2 && isPreprintOnly(row)) {
-      drop(row, 'preprint-only');
-      return;
-    }
-    if (row.n === 1) {
-      const twin = calibratedTwin(row, twinsOf(row).filter(isLive));
+    const isAccession = [...labelIds(pin.groupId)].some(id => GLOBAL_ACCESSION_RE.test(id));
+    const isOwnStudy = pin.primaryDoi !== AADR_DESCRIPTOR_DOI;
+    // A grave number the archives do not list is one of the people they published for that study and site, so
+    // it uses up one of them. A global accession they do not list is a different person.
+    const listed = isOwnStudy && !isAccession ? nearPeople(pin, SITE_RADIUS_DEG).filter(
+      p => p.dois.includes(pin.primaryDoi) && datesOverlap(pin, p.lo, p.hi, DATE_SLACK_YEARS),
+    ) : [];
+    // A number that the row's own study gave is a person of its own, whatever the coordinates of others.
+    if (!isNumbered || !isOwnStudy || listed.length > 0) {
+      const twins = twinsOf(pin);
+      const here = twins.filter(p => separation(p, pin) <= TWIN_DEG && (isLoose(pin) || Math.abs(p.dateMeanCe - pin.dateMeanCe) <= 500));
+      const isKnown = p => personByPin.has(p) && (isLoose(pin) || Math.abs(p.dateMeanCe - pin.dateMeanCe) <= 100);
+      const twin = (isNumbered ? null : calibratedTwin(pin, here, SAME_SITE_TWIN_DISTANCE)) ??
+        calibratedTwin(pin, isNumbered && listed.length === 0 ? twins.filter(isKnown) : twins);
       if (twin) {
-        drop(row, 'same-person', twin);
-        return;
-      }
-      const others = keptSingles.get(countryOf(row)) ?? [];
-      const other = calibratedTwin(row, others.filter(p => isLive(p) && mayRepeat(p, row)), UNNAMED_TWIN_DISTANCE);
-      // The better dated of two unnamed records stays.
-      if (other && isLoose(row) >= isLoose(other)) {
-        drop(row, 'same-person', other);
-        return;
-      }
-      if (other) drop(other, 'same-person', row);
-      keptSingles.set(countryOf(row), [...others, row]);
-    }
-    const overlap = row.n >= 2 ? findOverlap(row, isLive) : { members: [], sharedLabel: [] };
-    if (overlap.members.length > 0) {
-      settleOverlap(row, overlap.members);
-      return;
-    }
-    const anyStudy = row.primaryDoi === AADR_DESCRIPTOR_DOI || AVERAGES_OTHER_STUDIES.has(row.primaryDoi) || isRepublished(row);
-    // Some people list the descriptor too, but it never says which study a row came from.
-    const study = anyStudy ? null : byDoi.get(row.primaryDoi);
-    const isUndated = isAssumedDate(row);
-    const inDate = p => (isUndated ? !labelConflictsWithDate(row.groupId, p.date) : datesOverlap(row, p.lo, p.hi, DATE_SLACK_YEARS));
-    // Reanalysis papers re-release earlier genomes, so any study's people at this site can back a row.
-    // People from the cited study come first.
-    const ownStudy = p => (p.dois.includes(row.primaryDoi) ? 0 : 1);
-    let people = study || anyStudy
-      ? nearPeople(row, SITE_RADIUS_DEG).filter(inDate)
-      : [];
-    // When the archives list this exact site, its neighbors' burials must not lend it people.
-    const atSite = people.filter(p => separation(p, row) <= SAME_SITE_DEG);
-    if (atSite.length > 0) people = atSite;
-    // The row's study is in the archives, so its people are too, even when its date is somewhat off.
-    else if (study || anyStudy) {
-      const everyone = nearPeople(row, SAME_SITE_DEG).filter(p => p.dateDoubt || Math.abs(p.date - row.dateMeanCe) <= 1000);
-      if (everyone.length > 0) people = everyone;
-    }
-    // An average named after a site cannot hold its neighbors, and is a repeat once that site is used up.
-    // Its own date can be wrong, so the site counts even when only people of another date are listed there.
-    const named = row.n > 1 && (study || anyStudy) ? peopleOfNamedSite(row, ledger) : [];
-    if (named.length >= row.n) people = named.filter(inDate).length >= row.n ? named.filter(inDate) : [...named];
-    people.sort((a, b) => ownStudy(a) - ownStudy(b));
-    if (people.length === 0) {
-      // Pools placed at a regional midpoint still name their site in the label.
-      const label = foldPlace(`${row.groupId} ${row.site}`);
-      const pool = study ?? (anyStudy ? nearPeople(row, 8) : []);
-      people = pool.filter(p => inDate(p) && placesOf(p).some(place => label.includes(place)));
-      // One burial repeats a person of that site only when the coordinates agree too. A label such as "Sicily" is wide.
-      if (row.n === 1 && people.every(p => claimedBy.has(p))) {
-        people = people.filter(p => coordinateDistance(claimedBy.get(p), row) <= SAME_SITE_TWIN_DISTANCE);
+        drop(pin, 'same-person', twin);
+        continue;
       }
     }
-    if (people.length === 0 && study) people = study.filter(p => inDate(p) && separation(p, row) <= 8 && inCountry(p, row));
-    if (people.length === 0 && row.n > 1 && (study || anyStudy)) {
-      if (!isLast) {
-        deferred.push(row);
-        return;
-      }
-      // People from the far end of a large country say nothing about this average.
-      people = peopleOfCountry(ledger, countryOf(row), borders).filter(p => kmBetween(p, row) <= COUNTRY_KM && inDate(p) && (!isUndated || epochOf(Math.round(p.date)) === row.epoch));
-      if (people.length === 0) {
-        drop(row, 'archive-count');
-        return;
-      }
-    }
-
-    let allowed;
-    if (people.length > 0) {
-      // A study that published enough people here made the average from them, so only they can back it.
-      const own = row.n > 1 && study ? people.filter(p => p.dois.includes(row.primaryDoi)) : [];
-      const free = (own.length >= row.n ? own : people).filter(p => !claimedBy.has(p));
-      allowed = Math.min(row.n, free.length);
-      // An average mostly made of people already counted is no record of the few who are left.
-      if (allowed * 2 < row.n) allowed = 0;
-      for (const p of free.slice(0, allowed)) claimedBy.set(p, row);
-    } else {
-      // The archives do not cover this study, so compare it with the corpus's own named pins at this
-      // place or under this group name. Both describe the same burials.
-      // A published head count for the site decides better than the place alone.
-      const pinsHere = DISJOINT_STRATUM_RE.test(row.groupId) || limitsOf(row).some(s => s.names[0] !== '')
-        ? []
-        : nearNamed(row, 0.05).filter(
-            p =>
-              isLive(p) &&
-              datesOverlap(row, p.cal14cMinCe, p.cal14cMaxCe, 100) &&
-              (p.primaryDoi === row.primaryDoi || anyStudy || p.primaryDoi === AADR_DESCRIPTOR_DOI),
-          ).concat(overlap.sharedLabel.filter(p => anyStudy || (personByPin.get(p)?.dois.includes(row.primaryDoi) ?? true)));
-      if (pinsHere.length > 0) settleOverlap(row, [...new Set(pinsHere)]);
-      else if (isRepublished(row)) drop(row, 'republished');
-      return;
-    }
-    if (allowed === row.n) return;
-    if (allowed === 0) {
-      drop(row, 'archive-count');
-      return;
-    }
-    shrink(row, allowed, 'archive-count');
-  };
-  // Averages placed at the middle of a country come last, so they can only use people no other row needs.
-  for (const row of unnamed) settle(row, false);
-  for (const row of deferred) settle(row, true);
+    if (listed.length === 0) continue;
+    const atSite = listed.filter(p => separation(p, pin) <= SAME_SITE_DEG);
+    const person = (atSite.length > 0 ? atSite : listed).find(p => !claimedBy.has(p));
+    if (person) claimedBy.set(person, pin);
+    else drop(pin, 'archive-count');
+  }
 
   // Pass 3: a study the archives do not hold cannot count more people than it published. Records without
   // coordinates often name the same people under another code, so they give way first, nearest site first.
-  const outside = Map.groupBy(ancient.filter(r => isLive(r) && sizes.has(r.primaryDoi) && !byDoi.has(r.primaryDoi)), r => r.primaryDoi);
-  for (const list of outside.values()) {
-    const placed = list.filter(r => r.coords?.length);
-    const rank = r => (absorbing.has(r) ? -1 : (r.coords?.length ? 0 : 3) + (r.n === 1 ? 0 : DISJOINT_STRATUM_RE.test(r.groupId) ? 1 : 2));
-    const apart = new Map(list.map(r => [r, r.coords?.length ? 0 : Math.min(...placed.map(p => separation(p, r)))]));
+  const isOutside = r => r.epoch !== 'modern' && !dropped.has(r) && sizes.has(r.primaryDoi) && !heldStudies.has(r.primaryDoi);
+  for (const list of Map.groupBy(rows.filter(isOutside), r => r.primaryDoi).values()) {
+    const located = list.filter(r => r.coords?.length);
+    const apart = new Map(list.map(r => [r, r.coords?.length ? Infinity : Math.min(1e6, ...located.map(p => separation(p, r)))]));
     const left = new Map(sizes.get(list[0].primaryDoi).map(s => [s, s.people]));
-    for (const row of list.sort((a, b) => rank(a) - rank(b) || (apart.get(b) === apart.get(a) ? 0 : apart.get(b) - apart.get(a)) || compareText(a.groupId, b.groupId))) {
-      const mine = limitsOf(row);
-      const { n } = result.get(row);
-      const allowed = Math.min(n, ...mine.map(s => left.get(s)));
-      // An average mostly made of people already counted says nothing new.
-      if (allowed * 2 < n || allowed === 0) {
-        drop(row, 'study-count');
-        continue;
-      }
-      if (allowed < n) shrink(row, allowed, 'study-count');
-      for (const s of mine) left.set(s, left.get(s) - allowed);
+    for (const row of list.sort((a, b) => (apart.get(b) === apart.get(a) ? 0 : apart.get(b) - apart.get(a)) || compareText(a.groupId, b.groupId))) {
+      const limits = [...left.keys()].filter(s => s.names.some(name => row.groupId.includes(name)));
+      if (limits.some(s => left.get(s) < 1)) drop(row, 'study-count');
+      else for (const s of limits) left.set(s, left.get(s) - 1);
     }
   }
   return {
-    rows: rows.map(r => result.get(r)).filter(Boolean),
+    rows: rows.filter(r => !dropped.has(r)),
     changes,
     unrepresented: ledger.filter(p => !claimedBy.has(p)),
     claimants: new Set(claimedBy.values()),
     personByPin,
-    peopleByRow: Map.groupBy([...claimedBy.keys()], p => claimedBy.get(p)),
   };
 }
 
-/** Studies with ancient averages that neither the archives nor the table of study sizes can limit. */
-export function unlimitedStudies(rows, ledger, { sizes } = readStudyLimits()) {
-  const held = new Set(ledger.flatMap(p => p.dois));
-  const isLimited = doi => doi === AADR_DESCRIPTOR_DOI || AVERAGES_OTHER_STUDIES.has(doi) || held.has(doi) || sizes.has(doi);
-  return [...new Set(rows.filter(r => r.epoch !== 'modern' && r.n > 1 && !isLimited(r.primaryDoi)).map(r => r.primaryDoi))];
-}
-
-/** Ancient averages that claim an archive study, or only the AADR paper, without that many people nobody else uses. */
-export function unbackedAverages(rows, { peopleByRow }, ledger) {
-  const held = new Set(ledger.flatMap(p => p.dois));
-  const claims = r => r.primaryDoi === AADR_DESCRIPTOR_DOI || AVERAGES_OTHER_STUDIES.has(r.primaryDoi) || held.has(r.primaryDoi);
-  return rows.filter(r => r.epoch !== 'modern' && r.n > 1 && claims(r) && (peopleByRow.get(r)?.length ?? 0) < r.n);
+/**
+ * Archive people whom two rows name, by sample name or library number. It does not use the claims above, so it
+ * checks them.
+ */
+export function peopleNamedTwice(rows, ledger) {
+  const byId = new Map();
+  for (const person of ledger) for (const id of person.ids) groupBy(byId, id, person);
+  const rowsOf = new Map();
+  for (const row of rows.filter(r => r.epoch !== 'modern')) {
+    const people = [...sampleKeys(row)].flatMap(key => [...(byId.get(key) ?? []), ...(byId.get(key.replace(/^i(?=\d{4})/, 's')) ?? [])])
+      .filter(p => separation(p, row) <= 1.5 && Math.abs(p.date - row.dateMeanCe) <= 1500);
+    for (const person of new Set(people)) groupBy(rowsOf, person, row);
+  }
+  return [...rowsOf].filter(([, list]) => list.length > 1).map(([person, list]) => ({ person, rows: list }));
 }

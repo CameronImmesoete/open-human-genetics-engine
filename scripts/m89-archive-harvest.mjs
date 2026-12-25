@@ -10,7 +10,6 @@ import { AADR_DESCRIPTOR_DOI, foldPlace, isRepublished, personKey, pinsAgainstRe
 import { epochOf, labelConflictsWithDate } from './m89-dates.mjs';
 import { normSiteBase } from './m89-dedup-helpers.mjs';
 import { kmBetween, placeFromLabel, readBorders, readLabelPlaces, readLocalities, siteNameFromLabel } from './m89-place-check.mjs';
-import { groupStem } from './m89-pool-overlap.mjs';
 
 /** Crossref-verified records for studies that enter the M89 citation table with this harvest. */
 export const ARCHIVE_CITATIONS = Object.freeze([
@@ -156,7 +155,7 @@ function siteBorrowing(people) {
  * give it that person's study, site, and date.
  * Any other named pin takes the published site or date when its own contradicts the record.
  */
-export function adoptArchiveContext(personByPin, people, corpusRows, citedDois, peopleOf = () => []) {
+export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) {
   const byKey = new Map(people.map(p => [personKey(p), p]));
   const against = new Map(pinsAgainstRecord(personByPin).map(x => [x.pin, x]));
   const byCountry = Map.groupBy(corpusRows.filter(r => r.epoch !== 'modern'), r => r.country);
@@ -210,14 +209,13 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois, 
       counts.date++;
     }
   }
-  // An average takes the site of the people behind it. One without any drops a name that belongs far away.
+  // A burial the archives do not list gives up a site name that belongs far away.
   for (const row of corpusRows.filter(r => r.epoch !== 'modern' && !personByPin.has(r))) {
-    const source = peopleOf(row).map(p => byKey.get(personKey(p))).find(p => p && kmBetween(p, row) <= 5);
-    const isStray = !source && borrowsSite(row, { ...row, site: 'none' }, STRAY_KM) &&
+    const isStray = borrowsSite(row, { ...row, site: 'none' }, STRAY_KM) &&
       !foldPlace(row.groupId).includes(foldPlace(row.site.split(/[(,;/]/)[0]));
-    if (!isStray && !(source && borrowsSite(row, source))) continue;
+    if (!isStray) continue;
     const showsPlace = row.display === standardDisplay(row);
-    row.site = source ? siteLabel(source.site, source, byCountry.get(row.country) ?? [], row.country) : row.country;
+    row.site = row.country;
     if (showsPlace) row.display = standardDisplay(row);
     counts.site++;
   }
@@ -247,7 +245,15 @@ const LABEL_STUDIES = Object.freeze([
   { doi: '10.1126/sciadv.abi7038', label: /^Olalde2026_Rhine_(?=VLBA)/, insteadOf: '10.1038/s41586-026-10111-8', name: 'Spain_SW_Iberia_C_', site: 'PP4-Montelirio (Valencina de la Concepción)' },
 ]);
 
-/** Study by group name for averages whose site a paper outside the archives names, with its evidence in the file. */
+/** Group name without date bins, strata, or library suffixes. */
+function groupStem(groupId) {
+  return groupId
+    .replace(/_p\d{1,5}B?CE(?=_|$)/g, '')
+    .replace(/\.(?:AG|SG|DG|TW|HO)(?=_|$)/gi, '')
+    .replace(/_(?:s\d{1,2}|w5)$/i, '');
+}
+
+/** Study by group name for sites that a paper outside the archives names, with its evidence in the file. */
 function readLabelStudies() {
   const text = readFileSync(new URL('./m89-label-studies.tsv', import.meta.url), 'utf8');
   return text.split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(l => l.split('\t')).map(([label, doi]) => ({ stem: groupStem(label), doi }));
@@ -258,9 +264,9 @@ export function adoptLabelCitation(rows, named = readLabelStudies()) {
   let count = 0;
   for (const row of rows) {
     const stem = groupStem(row.groupId);
-    // A single burial with a study of its own keeps it.
-    const isOpen = row.epoch !== 'modern' && (row.n > 1 || row.primaryDoi === AADR_DESCRIPTOR_DOI);
-    const site = isOpen && named.find(s => row.primaryDoi !== s.doi && (stem === s.stem || stem.startsWith(`${s.stem}_`)));
+    // A burial with a study of its own keeps it.
+    const isOpen = row.epoch !== 'modern' && row.primaryDoi === AADR_DESCRIPTOR_DOI;
+    const site = isOpen && named.find(s => (stem === s.stem || stem.startsWith(`${s.stem}_`)));
     const study = LABEL_STUDIES.find(s => s.label.test(row.groupId) && [AADR_DESCRIPTOR_DOI, s.insteadOf].includes(row.primaryDoi)) || site;
     if (!study) continue;
     const showsPlace = row.display === standardDisplay(row);
@@ -290,32 +296,11 @@ export function releaseWrongStudies(rows, ledger, isConfirmed) {
   return count;
 }
 
-/**
- * An average takes the study of its people when its own published nobody at that place and another one published
- * all of them. People from farther away prove nothing.
- */
-export function citeBackingStudy(rows, peopleOf, ledger, citedDois) {
-  const held = new Set(ledger.flatMap(p => p.dois));
-  let count = 0;
-  for (const row of rows) {
-    const people = peopleOf(row);
-    if (row.epoch === 'modern' || row.n < 2 || people.length === 0 || row.primaryDoi === AADR_DESCRIPTOR_DOI || !held.has(row.primaryDoi)) continue;
-    if (people.some(p => p.dois.includes(row.primaryDoi) || kmBetween(p, row) > 50)) continue;
-    if (ledger.some(p => p.dois.includes(row.primaryDoi) && kmBetween(p, row) <= 50)) continue;
-    const shared = people[0].dois.filter(d => !DATASETS.has(d) && citedDois.has(d) && people.every(p => p.dois.includes(d)));
-    if (shared.length === 0) continue;
-    Object.assign(row, { primaryDoi: shared[0], dois: [shared[0]] });
-    count++;
-  }
-  return count;
-}
-
-/** Rows whose paper only reused the genomes take the study of the archive people behind them. */
-export function citeOriginalStudy(rows, peopleOf, citedDois) {
+/** Rows whose paper only reused the genome take the study of the archive person they name. */
+export function citeOriginalStudy(rows, personByPin, citedDois) {
   let count = 0;
   for (const row of rows.filter(isRepublished)) {
-    const dois = peopleOf(row).flatMap(p => p.dois).filter(d => !DATASETS.has(d) && citedDois.has(d));
-    const [doi] = [...Map.groupBy(dois, d => d)].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1))[0] ?? [AADR_DESCRIPTOR_DOI];
+    const doi = personByPin.get(row)?.dois.find(d => !DATASETS.has(d) && citedDois.has(d)) ?? AADR_DESCRIPTOR_DOI;
     Object.assign(row, { primaryDoi: doi, dois: [doi] });
     count++;
   }
@@ -439,21 +424,6 @@ export function placeByLabel(rows, ledger, isKnown) {
     renamed++;
   }
   return { moved: moves.length, renamed };
-}
-
-/** A dropped site average often cites the study that its own pins lack, so pins of that group take it. */
-export function adoptPoolCitation(changes) {
-  let count = 0;
-  for (const { row: pool, reason, pins } of changes) {
-    if (reason !== 'named-overlap' || pool.primaryDoi === AADR_DESCRIPTOR_DOI) continue;
-    const stem = groupStem(pool.groupId);
-    for (const pin of pins) {
-      if (pin.primaryDoi !== AADR_DESCRIPTOR_DOI || !pin.groupId.startsWith(stem)) continue;
-      Object.assign(pin, { primaryDoi: pool.primaryDoi, dois: [pool.primaryDoi] });
-      count++;
-    }
-  }
-  return count;
 }
 
 /** `claimed.unrepresented` holds the keys of people without a row, and `claimed.pins` the rows that have a person. */

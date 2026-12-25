@@ -143,8 +143,12 @@ export function archivePlaceOf(row) {
   return { lat: fix[3], lon: fix[4], site: fix[5]?.site ?? row.site, country: fix[5]?.country ?? row.country };
 }
 
-/** Correct known site errors, and replace a median that falls outside its own published range. */
-function correctRecord(r) {
+/** Dates with an extra digit, such as the start of the range of C4776 from Zongri. */
+const DATE_TYPOS = new Map([[-24562, -2456]]);
+
+/** Correct known site errors and date typos, and replace a median that falls outside its own published range. */
+function correctRecord(raw) {
+  const r = { ...raw, lo: DATE_TYPOS.get(raw.lo) ?? raw.lo, hi: DATE_TYPOS.get(raw.hi) ?? raw.hi };
   const fix = siteErratum([`${r.name} ${r.site}`], r);
   const lo = Math.min(r.lo, r.hi);
   const hi = Math.max(r.lo, r.hi);
@@ -235,6 +239,7 @@ function aadrRecord(r) {
     country: r.AADR_Political_Entity, site: r.AADR_Locality, group: r.Group_Name,
     y: r.AADR_Y_Haplogroup_Terminal_Mutation || r.AADR_Y_Haplogroup_ISOGG, mt: r.AADR_mtDNA_Haplogroup,
     approved, rejected: !approved, same: statedDuplicates(r),
+    libraries: (r.AADR_Libraries ?? '').split(/[;,\s]+/).filter(Boolean), isTwin: /\btwins?\b/i.test(r.AADR_Assessment_Warnings ?? ''),
     // AADR has no context for this study and gives its hospital burials of 1195 to 1511 the years 1550 to 1900.
     dateDoubt: /^no information/i.test(r.AADR_Skeletal_Code) && /sciadv\.adi5903/.test(r.AADR_Publication_DOI),
   };
@@ -272,6 +277,7 @@ function communityRecord(r, pkg, bib, oldCodes = new Map()) {
     ...repairDates({ date: median, lo: start, hi: stop }, dois), dois,
     country: r.Country, site: r.Site || r.Location, group, y: r.Y_Haplogroup, mt: r.MT_Haplogroup,
     approved: !flagged && Number(r.Nr_SNPs) >= MIN_COMMUNITY_SNPS, rejected: flagged, same: statedDuplicates(r),
+    isTwin: /twin/i.test(`${r.Relation_Type ?? ''} ${r.Relation_Note ?? ''} ${pkg}`),
   };
 }
 
@@ -368,9 +374,71 @@ function linkRenumbered(records, find, parent) {
   }
 }
 
-/** One study sequenced earlier samples again under new names: TU904_SX17 is SX17, and Aes22 is Aesch22. */
-const RESEQUENCED_DOI = '10.2144/btn-2020-0100';
-const originalNames = id => [id.replace(/^tu\d{3}(?=[a-z]+\d)/, '')].flatMap(x => [x, x.replace(/^aes(?=\d)/, 'aesch')]);
+/**
+ * Studies that list one skeleton under two spellings. The first sequenced earlier samples again: TU904_SX17
+ * is SX17, and Aes22 is Aesch22. The second adds "-I" or "_LS25" to some names, as in UKR055-I.
+ */
+const RESPELLED = new Map([
+  ['10.2144/btn-2020-0100', id => [id.replace(/^tu\d{3}(?=[a-z]+\d)/, '')].flatMap(x => [x, x.replace(/^aes(?=\d)/, 'aesch')])],
+  ['10.1126/sciadv.adr0695', id => [id.replace(/^(ukr\d{3}[ab]*)(?:i|ls25)$/, '$1')]],
+]);
+
+/** The person a library was prepared from: S32545.Y1.E1.L1 belongs to I32545, and GRG008.A0101 to GRG008. */
+export function libraryOwner(library) {
+  const own = /^S(\d{4,6})\./.exec(library)?.[1];
+  return own ? `i${own}` : canonicalId(/^([A-Z]{2,4}\d{3})\.[A-Z]\d{4}/.exec(library)?.[1] ?? '');
+}
+const libraryOwners = r => [...new Set((r.libraries ?? []).map(libraryOwner))].filter(Boolean);
+
+/** Sex, maternal line, place, and date all allow two records to be one skeleton. */
+const mayBeOne = (r, o) => !(/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex) && !maternalClash(r, o) &&
+  Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 1.5 && !(Math.abs(r.date - o.date) > 1000);
+
+/**
+ * True when `p` holds a library that bears the name of `o`. At Raschoille Cave the column is shifted by one
+ * line, so it proves nothing when `o` has libraries of its own, or when `p` lacks one with its own number and
+ * the maternal lines cannot be compared.
+ */
+function holdsLibraryOf(p, o) {
+  if (p.isTwin || o.isTwin || !mayBeOne(p, o)) return false;
+  const [mine, theirs] = [p.libraries ?? [], o.libraries ?? []];
+  if (theirs.length > 0) return mine.some(l => theirs.includes(l));
+  const numbers = p.ids.filter(id => /^i\d{4,6}$/.test(id));
+  return numbers.length === 0 || mine.some(l => numbers.includes(libraryOwner(l))) || Boolean(p.mt && o.mt);
+}
+
+/** Join people who share a DNA library, or one whose library bears the other's name. */
+function linkLibraries(records, byId, find, parent) {
+  const everyone = () => {
+    const groups = new Map();
+    records.forEach((r, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), r]));
+    const join = field => list => [...new Set(list.flatMap(r => r[field] ?? []))];
+    return new Map([...groups].map(([root, list]) => [root, {
+      ...list[0], ids: join('ids')(list), libraries: join('libraries')(list), isTwin: list.some(r => r.isTwin),
+      sex: list.map(r => r.sex).find(x => /^[MF]$/.test(x)) ?? '', mt: list.map(r => r.mt).find(x => /^[A-Z]/.test(x ?? '')) ?? '',
+      date: list.map(r => r.date).find(Number.isFinite) ?? NaN,
+    }]));
+  };
+  const people = everyone();
+  const byLibrary = new Map();
+  for (const [root, p] of people) {
+    const owners = libraryOwners(p).flatMap(id => byId.get(id) ?? []).map(find);
+    const sharing = p.libraries.filter(l => l.length >= 5 && /\d{2}/.test(l)).flatMap(l => {
+      if (!byLibrary.has(l)) byLibrary.set(l, root);
+      return [byLibrary.get(l)];
+    });
+    for (const other of new Set([...owners, ...sharing])) {
+      if (other !== root && people.has(other) && holdsLibraryOf(p, people.get(other))) parent[find(root)] = find(other);
+    }
+  }
+}
+
+/** Pairs of people of whom one holds a library that bears the other's name, at one place and date. */
+export function sharedLibraries(people) {
+  const byId = new Map();
+  for (const p of people) for (const id of p.ids) byId.set(id, [...(byId.get(id) ?? []), p]);
+  return people.flatMap(p => libraryOwners(p).flatMap(id => (byId.get(id) ?? []).filter(o => o !== p && holdsLibraryOf(p, o)).map(o => [p, o])));
+}
 
 /** Samples that an archive calls the same skeleton. "Identical" can also mean twins, who are two people. */
 export function statedDuplicates(r) {
@@ -397,6 +465,8 @@ const SAMPLED_TWICE = [
   ['neo68', 'i6847'], ['neo292', 'i1522'], ['bul001', 'i14037'], ['neo232', 'i1526'], ['suc004', 'r28'], ['ros3', 'ros003'], ['mur007', 'i8450'], ['mur017', 'i8455'], ['neo234', 'i1525'], ['neo539', 'mnn006'], ['nea2', 'i10433'],
   ['popovo2', 'i0963'], ['sua003', 'jk2720'], ['sua002', 'jk2716'], ['grg056', 'gln313'], ['neo961', 'avl001'], ['neo259', 'fra042'],
   ['ra44', 'snpra44'], ['ra45', 'snpra45'], ['ra62', 'snpra62'], ['ra63', 'snpra63'], ['goyetq37619', 'q37619'], ['rigney1', 'rigney1published'],
+  // Later releases redated these by more than 1,500 years.
+  ['chaudardes1', 'chaudardes1publishedd'], ['goyetq531', 'goyetq531publishedd'], ['mom6sta', 'mom6'],
   ['olv054', 'st2889'], ['olv071', 'st2043'], ['olv021', 'st0162'], ['olv050', 'st2954'], ['olv055', 'st3000'],
 ];
 
@@ -486,6 +556,7 @@ export function mergePeople(records) {
   });
   linkBySkeletonCode(records, find, parent);
   linkStatedDuplicates(records, byId, find, parent);
+  linkLibraries(records, byId, find, parent);
   linkRenumbered(records, find, parent);
   const groups = new Map();
   records.forEach((r, i) => {
@@ -503,6 +574,7 @@ export function mergePeople(records) {
       archives: [...new Set(list.map(r => r.pkg))],
       aadr: [...new Set(list.filter(r => r.archive === 'aadr').map(r => r.name.toLowerCase()))],
       ids: [...new Set([...best.ids, ...list.flatMap(r => r.ids)])],
+      libraries: [...new Set(list.flatMap(r => r.libraries ?? []))], isTwin: list.some(r => r.isTwin),
       dois: [...new Set([...best.dois, ...list.flatMap(r => r.dois)])],
       // Community packages come from the study authors, so their site name wins when both exist.
       site: list.find(r => r.archive === 'community' && r.site)?.site ?? pick('site'),
@@ -512,6 +584,10 @@ export function mergePeople(records) {
       approved: list.some(r => r.approved) && !list.some(r => r.rejected && r.archive === 'aadr'),
     };
   });
+  // A row can name a library that no archive lists as a person. "S30303" stays a library number, because
+  // another skeleton can be I30303.
+  const listed = new Set(people.flatMap(p => p.ids));
+  for (const p of people) p.ids = [...new Set([...p.ids, ...libraryOwners(p).filter(id => !listed.has(id)).map(id => id.replace(/^i(?=\d)/, 's'))])];
   return flagPossibleTwins(nameTheUnnumbered(people));
 }
 
@@ -573,7 +649,9 @@ export function loadArchivePeople(archivesDir) {
 /** Correct known errors and add the identifiers that are only safe when they are unique. */
 export function prepareRecords(records) {
   const fixed = records.map(correctRecord);
-  for (const r of fixed) if (r.dois.includes(RESEQUENCED_DOI)) r.ids = [...new Set([...r.ids, ...r.ids.flatMap(originalNames)])];
+  for (const r of fixed) {
+    for (const spell of r.dois.map(doi => RESPELLED.get(doi)).filter(Boolean)) r.ids = [...new Set([...r.ids, ...r.ids.flatMap(spell)])];
+  }
   addUniqueSkeletonIds(fixed.filter(r => r.archive === 'aadr'));
   addUniqueStems(fixed);
   return fixed;
@@ -611,6 +689,8 @@ function main() {
   const people = loadArchivePeople(dir);
   const joined = people.filter(p => p.aadr.length > 2);
   if (joined.length > 0) throw new Error(`People joined from more than two AADR individuals: ${joined.map(p => p.aadr.join('+')).join(', ')}`);
+  const twice = sharedLibraries(people);
+  if (twice.length > 0) throw new Error(`People listed twice under one library: ${twice.map(pair => pair.map(p => p.ids[0]).join('+')).join(', ')}`);
   writeFileSync(LEDGER_PATH, formatLedger(people, commits), 'utf8');
   const approved = people.filter(p => p.approved && p.dois.length > 0).length;
   const possible = people.filter(p => p.possibleTwin).length;

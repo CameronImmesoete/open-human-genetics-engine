@@ -83,24 +83,6 @@ const PERIOD_START = { prehistoric: -10000 };
 const isNear = (p, row) => Math.hypot(p.lat - row.lat, (p.lon - row.lon) * Math.cos((row.lat * Math.PI) / 180)) <= DATED_WITHIN_DEG;
 
 /**
- * An average takes the dates of its people when all of them lie at its own place and outside its own range, by more
- * than 200 years. A label with a date bin states a date of its own and keeps it.
- */
-export function redateByPeople(rows, peopleOf, isKnown) {
-  let count = 0;
-  for (const row of rows) {
-    const people = peopleOf(row);
-    if (row.epoch === 'modern' || row.n < 2 || isKnown(row) || people.length === 0 || /_p\d+B?CE(?=_|$)/.test(row.groupId)) continue;
-    if (people.some(p => p.dateDoubt || !isNear(p, row) || (p.lo <= row.cal14cMaxCe + 200 && p.hi >= row.cal14cMinCe - 200))) continue;
-    const date = Math.round(people.reduce((a, p) => a + p.date, 0) / people.length);
-    if (!epochOf(date) || people.some(p => labelConflictsWithDate(row.groupId, p.date))) continue;
-    Object.assign(row, { dateMeanCe: date, epoch: epochOf(date), cal14cMinCe: Math.round(Math.min(date, ...people.map(p => p.lo))), cal14cMaxCe: Math.round(Math.max(date, ...people.map(p => p.hi))) });
-    count++;
-  }
-  return count;
-}
-
-/**
  * Replace made-up dates. A row that stands for archive people of its own place takes their date. Any other
  * states its whole period, and is held back when its label contradicts even that. So is a row that has no
  * person and whose own dates contradict its label. `peopleOf(row)` lists
