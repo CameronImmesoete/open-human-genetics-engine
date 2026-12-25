@@ -271,6 +271,16 @@ function repairDates({ date, lo, hi }, dois) {
   return { date, lo, hi };
 }
 
+/**
+ * At Rákóczifalva an Avar cemetery lies over older graves. The authors name only the period of those, and AADR gives
+ * them the Avar date of their neighbors. The years are the usual limits of these periods on the Hungarian plain.
+ */
+const OLDER_GRAVES = [[/LateSarmatian_or_Hun|LSarHun/, 'LateSarmatian_or_Hun', 350, 470], [/Sarmatian/, 'Sarmatian', 1, 450], [/Gepid/, 'Gepid', 450, 568]];
+function periodOf(r, pkg) {
+  const [, period, lo, hi] = (/2024_GnecchiRuscone/.test(pkg) && !r.Date_BC_AD_Start && OLDER_GRAVES.find(([re]) => re.test(`${r.Date_Note} ${r.Group_Name}`))) || [];
+  return period ? { period, date: Math.round((lo + hi) / 2), lo, hi } : {};
+}
+
 function communityRecord(r, pkg, bib, oldCodes = new Map()) {
   const start = num(r.Date_BC_AD_Start);
   const stop = num(r.Date_BC_AD_Stop);
@@ -290,7 +300,7 @@ function communityRecord(r, pkg, bib, oldCodes = new Map()) {
     stems: stemForms([r.Poseidon_ID, r.Individual_ID]),
     lat: num(r.Latitude), lon: num(r.Longitude), codes: [canonicalId(r.Collection_ID)].filter(c => c.length >= 2), pkg, skeletons: [r.Collection_ID, ...(oldCodes.get(canonicalId(r.Poseidon_ID)) ?? [])].filter(Boolean),
     sex: r.Genetic_Sex,
-    ...repairDates({ date: median, lo: start, hi: stop }, dois), dois,
+    ...repairDates({ date: median, lo: start, hi: stop }, dois), ...periodOf(r, pkg), dois,
     country: r.Country, site: r.Site || r.Location, group, y: r.Y_Haplogroup, mt: r.MT_Haplogroup,
     approved: !flagged && Number(r.Nr_SNPs) >= MIN_COMMUNITY_SNPS, rejected: flagged, same: statedDuplicates(r),
     isCarbonCorrected: /corrected for fresh-?water reservoir/i.test(r.Date_Note ?? ''), isDirect: r.Date_Type === 'C14',
@@ -307,7 +317,7 @@ function plainName(value) {
     // The 2025 steppe study processed older samples again, as in "I20190_IL25".
     .replace(/_IL25(?=[._]|$)/i, '')
     .replace(/[._](?:bam(?:[._][a-z]+)*|fixedheader|final(?:[._]provisional)?|lib|saag(?:[._]?alt)?|all[._]published)(?=\.|$)/i, '')
-    .replace(/[._\s-](?:antiquity|suzdal|ss|st_a|tol_[ab]|all(?:[._]data)?|d|minus|plus)(?=\.|$)/i, '');
+    .replace(/[._\s-](?:antiquity|suzdal|ss|st_a|tol_[ab]|all(?:[._]data)?|d|minus|plus|bespoke\w*)(?=\.|$)/i, '');
 }
 
 /** Sample IDs with and without the library and processing suffixes that archives append. */
@@ -476,7 +486,8 @@ export function statedDuplicates(r) {
  * Skeletons sampled twice under two names, which no archive field says. AADR `v66.p1` dropped the I67xx
  * numbers of the British series in favor of I30xx, with the same site, date, and coordinates. The Sint-Truiden
  * pairs share a grave number and coordinates. NEO65 and I20312 share a catalogue number and mtDNA.
- * The others share a bone or grave code, or are one skeleton under two spellings.
+ * The others share a bone or grave code, or are one skeleton under two spellings. Two studies of one cemetery
+ * often number graves alike, so each pair was read by hand, and a shared grave alone is not enough.
  */
 const SAMPLED_TWICE = [
   ['i6747', 'i3013'], ['i6751', 'i3074'], ['i6750', 'i3024'], ['i6762', 'i3064'], ['i6761', 'i3038'], ['i6746', 'i3010'],
@@ -503,6 +514,18 @@ const SAMPLED_TWICE = [
   ['frs002', 'i0996'], ['jbt019', 'i9056'], ['hohlefels1079', 'hohlefels79'], ['bir007', 'da17'], ['bir003', 'mj54'], ['per1150503', 'per503'],
   ['s10', 's10s13'], ['bur1', 'bur1bur4'], ['bur7', 'bur7bur9'], ['r37', 'r11115'],
   ['olv054', 'st2889'], ['olv071', 'st2043'], ['olv021', 'st0162'], ['olv050', 'st2954'], ['olv055', 'st3000'],
+  ['olv038', 'st1054'], ['olv065', 'st2076'], ['olv072', 'st2354'], ['olv058', 'st2363'], ['olv067', 'st2364'], ['olv056', 'st3017'],
+  // Graves 5, 7, 24, 28, and 33 of Rostovka. Both studies report the same sex and lineages.
+  ['i32545', 'rot002'], ['i33398', 'rot003'], ['i25555', 'rot011'], ['i25558', 'rot013'], ['i32816', 'rot015'],
+  // Grave 42 of Nalchik, and burials 91 and 94 of Murzikha.
+  ['nck001', 'nalchik2023'], ['i11030', 'mur001'], ['i11842', 'mur002'],
+  // Inventory numbers P7A 16312, 16365, and 16364 of Radovesice.
+  ['i14985', 'cgg021737'], ['i17143', 'cgg021738'], ['i14984', 'cgg021736'],
+  // One radiocarbon number at Gökhem, one skeleton number at Liangdao, and one find or grave number for the Danish and French pairs.
+  ['gokhem7', 'fra105'], ['gokhem4', 'gok4'], ['tai001', 'ld1'], ['tai002', 'ld2'],
+  ['vk582', 'cgg019201'], ['vk315', 'cgg106827'], ['vk296', 'cgg107518'], ['vk292', 'cgg106774'], ['vk362', 'cgg106782'], ['bft228', 'cgg022443'],
+  // Kurgan 13 of Ergeninskiy, grave 260 of Masłomęcz, tooth 3 of S'Orcu 'e Tueri, and the only burial at Mienakker.
+  ['i3787', 'erg012'], ['pca0113', 'pl085'], ['orc005', 'i10554'], ['i12902', 's33742'], ['i12902', 'i33742'],
 ];
 
 /** "U" and "U5" can be one person at two depths of sequencing, while "U4" and "U5" cannot. */
@@ -528,7 +551,10 @@ function linkStatedDuplicates(records, byId, find, parent) {
   for (const [a, b] of SAMPLED_TWICE) {
     const [first, ...rest] = [a, b].flatMap(id => byId.get(id) ?? []);
     for (const j of rest) {
-      if (!(Math.hypot(records[j].lat - records[first].lat, records[j].lon - records[first].lon) > 1.5)) parent[find(j)] = find(first);
+      const [r, o] = [records[j], records[first]];
+      const deg = Math.hypot(r.lat - o.lat, r.lon - o.lon);
+      // Two studies used "mur001". Without a place, only the date tells the two people apart.
+      if (deg <= 1.5 || (Number.isNaN(deg) && !(Math.abs(r.date - o.date) > 1500))) parent[find(j)] = find(first);
     }
   }
 }
@@ -569,6 +595,8 @@ const MAX_CARBON_SHIFT_YEARS = 800;
  * after AADR took them over. A shift the other way, or a larger one, points to a mix-up of samples.
  */
 function dateOf(best, list) {
+  const older = list.find(r => r.period);
+  if (older) return { period: older.period, date: older.date, lo: older.lo, hi: older.hi, isDirect: false, dateDoubt: false };
   const fixed = list.find(r => r.isCarbonCorrected && r.date > best.date && r.date - best.date <= MAX_CARBON_SHIFT_YEARS);
   const chosen = fixed ?? (best.isDirect ? null : list.find(r => r.isDirect && Number.isFinite(r.date) && Number.isFinite(r.lo)));
   return chosen ? { date: chosen.date, lo: chosen.lo, hi: chosen.hi, isDirect: true, dateDoubt: false } : {};
@@ -600,7 +628,7 @@ export function mergePeople(records) {
     for (const key of [r.key, ...studyNames]) {
       const o = records[byKey.get(key)];
       if (!o) byKey.set(key, i);
-      else if (r.key === o.key || Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 1.5 || Math.abs(r.date - o.date) <= 1500) parent[find(i)] = find(byKey.get(key));
+      else if (r.key === o.key || !(Math.hypot(r.lat - o.lat, r.lon - o.lon) > 1.5) || !(Math.abs(r.date - o.date) > 1500)) parent[find(i)] = find(byKey.get(key));
     }
     for (const id of r.ids) {
       const list = byId.get(id) ?? [];
@@ -635,7 +663,8 @@ export function mergePeople(records) {
       codes: codesOf(list.flatMap(r => r.skeletons ?? [])),
       archives: [...new Set(list.map(r => r.pkg))],
       aadr: [...new Set(list.filter(r => r.archive === 'aadr').map(r => r.name.toLowerCase()))],
-      ids: [...new Set([...best.ids, ...list.flatMap(r => r.ids)])],
+      // "Villabruna" stays a name of its person when another archive adds a number.
+      ids: [...new Set([...best.ids, ...list.flatMap(r => r.ids), ...(list.some(r => r.ids.length > 0) ? list.filter(r => !/\d/.test(r.name)).flatMap(r => plainId(r.name)) : [])])],
       libraries: [...new Set(list.flatMap(r => r.libraries ?? []))], isTwin: list.some(r => r.isTwin), isDoubtful: list.some(r => r.isDoubtful),
       dois: [...new Set([...best.dois, ...list.flatMap(r => r.dois)])],
       // Community packages come from the study authors, so their site name wins when both exist.

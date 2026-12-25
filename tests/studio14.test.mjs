@@ -161,7 +161,7 @@ describe('v2.8.0 m70-2 Studio 14 Lazy Architecture, 0 B Eager Root FLJS, 128 Sub
       'ohgeCrypto.js', 'ohgeDecode.js', 'm64Manifest.js', 'm64Citations.js', 'm64Loader.js',
       'languageAtlas.js', 'languageAtlasShard.js', 'multiComponentAffinity.js',
       'ohgeV2.js', 'm73Manifest.js', 'm73Loader.js',
-      'mtdnaMacroClade.js', 'deltaZigZagCodec.js', 'm89Manifest.js', 'm89Citations.js', 'm89Loader.js', 'm89MapAverages.js', 'm89MapAveragesManifest.js',
+      'mtdnaMacroClade.js', 'deltaZigZagCodec.js', 'm89Manifest.js', 'm89Citations.js', 'm89Loader.js',
       'hervKPhylogeny.js', 'imputationBiasLab.js', 'multiAncestryFinemap.js',
       'radiocarbonCurvesShard.js', 'radiocarbonReservoirBayes.js', 'trackBProcrustes.js',
       'centromereHorDynamics.js', 'xparDosageEvolution.js', 'mitonuclearDisequilibrium.js',
@@ -176,7 +176,7 @@ describe('v2.8.0 m70-2 Studio 14 Lazy Architecture, 0 B Eager Root FLJS, 128 Sub
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.version, '3.5.0');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 178);
+    assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of STUDIO_14_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }

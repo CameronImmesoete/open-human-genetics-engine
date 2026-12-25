@@ -12,6 +12,7 @@ export const epochOf = date => EPOCHS.find(([, lo, hi]) => date >= lo && date <=
 
 /** Period names that cannot predate the given year. "PreImperialRoman" means the pre-Roman Iron Age. */
 const LABEL_NOT_BEFORE = [
+  [/^CE_/, 1],
   [/viking|medieval|germanic|migration|(?<![bn])avar|merovingian|islamic/i, 200],
   [/(?<!preimperial)(?<!pre)(?<!BA_)roman(?!ia|elli|ov)/i, -550],
   [/late_?antiquity|ostrogoth|gepid|lombard|langobard|chernyakhiv|(?:^|_)hun(?=_|$)/i, 0],
@@ -27,6 +28,7 @@ const LABEL_NOT_BEFORE = [
 
 /** Period names that cannot postdate the given year. */
 const LABEL_NOT_AFTER = [
+  [/^BCE_/, 0],
   [/(?:^|_)PPN[A-C]?(?=_|$)/, -6600],
   [/(?:^|_)[IEL]?UP(?=_|$)|(?<![a-z])Gravettian|Aurignacian|Magdalenian|Solutrean/, -8500],
   [/(?:^|_)(?:EN|MN|LN|N)(?=_|$)|mesolithic|paleolithic|epigravettian/i, -500],

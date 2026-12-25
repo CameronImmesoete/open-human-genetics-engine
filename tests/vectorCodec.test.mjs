@@ -955,7 +955,7 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
       'deltaZigZagCodec.js',
       'm89Manifest.js',
       'm89Citations.js',
-      'm89Loader.js', 'm89MapAverages.js', 'm89MapAveragesManifest.js',
+      'm89Loader.js',
       'hervKPhylogeny.js',
       'imputationBiasLab.js',
       'multiAncestryFinemap.js',

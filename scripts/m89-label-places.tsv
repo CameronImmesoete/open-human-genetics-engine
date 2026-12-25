@@ -2,6 +2,203 @@
 # The first matching line counts. A row farther than "km" from the position moves there. Positions are towns or
 # area midpoints from public maps, and a large "km" marks an area.
 # label start	site	lat	lon	km
+# From the study that published the burial, which lists its sample code. Most positions are its own coordinates,
+# and the others are the named place in Wikidata.
+Russia_Yakutia_Verkhoyansk_Kureleekh_Yakut_GoldenAge_kureleekh1_ad	Kureleekh, Yakutia	67.1482	134.5125	5
+Russia_Yakutia_Verkhoyansk_Kureleekh_Yakut_GoldenAge_kureleekh2_ad	Kureleekh, Yakutia	67.1494	134.5075	5
+Russia_Yakutia_Vilyuy_Boulgounniakh_Yakut_GoldenAge_boulgounniakh1	Boulgounniakh, Yakutia	61.9635	117.1376	5
+Russia_Yakutia_Vilyuy_Boulgounniakh_Yakut_GoldenAge_boulgounniakh2	Boulgounniakh, Yakutia	61.9637	117.1359	5
+Russia_Yakutia_Central_Bouogaryma_Yakut_Imperial_bouogaryma1_ad	Bouogaryma, Yakutia	62.2858	133.8346	5
+Russia_Yakutia_Central_Bouogaryma_Yakut_Imperial_bouogaryma2_ad	Bouogaryma, Yakutia	62.2858	132.8338	5
+Russia_Yakutia_Central_AtDaban_Yakut_KulunAtakh_atdaban0_ad_15	At Daban, Yakutia	61.6544	129.2624	5
+Russia_Yakutia_Central_AtDaban_Yakut_KulunAtakh_atdaban11_ad_1	At Daban, Yakutia	61.6517	129.2557	5
+England_Gloucestershire_Sisters_Long_Barrow_Cotswold_Severn_N	Sisters Long Barrow, Baunton, Gloucestershire	51.7467	-1.9485	5
+Italy_Trentino_Lasino_Riparo_del_Santuario_EarlyPolada_CA/EBA	Lasino - Riparo del Santuario, Trentino	46.0255	10.9834	5
+Russia_Yakutia_Central_Eletchei_Yakut_Imperial_eletchei1_ad_1	Eletchei, Yakutia	61.6983	131.2142	5
+Russia_Yakutia_Central_Eletchei_Yakut_Imperial_eletchei3_ad_1	Eletchei, Yakutia	61.7002	131.316	5
+Russia_Yakutia_Central_Koudouk_Yakut_GoldenAge_koudouk2_ad_17	Koudouk, Yakutia	61.6351	129.2598	5
+Russia_Yakutia_Central_Koudouk_Yakut_GoldenAge_koudouk5_ad_17	Koudouk, Yakutia	61.6356	129.2621	5
+China_Yunnan_Weixin_Chang'an_WashiHangingCoffin_BoPeople	Wa Shi, Changan, Weixin, Yunnan	27.8242	104.7803	5
+Italy_Trentino_Grotte_di_Castelcorno_EarlyPolada_CA/EBA	Grotte di Castelcorno, Trentino	45.8894	10.9913	5
+Russia_Yakutia_Verkhoyansk_Tysarastaakh_Yakut_GoldenAge	Tysarastaakh, Yakutia	66.8986	131.8382	5
+China_Shanghai_Qingpu_Songze_FuQuanShan_j72907_bc_3469	Fuquanshan, Qingpu District, Shanghai City	31.1589	121.1242	5
+China_Shanxi_Taiyuan_Yangshao_ZhenCheng_j40213_bc_3200	Zhencheng, Jiancaoping District, Taiyuan City, Shanxi Province	37.945	112.4864	5
+China_Shanxi_Taiyuan_Yangshao_ZhenCheng_j40214_bc_2960	Zhencheng, Jiancaoping District, Taiyuan City, Shanxi Province	37.945	112.4864	5
+Russia_Yakutia_Verkhoyansk_AtyyrMeite_Yakut_GoldenAge	Atyyr Meite, Yakutia	67.0088	133.0126	5
+China_NingxiaHui_Yuanzhou_NanyuanShuichang_Ming-Qing	NanyuanShuichang, Yuanzhou County, Guyuan City, Ningxia	35.9596	106.038	5
+China_Shaanxi_Xi'an_Yangshao_DongYing_h101723_bc_364	Dongying, Gaoling District, Xi'an City, Shaanxi Province	34.5386	109.0878	5
+China_Shaanxi_Xi'an_Yangshao_DongYing_h101724_bc_291	Dongying, Gaoling District, Xi'an City, Shaanxi Province	34.5386	109.0878	5
+Russia_Yakutia_Verkhoyansk_Byljazyk_Yakut_KulunAtakh	Byljazyk, Yakutia	66.882	131.8417	5
+Russia_Yakutia_Verkhoyansk_Bakhtakh_Yakut_GoldenAge	Bakhtakh, Yakutia	67.1535	134.5229	5
+Russia_Yakutia_Verkhoyansk_Kouranakh_Yakut_Imperial	Kouranakh, Yakutia	67.221	132.1625	5
+Ukraine_Crimea_Yevpatoria_Kerkinitida_Late_Scythian	Yevpatoria, Crimea (Kerkinitida necropolis)	45.2009	33.3666	5
+Italy_Trentino_Volano_San_Rocco_EarlyPolada_CA/EBA	Volano S.Rocco, Trentino	45.9158	11.0746	5
+Russia_Yakutia_Central_Ortodoidou_Yakut_KulunAtakh	Ortodoidou, Yakutia	61.6801	129.3652	5
+Russia_Yakutia_Verkhoyansk_Kerdugen_Yakut_Imperial	Kerdugen, Yakutia	67.1739	134.7861	5
+China_NingxiaHui_Pengyang_Zhangjiecun_EasternZhou	Zhangjiecun, Pengyang County, Guyuan City, Ningxia	36.027	106.705	5
+Italy_Trentino_La_Vela_Valbusa_EarlyPolada_CA/EBA	La Vela Valbusa, Trentino	46.0826	11.0975	5
+Russia_Yakutia_Central_Okhtoubout_Yakut_GoldenAge	Okhtoubout, Yakutia	62.0412	132.6972	5
+Russia_Yakutia_Central_Ortodoidou_Yakut_GoldenAge	Ortodoidou, Yakutia	61.6802	129.3672	5
+Russia_Yakutia_Central_Tchotchour_Yakut_GoldenAge	Tchotchour, Yakutia	62.0011	129.597	5
+Russia_Yakutia_Indigirka_Ebuguey_Yakut_KulunAtakh	Ebuguey, Yakutia	63.4173	142.9865	5
+Russia_Yakutia_Indigirka_Sobolokh_Yakut_GoldenAge	Sobolokh, Yakutia	63.4282	142.951	5
+Italy_Trentino_Mezzocorona_Borgonuovo_Polada_EBA	Mezzocorona Borgonuovo, Trentino	46.2195	11.131	5
+Russia_Yakutia_Central_Ortodoidou_Yakut_Imperial	Ortodoidou, Yakutia	61.6804	129.3669	5
+Russia_Yakutia_Central_UrunMyran_Yakut_GoldenAge	Urun Myran, Yakutia	61.7699	130.891	5
+Russia_Yakutia_Indigirka_Ebuguey_Yakut_GoldenAge	Ebuguey, Yakutia	63.4102	143.0376	5
+Russia_Yakutia_Verkhoyansk_Lepsei_Yakut_Imperial	Lepsei, Yakutia	67.2257	132.1572	5
+Italy_Trentino_Romagnano_III_EarlyPolada_CA/EBA	Romagnano III, Trentino	46.0175	11.104	5
+Russia_Yakutia_Central_AC1_Yakut_GoldenAge_ac1s	AC1, Yakutia	62.044	132.6864	5
+Russia_Yakutia_Central_Eletchei_Yakut_GoldenAge	Eletchei, Yakutia	61.7013	131.3146	5
+Russia_Yakutia_Central_Koudouk_Yakut_KulunAtakh	Koudouk, Yakutia	61.6354	129.2612	5
+Russia_Yakutia_Central_Odjulunn_Yakut_GoldenAge	Odjulunn, Yakutia	61.8706	132.413	5
+Russia_Yakutia_Central_Taralai_Yakut_KulunAtakh	Taralai, Yakutia	62.0032	132.6247	5
+Russia_Yakutia_Vilyuy_Ordiogone_Yakut_GoldenAge	Ordiogone, Yakutia	63.5705	119.1841	5
+Russia_Yakutia_Vilyuy_TungusKeul_Yakut_Imperial	Tungus Keul, Yakutia	63.5679	118.8355	5
+China_NingxiaHui_Pengyang_Wangdahu_EasternZhou	Wangdahu, Pengyang County, Guyuan City, Ningxia	35.9384	106.436	5
+China_NingxiaHui_Yuanzhou_Yanglang_EasternZhou	Yanglang, Yuanzhou County, Guyuan City, Ningxia	36.2297	106.1395	5
+Italy_Trentino_Nogarole_III_EarlyPolada_CA/EBA	Nogarole III, Trentino	46.2114	11.0934	5
+Italy_Trentino_Romagnano_IV_EarlyPolada_CA/EBA	Romagnano IV, Trentino	46.0175	11.104	5
+Russia_Irkutsk_Angara_BratskiiKamen_Isakovo_LN	Bratskii Kamen, Angara, Irkutsk Oblast	56.1222	101.675	5
+Russia_Yakutia_Central_Boyola_Yakut_KulunAtakh	Boyola, Yakutia	61.5962	131.0649	5
+Russia_Yakutia_Central_UsSergue_Yakut_Imperial	Us Sergue, Yakutia	61.6344	129.3146	5
+Russia_Irkutsk_Angara_BratskiiKamen_Serovo_LN	Bratskii Kamen, Angara, Irkutsk Oblast	56.1222	101.675	5
+Russia_Yakutia_Central_AtDaban_Yakut_Imperial	At Daban, Yakutia	61.6549	129.2631	5
+Russia_Yakutia_Central_Boyola_Yakut_GoldenAge	Boyola, Yakutia	61.5962	131.0643	5
+Russia_Yakutia_Central_Koudouk_Yakut_Imperial	Koudouk, Yakutia	61.6337	129.2544	5
+Russia_Yakutia_Central_Lampa_Yakut_KulunAtakh	Lampa, Yakutia	61.607	131.1317	5
+Russia_Yakutia_Central_Oktiom_Yakut_GoldenAge	Oktiom1, Yakutia	61.6928	129.3942	5
+Russia_Yakutia_Central_Oulakh_Yakut_GoldenAge	Oulakh, Yakutia	61.6363	129.3466	5
+Russia_Yakutia_Central_Tottouk_Yakut_Imperial	Tottouk, Yakutia	62.6989	129.2627	5
+Italy_Trentino_Madonna_Bianca_LateMesolithic	Madonna Bianca, Trentino	46.0419	11.1342	5
+Portugal_Centro_EarlyMedieval_pt_23235_ad_75	Prazo, Freixo de Numão	41.0667	-7.2167	5
+Russia_Yakutia_Vilyuy_Tympy_Yakut_KulunAtakh	Tympy, Yakutia	63.5604	119.1182	5
+Scotland_Orkney_Holm_of_Papa_Westray_North_N	Holm of Papa Westray North, Orkney	59.3539	-2.8733	5
+Ukraine_Zaporizhzhia_Scythian_as30_bc_647_co	Blagoveschenka	47.4531	34.8308	5
+Ukraine_Zaporizhzhia_Scythian_as34_bc_575_co	Gaymanov Pole	47.4534	34.8299	5
+Denmark_Zealand_LateRoman_IA_cgg107403_ad_3	Zealand, Denmark, Islands	55.3504	12.1533	5
+England_Cambridgeshire_LIA-Roman_450_dux001	Duxford	52.0923	0.1594	5
+England_Cambridgeshire_LIA-Roman_453_dux004	Duxford	52.0923	0.1594	5
+England_Cambridgeshire_LIA-Roman_465_dux017	Duxford	52.0923	0.1594	5
+Russia_Yakutia_Central_Bere_Yakut_GoldenAge	Bere, Yakutia	61.7561	130.8202	5
+Russia_Yakutia_Central_Sola_Yakut_GoldenAge	Sola, Yakutia	61.758	130.9618	5
+China_Gansu_Tianshui_Yangshao_WangJiaYinWa	Wangjiayinwa, Qin'an County, Tianshui City, Gansu Province	34.8744	105.6772	5
+China_Henan_Nanyang_Yangshao_MaShanZhuGang	Zhugang, Tanghe County, Nanyang City, Henan Province	32.7147	112.8394	5
+England_Cambridgeshire_Roman_knf006_ad_337	Knobb's Farm, Somersham	52.3823	0.0006	5
+India_Ladakh_OldLadySpiderCave_1500BP_I365	Gashu Lhabrog (Old Lady Spider Cave), Ladakh	34.542	75.9899	5
+India_Ladakh_OldLadySpiderCave_1500BP_i365	Gashu Lhabrog (Old Lady Spider Cave), Ladakh	34.542	75.9899	5
+Ukraine_Crimea_LateScythian_as15_bc_318_co	Chaika, Crimea	45.16	33.2747	5
+Ukraine_Crimea_LateScythian_as7_bc_229_cov	Belyaus, Crimea	45.3806	32.8931	5
+Germany_weilheim_EarlyMedieval_p500CE_wh4	Weilheim in Oberbayern	47.8448	11.1579	5
+Germany_weilheim_EarlyMedieval_p500CE_wh9	Weilheim in Oberbayern	47.8448	11.1579	5
+Italy_Trentino_Solteri_EarlyPolada_CA/EBA	Solteri, Trentino	46.0875	11.1202	5
+Russia_MariEl_Sosnovaya_Griva_EarlyModern	Sosnovaya griva 3, Mari El	56.165	47.7394	5
+Ukraine_Crimea_LateScythian_as1_bc_29_cov	Neapol Scythian, Crimea	44.9569	34.1106	5
+China_Gansu_Dingxi_Majiayao_ShanNaShuZha	Shannashuzha, Min County, Dingxi City, Gansu Province	34.4556	104.0353	5
+China_Shaanxi_Yulin_Yangshao_WangYangPan	Wangyangpan, Hengshan District,Yulin City, Shaanxi Province	37.9919	109.2908	5
+China_Gansu_Tianshui_Yangshao_GeDaChuan	Gedachuan, Zhangjiachuan County, Tianshui City, Gansu Province	35.0056	106.2053	5
+China_Shaanxi_Weinan_Yangshao_HuiPoLing	Huipoling, Fuping county, Weinan City, Shaanxi Province	34.7603	109.1792	5
+China_Shaanxi_Weinan_Yangshao_NanZhaiZi	Nanzhaizi, Tongguan District, Weinan City, Shaanxi Province	34.5444	110.2464	5
+China_Shaanxi_Xi'an_Yangshao_MaTengKong	Matengkong, Yanta District, Xi'an City, Shaanxi Province	34.2117	109.0375	5
+Italy_Trentino_Grotte_di_Castelcorno_CA	Grotte di Castelcorno, Trentino	45.8894	10.9913	5
+Italy_Trentino_Romagnano_III_Polada_EBA	Romagnano III, Trentino	46.0175	11.104	5
+Russia_Belgorod_Scythian_ds23_bc_323_co	Durovka	50.7845	38.7016	5
+Russia_Belgorod_Scythian_ds44_bc_337_co	Gorki I	51.028	38.7735	5
+Russia_Belgorod_Scythian_ds9_bc_306_cov	Gorki I	51.028	38.7735	5
+Russia_Voronezh_Catacomb_ds39_bc_2335_c	Ternovoye I	51.019	38.9407	5
+Russia_Voronezh_Catacomb_ds46_bc_2500_c	Repnaya Balka	51.0387	38.6847	5
+Russia_Voronezh_Catacomb_ds74_bc_2303_c	Repnaya Balka	51.0387	38.6847	5
+China_Shanghai_Minhang_Liangzhu_MaQiao	Maqiao, Maqiao Township, Minhang District, Shanghai City	31.0308	121.3683	5
+China_Shanxi_Yuncheng_Yangshao_YuanCun	Yuancun, Xia County, Yuncheng City, Shanxi Province	35.15	111.2203	5
+Italy_Trentino_Romagnano_III_CA_rom301	Romagnano III, Trentino	46.0175	11.104	5
+Italy_Trentino_Romagnano_III_CA_rom308	Romagnano III, Trentino	46.0175	11.104	5
+Italy_Trentino_Stenico_Calferi_EBA/MBA	Stenico Calferi, Trentino	46.0559	10.8539	5
+China_Jiangsu_Xuzhou_Dawenkou_Liulin	Liulin, Pizhou City, Xuzhou City, Jiangsu Province	34.3522	118.0136	5
+China_Shaanxi_Xi'an_Yangshao_WuZhong	Wuzhong, Lintong District, Xi'an City, Shaanxi Province	34.3783	109.2139	5
+Denmark_NedergaardSmidstrup_IronAge	Nedergaard Smidstrup	56.14	12.24	5
+Italy_Trentino_Bersaglio_di_Mori_CA	Bersaglio di Mori, Trentino	45.8548	10.9776	5
+Italy_Trentino_Isera_La_Torretta_MN	Isera La Torretta, Trentino	45.8853	11.0093	5
+Italy_Trentino_Romagnano_III_CA/EBA	Romagnano III, Trentino	46.0175	11.104	5
+Russia_Samara_Gundorovka_Eneolithic	Gundorovka, Samara Oblast	53.7187	50.6773	5
+Spain_Burgos_LasGobas_EarlyMedieval	Las Gobas, Laño, Condado de Treviño, Burgos	42.6745	-2.6277	5
+Italy_Trentino_Stenico_Calferi_MBA	Stenico Calferi, Trentino	46.0559	10.8539	5
+Portugal_Algarve_Medieval_PT_24175	Loulé - Hospital da Misericordia	37.144	-8.0235	5
+Portugal_Algarve_Medieval_PT_24178	Loulé - Quinta da Boavista	37.144	-8.0235	5
+Russia_Bashkortostan_Pyanoborskaya	Kamyshly-Tamak	55.0318	53.7107	5
+Russia_Leningrad_Volosovo_Medieval	Volosovo, Leningrad Oblast	59.447	29.485	5
+England_Cambridgeshire_Roman_fen0	Fenstanton	52.3	-0.07	5
+Italy_Trentino_Moletta_Patone_CA	Moletta Patone, Trentino	45.9316	10.8955	5
+Italy_Trentino_Mori_Loc_Corno_CA	Mori Loc. Corno, Trentino	45.8743	10.9618	5
+Portugal_Algarve_LateMedieval_PT	Loulé - Quinta da Boavista	37.144	-8.0235	5
+Portugal_Centro_EarlyMedieval_PT	Santarém, Islamic necropolis	39.2392	-8.6869	5
+Russia_Voronezh_NonScythian_DS92	Semiluk settlement	51.6971	39.0329	5
+Scotland_Caithness_Rattar_East_N	Rattar East, Caithness	58.6447	-3.2952	5
+Scotland_Fife_Pict_EarlyMedieval	Lundin Links, Fife	56.2113	-2.9608	5
+Scotland_Orkney_N_i36001_1240k_b	Holm of Papa Westray North, Orkney	59.3539	-2.8733	5
+Scotland_Orkney_N_i36006_1240k_b	Tulloch of Assery A, Loch Calder, Caithness	58.5354	-3.6025	5
+Scotland_Orkney_N_i36007_1240k_b	Tulloch of Assery A, Loch Calder, Caithness	58.5354	-3.6025	5
+Scotland_Orkney_N_i36018_1240k_b	Rattar East, Caithness	58.6447	-3.2952	5
+Scotland_Orkney_N_i36020_1240k_b	Rattar East, Caithness	58.6447	-3.2952	5
+Scotland_Orkney_N_i36021_1240k_b	Rattar East, Caithness	58.6447	-3.2952	5
+Scotland_Orkney_N_i36028_1240k_b	Tulloch of Assery B, Loch Calder, Caithness	58.5354	-3.6025	5
+Italy_Trentino_Nogarole_III_EBA	Nogarole III, Trentino	46.2114	11.0934	5
+Portugal_Norte_EarlyMedieval_pt	Torre Velha, Castro de Avelãs, Bragança	41.7983	-6.8056	5
+Russia_Irkutsk_Angara_Serovo_LN	Serovo, Angara, Irkutsk Oblast	54.5097	103.2222	5
+Ukraine_Dnipropetrovsk_Scythian	Kut	47.6667	33.6667	5
+Denmark_Zealand_EarlyRoman_IA	Hørby Skov, Denmark, Islands	55.7382	11.6453	5
+Germany_Baden-Wurttemberg_LBA	Neckarsulm "Trendpark Sued", Baden-Württemberg	49.1745	9.228	5
+Italy_Trentino_La_Vela_VII_MN	La Vela VII, Trentino	46.0879	11.0824	5
+Italy_Trentino_Nogarole_II_CA	Nogarole II, Trentino	46.2114	11.0934	5
+Italy_Trentino_Nogarole_IV_CA	Nogarole IV, Trentino	46.2114	11.0934	5
+Russia_Voronezh_Srubnaya_DS73	Repnaya Balka	51.0387	38.6847	5
+Russia_Voronezh_Srubnaya_DS78	Repnaya Balka	51.0387	38.6847	5
+Denmark_ToftumMose_Medieval	Toftum mose	55.895	9.987	5
+Italy_Trentino_La_Vela_I_MN	La Vela I, Trentino	46.0879	11.0824	5
+Italy_SouthTyrol_Siusi_MBA	Siusi, South Tyrol	46.5443	11.5627	5
+Italy_Trentino_Nogarole_CA	Nogarole II (III), Trentino	46.2114	11.0934	5
+Kazakhstan_Abai_Koken_MLBA	Koken, Abai region	49.8643	79.6001	5
+Mongolia_Late_Xiongnu_sbb0	Shombuuzyn-Belchir, Khovd	46.9218	91.9349	5
+Portugal_Santarém_Medieval	Gruta do Caldeirão, Tomar, Portugal	39.648	-8.415	5
+Germany_Saxony-Anhalt_LBA	Esperstedt, Saxony-Anhalt	51.4235	11.6736	5
+Italy_Trentino_Solteri_CA	Solteri, Trentino	46.0875	11.1202	5
+Italy_Trentino_Solteri_MN	Solteri, Trentino	46.0875	11.1202	5
+Mongolia_Central_LBA_DSKC	Maikhan Tolgoi, Övörkhangai	46.9927	102.5983	5
+Portugal_Centro_Modern_pt	Castelo de Abrantes	39.4645	-8.1948	5
+Russia_Stavropol_Scythian	Novozavedennoye-III	44.2581	43.6081	5
+Denmark_Zealand_Roman_IA	Bårse, Denmark, Islands	55.0151	11.9205	5
+Portugal_Centro_Roman_ID	Idanha-a-Velha - Porta Norte	39.9969	-7.1444	5
+Russia_Belgorod_Catacomb	Gorki I	51.028	38.7735	5
+Russia_Krasnodar_Meotian	Polyana Topolya-1	44.9091	37.508	5
+Spain_Navarra_EIA_ERE004	Las Eretas, Berbinzana, Navarra	42.5184	-1.8367	5
+Russia_Bashkortostan_BA	Kapova cave	53.043	57.066	5
+Spain_Navarra_EIA_CRU0	Alto de la Cruz, Cortes, Navarra	41.9228	-1.4219	5
+Yemen_Soqotra_Medieval	Jaher Di Aberho, Qalansiyah, Soqotra	12.6513	53.4665	5
+Germany_Baalberge_MN	Leubingen, Thuringia	51.2062	11.1835	5
+Italy_SouthTyrol_EMA	Santo Stefano / St. Stephan, Burgusio (Mals), South Tyrol	46.7015	10.5204	5
+Russia_Voronezh_EMBA	Ternovoye I	51.019	38.9407	5
+Scotland_Orkney_MBA	Tulloch of Assery B, Loch Calder, Caithness	58.5354	-3.6025	5
+Hungary_Fonyód_EMA	Fonyód, Mérnöki telep	46.725	17.577	5
+Italy_Trentino_CA	Mezzocorona Borgonuovo, Trentino	46.2195	11.131	5
+Italy_Trentino_MN	La Vela II, Trentino	46.0879	11.0824	5
+Libya_Takarkori_N	Takarkori rock shelter, Acacus	24.8833	10.3333	5
+Mongolia_Xiongnu	Khuruugiin uzuur, Arkhangai	47.7339	101.3533	5
+Russia_Khakassia	Okunevo 7	53.1	90.2	5
+Spain_Aragon_EIA	Cueva de los Piojos, Ricla (Zaragoza)	41.481	-1.4263	5
+Spain_Aragon_LBA	Los Castellets II, Mequinenza (Zaragoza)	41.3589	0.349	5
+Mongolia_Mongol	Ar Modny Adag, Övörkhangai	47.1511	102.8038	5
+Mongolia_Uyghur	OOR-284, Övörkhangai	46.9795	102.5746	5
+# From public maps.
+Portugal_Centro_MN_pt	Cova das Lapas (Leiria)	39.494	-8.552	5
+China_Shaanxi_Fugu_Shimao_4000BP_zhaishan	Zhaishan (Fugu, Shaanxi)	39.03	111.07	40
+China_Shaanxi_Shenmu_Shimao_4000BP_shengedaliang	Shengedaliang (Shaanxi, Shenmu)	38.566	110.310	1
+China_Shaanxi_Shenmu_Shimao_4000BP_sgdl	Shengedaliang (Shaanxi, Shenmu)	38.566	110.310	1
+China_Shaanxi_Shenmu_Shimao_4000BP_xinhua	Xinhua (Shaanxi, Shenmu)	38.84	110.50	5
+China_Shaanxi_Shenmu_Shimao_4000BP_o_xinhua	Xinhua (Shaanxi, Shenmu)	38.84	110.50	5
+China_Shaanxi_Shenmu_Shimao	Shimao	38.562	110.307	3
+Sweden_EarlyChristian_Medieval_grt	Sigtuna	59.617	17.724	0.1
+Sweden_EarlyChristian_Medieval_gtm	Sigtuna	59.617	17.724	0.1
+Sweden_EarlyChristian_Medieval_stg	Sigtuna	59.617	17.724	0.1
+Sweden_EarlyChristian_Medieval_nuf	Sigtuna	59.617	17.724	0.1
 Austria_Lower_Unetice_EBA_dsh	Drasenhofen (Lower Austria)	48.757	16.649	3
 Austria_Lower_Unetice_EBA_slb	Schleinbach (Lower Austria)	48.418	16.471	3
 Austria_Lower_Unetice_EBA_ulk	Ulrichskirchen (Lower Austria)	48.401	16.491	1

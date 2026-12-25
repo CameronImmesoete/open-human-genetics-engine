@@ -132,9 +132,12 @@ const LABEL_ALIASES = [
   [/^Sarmatian_IA_(?:p\d+BCE_)?i1153$/, () => 'i11537'], [/_jds005(?=_|$)/, () => 'psn31j05'],
   [/^Spain_EN(?:\.SG)?_mur(?:_|$)/, () => 'mz93sf'], [/^Germany_Bockstein_Mesolithic(?:_|$)/, () => 'variai1'],
   // Museum and grave numbers of people whom the archives list under a laboratory number.
-  [/^PAK_Katelai_LBA_614_/, () => 'i5399'], [/_Mierzanowice_EBA_pos1039_/, () => 'poz1039'], [/_Avar_Elite_CS-465$/, () => 'a1801'],
+  [/^PAK_Katelai_LBA_614_/, () => 'i5399'], [/_Mierzanowice_EBA_pos1039(?=_|$)/, () => 'poz1039'], [/_poz503dr(?=_|$)/, () => 'poz503'], [/_Avar_Elite_CS-465$/, () => 'a1801'],
   [/^Czechia_Prague_Unetice_EBA_2338_/, () => 'i16110'], [/_bla45_/, () => 'i1565'], [/_800BP_I42335$/, () => 'i30898'],
-  [/_KMA-15A-1$/, () => 'kma15a1'], [/^Russia_Ivanovogorsky .*_i7351_/, () => 'iva001'],
+  [/_nl122(?=_|$)/, () => 'nck001'], [/_Kisapostag_s(6|13)(?=_|$)/, m => `kepbkiis${m[1]}`],
+  // AADR names the two Trumpington skeletons by number only.
+  [/(?:_trptn|^England_N(?:_p\d+BCE)?)_(61[13])(?=_|$)/, m => `=${m[1]}`],
+  [/_zbc_ipb001_/, () => 'zbcipb001bc0101luk2pinarbasi'], [/_KMA-15A-1$/, () => 'kma15a1'], [/^Russia_Ivanovogorsky .*_i7351_/, () => 'iva001'],
   // The two samples of this skeleton were later merged.
   [/(?:^|_)mlz00[35](?=_|$)/i, () => 'mlz005003'],
   // AADR adds the sex to two names from Bergsgraven.
@@ -184,6 +187,9 @@ function labelIds(groupId) {
   return out;
 }
 
+/** Two skeletons from Donghulin that no archive lists, under the grave number and the number of the sequence run. */
+const RUN_NAMES = new Map([['hrr2952247', 'dhlm1'], ['hrr2952248', 'dhlm2']]);
+
 /**
  * Complete sample names in a singleton label, for comparing two pins directly. The corpus often holds
  * one skeleton twice under its library and individual names, and the archives may list neither.
@@ -197,15 +203,16 @@ export function sampleKeys(row) {
   // Two samples of one skeleton, as in "bur1_bur4", are known by either name.
   const merged = /_([a-z]+)(\d+)_\1(\d+)$/.exec(row.groupId);
   if (merged) for (const number of merged.slice(2)) out.add(`${merged[1]}${number}`);
-  const label = stripLabelTags(row.groupId).replace(PROCESSING_TAIL_RE, '');
+  // "imd003_a0101_a" names a library of IMD003.
+  const label = stripLabelTags(row.groupId).replace(PROCESSING_TAIL_RE, '').replace(/_[a-f]0\d{3}$/i, '');
   const sample = /(?:^|_)([a-z][a-z0-9]*(?:[_-][a-z0-9]+)*)$/.exec(label)?.[1] ?? /_([A-Za-z]{2,6}-?\d{2,6})$/.exec(label)?.[1];
   const key = canonicalId(sample?.replace(PROCESSING_HEAD_RE, ''));
-  if (isUsableId(key) && key.length >= 4) out.add(key);
+  if (isUsableId(key) && key.length >= 4) out.add(RUN_NAMES.get(key) ?? key);
   return out;
 }
 
 /** The letters in front of a sample number, as "shimaohct" in "shimao_hct11". */
-const nameSeries = row => ([...sampleKeys(row)][0] ?? canonicalId(row.groupId.split('_').at(-1))).replace(/\d.*$/, '');
+export const nameSeries = row => ([...sampleKeys(row)][0] ?? canonicalId(row.groupId.split('_').at(-1))).replace(/\d.*$/, '');
 
 /** Lowercase words at the end of a label that name a group or a processing step, or that lost their number. */
 const NO_NAME_RE = /^(?:published|minus|plus|all|cov?|c|x|ukraine|odesa|russia|saratov|moldova|eneoli|archai|lhelle|mhl|wuzhuangguolia|muzhuzhuliang)$/;
@@ -214,7 +221,7 @@ const NO_NAME_RE = /^(?:published|minus|plus|all|cov?|c|x|ukraine|odesa|russia|s
 const NAMED_RE = /_Bela_of_Macso$|_Ladislaus_I_/;
 
 /**
- * True when a label singles out one burial, by a sample code, a grave number, or a name such as "mendel".
+ * True when a label singles out one burial, by a sample code, a grave number, or a name such as "beethoven".
  * A row without one, as in "Armenia_LBA_Keti", may be anybody, so nobody can check that it counts a new person.
  */
 export function namesBurial(row) {
@@ -223,7 +230,8 @@ export function namesBurial(row) {
   if (sampleKeys(row).size > 0 || hasSampleSuffix(row)) return true;
   // Three letters without a number after "MP" or "SP" are what is left of a longer code.
   if (/^[MS]P(?:_|$)|profile\)/i.test(row.groupId)) return false;
-  const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$/, '')).replace(PROCESSING_TAIL_RE, '');
+  // "1000-1470_CE" is a span of years.
+  const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$|_\d{3,4}-\d{3,4}_?(?:B?CE|AD|BC)$/, '')).replace(PROCESSING_TAIL_RE, '');
   if (/_(?:s\d{2}|S\d{1,2}|s\d_(?:ad|bc)|[a-z]{1,4}\d{0,3}_\d{1,2}|[A-Z]{1,4}\d?-[A-Z]?\d{1,3})(?=_|\.|$)/.test(row.groupId.replace(/_(?:ad|bc)_\d.*$/, m => m.slice(0, 3))) || /(?<=[_ -])[A-Z]?\d{2,}[a-zA-Z\d-]*(?=_|$)/.test(label)) return true;
   const last = label.split('_').at(-1);
   if (/^(?![opOP]\d|w5$|[EML]?(?:N|BA|IA|MA)\d)[a-zA-Z]{1,2}\d{1,3}[ns]?$/.test(last) || NAMED_RE.test(row.groupId)) return true;
@@ -306,8 +314,8 @@ const REPUBLISHED = new Map([
   ['10.1038/s41586-025-09195-5', r => r.country !== 'Egypt'],
   ['10.1038/s41586-023-05754-w', r => !AFRICAN_COAST.has(r.country)],
 ]);
-/** A person of the last centuries whom an older table dates to the Iron Age. */
-const RECENT_RE = /_i20505$/;
+/** A person of the last centuries whom an older table dates to the Iron Age, and Gregor Mendel, dated by his birth. He died in 1884. */
+const RECENT_RE = /_i20505$|_mendel(?=_|$)/;
 
 /** True for a row whose cited paper only reused the genome. The person is published, and usually listed, elsewhere. */
 export const isRepublished = row => row.epoch !== 'modern' && Boolean(REPUBLISHED.get(row.primaryDoi)?.(row));
@@ -419,7 +427,8 @@ export function personNamedBy(row, byId) {
   let match = null;
   let matchLength = 0;
   for (const id of labelIds(row.groupId)) {
-    const weight = /^[=~?]/.test(id) ? id.length / 100 : id.length;
+    // An AADR number outweighs a group name such as "Latvia_MN-2", which is also a name of somebody else.
+    const weight = ACCESSION_RE.test(id) ? 100 : /^[=~?]/.test(id) ? id.length / 100 : id.length;
     if (weight <= matchLength) continue;
     const owners = byId.get(id.replace(/^[~?]/, '')) ?? [];
     const people = owners.filter(p => namesPerson(row, p, id, owners.length === 1));
@@ -523,10 +532,16 @@ export function reconcileWithLedger(rows, ledger, sizes = readStudySizes()) {
     const isAccession = [...labelIds(pin.groupId)].some(id => GLOBAL_ACCESSION_RE.test(id));
     const isOwnStudy = pin.primaryDoi !== AADR_DESCRIPTOR_DOI;
     // A grave number the archives do not list is one of the people they published for that study and site, so
-    // it uses up one of them. A global accession they do not list is a different person.
-    const listed = isOwnStudy && !isAccession ? nearPeople(pin, SITE_RADIUS_DEG).filter(
+    // it uses up one of them. A global accession they do not list is a different person, and so is DA234 where
+    // they list DA237. A shortened or a longer form of a listed name, as "vas79" for VAS79-2, is no other number.
+    const atSite = isOwnStudy && !isAccession ? nearPeople(pin, SITE_RADIUS_DEG).filter(
       p => p.dois.includes(pin.primaryDoi) && datesOverlap(pin, p.lo, p.hi, DATE_SLACK_YEARS),
     ) : [];
+    const series = nameSeries(pin);
+    const names = [...sampleKeys(pin)];
+    const isInSeries = series.length >= 2 && atSite.some(p => p.ids.some(id => id.replace(/\d.*$/, '') === series)) &&
+      !atSite.some(p => p.ids.some(id => names.some(name => id.startsWith(name) || name.startsWith(id))));
+    const listed = isInSeries ? [] : atSite;
     // A number that the row's own study gave is a person of its own, whatever the coordinates of others.
     if (!isNumbered || !isOwnStudy || listed.length > 0) {
       const twins = twinsOf(pin);
@@ -540,19 +555,23 @@ export function reconcileWithLedger(rows, ledger, sizes = readStudySizes()) {
       }
     }
     if (listed.length === 0) continue;
-    const atSite = listed.filter(p => separation(p, pin) <= SAME_SITE_DEG);
-    const person = (atSite.length > 0 ? atSite : listed).find(p => !claimedBy.has(p));
+    const nearest = listed.filter(p => separation(p, pin) <= SAME_SITE_DEG);
+    const person = (nearest.length > 0 ? nearest : listed).find(p => !claimedBy.has(p));
     if (person) claimedBy.set(person, pin);
     else drop(pin, 'archive-count');
   }
 
   // One build took such a study from its table of coordinates, another from its list of samples, under other names.
-  // Nobody can tell which of them are the same people, so the names without coordinates give way.
+  // Nobody can tell which of them are the same people, so for every row with coordinates one such name at its site gives way.
   const isOutside = r => r.epoch !== 'modern' && !dropped.has(r) && !heldStudies.has(r.primaryDoi) && r.primaryDoi !== AADR_DESCRIPTOR_DOI;
   for (const list of Map.groupBy(rows.filter(isOutside), r => r.primaryDoi).values()) {
     const series = new Set(list.filter(r => r.coords?.length).map(nameSeries));
     if (series.size === 0) continue;
-    for (const row of list) if (!row.coords?.length && !series.has(nameSeries(row))) drop(row, 'second-name-series');
+    const free = list.filter(r => r.coords?.length);
+    for (const row of list.filter(r => !r.coords?.length && !series.has(nameSeries(r))).sort((a, b) => compareText(a.groupId, b.groupId))) {
+      const i = free.findIndex(p => separation(p, row) <= CODE_SITE_DEG && datesOverlap(p, row.cal14cMinCe, row.cal14cMaxCe, DATE_SLACK_YEARS));
+      if (i >= 0) drop(row, 'second-name-series', free.splice(i, 1)[0]);
+    }
   }
 
   // Pass 3: a study the archives do not hold cannot count more people than it published. Records without

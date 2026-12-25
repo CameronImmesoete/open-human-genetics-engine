@@ -34,7 +34,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
 import {
-  ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, citeOriginalStudy, correctCitations, correctLibraryDates, correctPlaces,
+  ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, citeOriginalStudy, correctCitations, correctLibraryDates, correctPlaces, correctPunicDates,
   harvestArchivePins, placeByLabel, releaseWrongStudies,
 } from './m89-archive-harvest.mjs';
 import { personKey, readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
@@ -918,7 +918,7 @@ async function main() {
 
   correctCitations(citMap);
   const ledger = readLedger();
-  const repairs = { libraryDates: correctLibraryDates([...rawTrackARows, ...rawTrackBRows]), places: correctPlaces([...rawTrackARows, ...rawTrackBRows]) };
+  const repairs = { libraryDates: correctLibraryDates([...rawTrackARows, ...rawTrackBRows]), punicDates: correctPunicDates([...rawTrackARows, ...rawTrackBRows]), places: correctPlaces([...rawTrackARows, ...rawTrackBRows]) };
   if (archivesDir) {
     // The studies come first, because a study limits how many people its rows can count.
     for (const cit of ARCHIVE_CITATIONS) if (!citMap.has(cit[0])) citMap.set(cit[0], [...cit]);

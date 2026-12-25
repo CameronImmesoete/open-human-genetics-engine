@@ -6,13 +6,19 @@
 
 import { readFileSync } from 'node:fs';
 import { archivePlaceOf } from './build-m89-archive-ledger.mjs';
-import { AADR_DESCRIPTOR_DOI, foldPlace, indexPeople, isRepublished, personKey, personNamedBy, pinsAgainstRecord } from './m89-archive-reconcile.mjs';
+import { AADR_DESCRIPTOR_DOI, foldPlace, indexPeople, isRepublished, nameSeries, personKey, personNamedBy, pinsAgainstRecord } from './m89-archive-reconcile.mjs';
 import { epochOf, labelConflictsWithDate } from './m89-dates.mjs';
 import { normSiteBase } from './m89-dedup-helpers.mjs';
 import { kmBetween, placeFromLabel, readBorders, readLabelPlaces, readLocalities, siteNameFromLabel } from './m89-place-check.mjs';
 
 /** Crossref-verified records for studies that enter the M89 citation table with this harvest. */
 export const ARCHIVE_CITATIONS = Object.freeze([
+  ['10.1038/s41467-025-61601-8', 'Croze et al.', 2025, 'Genomic diversity and structure of prehistoric alpine individuals from the Tyrolean Iceman\'s territory', 'Nature Communications'],
+  ['10.1093/molbev/msae168', 'Scheib et al.', 2024, 'Low Genetic Impact of the Roman Occupation of Britain in Rural Communities', 'Molecular Biology and Evolution'],
+  ['10.1038/s41467-025-63789-1', 'Lee et al.', 2025, 'Slab Grave expansion disrupted long co-existence of distinct Bronze Age herders in central Mongolia', 'Nature Communications'],
+  ['10.1038/s41467-024-45438-1', 'Rohrlach et al.', 2024, 'Cases of trisomy 21 and trisomy 18 among historic and prehistoric individuals discovered from ancient DNA', 'Nature Communications'],
+  ['10.1038/s41598-026-34996-7', 'Kim et al.', 2026, 'Ancient genomes reveal early-stage admixture and genetic diversity in the Northwestern Kyushu Yayoi', 'Scientific Reports'],
+  ['10.1038/s41598-023-45612-3', 'Zedda et al.', 2023, 'Biological and substitute parents in Beaker period adult–child graves', 'Scientific Reports'],
   ['10.1016/j.jasrep.2025.105559', 'Silva et al.', 2026, 'Genetic and historical perspectives on the early medieval inhumations from the Menga dolmen, Antequera (Spain)', 'Journal of Archaeological Science: Reports'],
   ['10.1038/jhg.2016.110', 'Kanzawa-Kiriyama et al.', 2016, 'A partial nuclear genome of the Jomons who lived 3000 years ago in Fukushima, Japan', 'Journal of Human Genetics'],
   ['10.1038/s41586-023-06965-x', 'Majander et al.', 2024, 'Redefining the treponemal history through pre-Columbian genomes from Brazil', 'Nature'],
@@ -170,10 +176,14 @@ function siteBorrowing(people) {
 const WIDE_YEARS = 500;
 /** The release gate takes a longer range for a unit mix-up. */
 const MAX_RANGE_YEARS = 5000;
-/** A single year, or a narrow range for a burial that is only roughly dated, claims more than the record says. */
-function widenRange(pin, from, to) {
+/**
+ * A single year, or a narrow range for a burial that is only roughly dated, claims more than the record says. A
+ * range that is far wider than the record comes from a lost sign, as in -1438 to 1417 for 1400 to 1438.
+ */
+function fitRange(pin, from, to) {
   const width = pin.cal14cMaxCe - pin.cal14cMinCe;
-  if (to - from > MAX_RANGE_YEARS || (width > 0 && !(to - from > WIDE_YEARS && width < to - from))) return 0;
+  const isBroken = width - (to - from) > WIDE_YEARS && width > 2 * (to - from);
+  if (to - from > MAX_RANGE_YEARS || (width > 0 && !isBroken && !(to - from > WIDE_YEARS && width < to - from))) return 0;
   const [lo, hi] = [Math.min(from, pin.dateMeanCe), Math.max(to, pin.dateMeanCe)];
   if (lo === pin.cal14cMinCe && hi === pin.cal14cMaxCe) return 0;
   Object.assign(pin, { cal14cMinCe: lo, cal14cMaxCe: hi });
@@ -207,7 +217,11 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
     const hasRange = Number.isFinite(source.lo) && Number.isFinite(source.hi) && source.lo !== source.hi;
     const [from, to] = [Math.min(source.lo, source.hi), Math.max(source.lo, source.hi)];
     const isOutside = hasRange && !person.dateDoubt && (pin.dateMeanCe < from - 25 || pin.dateMeanCe > to + 25);
-    if (hasRange && !person.dateDoubt && !isOutside) counts.range += widenRange(pin, Math.round(from), Math.round(to));
+    if (source.period && /avar/i.test(pin.groupId)) {
+      const groupId = `Hungary_${source.period}_${sampleSlug(source.name)}`;
+      Object.assign(pin, { display: pin.display.replace(pin.groupId, () => groupId), groupId });
+    }
+    if (hasRange && !person.dateDoubt && !isOutside) counts.range += fitRange(pin, Math.round(from), Math.round(to));
     if (!doi && !issue && !isBorrowed && !isMisplaced && !isOutside) continue;
     const showsPlace = pin.display === standardDisplay(pin);
     if (doi) {
@@ -270,6 +284,16 @@ const LABEL_STUDIES = Object.freeze([
   { doi: '10.1186/s12915-025-02299-4', label: /^China_Guizhou_Anshun_Songshan_/ },
   // The 2025 study is about Songshan and has nobody from this cave.
   { doi: '10.1093/nsr/nwag398', label: /^China_Guizhou_Huishui_XianrenqiaoCave_/, insteadOf: '10.1186/s12915-025-02299-4' },
+  { doi: '10.1016/j.xgen.2025.100976', label: /_ShanNaShuZha_BA1708$/, insteadOf: '10.1016/j.cell.2026.07.050' },
+  { doi: '10.1038/s41467-025-61601-8', label: /^Italy_Trentino_CA_MEZ02$/, insteadOf: '10.1016/j.cub.2021.04.022' },
+  { doi: '10.1038/s41586-023-06865-0', label: /^Denmark_.*_NEO(?:953|874)$/, insteadOf: '10.1038/s41586-023-06862-3' },
+  { doi: '10.1038/s41586-026-10540-5', label: /^Russia_Irkutsk_Angara_(?:BratskiiKamen_)?(?:Serovo|Isakovo)_LN_CGG0245/, insteadOf: '10.1038/s41586-023-06865-0' },
+  { doi: '10.1093/molbev/msae168', label: /^England_Cambridgeshire_Roman_NWC00[57]$/, insteadOf: '10.1126/sciadv.adi5903' },
+  { doi: '10.1038/s41467-025-63789-1', label: /^Mongolia_.*_(?:MKT|KHG|SOV|AMY)00\d$/, insteadOf: '10.1016/j.cell.2020.10.015' },
+  { doi: '10.1038/s41467-024-45438-1', label: /^Spain_Navarra_EIA_(?:CRU013|CRU024|ERE004)$/, insteadOf: '10.1126/science.aav4040' },
+  { doi: '10.1038/s41598-026-34996-7', label: /_HiradoIsland_MiddleYayoi_Neshiko\d/, insteadOf: '10.1126/sciadv.abh2419' },
+  { doi: '10.1186/s13059-026-04277-7', label: /^Finland_Pernio_Yliskyla_/, insteadOf: '10.61258/mt.128729' },
+  { doi: '10.1038/s41598-023-45612-3', label: /^Luxembourg_Altwies_BellBeaker_ALW\d$/, insteadOf: '10.1038/nature25738' },
   { doi: '10.1002/ajpa.24236', label: /^SouthAfrica_VaalkransShelter_/, insteadOf: '10.1038/s41586-023-06770-6' },
   { doi: '10.1186/s13059-023-03013-9', label: /^Poland_Lutomiersk_/ },
   { doi: '10.1038/s41467-023-40072-9', label: /^Poland_BA_(?=(?:Trzciniec|Mierzanowice|Strzyzow|Komarow|Iwno)_)/, insteadOf: '10.1186/s13059-026-03969-4' },
@@ -348,6 +372,16 @@ export function correctLibraryDates(rows) {
   return wrong.length;
 }
 
+/** Carthage's town Kerkouane was given up about 250 BCE, so its burials dated CE have lost their minus sign. */
+export function correctPunicDates(rows) {
+  const wrong = rows.filter(r => r.epoch !== 'modern' && r.dateMeanCe > 0 && /kerkou[ae]ne/i.test(r.site));
+  for (const r of wrong) {
+    const groupId = r.groupId.replace(/_p(\d+)CE(?=_|$)/, '_p$1BCE');
+    Object.assign(r, { dateMeanCe: -r.dateMeanCe, cal14cMinCe: -Math.abs(r.cal14cMaxCe), cal14cMaxCe: -Math.abs(r.cal14cMinCe), epoch: epochOf(-r.dateMeanCe), display: r.display.replace(r.groupId, () => groupId), groupId });
+  }
+  return wrong.length;
+}
+
 const outside = (lat, lon, deg = 0.8) => r => Math.hypot(r.lat - lat, r.lon - lon) > deg;
 
 /**
@@ -366,6 +400,20 @@ const PLACE_ERRATA = Object.freeze([
   [/^Spain_Malaga_Calle_Rosarito/, { site: 'Calle Rosarito (Málaga)' }],
   [/^Denmark_Baltic_Zealand/, { country: 'Denmark', site: 'Zealand', lat: 55.5, lon: 11.8, worldScope: 'europe' }, outside(55.5, 11.8)],
   [/^Finland_.*Levanluhta/, { country: 'Finland', site: 'Levänluhta', lat: 62.95, lon: 22.41, worldScope: 'europe' }],
+  [/^Serbia_IronGates_.*_vlasa\d+_mkdupr$/, { site: 'Vlasac', lat: 44.5331, lon: 22.0499 }],
+  [/^Japan_Chiba_Kosaku_Shell_Midden/, { site: 'Kosaku Shell Mound (Chiba, Funabashi)', lat: 35.717, lon: 139.96 }],
+  [/^Slovakia_N_i24871$/, { site: 'Slovakia' }],
+  [/_Kisapostag_s(?:6|13)_bc_/, { site: 'Balatonkeresztúr-Réti-dűlő', lat: 46.699, lon: 17.372 }],
+  [/^Mongolia_Late_Xiongnu_TAK006$/, { site: 'Takhiltyn-Khotgor-1 (Khovd Province, Mankhan District)', lat: 47.4031, lon: 92.1049, dateMeanCe: 5, cal14cMinCe: -45, cal14cMaxCe: 55 }],
+  [/^Mongolia_Late_Xiongnu_tak\d/, { site: 'Takhiltyn-Khotgor-1 (Khovd Province, Mankhan District)', lat: 47.4031, lon: 92.1049 }],
+  // Dates that the study of each burial gives for its sample code.
+  [/^Portugal_Centro_MN_pt_222(?:00|04|07|12|13)_|^Portugal_Centro_MN_pt_22194_/, { epoch: 'prehistoric', dateMeanCe: -3088, cal14cMinCe: -3263, cal14cMaxCe: -2913 }],
+  [/^Ukraine_Igren_BA_neo510(?=_|$)/, { epoch: 'medieval', dateMeanCe: 1350, cal14cMinCe: 1300, cal14cMaxCe: 1400, groupId: 'Ukraine_Igren_Medieval_neo510' }],
+  [/_UstIda_Isakovo_LN_CGG024511$/, { epoch: 'prehistoric', dateMeanCe: -3573, cal14cMinCe: -3768, cal14cMaxCe: -3377 }],
+  [/_Gionbara_.*_gb_3_3_/, { dateMeanCe: -2000, cal14cMinCe: -2124, cal14cMaxCe: -1876 }],
+  [/_Gionbara_.*_gb_3_9_/, { dateMeanCe: -2242, cal14cMinCe: -2345, cal14cMaxCe: -2138 }],
+  // Grave 4/6 of Aru Manara has a radiocarbon date of 51 BCE to 76 CE. An older table took it for a man of 1855.
+  [/^Indonesia_North Moluccas_ama004$/, { site: 'Aru Manara (North Moluccas, Morotai)', epoch: 'iron_age', dateMeanCe: 4, cal14cMinCe: -51, cal14cMaxCe: 76, groupId: 'Indonesia_Morotai_AruManara_ama004' }],
   [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
   // The archive package gives this cave the position of its namesake in Arizona.
   [/^LaVentanaCave_/, { country: 'Mexico', site: 'La Ventana Cave (Chihuahua, Sierra Tarahumara)', lat: 27, lon: -107.25, worldScope: 'americas' }],
@@ -401,8 +449,9 @@ export function correctPlaces(rows) {
   let count = 0;
   for (const row of rows) {
     const found = PLACE_ERRATA.find(([re, , applies]) => re.test(row.groupId) && (!applies || applies(row)))?.[1] ?? archivePlaceOf(row);
-    if (!found || row.epoch === 'modern') continue;
+    if (!found) continue;
     const fix = typeof found === 'function' ? found(row) : found;
+    if (row.epoch === 'modern' && !fix.epoch) continue;
     if (Object.entries(fix).every(([k, v]) => row[k] === v)) continue;
     const showsPlace = row.display === standardDisplay(row);
     Object.assign(row, fix);
@@ -476,14 +525,16 @@ export function harvestArchivePins(people, corpusRows, claimed) {
     if (!epoch) { reject('no-ancient-date'); continue; }
     if (p.dateDoubt) { reject('date-in-doubt'); continue; }
     if (hi - lo > MAX_DATE_SPAN_YEARS) { reject('date-span'); continue; }
-    if (labelConflictsWithDate(p.group, date)) { reject('label-date-conflict'); continue; }
+    if (!p.isDirect && labelConflictsWithDate(p.group, date)) { reject('label-date-conflict'); continue; }
     if (p.possibleTwin) { reject('possible-archive-twin'); continue; }
     const sameCountry = nearest(byCountry.get(country) ?? [], p, () => true);
     if (sameCountry.deg > MAX_NEIGHBOR_DEG) { reject('coordinates-far-from-country'); continue; }
     // A corpus pin with an unrecognised name at this place and date may already be this person. It can only be one.
+    // A pin with another number of the same series, as "cl23" for CL25, is somebody else.
+    const series = new Set(p.ids.map(id => id.replace(/\d.*$/, '')).filter(Boolean));
     const holder = pinsWithoutPerson.find(
       r =>
-        !holding.has(r) && Math.abs(r.lat - p.lat) <= 0.05 && Math.abs(r.lon - p.lon) <= 0.05 &&
+        !holding.has(r) && !series.has(nameSeries(r)) && Math.abs(r.lat - p.lat) <= 0.05 && Math.abs(r.lon - p.lon) <= 0.05 &&
         r.cal14cMinCe - 100 <= hi && r.cal14cMaxCe + 100 >= lo &&
         (p.dois.includes(r.primaryDoi) || r.primaryDoi === AADR_DESCRIPTOR_DOI),
     );

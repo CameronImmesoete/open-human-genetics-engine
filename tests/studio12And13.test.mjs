@@ -126,7 +126,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
       'deltaZigZagCodec.js',
       'm89Manifest.js',
       'm89Citations.js',
-      'm89Loader.js', 'm89MapAverages.js', 'm89MapAveragesManifest.js',
+      'm89Loader.js',
       'hervKPhylogeny.js',
       'imputationBiasLab.js',
       'multiAncestryFinemap.js',
@@ -163,7 +163,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.version, '3.5.0');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 178, 'Expected exact 178 subpath exports');
+    assert.equal(Object.keys(pkg.exports).length, 175, 'Expected exact 175 subpath exports');
     for (const sp of STUDIO_12_13_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }

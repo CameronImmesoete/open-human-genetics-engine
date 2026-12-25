@@ -10,8 +10,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { placeFromLabel, placeProblems, readBorders, readLocalities } from '../scripts/m89-place-check.mjs';
 import { cleanDoi, libraryOwner, mergePeople, olderNames, prepareRecords, sharedLibraries, splitMixedNumbers, statedDuplicates } from '../scripts/build-m89-archive-ledger.mjs';
-import { adoptArchiveContext, adoptLabelCitation, correctPlaces, harvestArchivePins, placeByLabel } from '../scripts/m89-archive-harvest.mjs';
-import { isAssumedDate, isMisdated, settleAssumedDates } from '../scripts/m89-dates.mjs';
+import { adoptArchiveContext, adoptLabelCitation, correctPlaces, correctPunicDates, harvestArchivePins, placeByLabel } from '../scripts/m89-archive-harvest.mjs';
+import { isAssumedDate, isMisdated, labelConflictsWithDate, settleAssumedDates } from '../scripts/m89-dates.mjs';
 import {
   AADR_DESCRIPTOR_DOI,
   canonicalId,
@@ -55,8 +55,8 @@ describe('archive reconciliation rules', () => {
   });
 
   it('tells a burial with a name from a group, a culture, or a truncated label', () => {
-    const named = ['Austria_N_LBK.AG_i24282_ag_bc_5', 'England_Edix_Hill_EarlyAngloSaxon_584_ad_575_cov', 'Portugal_Algarve_Medieval_PT_24178', 'Czechia_GregorMendel_Modern_mendel_ad_1822', 'Hungary_Bela_of_Macso', 'Nepal_1500BP_p450CE_s35', 'China_Qianweigou_LateMing_m4n_ad_1660_co', 'Greenland_Saqqaq_inuk', 'China_Hami_TangDynasty_m1_3_ad_750_co', 'Iceland_Christian_DAV-A8', 'Hungary_Hun_SEI-5'];
-    const unnamed = ['Armenia_LBA_Keti', 'Germany_LN_Wartberg_o2', 'Spain_EN_w5', 'Hungary_Avar_Period_(East_Asian-Mixed_Profile)_o1', 'MP_brc', 'SP', 'Bulgaria_N_published_p6000BCE', 'Peru_Chincha_LH.SG_-_Bongers_2020', 'Argentina_Pampas_6800BP', 'Ukraine_Eneolithic_Usatove_ukraine_odesa'];
+    const named = ['Austria_N_LBK.AG_i24282_ag_bc_5', 'England_Edix_Hill_EarlyAngloSaxon_584_ad_575_cov', 'Portugal_Algarve_Medieval_PT_24178', 'Germany_Bonn_t2_beethoven', 'Hungary_Bela_of_Macso', 'Nepal_1500BP_p450CE_s35', 'China_Qianweigou_LateMing_m4n_ad_1660_co', 'Greenland_Saqqaq_inuk', 'China_Hami_TangDynasty_m1_3_ad_750_co', 'Iceland_Christian_DAV-A8', 'Hungary_Hun_SEI-5'];
+    const unnamed = ['Armenia_LBA_Keti', 'Germany_LN_Wartberg_o2', 'Spain_EN_w5', 'Hungary_Avar_Period_(East_Asian-Mixed_Profile)_o1', 'MP_brc', 'SP', 'Bulgaria_N_published_p6000BCE', 'Peru_Chincha_LH.SG_-_Bongers_2020', 'Bolivia_Carangas_1000-1470_CE', 'Argentina_Pampas_6800BP', 'Ukraine_Eneolithic_Usatove_ukraine_odesa'];
     assert.deepEqual(named.filter(id => !namesBurial(row(id, 1))), []);
     assert.deepEqual(unnamed.filter(id => namesBurial(row(id, 1))), []);
   });
@@ -327,7 +327,16 @@ describe('archive reconciliation rules', () => {
     const single = adopt({ dateMeanCe: 650, cal14cMinCe: 650, cal14cMaxCe: 650 });
     assert.deepEqual([single.dateMeanCe, single.cal14cMinCe, single.cal14cMaxCe], [650, 500, 700], 'a single year hides the range');
     assert.equal(adopt({ dateMeanCe: 650, cal14cMinCe: 640, cal14cMaxCe: 660 }).cal14cMinCe, 640, 'a narrower date can be the better one');
+    const signless = adopt({ dateMeanCe: 690, cal14cMinCe: -700, cal14cMaxCe: 690 });
+    assert.deepEqual([signless.cal14cMinCe, signless.cal14cMaxCe], [500, 700], 'the start lost its sign');
     assert.equal(adopt({ dateMeanCe: 300, cal14cMinCe: 280, cal14cMaxCe: 320 }, { dateDoubt: true }).dateMeanCe, 300, 'the archive doubts its own date');
+  });
+
+  it('restores the minus sign of burials at Kerkouane, and rejects a label of the wrong era', () => {
+    const rows = [row('Tunisia Iron Age_p725CE_r11751_sg', 1, { site: 'Kerkouane', dateMeanCe: 728, cal14cMinCe: 678, cal14cMaxCe: 778 }), row('Tunisia_Punic_r11746', 1, { site: 'Kerkouene (Nabeul)', dateMeanCe: -535 })];
+    assert.equal(correctPunicDates(rows), 1);
+    assert.deepEqual([rows[0].groupId, rows[0].dateMeanCe, rows[0].cal14cMinCe, rows[0].cal14cMaxCe, rows[0].epoch], ['Tunisia Iron Age_p725BCE_r11751_sg', -728, -778, -678, 'iron_age']);
+    assert.deepEqual([['CE_irn01', -330], ['CE_irn01', 330], ['BCE_irn29', -1700], ['BCE_irn29', 1700]].map(([id, date]) => labelConflictsWithDate(id, date)), [true, false, false, true]);
   });
 
   it('knows a burial by its grave or collection code within one study and site', () => {
@@ -342,11 +351,28 @@ describe('archive reconciliation rules', () => {
     assert.ok(matched(row('Yuzhniy Oleniy Ostrov_p6025BCE_5773_107_grave', 1, { coords: null }), graves));
   });
 
+  it('lets an AADR number outweigh a group name that is also the name of somebody else', () => {
+    const [woman, man] = [person('latviamn2', { ids: ['latviamn2', 'i4631'] }), person('i4436')];
+    const pin = row('Latvia_MN-2_i4436', 1);
+    assert.equal(reconcileWithLedger([pin], [woman, man]).personByPin.get(pin), man);
+  });
+
+  it('counts a number the archives miss in a series they list as a new person, but not a shortened name', () => {
+    const listed = [person('da237'), person('vas792')];
+    const kept = id => {
+      const rows = [row('England_da237', 1), row('England_vas79_2', 1), row(`England_EMA_${id}`, 1, { coords: null })];
+      return reconcileWithLedger(rows, listed).rows.length === 3;
+    };
+    assert.deepEqual([kept('da234'), kept('vas79'), kept('grave_12')], [true, false, false]);
+  });
+
   it('leaves out names without coordinates when their study also has another series with them', () => {
     const at = { primaryDoi: '10.1000/outside', dois: ['10.1000/outside'] };
     const rows = [row('China_Fujia_hrr101', 1, at), row('China_Fujia_hrr102', 1, { ...at, coords: null }), row('China_Fujia_a119', 1, { ...at, coords: null })];
     rows[0].coords = [0.1];
     assert.deepEqual(drops(reconcileWithLedger(rows, [person('i1')], new Map())), [['China_Fujia_a119', 'second-name-series']]);
+    const more = [...rows, row('China_Fujia_a120', 1, { ...at, coords: null }), row('China_Taosi_a7', 1, { ...at, coords: null, lat: 48 })];
+    assert.equal(reconcileWithLedger(more, [person('i1')], new Map()).changes.length, 1, 'one name per row with coordinates, and none at another site');
   });
 
   it('cites a published study that only the group label identifies', () => {
@@ -453,6 +479,13 @@ describe('archive ledger and harvest', () => {
     assert.equal(mergePeople(prepareRecords(pairs)).length, 2);
   });
 
+  it('joins skeletons that were read as one by hand, but no namesake of another period', () => {
+    const named = (id, doi, over) => record({ key: `k:${doi}`, name: id, names: [id], ids: [id], dois: [doi], date: -4475, lo: -4600, hi: -4350, ...over });
+    const eneolithic = [named('i11030', '10.1000/a'), named('mur001', '10.1000/b')];
+    assert.equal(mergePeople(eneolithic).length, 1);
+    assert.equal(mergePeople([...eneolithic, named('mur001', '10.1000/c', { lat: NaN, lon: NaN, date: -1654, lo: -1700, hi: -1607 })]).length, 2);
+  });
+
   it('reads the other names that older releases give a sample, but not relatives', () => {
     assert.deepEqual(olderNames({ Alternative_IDs: 'I7342; NEO248', Group_Name: 'Estonia_CordedWare_dup.NEO306.SG' }), ['i7342', 'neo248', 'neo306']);
     assert.deepEqual(olderNames({ Group_Name: 'Scotland_N_1d.rel.or.dup.I2657' }), []);
@@ -522,7 +555,7 @@ describe('archive ledger and harvest', () => {
   });
 
   it('harvests only provably new people and reports why the others were refused', () => {
-    const corpus = [row('Germany_EMA_zzz999', 1, { country: 'Germany', lat: 52, lon: 11 })];
+    const corpus = [row('Germany_EMA_zzz999', 1, { country: 'Germany', lat: 52, lon: 11 }), row('Germany_EMA_x777', 1, { country: 'Germany', lat: 52.5, lon: 11 })];
     const base = { ...record({}), archives: ['aadr'] };
     const cases = {
       kept: base,
@@ -548,6 +581,9 @@ describe('archive ledger and harvest', () => {
     const neighbors = ['x021', 'x022', 'x023'].map(id => ({ ...base, ids: [id], name: id.toUpperCase(), lat: 52, lon: 11 }));
     const crowded = harvestArchivePins(neighbors, corpus, { unrepresented: new Set(neighbors.map(personKey)), pins: new Set() });
     assert.deepEqual([crowded.pins.length, crowded.rejected], [2, { 'possible-corpus-twin': 1 }], 'one unmatched row can only be one of them');
+    const free = [{ ...base, ids: ['x099'], name: 'X099', lat: 52.5, lon: 11 }, { ...cases['label-date-conflict'], name: 'X006', isDirect: true }];
+    const found = harvestArchivePins(free, corpus, { unrepresented: new Set(free.map(personKey)), pins: new Set() });
+    assert.deepEqual([found.pins.length, found.rejected], [2, {}], 'another number of one series is somebody else, and a radiocarbon date outweighs a label');
     delete cases.kept;
     assert.deepEqual(rejected, Object.fromEntries(Object.keys(cases).map(k => [k, 1])));
   });

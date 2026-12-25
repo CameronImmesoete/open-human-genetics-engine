@@ -375,7 +375,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       'languageAtlas.js', 'languageAtlasShard.js',
       'argTreeExplorer.js', 'archaicDeserts.js', 'selectionSvLab.js', 'multiComponentAffinity.js',
       'ohgeV2.js', 'm73Manifest.js', 'm73Loader.js',
-      'mtdnaMacroClade.js', 'deltaZigZagCodec.js', 'm89Manifest.js', 'm89Citations.js', 'm89Loader.js', 'm89MapAverages.js', 'm89MapAveragesManifest.js',
+      'mtdnaMacroClade.js', 'deltaZigZagCodec.js', 'm89Manifest.js', 'm89Citations.js', 'm89Loader.js',
       'hervKPhylogeny.js', 'imputationBiasLab.js', 'multiAncestryFinemap.js',
       'radiocarbonCurvesShard.js', 'radiocarbonReservoirBayes.js', 'trackBProcrustes.js',
       'centromereHorDynamics.js', 'xparDosageEvolution.js', 'mitonuclearDisequilibrium.js',
@@ -397,7 +397,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.version, '3.5.0');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 178);
+    assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of [
       './genui', './genui/schema', './genui/validator', './genui/privacy',
       './genui/builders', './genui/storyboard', './genui/exporters', './genui/codec',

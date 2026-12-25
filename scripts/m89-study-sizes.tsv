@@ -25,6 +25,9 @@
 10.1016/j.scib.2023.12.031	25	The paper did not open. The news release of Fudan University (January 2024) counts "25例" (25 cases) of new ancient genomes. Search results quote the paper with "Of the 30 Hexi Corridor individuals sequenced"; 17 were sampled at Heishuiguo and 13 at Foyemiaowan.
 10.1016/j.xgen.2025.100976	74	Main text: "we extracted DNA from 74 ancient individuals". Table 1 lists the 70 samples that passed the filters.
 10.1016/j.xinn.2025.101186	35	Main text: "we successfully retrieved genome-wide data from 35 ancient individuals at 4 sites".
+10.1038/s41467-024-45438-1	7	Abstract: "six cases of trisomy 21 (Down syndrome) and one case of trisomy 18 (Edwards syndrome)". Only these people are described, out of nearly 10,000 screened.
+10.1038/s41467-025-61601-8	47	Abstract: "we analysed 47 alpine individuals dated from the Mesolithic (6380-6107 BC) to Middle Bronze Age (1601-1295 BC)".
+10.1038/s41467-025-63789-1	30	Abstract: "we analyzed genome-wide and mortuary data from 30 ancient individuals in central Mongolia".
 10.1038/s41467-025-65264-3	15	Abstract: "Here we report eleven ancient genomes from four Hanging Coffin sites in China" and "We also sequence four ancient genomes from Log Coffin sites in northwestern Thailand", together 15.
 10.1038/s41467-025-67906-y	129	Abstract: "newly generated genome-wide data of 129 individuals". Data record PRJEB89777 also lists 129 samples. The text elsewhere speaks of 138 people, but its own sum is 126 plus 15 minus 12, which gives 129.
 10.1038/s41467-026-70615-9	13	Abstract: "the genetic and metagenomic profiles of 13 individuals from an Islamic cemetery in Ibiza".
@@ -48,9 +51,12 @@
 10.1038/s41598-020-75163-w	11	Main text: "ten skeletal elements from each of eleven individuals".
 10.1038/s41598-020-75163-w	11	Main text: "ten skeletal elements from each of eleven individuals".	Krakauer_Berg
 10.1038/s41598-021-98796-x	1	Abstract: "we here analyzed the genome of Bela III one of the most prominent members of the early Hungarian dynasty". One person.
+10.1038/s41598-023-45612-3	4	Abstract: "two exceptional Beaker period adult-child graves", at Altwies and Dunstable Downs, with two people each.
+10.1038/s41598-026-34996-7	4	Abstract: "whole genome sequences from four Northwestern Kyushu Yayoi individuals".
 10.1038/s42003-025-08668-7	24	Abstract: "24 inhumed individuals from a collective burial mound at the site of Los Castellets II".	LosCastellets|Aragon_LBA
 10.1038/s42003-025-08668-7	25	Abstract: "genome-wide data from 24 inhumed individuals from a collective burial mound at the site of Los Castellets II (Spain)", plus one person from Los Piojos.
 10.1038/s42003-025-09194-2	14	Main text: "Palaeogenomic data were successfully generated for 14 individuals". Nine more samples had too little data and were used only for sex and kinship.
+10.1093/molbev/msae168	52	Abstract: "using genome-wide data from 52 ancient individuals from eight sites in Cambridgeshire".
 10.1093/molbev/msaf139	19	Abstract: "we report genome-wide data from 19 individuals associated with the Hongshan culture".
 10.1093/molbev/msaf335	48	Main text: "we obtained usable data from 48 individuals who passed our quality control filters". The abstract says 46, after relatives were set aside.
 10.1093/nsr/nwae387	99	Main text: "we report genome-wide data of 99 ancient individuals".
