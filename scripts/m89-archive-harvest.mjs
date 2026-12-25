@@ -4,8 +4,12 @@
  * Every rejected person is counted under a named reason so nothing disappears silently.
  */
 
-import { AADR_DESCRIPTOR_DOI, foldPlace, pinsAgainstRecord } from './m89-archive-reconcile.mjs';
+import { readFileSync } from 'node:fs';
+import { archivePlaceOf } from './build-m89-archive-ledger.mjs';
+import { AADR_DESCRIPTOR_DOI, foldPlace, isRepublished, personKey, pinsAgainstRecord } from './m89-archive-reconcile.mjs';
+import { epochOf, labelConflictsWithDate } from './m89-dates.mjs';
 import { normSiteBase } from './m89-dedup-helpers.mjs';
+import { kmBetween, placeFromLabel, readBorders, readLabelPlaces, readLocalities, siteNameFromLabel } from './m89-place-check.mjs';
 import { groupStem } from './m89-pool-overlap.mjs';
 
 /** Crossref-verified records for studies that enter the M89 citation table with this harvest. */
@@ -15,8 +19,18 @@ export const ARCHIVE_CITATIONS = Object.freeze([
   ['10.1038/s41586-023-06965-x', 'Majander et al.', 2024, 'Redefining the treponemal history through pre-Columbian genomes from Brazil', 'Nature'],
   ['10.1038/s41586-026-11198-9', 'McColl et al.', 2026, 'Tracing the spread of Celtic languages using ancient genomics', 'Nature'],
   ['10.3389/fgene.2026.1864752', 'Stamov et al.', 2026, 'Paleogenomic evidence for genetic heterogeneity and prior admixture in Gothic-associated communities of late antique Bulgaria', 'Frontiers in Genetics'],
+  ['10.1038/s41598-022-10899-1', 'Scorrano et al.', 2022, 'Bioarchaeological and palaeogenomic portrait of two Pompeians that died during the eruption of Vesuvius in 79 AD', 'Scientific Reports'],
   ['10.1038/s41598-019-56029-2', 'Nikitin et al.', 2019, 'Interactions between earliest Linearbandkeramik farmers and central European hunter gatherers at the dawn of European Neolithization', 'Scientific Reports'],
 ]);
+
+/** Replace the titles, authors, and years that an earlier build paraphrased or left as a placeholder. */
+export function correctCitations(citations) {
+  const file = new URL('./m89-citation-corrections.tsv', import.meta.url);
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('#'))) {
+    const [doi, authors, year, title, journal] = line.split('\t');
+    if (citations.has(doi)) citations.set(doi, [doi, authors, Number(year), title, journal]);
+  }
+}
 
 const COUNTRY_NAMES = Object.freeze({
   USA: 'United States',
@@ -30,28 +44,10 @@ const COUNTRY_NAMES = Object.freeze({
   'St.Lucia': 'Saint Lucia',
   'Bosnia-Herzegovina': 'Bosnia and Herzegovina',
 });
+/** Citations of a whole collection rather than of a study. */
+const DATASETS = new Set([AADR_DESCRIPTOR_DOI, '10.7910/dvn/ffidcw']);
 const MAX_DATE_SPAN_YEARS = 1500;
 const MAX_NEIGHBOR_DEG = 12;
-const EPOCHS = [
-  ['prehistoric', -100000, -3001], ['copper_bronze', -3000, -801], ['iron_age', -800, 249],
-  ['migration', 250, 849], ['medieval', 850, 1499], ['early_modern', 1500, 1850],
-];
-
-/** Period names that cannot predate the given year. "PreImperialRoman" means the pre-Roman Iron Age. */
-const LABEL_NOT_BEFORE = [
-  [/viking|medieval|germanic|migration|avar|merovingian|islamic/i, 200],
-  [/(?<!preimperial)(?<!pre)roman(?!ia)/i, -550],
-  [/late_?antiquity/i, 0],
-  [/ottoman|earlymodern|postmedieval/i, 1200],
-  [/yamnaya/i, -3500],
-];
-
-/** Period names that cannot postdate the given year. */
-const LABEL_NOT_AFTER = [
-  [/(?:^|_)PPN[A-C]?(?=_|$)/, -6600],
-  [/(?:^|_)(?:EN|MN|LN|N)(?=_|$)|mesolithic|paleolithic|epigravettian/i, -500],
-];
-
 const clean = v => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
 const slug = v => clean(v).replace(/[\s/;,]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
 
@@ -77,14 +73,6 @@ function nearest(rows, person, accept) {
   return { row: best, deg: bestDeg };
 }
 
-/** True when a label states a period or a BP age that the calendar date contradicts. */
-export function labelConflictsWithDate(label, date) {
-  if (LABEL_NOT_BEFORE.some(([re, year]) => re.test(label) && date < year)) return true;
-  if (LABEL_NOT_AFTER.some(([re, year]) => re.test(label) && date > year)) return true;
-  const bp = /(?<![A-Za-z0-9])(\d{3,5})[_\s-]*BP(?![A-Za-z0-9])/i.exec(label);
-  return Boolean(bp && Number(bp[1]) <= 6000 && Math.abs(date - (1950 - Number(bp[1]))) > 500);
-}
-
 const standardDisplay = r => (r.site === r.country ? `${r.country} ${r.groupId}` : `${r.country} ${r.site} ${r.groupId}`);
 
 /** Reuse the corpus's own name for a site it already has, else the plain place name. */
@@ -97,25 +85,65 @@ function siteLabel(rawSite, person, neighbors, fallback) {
   return known?.site ?? (clean(site.split('(')[0]).replace(/_+$/, '').slice(0, 80) || fallback);
 }
 
+const maternalRoot = mt => /^(?:L\d|HV|JT|[A-Z])/i.exec(String(mt).trim())?.[0].toUpperCase();
+/** Remove a Y lineage from a woman, and a maternal line that the record of the person contradicts. An older build read "N/A" as N. */
+function dropWrongHaplogroups(pin, source) {
+  let count = 0;
+  if (source.sex === 'F' && pin.ySubcladeShares && Object.keys(pin.ySubcladeShares).length > 0) {
+    delete pin.ySubcladeShares;
+    count++;
+  }
+  const own = Object.keys(pin.mtSubcladeShares ?? {});
+  const published = /n\/a/i.test(source.mt ?? '') ? undefined : maternalRoot(source.mt ?? '');
+  if (published && own.length === 1 && maternalRoot(own[0]) !== published) {
+    delete pin.mtSubcladeShares;
+    count++;
+  }
+  return count;
+}
+
+const BORROWED_KM = 25;
+/** Some archive positions are off by tens of km, so a name without other evidence must lie farther away. */
+const STRAY_KM = 100;
+/** A period in place of a site, as in "BA_Trzciniec". */
+const PERIOD_SITE_RE = /^(?:(?:[EML]*BA|IA)_)+/;
+
+/** Tells whether a named pin carries another place's name: the archives know that name, but only far from this person. */
+function siteBorrowing(people) {
+  const byName = Map.groupBy(people.filter(p => p.site && Number.isFinite(p.lat)), p => normSiteBase(clean(p.site)));
+  return (pin, source, limitKm = BORROWED_KM) => {
+    const [own, published] = [pin.site, source.site].map(s => foldPlace(clean(s).split(/[(,;/]/)[0]));
+    if (published.length < 3 || !Number.isFinite(source.lat) || own.startsWith('unknown')) return false;
+    if (PERIOD_SITE_RE.test(pin.site)) return true;
+    if (own === foldPlace(pin.country)) return published !== own && published !== 'none';
+    if (foldPlace(source.site).includes(own) || foldPlace(pin.site).includes(published)) return false;
+    const elsewhere = byName.get(normSiteBase(pin.site)) ?? [];
+    return elsewhere.length > 0 && elsewhere.every(p => kmBetween(p, source) > limitKm);
+  };
+}
+
 /**
  * Pins that cite only the AADR data descriptor borrow a generic citation and often a regional
  * midpoint, and some cite a study that did not publish them. When such a pin names an archive person,
  * give it that person's study, site, and date.
  * Any other named pin takes the published site or date when its own contradicts the record.
  */
-export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) {
-  const byId = new Map(people.map(p => [p.ids[0], p]));
+export function adoptArchiveContext(personByPin, people, corpusRows, citedDois, peopleOf = () => []) {
+  const byKey = new Map(people.map(p => [personKey(p), p]));
   const against = new Map(pinsAgainstRecord(personByPin).map(x => [x.pin, x]));
   const byCountry = Map.groupBy(corpusRows.filter(r => r.epoch !== 'modern'), r => r.country);
-  const counts = { citation: 0, location: 0, date: 0 };
+  const borrowsSite = siteBorrowing(people);
+  const counts = { citation: 0, location: 0, site: 0, date: 0, haplogroup: 0 };
   for (const [pin, person] of personByPin) {
     const issue = against.get(pin);
-    const source = byId.get(person.ids[0]);
+    const source = byKey.get(personKey(person));
     // Short sample names recur between studies, so a citation changes only when place and date agree.
-    const agrees = source && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) <= 1 && Math.abs(source.date - pin.dateMeanCe) <= 300;
+    const agrees = source && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) <= 1 && Math.abs(source.date - pin.dateMeanCe) <= 500;
     const isMiscited = pin.primaryDoi === AADR_DESCRIPTOR_DOI || (agrees && !source.dois.includes(pin.primaryDoi));
     const doi = isMiscited && source?.dois.find(d => d !== AADR_DESCRIPTOR_DOI && citedDois.has(d));
-    if (!source || (!doi && !issue)) continue;
+    if (source) counts.haplogroup += dropWrongHaplogroups(pin, source);
+    const isBorrowed = Boolean(source) && borrowsSite(pin, source);
+    if (!source || (!doi && !issue && !isBorrowed)) continue;
     const showsPlace = pin.display === standardDisplay(pin);
     if (doi) {
       pin.primaryDoi = doi;
@@ -124,7 +152,7 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
     }
     const country = COUNTRY_NAMES[source.country] ?? source.country;
     const placed = Number.isFinite(source.lat) && Number.isFinite(source.lon) && !(source.lat === 0 && source.lon === 0);
-    if (placed && (doi || issue.place) && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) > 0.1) {
+    if (placed && (doi || issue?.place || isBorrowed) && Math.hypot(source.lat - pin.lat, source.lon - pin.lon) > 0.1) {
       const neighbor = nearest(byCountry.get(country) ?? [], source, r => r !== pin);
       if (neighbor.deg <= MAX_NEIGHBOR_DEG) {
         Object.assign(pin, {
@@ -134,10 +162,16 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
         if (showsPlace) pin.display = standardDisplay(pin);
         counts.location++;
       }
+    } else if (isBorrowed) {
+      pin.site = siteLabel(source.site, source, byCountry.get(country) ?? [], country);
+      if (showsPlace) pin.display = standardDisplay(pin);
+      counts.site++;
     }
     const date = Math.round(source.date);
-    const epoch = EPOCHS.find(([, lo, hi]) => date >= lo && date <= hi)?.[0];
-    const redate = issue?.date || (doi && Math.abs(date - pin.dateMeanCe) > 100 && !labelConflictsWithDate(pin.groupId, date));
+    const epoch = epochOf(date);
+    // A date inside the published range can be the more exact one, so it stays.
+    const isInRange = pin.dateMeanCe >= source.lo && pin.dateMeanCe <= source.hi;
+    const redate = issue?.date || (doi && !person.dateDoubt && Math.abs(date - pin.dateMeanCe) > 100 && !isInRange && !labelConflictsWithDate(pin.groupId, date));
     if (epoch && redate && !labelConflictsWithDate(source.group, date)) {
       const groupId = pin.groupId.replace(/_p\d{1,5}B?CE(?=_|$)/i, '');
       Object.assign(pin, {
@@ -148,16 +182,35 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
       counts.date++;
     }
   }
+  // An average takes the site of the people behind it. One without any drops a name that belongs far away.
+  for (const row of corpusRows.filter(r => r.epoch !== 'modern' && !personByPin.has(r))) {
+    const source = peopleOf(row).map(p => byKey.get(personKey(p))).find(p => p && kmBetween(p, row) <= 5);
+    const isStray = !source && borrowsSite(row, { ...row, site: 'none' }, STRAY_KM) &&
+      !foldPlace(row.groupId).includes(foldPlace(row.site.split(/[(,;/]/)[0]));
+    if (!isStray && !(source && borrowsSite(row, source))) continue;
+    const showsPlace = row.display === standardDisplay(row);
+    row.site = source ? siteLabel(source.site, source, byCountry.get(row.country) ?? [], row.country) : row.country;
+    if (showsPlace) row.display = standardDisplay(row);
+    counts.site++;
+  }
   return counts;
 }
 
 /** Published studies that only the group label identifies, or that an earlier build confused with another one. */
 const LABEL_STUDIES = Object.freeze([
-  { doi: '10.1016/j.cell.2026.09.052', label: /^Spain_(?:Cordoba_Lucena|Girona_Pla_de_l'Horta)_/ },
+  { doi: '10.1016/j.cell.2026.09.052', label: /^Spain_(?:Cordoba_Lucena|Girona_Pla_de_l'Horta|Zaragoza_[ÉE]pila)_/ },
   // The archives list the nine people of this average under the 2019 study.
   { doi: '10.1126/science.aav4040', label: /^Spain_Girona_Pla_de_lHorta_LateAntiquity_/, insteadOf: '10.1016/j.cell.2026.09.052' },
   { doi: '10.3389/fgene.2026.1864752', label: /^Bulgaria_(?:AquaeCalidae|AulKhanOmurtag)_/ },
   { doi: '10.1038/s42003-025-09194-2', label: /^Italy_Calabria_GrottaDellaMonaca_/ },
+  // Averages of these cemeteries cite the study, but their single burials did not.
+  { doi: '10.1038/s41586-025-09799-x', label: /^China_Shaanxi_(?:Jingbian_preShimao|Jiangxian_Taosi)_/ },
+  { doi: '10.1016/j.cell.2026.07.050', label: /^China_Gansu_Tianshui_.*DaDiWan/ },
+  { doi: '10.1186/s12915-025-02299-4', label: /^China_Guizhou_Anshun_Songshan_/ },
+  { doi: '10.1016/j.cub.2026.06.046', label: /^China_Hebei_EN_Xinglong/ },
+  { doi: '10.1186/s13059-023-03013-9', label: /^Poland_Lutomiersk_/ },
+  { doi: '10.1038/s41467-023-40072-9', label: /^Poland_BA_(?=(?:Trzciniec|Mierzanowice|Strzyzow|Komarow|Iwno)_)/, insteadOf: '10.1186/s13059-026-03969-4' },
+  { doi: '10.1016/j.isci.2026.117783', label: /^Italy_Abruzzo_Amiternum_/, insteadOf: '10.1126/science.aay6826' },
   { doi: '10.1186/s13059-025-03707-2', label: /^Portugal_Centro_(?:LateMedieval|EarlyModern)_/ },
   // "VLBA" is Valencina near Seville. The build read it as a Rhine-Meuse sample.
   { doi: '10.1126/sciadv.abi7038', label: /^Olalde2026_Rhine_(?=VLBA)/, insteadOf: '10.1038/s41586-026-10111-8', name: 'Spain_SW_Iberia_C_', site: 'PP4-Montelirio (Valencina de la Concepción)' },
@@ -177,15 +230,58 @@ export function adoptLabelCitation(rows) {
   return count;
 }
 
-const outside = (lat, lon) => r => Math.hypot(r.lat - lat, r.lon - lon) > 0.8;
+const STUDY_KM = 300;
+/**
+ * Take a study off the rows it cannot have published: the archives hold all its people, and none of them lies
+ * within 300 km. Such rows then cite only the AADR paper. `isConfirmed(row)` is true when the row's person is in its study. Library numbers of the 2024 study are its own.
+ */
+export function releaseWrongStudies(rows, ledger, isConfirmed) {
+  const byDoi = new Map();
+  for (const p of ledger) for (const doi of p.dois) byDoi.set(doi, [...(byDoi.get(doi) ?? []), p]);
+  let count = 0;
+  for (const row of rows) {
+    const people = byDoi.get(row.primaryDoi);
+    if (row.epoch === 'modern' || !people || isConfirmed(row) || row.primaryDoi === AADR_DESCRIPTOR_DOI || DATASETS.has(row.primaryDoi)) continue;
+    if (/(?:^|_)(?:NEO|CGG_?)\d/i.test(row.groupId) || people.some(p => !Number.isFinite(p.lat) || kmBetween(p, row) <= STUDY_KM)) continue;
+    Object.assign(row, { primaryDoi: AADR_DESCRIPTOR_DOI, dois: [AADR_DESCRIPTOR_DOI] });
+    count++;
+  }
+  return count;
+}
+
+/** Rows whose paper only reused the genomes take the study of the archive people behind them. */
+export function citeOriginalStudy(rows, peopleOf, citedDois) {
+  let count = 0;
+  for (const row of rows.filter(isRepublished)) {
+    const dois = peopleOf(row).flatMap(p => p.dois).filter(d => !DATASETS.has(d) && citedDois.has(d));
+    const [doi] = [...Map.groupBy(dois, d => d)].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1))[0] ?? [AADR_DESCRIPTOR_DOI];
+    Object.assign(row, { primaryDoi: doi, dois: [doi] });
+    count++;
+  }
+  return count;
+}
+
+/** The library rows of the 2024 study store years BP as years BCE. The wider range marks a row as corrected. */
+export function correctLibraryDates(rows) {
+  const wrong = rows.filter(r => r.primaryDoi === '10.1038/s41586-023-06865-0' && /cgg_2_\d{6}/i.test(r.groupId) && r.cal14cMaxCe - r.cal14cMinCe === 150);
+  for (const r of wrong) {
+    const date = r.dateMeanCe + 1950;
+    const groupId = r.groupId.replace(/_p\d+B?CE(?=_|$)/, '');
+    Object.assign(r, { dateMeanCe: date, cal14cMinCe: date - 100, cal14cMaxCe: date + 100, epoch: epochOf(date) ?? r.epoch, display: r.display.replace(r.groupId, () => groupId), groupId });
+  }
+  return wrong.length;
+}
+
+const outside = (lat, lon, deg = 0.8) => r => Math.hypot(r.lat - lat, r.lon - lon) > deg;
 
 /**
  * Rows that an earlier build placed by matching part of a word, or by a culture named after a village.
- * Positions come from the archives, except the islands and Lower Austria. Those are area midpoints, so a
- * row that already has a place in the area keeps it.
+ * Positions come from the archives or from a cited average of the same cemetery. Zwingendorf takes its
+ * village. The islands and Lower Austria take the middle of the area, so a row already there keeps its place.
  */
 const PLACE_ERRATA = Object.freeze([
   [/^Spain_Cordoba_Lucena/, { country: 'Spain', site: 'Lucena (Andalusia, Córdoba)', lat: 37.41, lon: -4.48, worldScope: 'europe' }],
+  [/^Austria_EBA_Unetice_Zwingendorf/, { country: 'Austria', site: 'Zwingendorf', lat: 48.7042, lon: 16.2392, worldScope: 'europe' }],
   [/^Austria_Lower_Unetice/, { country: 'Austria', site: 'Lower Austria', lat: 48.55, lon: 16.65, worldScope: 'europe' }, outside(48.55, 16.65)],
   [/^Poland_GreaterPoland_LekiMale/, { country: 'Poland', site: 'Łęki Małe', lat: 52.143, lon: 16.538, worldScope: 'europe' }],
   [/^Czechia_EBA_Unetice_Classic/, { country: 'Czechia', site: 'Unetice', lat: 50.153, lon: 14.353, worldScope: 'europe' }],
@@ -197,6 +293,8 @@ const PLACE_ERRATA = Object.freeze([
   [/^Mongolia_LN_Erdenemandal/, { country: 'Mongolia', site: 'Erdenemandal', lat: 48.5147, lon: 101.3077, worldScope: 'east_asia' }],
   [/^China_Fujian_LN_Tanshishan/, { country: 'China', site: 'Tanshishan', lat: 26.2, lon: 119.1, worldScope: 'east_asia' }],
   [/^Bulgaria_AquaeCalidae/, { site: 'Aquae Calidae' }],
+  [/^England_EarlyMedieval\.AG_s14533/, { site: 'United Kingdom' }],
+  [/^Spain_Malaga_Calle_Rosarito/, { site: 'Calle Rosarito (Málaga)' }],
   [/^Denmark_Baltic_Zealand/, { country: 'Denmark', site: 'Zealand', lat: 55.5, lon: 11.8, worldScope: 'europe' }, outside(55.5, 11.8)],
   [/^Finland_.*Levanluhta/, { country: 'Finland', site: 'Levänluhta', lat: 62.95, lon: 22.41, worldScope: 'europe' }],
   [/^Sweden_.*Gotland_\(Baltic/, { country: 'Sweden', site: 'Gotland', lat: 57.5, lon: 18.5, worldScope: 'europe' }, outside(57.5, 18.5)],
@@ -204,26 +302,82 @@ const PLACE_ERRATA = Object.freeze([
   [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
   [/^LaVentanaCave_/, { country: 'United States' }],
   [/^Spain_Girona_Pla_de_l'?Horta/, { country: 'Spain', site: "Pla de l'Horta", lat: 42.0166, lon: 2.8149, worldScope: 'europe' }],
+  [/^Spain_Zaragoza_[ÉE]pila/, { country: 'Spain', site: 'Las Lomas del Molino (Épila)', lat: 41.6, lon: -1.28, worldScope: 'europe' }],
   [/^Netherlands_.*_Valkenburg(?:_|$)/, { country: 'Netherlands', site: 'Valkenburg Marktveld', lat: 52.1744, lon: 4.437, worldScope: 'europe' }, outside(52.1744, 4.437)],
   [/^Italy_Calabria_GrottaDellaMonaca/, { country: 'Italy', site: 'Grotta della Monaca', lat: 39.62, lon: 16.01, worldScope: 'europe' }],
   [/^Portugal_Centro_LateMedieval/, { country: 'Portugal', site: 'Santarém - Rua dos Barcos', lat: 39.23, lon: -8.69, worldScope: 'europe' }],
   [/^Portugal_Centro_EarlyModern/, { country: 'Portugal', site: 'Castelo de Montemor o Velho', lat: 40.176, lon: -8.683, worldScope: 'europe' }],
   // Dated by the study from animal bones, because the human dates carry old carbon from fish.
   [/^Russia_Samara_Ekaterinovka_Meso/, { dateMeanCe: -4750, cal14cMinCe: -5050, cal14cMaxCe: -4450 }],
+  [/^Germany_EIA_Hallstatt_D_Romerhugel/, { site: 'Ludwigsburg "Römerhügel"', lat: 48.8946, lon: 9.2156 }],
+  [/^Italy_Abruzzo_Amiternum_/, { site: 'Amiternum, Santa Maria in Civitate', lat: 42.4, lon: 13.31 }, outside(42.4, 13.31, 0.1)],
+  [/^China_Shaanxi_Jingbian_preShimao_/, { site: 'Wuzhuangguoliang (Shaanxi)', lat: 37.8206, lon: 109.0506 }, outside(37.8206, 109.0506)],
+  [/^China_Shaanxi_Jiangxian_Taosi_/, { site: 'Taosi', lat: 35.88, lon: 111.49 }, outside(35.88, 111.49)],
+  [/^China_Gansu_Tianshui_.*DaDiWan/, { site: 'Dadiwan (Gansu, Tianshui)', lat: 34.58, lon: 105.72 }, outside(34.58, 105.72)],
+  [/^China_Guizhou_Anshun_Songshan_/, { site: 'Songshan (Guizhou, Anshun)', lat: 26.25, lon: 105.93 }, outside(26.25, 105.93)],
+  [/^Poland_Lutomiersk_/, { site: 'Lutomiersk', lat: 51.75, lon: 19.21 }, outside(51.75, 19.21)],
+  [/^Peru_La_Galgada_4100BP/, { site: 'La Galgada', lat: -8.467, lon: -78.15 }],
+  // The first build copied these from AADR v66, which moved them away from the site they come from.
+  [/^Russia_Chukotka_.*_neo(?:229|230|299)$/, r => ({
+    country: 'Russia', site: "Ust'-Belaya (Angara)", lat: 52.9169, lon: 103.6572, worldScope: 'east_asia', groupId: r.groupId.replace('Chukotka', 'UstBelaya'),
+  })],
+  [/^Romania_Hun-oEastAsia_aszk_1$/, { country: 'Hungary', site: 'Árpás-Szérűskert', lat: 47.6324, lon: 17.4833, worldScope: 'europe', groupId: 'Hungary_Hun-oEastAsia_aszk_1' }],
+  [/_mj_?42$/i, { country: 'Russia', site: 'Nikolaevka-2 (Chelyabinsk Oblast)', lat: 53.0188, lon: 61.9737 }],
   [/^Jordan_LBA/, { site: "Baq'ah", lat: 32.08, lon: 35.83 }, r => Math.abs(r.lat - 32.133) < 0.01 && Math.abs(r.lon - 35.561) < 0.01],
 ]);
 
+/** Returns how many rows changed. */
 export function correctPlaces(rows) {
   let count = 0;
   for (const row of rows) {
-    const fix = PLACE_ERRATA.find(([re, , applies]) => re.test(row.groupId) && (!applies || applies(row)))?.[1];
-    if (!fix || row.epoch === 'modern') continue;
+    const found = PLACE_ERRATA.find(([re, , applies]) => re.test(row.groupId) && (!applies || applies(row)))?.[1] ?? archivePlaceOf(row);
+    if (!found || row.epoch === 'modern') continue;
+    const fix = typeof found === 'function' ? found(row) : found;
+    if (Object.entries(fix).every(([k, v]) => row[k] === v)) continue;
     const showsPlace = row.display === standardDisplay(row);
     Object.assign(row, fix);
     if (showsPlace) row.display = standardDisplay(row);
     count++;
   }
   return count;
+}
+
+/**
+ * Move rows to the site their own label names, when the reviewed table or the archives know that site.
+ * Older builds left many at a country's midpoint or at the nearest site they knew. A row that cites only
+ * the AADR paper also gives up a site name its label does not support. `isKnown(row)` is true for a named
+ * person, whose record gives the place.
+ */
+export function placeByLabel(rows, ledger, isKnown) {
+  const localities = readLocalities(ledger);
+  const borders = readBorders();
+  const ancient = rows.filter(r => r.epoch !== 'modern');
+  const reviewed = readLabelPlaces();
+  const unknown = ancient.filter(r => !isKnown(r));
+  const moves = unknown.map(row => ({ row, place: placeFromLabel(row, reviewed, localities, borders) })).filter(m => m.place);
+  for (const { row, place } of moves) {
+    const showsPlace = row.display === standardDisplay(row);
+    const neighbor = nearest(ancient, place, r => r.country === row.country && r !== row).row;
+    Object.assign(row, { site: place.site, lat: Number(place.lat.toFixed(4)), lon: Number(place.lon.toFixed(4)), worldScope: neighbor?.worldScope ?? row.worldScope });
+    if (showsPlace) row.display = standardDisplay(row);
+  }
+  let renamed = 0;
+  // Averages with a period for a site keep the cemetery that follows it. The Bronze Age ones name only a culture.
+  for (const row of unknown.filter(r => PERIOD_SITE_RE.test(r.site))) {
+    const showsPlace = row.display === standardDisplay(row);
+    row.site = row.site.startsWith('IA_Wielbark') ? row.site.slice('IA_Wielbark'.length) : row.country;
+    if (showsPlace) row.display = standardDisplay(row);
+    renamed++;
+  }
+  for (const row of unknown.filter(r => r.primaryDoi === AADR_DESCRIPTOR_DOI)) {
+    const site = siteNameFromLabel(row, reviewed);
+    if (!site) continue;
+    const showsPlace = row.display === standardDisplay(row);
+    row.site = site;
+    if (showsPlace) row.display = standardDisplay(row);
+    renamed++;
+  }
+  return { moved: moves.length, renamed };
 }
 
 /** A dropped site average often cites the study that its own pins lack, so pins of that group take it. */
@@ -241,21 +395,22 @@ export function adoptPoolCitation(changes) {
   return count;
 }
 
-export function harvestArchivePins(people, corpusRows, claimedIds) {
+/** `claimed.unrepresented` holds the keys of people without a row, and `claimed.pins` the rows that have a person. */
+export function harvestArchivePins(people, corpusRows, claimed) {
   const ancient = corpusRows.filter(r => r.epoch !== 'modern');
   const byCountry = Map.groupBy(ancient, r => r.country);
-  const pinsWithoutPerson = ancient.filter(r => r.n === 1 && !claimedIds.pins.has(r));
+  const pinsWithoutPerson = ancient.filter(r => r.n === 1 && !claimed.pins.has(r));
   const pins = [];
   const rejected = {};
   const reject = reason => {
     rejected[reason] = (rejected[reason] ?? 0) + 1;
   };
   for (const p of people) {
-    if (!claimedIds.unrepresented.has(p.ids[0])) continue;
+    if (!claimed.unrepresented.has(personKey(p))) continue;
     const doi = p.dois.find(d => d !== AADR_DESCRIPTOR_DOI && d !== '10.7910/dvn/ffidcw');
     const country = COUNTRY_NAMES[p.country] ?? p.country;
     const date = Math.round(p.date);
-    const epoch = EPOCHS.find(([, lo, hi]) => date >= lo && date <= hi)?.[0];
+    const epoch = epochOf(date);
     const lo = Number.isFinite(p.lo) ? Math.round(Math.min(p.lo, date)) : date;
     const hi = Number.isFinite(p.hi) ? Math.round(Math.max(p.hi, date)) : date;
     if (!p.approved) { reject('quality'); continue; }

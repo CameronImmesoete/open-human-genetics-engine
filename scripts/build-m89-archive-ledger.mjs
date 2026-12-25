@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build `scripts/m89-archive-ledger.tsv`: one line per unique ancient individual published in the
+ * Build `scripts/m89-archive-ledger.tsv`: one line per ancient individual in the
  * Poseidon AADR, Community, and Minotaur archives. The ledger is the ceiling that corpus counts
  * are reconciled against (see `scripts/m89-archive-reconcile.mjs`).
  *
@@ -15,8 +15,8 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { labelConflictsWithDate } from './m89-archive-harvest.mjs';
-import { LEDGER_PATH, canonicalId, foldPlace, isUsableId } from './m89-archive-reconcile.mjs';
+import { AADR_DESCRIPTOR_DOI, LEDGER_PATH, canonicalId, foldPlace, isUsableId } from './m89-archive-reconcile.mjs';
+import { labelConflictsWithDate } from './m89-dates.mjs';
 import { stripLibAndProcSuffixes } from './m89-dedup-helpers.mjs';
 
 const AADR_PACKAGES = ['AADR_v66_p1_2M', 'AADR_v66_p1_HO'];
@@ -29,8 +29,11 @@ const PUBLISHED_VERSION = Object.freeze({
   '10.1101/2025.11.03.686206': '10.1038/s41598-026-62891-8',
 });
 const AADR_PASS = new Set(['Pass', 'PROVISIONAL_PASS', 'MERGE_PASS']);
+const ARCHAIC_RE = /neand|denisova(?:_|\.|$|\d+$)|vindija/i;
 const REJECT_LABEL_RE = /neand|denis|archaic_?hum|homo_|dup(?:licate)?(?![a-z])|contam|_cont(?![A-Za-z0-9])|ignore|low_?cov|_lc(?![A-Za-z0-9])/i;
 const MIN_COMMUNITY_SNPS = 20_000;
+/** The AADR dataset and its data descriptor collect many studies, and each study names its samples freely. */
+const DATASET_DOIS = new Set([AADR_DESCRIPTOR_DOI, '10.7910/dvn/ffidcw']);
 
 function readTable(file) {
   const lines = readFileSync(file, 'utf8').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean);
@@ -74,27 +77,77 @@ function bibDois(dir) {
 
 /**
  * Sites that an archive places wrongly: the wrong coordinates it gives, then the correct ones. AADR
- * also files the Çayönü samples (cay...) under "Boncuklu", but with Çayönü's own coordinates.
+ * files the Çayönü samples (cay...) under "Boncuklu", and some of its Boncuklu samples at Çayönü.
  */
 const SITE_ERRATA = [
   [/pradis/i, 48.368, 2.893, 46.2469, 12.8884],
+  [/^cay.*boncuklu/i, 38.215, 39.753, 38.2153, 39.7526, { site: 'Çayönü' }],
   [/boncuklu/i, 38.215, 39.753, 37.75, 32.86],
   [/bacho/i, 42.948, 24.43, 42.9467, 25.4303],
   [/puzhalova/i, 42.6799, 56.2069, 56.2069, 42.6799],
   [/kelif el boroud|kehf el baroud/i, 33.345, 5.15, 33.96, -6.899],
   [/baq'ah/i, 32.133, 35.561, 32.08, 35.83],
   [/perachora/i, 37.808, 23.786, 38.03, 22.87],
+  [/pacific ?grove/i, 36.617, -36.617, 36.617, -121.917],
+  [/la ?lechuza/i, 16.5, -89.417, -29.9, -59.93],
+  // Lost minus signs, one swapped pair, and Abusir el-Meleq filed under Abusir near Saqqara.
+  [/mayahak/i, 16.49, 88.91, 16.49, -88.91],
+  [/sierra de cubitas/i, 21.562, 77.844, 21.562, -77.844],
+  [/de la ?virgen/i, 21.148, 101.189, 21.148, -101.189],
+  [/koksijde/i, 2.6466, 51.1105, 51.1105, 2.6466],
+  [/abusir-el meleq/i, 29.9, 31.2, 29.25, 31.08],
+  [/weyhe.?dreye/i, 55.319, 8.866, 52.99, 8.87],
+  [/chauss.{1,4}saint.pierre/i, 47.47, 0.54, 47.47, -0.54],
+  [/ch[eé]m[eé]r[eé]/i, 47.684, 1.105, 47.118, -1.915],
   // The community archive files this Primrose Grange burial under a Scottish cairn from the same study.
   [/^prs009.*midhowe/i, 59.157, -3.099, 54.2469, -8.5561, { site: 'Primrose Grange', country: 'Ireland' }],
+  // AADR v66 moved these away from the site it names. Older releases and the studies agree on the place.
+  [/nikolaevka.?2/i, 49.9667, 44.6667, 53.0188, 61.9737],
+  [/shah tepe/i, 28.33, 56.87, 37.1492, 54.651],
+  // One study of the North Caucasus was filed under places in central Russia, up to 1,250 km away.
+  [/bratskiye 1-ye/i, 47.764, 41.45, 43.65, 44.88],
+  [/zayukovo.?3/i, 53.316, 36.133, 43.61, 43.33],
+  [/klin.?yar/i, 51.485, 39.219, 43.93, 42.7],
+  [/krasnoselsk/i, 51.9813, 69.2065, 48.2409, 58.9436],
+  [/butakty/i, 43.0686, 68.2489, 43.2025, 76.9817],
+  [/tolsty.?mys/i, 54.9699, 90.7629, 58.966, 101.4889],
+  [/tatarka/i, 56.0242, 92.7889, 55.197, 89.3029],
+  [/maddalena di muccia/i, 45.1353, 11.7572, 43.075, 13.059],
+  [/domah[aá]za/i, 48.1786, 20.1032, 47.5592, 20.7212],
+  [/apc.?berekalya/i, 47.167, 19.833, 47.7962, 19.681],
+  [/kretuonas/i, 55.808, 26.098, 55.26, 26.098],
+  [/stora f[oö]rvar/i, 58.391, 15.046, 57.285, 17.971],
+  [/stora bjers/i, 58.391, 15.046, 57.792, 18.538],
+  [/la clape/i, 43.594, 3.9193, 43.1492, 3.0606],
+  [/peschany.?4/i, 47.2196, 40.1986, 46.5355, 43.7177],
+  [/malakula/i, -16.0739, 169.33, -16.0739, 167.4478],
+  [/k[aá]polnadomb/i, 47.3537, 20.2631, 47.3537, 16.7947],
+  [/^aszk/i, 46.691, 24.6709, 47.6324, 17.4833, { site: 'Árpás-Szérűskert', country: 'Hungary', group: 'Hungary_Hun-oEastAsia' }],
+  [/^ps-\d/i, 34.0036, -119.7264, 34.9014, -120.6481, { site: 'Point Sal (California)' }],
+  [/^ct-\d/i, 34.0036, -119.7264, 33.3833, -118.4167, { site: 'Santa Catalina Island (California)' }],
+  // Sikora 2019 describes Ust'-Belaya on the Angara near Lake Baikal, not its namesake in Chukotka.
+  [/^neo\d+ ust/i, 65.4852, 173.2858, 52.9169, 103.6572, r => ({ site: "Ust'-Belaya (Angara)", group: r.group.replace('Chukotka', 'UstBelaya') })],
+  // RISE507 and RISE508 are one Altai skeleton, which v66 files under a German site.
+  [/^rise507/i, 49.1425, 8.2193, 51.498, 85.97, r => ({ site: 'River Kuyum', country: 'Russia', group: 'Russia_Altai_EBA_Afanasievo', ids: [...r.ids, 'rise507508', 'rise507508merge'] })],
 ];
+
+const siteErratum = (names, r) => SITE_ERRATA.find(([re, lat, lon]) => names.some(n => re.test(n)) && Math.abs(r.lat - lat) < 0.05 && Math.abs(r.lon - lon) < 0.05);
+
+/** The right place for a corpus row that carries an archive's wrong position, or null. */
+export function archivePlaceOf(row) {
+  const tail = row.groupId.split('_');
+  const fix = siteErratum([1, 2].map(n => `${tail.slice(-n).join('-')} ${row.site}`), row);
+  if (!fix || typeof fix[5] === 'function') return null;
+  return { lat: fix[3], lon: fix[4], site: fix[5]?.site ?? row.site, country: fix[5]?.country ?? row.country };
+}
 
 /** Correct known site errors, and replace a median that falls outside its own published range. */
 function correctRecord(r) {
-  const fix = !/^cay/i.test(r.name) && SITE_ERRATA.find(([re, lat, lon]) => re.test(`${r.name} ${r.site}`) && Math.abs(r.lat - lat) < 0.05 && Math.abs(r.lon - lon) < 0.05);
+  const fix = siteErratum([`${r.name} ${r.site}`], r);
   const lo = Math.min(r.lo, r.hi);
   const hi = Math.max(r.lo, r.hi);
   const outside = Number.isFinite(lo) && Number.isFinite(hi) && (r.date < lo - 1 || r.date > hi + 1);
-  return { ...r, ...(fix ? { lat: fix[3], lon: fix[4], ...fix[5] } : {}), ...(outside ? { date: (lo + hi) / 2, lo, hi } : {}) };
+  return { ...r, ...(fix ? { lat: fix[3], lon: fix[4], ...(typeof fix[5] === 'function' ? fix[5](r) : fix[5]) } : {}), ...(outside ? { date: (lo + hi) / 2, lo, hi } : {}) };
 }
 
 const num = v => (v === '' || v === undefined ? NaN : Number(v));
@@ -105,10 +158,17 @@ function personIds(names) {
 
 /**
  * Add AADR skeleton codes as identifiers only when a code belongs to exactly one person. Fragments
- * such as "Grave 12", "Shamanka-2", or an excavation year name a feature, a site, or a season.
+ * such as "Grave 12", "Shamanka-2", or an excavation year name a feature, a site, or a season. In some
+ * studies the column is shifted and holds the sample name of somebody else, which proves nothing.
  */
 function addUniqueSkeletonIds(records) {
   const owners = new Map();
+  const named = new Map();
+  for (const r of records) for (const name of r.names) named.set(name, named.has(name) && named.get(name) !== r.key ? '' : r.key);
+  const shifted = new Set(records.filter(r => r.codes.some(c => named.has(c) && named.get(c) !== r.key)).flatMap(r => r.dois));
+  for (const r of records) {
+    if (r.dois.some(doi => shifted.has(doi))) r.codes = r.codes.filter(c => named.get(c) === r.key);
+  }
   for (const r of records) {
     for (const code of r.codes) {
       const set = owners.get(code) ?? new Set();
@@ -130,10 +190,13 @@ function addUniqueSkeletonIds(records) {
 
 /**
  * Archives sometimes shorten "DA24_1" to "DA24". Accept the short form only when one sample in the
- * study has that stem: LP111_2 and LP111_8 are different people.
+ * study has that stem: LP111_2 and LP111_8 are different people. An archive that lists both the short
+ * and the long form means two people.
  */
 function addUniqueStems(records) {
   const owners = new Map();
+  const listed = new Set(records.flatMap(r => r.names.map(n => `${r.pkg}|${n}`)));
+  for (const r of records) r.stems = r.stems.filter(stem => !listed.has(`${r.pkg}|${stem}`));
   for (const r of records) {
     for (const doi of r.dois) {
       for (const stem of r.stems) {
@@ -159,13 +222,19 @@ function aadrRecord(r) {
     ids: personIds([r.AADR_Individual_ID, r.AADR_Genetic_ID]),
     names: [r.AADR_Individual_ID, r.AADR_Genetic_ID].flatMap(idForms),
     stems: stemForms([r.AADR_Individual_ID, r.AADR_Genetic_ID]),
-    lat: num(r.Latitude), lon: num(r.Longitude), pkg: 'aadr', sex: r.Genetic_Sex,
-    codes: [r.AADR_Skeletal_Code, ...r.AADR_Skeletal_Code.split(/[;,|]/)].map(canonicalId).filter(c => c.length >= 2),
+    lat: num(r.Latitude), lon: num(r.Longitude), pkg: 'aadr', sex: r.Genetic_Sex, skeletons: [r.AADR_Skeletal_Code],
+    codes: [
+      r.AADR_Skeletal_Code, ...r.AADR_Skeletal_Code.split(/[;,|]/),
+      // "CGG_2_015782 (TSU_3324, ...)" holds the library number that other studies use as the name.
+      ...(r.AADR_Skeletal_Code.match(/CGG_\d_\d{6}/g) ?? []),
+    ].map(canonicalId).filter(c => c.length >= 2),
     date: num(r.Date_BC_AD_Median), lo: num(r.Date_BC_AD_Start), hi: num(r.Date_BC_AD_Stop),
     dois: [cleanDoi(r.AADR_Publication_DOI)].filter(Boolean),
     country: r.AADR_Political_Entity, site: r.AADR_Locality, group: r.Group_Name,
     y: r.AADR_Y_Haplogroup_Terminal_Mutation || r.AADR_Y_Haplogroup_ISOGG, mt: r.AADR_mtDNA_Haplogroup,
     approved, rejected: !approved, same: statedDuplicates(r),
+    // AADR has no context for this study and gives its hospital burials of 1195 to 1511 the years 1550 to 1900.
+    dateDoubt: /^no information/i.test(r.AADR_Skeletal_Code) && /sciadv\.adi5903/.test(r.AADR_Publication_DOI),
   };
 }
 
@@ -179,7 +248,7 @@ function repairDates({ date, lo, hi }, dois) {
   return { date, lo, hi };
 }
 
-function communityRecord(r, pkg, bib) {
+function communityRecord(r, pkg, bib, oldCodes = new Map()) {
   const start = num(r.Date_BC_AD_Start);
   const stop = num(r.Date_BC_AD_Stop);
   const dois = (r.Publication ?? '').split(';').map(k => bib.get(k.trim())).filter(Boolean);
@@ -189,10 +258,14 @@ function communityRecord(r, pkg, bib) {
   const flagged = REJECT_LABEL_RE.test(`${r.Group_Name} ${r.Poseidon_ID} ${pkg}`) || !human;
   return {
     archive: 'community', key: `${pkg}:${r.Poseidon_ID}`, name: r.Poseidon_ID,
-    ids: personIds([r.Poseidon_ID, r.Individual_ID, ...(r.Alternative_IDs ?? '').split(';')]),
+    ids: personIds([
+      r.Poseidon_ID, r.Individual_ID, ...(r.Alternative_IDs ?? '').split(';'),
+      // The 2018 Bell Beaker package gives AADR's number for a skeleton here, as with I5015 and I4131.
+      /^I\d{4,6}$/.exec(r.Collection_ID ?? '')?.[0], /known there as (I\d{4,6})/.exec(r.Note ?? '')?.[1],
+    ].filter(Boolean)),
     names: [r.Poseidon_ID, r.Individual_ID].flatMap(idForms),
     stems: stemForms([r.Poseidon_ID, r.Individual_ID]),
-    lat: num(r.Latitude), lon: num(r.Longitude), codes: [canonicalId(r.Collection_ID)].filter(c => c.length >= 2), pkg,
+    lat: num(r.Latitude), lon: num(r.Longitude), codes: [canonicalId(r.Collection_ID)].filter(c => c.length >= 2), pkg, skeletons: [r.Collection_ID, ...(oldCodes.get(canonicalId(r.Poseidon_ID)) ?? [])].filter(Boolean),
     sex: r.Genetic_Sex,
     ...repairDates({ date: median, lo: start, hi: stop }, dois), dois,
     country: r.Country, site: r.Site || r.Location, group, y: r.Y_Haplogroup, mt: r.MT_Haplogroup,
@@ -205,6 +278,9 @@ function plainName(value) {
     .replace(/\.[A-F]0\d{3}(?:\.TF\d+(?:\.\d+)*)?(?=[._]|$)/i, '')
     .replace(/[._]sorted[._]bam(?:[._].*)?$|[._]fixedh[a-z]*$/i, '')
     .replace(/^s19_/i, '')
+    // The 2025 steppe study processed older samples again, as in "I20190_IL25".
+    .replace(/_IL25(?=[._]|$)/i, '')
+    .replace(/[._](?:bam(?:[._][a-z]+)*|fixedheader|final(?:[._]provisional)?|lib|saag(?:[._]?alt)?|all[._]published)(?=\.|$)/i, '')
     .replace(/[._\s-](?:antiquity|suzdal|ss|st_a|tol_[ab]|all(?:[._]data)?|d|minus|plus)(?=\.|$)/i, '');
 }
 
@@ -253,6 +329,43 @@ function linkBySkeletonCode(records, find, parent) {
   }
 }
 
+const FEATURE_RE = /^(?:grave|grab|burial|tomb|kurgan|mound|skeleton|individual|ind|sk|obj|object|pit|site|specimen|skull|gr|k|no|n)\d/;
+/** The parts of a skeleton code that identify a bone, not a grave number that every cemetery has. */
+function boneCodes(r) {
+  return new Set((r.skeletons ?? []).flatMap(text => {
+    const whole = canonicalId(text);
+    const parts = text.split(/[;,|()]/).map(canonicalId).filter(c => c.length >= 5 && /\d{2}/.test(c) && !FEATURE_RE.test(c));
+    return isUsableId(whole) ? [`whole ${whole}`, ...parts] : parts;
+  }));
+}
+
+/**
+ * Join a skeleton that the archives renumbered. AADR once listed I6226 and later CHN004 for "Grave 35,
+ * Burial 2, AT_105". Two numbers are one person when they share a code at one site, no release lists
+ * both, and sex and maternal line agree. A code that fits a third person proves nothing.
+ */
+function linkRenumbered(records, find, parent) {
+  const byCode = new Map();
+  records.forEach((r, i) => {
+    for (const code of boneCodes(r)) byCode.set(code, [...(byCode.get(code) ?? []), i]);
+  });
+  const releases = i => new Set(records.flatMap((r, j) => (find(j) === find(i) ? [r.pkg] : [])));
+  for (const list of byCode.values()) {
+    const near = list.filter(i => Math.hypot(records[i].lat - records[list[0]].lat, records[i].lon - records[list[0]].lon) <= 0.25);
+    const roots = [...new Set(near.map(find))];
+    if (roots.length !== 2) continue;
+    const [a, b] = roots.map(root => near.filter(i => find(i) === root));
+    const clash = a.some(i => b.some(j => {
+      const [r, o] = [records[i], records[j]];
+      return (/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex) || maternalClash(r, o) || Math.abs(r.date - o.date) > 1000;
+    }));
+    if (clash) continue;
+    const first = releases(a[0]);
+    if ([...releases(b[0])].some(x => first.has(x))) continue;
+    parent[find(b[0])] = find(a[0]);
+  }
+}
+
 /** One study sequenced earlier samples again under new names: TU904_SX17 is SX17, and Aes22 is Aesch22. */
 const RESEQUENCED_DOI = '10.2144/btn-2020-0100';
 const originalNames = id => [id.replace(/^tu\d{3}(?=[a-z]+\d)/, '')].flatMap(x => [x, x.replace(/^aes(?=\d)/, 'aesch')]);
@@ -267,15 +380,74 @@ export function statedDuplicates(r) {
   return personIds([...named, ...related]);
 }
 
-/** Join samples that an archive states to be one skeleton, if place, date, and sex allow it. */
+/**
+ * Skeletons sampled twice under two names, which no archive field says. AADR `v66.p1` dropped the I67xx
+ * numbers of the British series in favor of I30xx, with the same site, date, and coordinates. The Sint-Truiden
+ * pairs share a grave number and coordinates. NEO65 and I20312 share a catalogue number and mtDNA.
+ * The others share a bone or grave code, or are one skeleton under two spellings.
+ */
+const SAMPLED_TWICE = [
+  ['i6747', 'i3013'], ['i6751', 'i3074'], ['i6750', 'i3024'], ['i6762', 'i3064'], ['i6761', 'i3038'], ['i6746', 'i3010'],
+  ['i6759', 'i3060'], ['i6755', 'i3059'], ['i6753', 'i3057'], ['i6767', 'i3016'], ['i6754', 'sb460a3'], ['neo65', 'i20312'],
+  ['ukr090', 'ukr090i'], ['cao009', 'cao009013'], ['sij001', 'sa6002'], ['i20747', 'i11681'],
+  ['nuf005', 'vik84005'], ['nuf001', 'vik84001'], ['grt036', 'vikgrt036'], ['e8cdv', 'e8cdvb'], ['e19cdv', 'e19cdvb'], ['uzz5054', 'uzz05054'],
+  ['neo68', 'i6847'], ['neo292', 'i1522'], ['bul001', 'i14037'], ['neo232', 'i1526'], ['suc004', 'r28'], ['ros3', 'ros003'], ['mur007', 'i8450'], ['mur017', 'i8455'], ['neo234', 'i1525'], ['neo539', 'mnn006'], ['nea2', 'i10433'],
+  ['popovo2', 'i0963'], ['sua003', 'jk2720'], ['sua002', 'jk2716'], ['grg056', 'gln313'], ['neo961', 'avl001'], ['neo259', 'fra042'],
+  ['ra44', 'snpra44'], ['ra45', 'snpra45'], ['ra62', 'snpra62'], ['ra63', 'snpra63'], ['goyetq37619', 'q37619'], ['rigney1', 'rigney1published'],
+  ['olv054', 'st2889'], ['olv071', 'st2043'], ['olv021', 'st0162'], ['olv050', 'st2954'], ['olv055', 'st3000'],
+];
+
+/** "U" and "U5" can be one person at two depths of sequencing, while "U4" and "U5" cannot. */
+function maternalClash(a, b) {
+  const [x, y] = [a, b].map(r => /^[A-Z]+\d*/.exec(r.mt ?? '')?.[0] ?? '');
+  return !x.startsWith(y) && !y.startsWith(x);
+}
+
+/** Join samples that an archive states to be one skeleton, if place, date, sex, and maternal line allow it. */
 function linkStatedDuplicates(records, byId, find, parent) {
   records.forEach((r, i) => {
     for (const j of (r.same ?? []).flatMap(id => byId.get(id) ?? [])) {
       const o = records[j];
-      const sexClash = /^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex;
-      if (!sexClash && Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 0.25 && Math.abs(r.date - o.date) <= 1000) parent[find(i)] = find(j);
+      const clash = (/^[MF]$/.test(r.sex) && /^[MF]$/.test(o.sex) && r.sex !== o.sex) || maternalClash(r, o);
+      if (!clash && Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 0.25 && Math.abs(r.date - o.date) <= 1000) parent[find(i)] = find(j);
     }
   });
+  for (const [a, b] of SAMPLED_TWICE) {
+    const [first, ...rest] = [a, b].flatMap(id => byId.get(id) ?? []);
+    for (const j of rest) {
+      if (Math.hypot(records[j].lat - records[first].lat, records[j].lon - records[first].lon) <= 1.5) parent[find(j)] = find(first);
+    }
+  }
+}
+
+/** A sample name without a digit, such as "Mota". The "=" marks that it only counts at its own site. */
+function plainId(name) {
+  const id = canonicalId(name.replace(/[._](?:realigned|published|new|final|provisional|snpad|mnt|d|sg|dg|ag)(?=[._]|$)/gi, ''));
+  return id.length >= 2 ? [`=${id}`] : [];
+}
+
+/**
+ * Give people whose names hold no digit an identifier. Two archives can list one person as "Bichon" and
+ * under a number. That is assumed only for the single such name at a spot with a single other person of
+ * that date, and never when one archive lists both.
+ */
+function nameTheUnnumbered(people) {
+  const numbered = people.filter(p => p.ids.length > 0);
+  const out = [...numbered];
+  const unnumbered = people.filter(p => p.ids.length === 0);
+  const isHere = (p, q) => Math.hypot(p.lat - q.lat, p.lon - q.lon) <= 0.1 && Math.abs(p.date - q.date) <= 1500;
+  for (const p of unnumbered) {
+    const ids = plainId(p.name);
+    const here = numbered.filter(q => isHere(p, q));
+    const isAlone = unnumbered.every(q => q === p || !isHere(p, q)) && here.length === 1 && !here[0].archives.some(a => p.archives.includes(a));
+    const known = out.find(q => q.ids[0] === ids[0] && Math.hypot(p.lat - q.lat, p.lon - q.lon) <= 0.3);
+    const same = known ?? (isAlone ? here[0] : null);
+    if (same) {
+      same.ids = [...new Set([...same.ids, ...ids])];
+      same.dois = [...new Set([...same.dois, ...p.dois])];
+    } else if (ids.length > 0) out.push({ ...p, ids });
+  }
+  return out;
 }
 
 /** Merge records that share an identifier at a compatible place and date into unique people. */
@@ -288,11 +460,14 @@ export function mergePeople(records) {
   const byKey = new Map();
   const byId = new Map();
   records.forEach((r, i) => {
-    // One study never reuses a sample name, so a shared name needs no location check there.
-    const studyNames = r.dois.flatMap(doi => [...new Set(r.names)].filter(n => n.length >= 2).map(n => `${doi}|${n}`));
+    // One study never reuses a sample name, so an archive slip in the place or the date must not split a
+    // person. Both at once mean two people, and a dataset is not a study.
+    const studies = r.dois.filter(doi => !DATASET_DOIS.has(doi));
+    const studyNames = studies.flatMap(doi => [...new Set(r.names)].filter(n => n.length >= 2).map(n => `${doi}|${n}`));
     for (const key of [r.key, ...studyNames]) {
-      if (byKey.has(key)) parent[find(i)] = find(byKey.get(key));
-      else byKey.set(key, i);
+      const o = records[byKey.get(key)];
+      if (!o) byKey.set(key, i);
+      else if (r.key === o.key || Math.hypot(r.lat - o.lat, r.lon - o.lon) <= 1.5 || Math.abs(r.date - o.date) <= 1500) parent[find(i)] = find(byKey.get(key));
     }
     for (const id of r.ids) {
       const list = byId.get(id) ?? [];
@@ -308,6 +483,7 @@ export function mergePeople(records) {
   });
   linkBySkeletonCode(records, find, parent);
   linkStatedDuplicates(records, byId, find, parent);
+  linkRenumbered(records, find, parent);
   const groups = new Map();
   records.forEach((r, i) => {
     const g = find(i);
@@ -322,6 +498,7 @@ export function mergePeople(records) {
     return {
       ...best,
       archives: [...new Set(list.map(r => r.pkg))],
+      aadr: [...new Set(list.filter(r => r.archive === 'aadr').map(r => r.name.toLowerCase()))],
       ids: [...new Set([...best.ids, ...list.flatMap(r => r.ids)])],
       dois: [...new Set([...best.dois, ...list.flatMap(r => r.dois)])],
       // Community packages come from the study authors, so their site name wins when both exist.
@@ -330,7 +507,7 @@ export function mergePeople(records) {
       approved: list.some(r => r.approved) && !list.some(r => r.rejected && r.archive === 'aadr'),
     };
   });
-  return flagPossibleTwins(people);
+  return flagPossibleTwins(nameTheUnnumbered(people));
 }
 
 /**
@@ -358,28 +535,41 @@ function flagPossibleTwins(people) {
 
 export function loadArchivePeople(archivesDir) {
   const records = [];
-  for (const pkg of AADR_PACKAGES) {
-    for (const r of readTable(path.join(archivesDir, 'aadr-archive', pkg, `${pkg}.janno`))) {
-      if (r.Date_Type && r.Date_Type !== 'modern') records.push(aadrRecord(r));
+  // Older AADR releases are read only for the bone behind a number that the newest release dropped.
+  const oldCodes = new Map();
+  for (const file of findFiles(path.join(archivesDir, 'aadr-archive'), '.janno')) {
+    if (AADR_PACKAGES.includes(path.basename(file, '.janno'))) continue;
+    for (const r of readTable(file)) {
+      const code = r.AADR_Skeletal_Code || r.Collection_ID;
+      const id = canonicalId(r.Poseidon_ID);
+      if (code) oldCodes.set(id, [...new Set([...(oldCodes.get(id) ?? []), code])]);
     }
   }
-  addUniqueSkeletonIds(records);
+  // NEO184 is library CGG_2_017427 in an older release only.
+  const withLibraries = r => ({ ...r, codes: [...r.codes, ...(oldCodes.get(canonicalId(r.name)) ?? []).flatMap(c => c.match(/CGG_\d_\d{6}/g) ?? []).map(canonicalId)] });
+  for (const pkg of AADR_PACKAGES) {
+    for (const r of readTable(path.join(archivesDir, 'aadr-archive', pkg, `${pkg}.janno`))) {
+      if (r.Date_Type && r.Date_Type !== 'modern') records.push(withLibraries(aadrRecord(r)));
+    }
+  }
   for (const archive of ['community-archive', 'minotaur-archive']) {
     for (const file of findFiles(path.join(archivesDir, archive), '.janno')) {
       const dois = bibDois(path.dirname(file));
       const pkg = path.basename(file, '.janno');
       for (const r of readTable(file)) {
-        if (r.Date_Type && r.Date_Type !== 'modern') records.push(communityRecord(r, pkg, dois));
+        if (r.Date_Type && r.Date_Type !== 'modern') records.push(communityRecord(r, pkg, dois, oldCodes));
       }
     }
   }
-  return mergePeople(prepareRecords(records));
+  // Neanderthals and Denisovans are not in the corpus. Their short names, such as "Altai" or "Goyet", are places.
+  return mergePeople(prepareRecords(records.filter(r => !ARCHAIC_RE.test(`${r.group} ${r.name}`))));
 }
 
 /** Correct known errors and add the identifiers that are only safe when they are unique. */
 export function prepareRecords(records) {
   const fixed = records.map(correctRecord);
   for (const r of fixed) if (r.dois.includes(RESEQUENCED_DOI)) r.ids = [...new Set([...r.ids, ...r.ids.flatMap(originalNames)])];
+  addUniqueSkeletonIds(fixed.filter(r => r.archive === 'aadr'));
   addUniqueStems(fixed);
   return fixed;
 }
@@ -395,13 +585,13 @@ function formatLedger(people, commits) {
     .map(p => [
       p.ids.join(','), f(p.lat, 3), f(p.lon, 3), f(p.date, 0),
       f(Number.isFinite(p.lo) ? p.lo : p.date, 0), f(Number.isFinite(p.hi) ? p.hi : p.date, 0),
-      p.dois.join(','), firstPlaceName(p.site), ...(labelConflictsWithDate(p.group, p.date) ? ['date?'] : []),
+      p.dois.join(','), firstPlaceName(p.site), ...(p.dateDoubt || labelConflictsWithDate(p.group, p.date) ? ['date?'] : []),
     ].join('\t'))
     .sort();
   return [
-    '# Unique ancient individuals in the Poseidon archives. Generated by scripts/build-m89-archive-ledger.mjs.',
+    '# Ancient individuals in the Poseidon archives. Generated by scripts/build-m89-archive-ledger.mjs.',
     ...commits.map(([name, sha]) => `# ${name} ${sha}`),
-    '# ids\tlat\tlon\tdate\tdate_min\tdate_max\tdois\tplace\tdate? when the group name contradicts the date',
+    '# ids\tlat\tlon\tdate\tdate_min\tdate_max\tdois\tplace\tdate? when the group name contradicts the date or the archive has no record for it',
     ...lines,
   ].join('\n') + '\n';
 }
@@ -414,9 +604,12 @@ function main() {
     name, execFileSync('git', ['-C', path.join(dir, name), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   ]);
   const people = loadArchivePeople(dir);
+  const joined = people.filter(p => p.aadr.length > 2);
+  if (joined.length > 0) throw new Error(`People joined from more than two AADR individuals: ${joined.map(p => p.aadr.join('+')).join(', ')}`);
   writeFileSync(LEDGER_PATH, formatLedger(people, commits), 'utf8');
   const approved = people.filter(p => p.approved && p.dois.length > 0).length;
-  console.log(`[archive-ledger] ${people.length} unique ancient individuals, ${approved} pass quality and DOI checks`);
+  const possible = people.filter(p => p.possibleTwin).length;
+  console.log(`[archive-ledger] ${people.length} ancient individuals, ${approved} pass quality and DOI checks, ${possible} may be second records of somebody listed`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

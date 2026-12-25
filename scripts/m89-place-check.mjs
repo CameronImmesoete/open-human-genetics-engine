@@ -1,7 +1,7 @@
 /**
- * Check that every ancient row sits inside the country it states, inside the country its label
- * names, and at a site that its label really mentions. Earlier builds matched place names as
- * fragments, which put "Baltic" burials in Baltistan and a burial from Lucena in Argentina.
+ * Check that ancient rows sit inside the country they state and the country their label names, that a
+ * site name is not just a fragment of a longer word in the label, and that a site the label names is
+ * where the archives put it. Earlier builds matched place names as fragments, which put "Baltic" burials in Baltistan and a burial from Lucena in Argentina.
  *
  * Rebuild the borders with: node scripts/m89-place-check.mjs --build <ne_50m_admin_0_countries.geojson>
  */
@@ -10,7 +10,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const BORDERS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'country-borders.json');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BORDERS_PATH = path.join(HERE, 'country-borders.json');
+const LABEL_PLACES_PATH = path.join(HERE, 'm89-label-places.tsv');
 /** Border points are thinned to 0.3 degrees, and some published coordinates are rounded as coarsely. */
 const TOLERANCE_KM = 80;
 const THINNING_DEG = 0.3;
@@ -32,7 +34,7 @@ const BORDER_NAMES = Object.freeze({
   'United Republic of Tanzania': 'Tanzania', 'The Bahamas': 'Bahamas', 'Curaçao': 'Curacao',
 });
 
-/** Published positions that lie outside today's border on purpose or by the precision of the source. */
+/** Rows that skip the country and fragment checks: published positions that lie outside today's border on purpose or by the precision of the source. */
 const ACCEPTED = Object.freeze([
   [/^Netherlands_Mesolithic_dog/, 'Doggerland, now under the North Sea'],
   [/Crimea|Chersones/, 'Crimea'],
@@ -100,9 +102,12 @@ export function fragmentHost(row) {
   return isDerived ? null : host;
 }
 
+/** True for rows with a known exception, which skip the country and fragment checks. */
+export const skipsPlaceCheck = row => ACCEPTED.some(([re]) => re.test(row.groupId) || re.test(row.site));
+
 /** Every problem with where a row is placed, as short messages. */
 export function placeProblems(row, borders) {
-  if (ACCEPTED.some(([re]) => re.test(row.groupId) || re.test(row.site))) return [];
+  if (skipsPlaceCheck(row)) return [];
   const problems = [];
   const stated = countryNamed(row.country, borders);
   const labelled = countryNamed(row.groupId.split(/[_.]/)[0], borders);
@@ -113,6 +118,90 @@ export function placeProblems(row, borders) {
   const host = fragmentHost(row);
   if (host) problems.push(`site "${row.site}" is only part of "${host}"`);
   return problems;
+}
+
+/** Ledger place names that are a region, a culture, or a whole city district rather than one site. */
+const NOT_A_SITE = new Set([
+  'okunevo', 'angara', 'hallstatt', 'northcaucasus', 'mariupol', 'kongemose', 'peloponnese', 'krasnoyarsk', 'california', 'honshu', 'veneto', 'pampas',
+  'tiwanaku', 'lagalgada', 'argolid', 'tenerife', 'cusco', 'mecklenburgvorpommern', 'chanka', 'beifang', 'kamenka1', 'bavaria', 'alaska', 'montana', 'abruzzo',
+]);
+const NAMED_PLACE_DEG = 0.5;
+
+/** Places that the archives put at one position, by folded name. */
+export function readLocalities(ledger) {
+  const out = new Map();
+  for (const [name, people] of Map.groupBy(ledger.filter(p => p.place.length >= 5 && Number.isFinite(p.lat) && Number.isFinite(p.lon)), p => p.place)) {
+    const [first] = people;
+    if (!NOT_A_SITE.has(name) && people.every(p => Math.hypot(p.lat - first.lat, p.lon - first.lon) <= 0.3)) out.set(name, { lat: first.lat, lon: first.lon });
+  }
+  return out;
+}
+
+/** The site that a row's label names, when the archives put it elsewhere in the same country, or null. */
+function namedElsewhere(row, localities, borders) {
+  const parts = row.groupId.replace(/\([^()]*\)/g, '').split(/[_\s]+/).filter(Boolean);
+  let best = null;
+  for (let i = 1; i < parts.length; i++) {
+    for (let j = i; j < Math.min(parts.length, i + 4); j++) {
+      const name = fold(parts.slice(i, j + 1).join(''));
+      if (localities.has(name) && name.length > (best?.name.length ?? 0)) best = { name, site: parts.slice(i, j + 1).join(' '), ...localities.get(name) };
+    }
+  }
+  if (!best || fold(row.site).includes(best.name)) return null;
+  const country = countryNamed(parts[0], borders) ?? countryNamed(row.country, borders);
+  if (!country || kmOutside(best, borders.get(country)) > TOLERANCE_KM) return null;
+  const deg = Math.hypot(best.lat - row.lat, lonGap(best.lon - row.lon) * Math.cos((row.lat * Math.PI) / 180));
+  return deg > NAMED_PLACE_DEG ? best : null;
+}
+
+export const kmBetween = (a, b) => Math.hypot(a.lat - b.lat, lonGap(a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111.2;
+const plainLabel = groupId => groupId.replace(/_?\([^()]*\)/g, '');
+
+/** The reviewed places of `m89-label-places.tsv`, in file order. */
+export function readLabelPlaces(file = LABEL_PLACES_PATH) {
+  return readFileSync(file, 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(line => {
+    const [start, site, lat, lon, km] = line.split('\t');
+    return { start: plainLabel(start), site, lat: Number(lat), lon: Number(lon), km: Number(km) };
+  });
+}
+
+function reviewedPlace(row, places) {
+  const label = plainLabel(row.groupId);
+  return places.find(p => label.startsWith(p.start));
+}
+
+/** The place that a row's label names when the row stands too far from it, or null. A reviewed place outranks the archives' list. */
+export function placeFromLabel(row, places, localities, borders) {
+  const place = reviewedPlace(row, places);
+  if (!place) return namedElsewhere(row, localities, borders);
+  return kmBetween(row, place) > place.km ? place : null;
+}
+
+/** The site name that a row's label supports when its own is borrowed, or null. */
+export function siteNameFromLabel(row, places) {
+  const site = siteFromLabel(row) && (reviewedPlace(row, places)?.site ?? siteFromLabel(row));
+  return site && site !== row.site ? site : null;
+}
+
+const PERIOD_CODE_RE = /^(?:(?:E|M|L|EM|ML|LN|MLN)?(?:N|C|CA|BA|IA|MA|UP|HP|LSA|VA)\d?|PPN[A-C]?|EMN|EMA|LMA|EIP|LIP|LH|LBIA|ECA|LA|Meso|Neo|[a-z]?\d.*|o\w*|w5|t2|SG|AG|DG|TW|HG|WHG|EHG)$/;
+const PERIOD_WORD_RE = /^(?:Early|Late|High|Middle|Final|Initial|Upper|Lower|Pre|Post|New|Old|Proto|Classical|Classic|Archaic|Hellenistic|Roman|Empire|Republic|Imperial|Kingdom|Dynasty|Period|Age|Date|Conflict|Uncertain|Possible|Probable|Transitional|Transition|Earlier|Later|and|or|Profile|Mixed|Chalcolithic|Eneolithic|Neolithic|Mesolithic|Epipaleolithic|Paleolithic|Megalithic|Antiquity|Migration|Medieval|Modern|Historical|Historic|Colonial|Bronze|Iron|Golden|Viking|PreRoman|PostMedieval|PostRoman)$/;
+const CULTURE_WORD_RE = /^(?:Unetice|Avar|Hun|Gothic|Ostrogoth|Visigothic|Visigoth|LateVisigothic|Lombards?|Langobards?|Merovingian|Carolingian|Slav|Scythian|Sarmatian|\w*Sarmatian|LateScythian|NonScythian|Saxon|\w*AngloSaxon|Pict|Pictish|Punic|Phoenician|Etruscan|LaTene|Tene|La_Tene|Hallstatt|Urnfield|Tumulus|Catacomb|Yamnaya|Srubnaya|Alakul|Andronovo|Sintashta|Fatyanovo|BellBeaker|LBK|Funnelbeaker|Baalberge|Trypillian?|Jomon|LateJomon|InitialJomon|Yakut|Guanche|African|Muslim|Jewish|Elite|Soldier|Mummy|Karasuk|Volosovo|Pyanoborskaya|GoldenAge|KulunAtakh|Christian|ChristianByzantine|Byzantine|ChristianOrJewish|EarlyRoman|LateRoman|LateArchaic|LateHellenistic|EarlyPolada|Polada|Conqueror|Impressa|Baden|Natufian|Bodrogkeresztur|Lengyel|Trzciniec|Wielbark|Maykop|Steppe|Lola|Chemurchek|Glazkovo|Isakovo|Kimak|Kipchak|Cuman|Crimean|Khanate|Horde|Tatar|Rurikid|Tashtyk|Sargat|Mazunino|Vekerzug|Xiongnu|Xianbei|Uyuk|Pazyryk|Croat|Holy|Pogrom|Khazar|SteppePastoralist|Chulmun|Dolmen|Argaric|Argar|PittedWare|Ymyiakhtakh|Ymyyakhtakh|Okhotsk|Seima|Turbino|Yelunin|LateMesolithic|EarlyApennine|Protoapennine|Changshan|Xiajiadian|Gaochang|Uyghur|Date|EarlyChristian|EarlyColonial|MingDyansty|Avar|LateAvar|LateEpigravettian|PostCardial|Meotian|Beaker|Gravettian|Magdalenian|\w*Epigravettian|Yangshao|\w*Yangshao|Longshan|\w*Dawenkou|Qijia|Siwa|Banshan|Xichengyi|Shimao|preShimao|Hongshan|Erlitou|Liangzhu|Songze|MaQiao|Zhou|Shang|Qin|Han|Wei|Sui|Tang|Song|Yuan|Ming|Qing|Jin|Khan|Warring|States|Spring|Autumn|SpringAndAutumn|WarringStates|\w+(?:Dynasty|Dyansty|Period|Zhou|Qing|Ming|Medieval|Modern|Antiquity|N|IA|BA|LN|Neolithic|Paleolithic|BronzeAge|IronAge))$/;
+const isPeriod = word => word.split(/[-/&]/).filter(Boolean).every(w => PERIOD_CODE_RE.test(w) || PERIOD_WORD_RE.test(w) || CULTURE_WORD_RE.test(w));
+
+/**
+ * A row that cites only the AADR paper may carry a site name that an older build borrowed from the nearest
+ * known site. Returns the place words of its label instead, or null when the site is fine or the label names none.
+ */
+function siteFromLabel(row) {
+  const site = fold(row.site.split(/[(,;/]/)[0]);
+  const label = plainLabel(row.groupId);
+  if (site === fold(row.country) || fold(label).includes(site) || fold(row.site).split(/\W/).some(w => w.length >= 5 && fold(label).includes(w))) return null;
+  // "Bacho Kiro cave" already is the place of "Bacho_Kiro".
+  if (label.split('_').slice(1).some(w => !isPeriod(w) && fold(w).length >= 5 && site.includes(fold(w)))) return null;
+  const words = label.replace(/\.(?:AG|SG|DG|TW|HO).*$/, '').replace(/_p\d+B?CE.*$/, '').replace(/_(?:ad|bc)(?:_.*)?$/i, '').split('_').slice(1);
+  while (words.length > 0 && /^[a-z\d]/.test(words.at(-1))) words.pop();
+  const place = words.filter(w => !isPeriod(w)).join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ (?:Western|Eastern|Northern|Country|Town)$/, '');
+  return place.length >= 4 && fold(place) !== site ? place : null;
 }
 
 function build(source) {

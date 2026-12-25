@@ -9,12 +9,10 @@ import {
 import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
 
 /**
- * HYDE 3.3 historical global population density translucency overlay engine.
- * Grounded in Klein Goldewijk et al. (2017/2023), Earth System Science Data
- * (DOI 10.5194/essd-9-927-2017), McEvedy & Jones (1978), Maddison Project
- * Database 2023, and UN World Population Prospects 2024.
+ * Modeled population density overlay. The density centers, suppression zones, and
+ * world totals are this engine's own approximations, not a published grid.
  *
- * Represents epoch-specific demographic density across all 5 core epochs plus
+ * Covers all 5 core epochs plus
  * modern_1900 and modern_2026 via compact anisotropic Gaussian density centers,
  * alluvial valley overrides (Nile, Mesopotamia, Indus, Ganges, Yangtze), and
  * arid/tundra/high-altitude suppression envelopes.
@@ -32,17 +30,8 @@ export interface EpochDensityCitation {
   readonly url: string;
 }
 
+/** Published world totals to compare the model with. None of them supplies its map. */
 export const EPOCH_DENSITY_CITATIONS: readonly EpochDensityCitation[] = [
-  {
-    id: 'hyde33',
-    authors: 'Klein Goldewijk, K., Beusen, A., Doelman, J., & Stehfest, E.',
-    year: 2017,
-    title:
-      'Anthropogenic land use estimates for the Holocene: HYDE 3.2 (and HYDE 3.3 update, 2023)',
-    journal: 'Earth System Science Data',
-    doi: '10.5194/essd-9-927-2017',
-    url: 'https://doi.org/10.5194/essd-9-927-2017',
-  },
   {
     id: 'maddison2023',
     authors: 'Bolt, J., & van Zanden, J. L.',
@@ -51,15 +40,6 @@ export const EPOCH_DENSITY_CITATIONS: readonly EpochDensityCitation[] = [
     journal: 'Journal of Economic Surveys',
     doi: '10.1111/joes.12618',
     url: 'https://doi.org/10.1111/joes.12618',
-  },
-  {
-    id: 'mcevedy1978',
-    authors: 'McEvedy, C., & Jones, R.',
-    year: 1978,
-    title: 'Atlas of World Population History',
-    journal: 'Penguin Reference Books / Facts on File',
-    doi: '10.2307/1972146',
-    url: 'https://doi.org/10.2307/1972146',
   },
   {
     id: 'unwpp2024',
@@ -72,14 +52,13 @@ export const EPOCH_DENSITY_CITATIONS: readonly EpochDensityCitation[] = [
   },
 ];
 
-export const HYDE_CITATION_DOI = '10.5194/essd-9-927-2017' as const;
-
 export interface EpochDensityMeta {
   readonly epoch: DensityEpochId;
   readonly benchmarkYearLabel: string;
   readonly benchmarkYearCe: number;
   readonly globalPopulationMillions: number;
-  readonly citationDoi: string;
+  /** Source to compare the world total with, or null when the total is only this engine's approximation. */
+  readonly citationDoi: string | null;
   /** Ambient rural habitable baseline density (people/km^2) before suppression. */
   readonly baseHabitableDensity: number;
   /** Upper log10 normalization anchor (people/km^2) for epoch contrast. */
@@ -92,7 +71,7 @@ export const EPOCH_DENSITY_META: Readonly<Record<DensityEpochId, EpochDensityMet
     benchmarkYearLabel: 'c. 2000 BCE',
     benchmarkYearCe: -2000,
     globalPopulationMillions: 35,
-    citationDoi: HYDE_CITATION_DOI,
+    citationDoi: null,
     baseHabitableDensity: 0.45,
     peakReferenceDensity: 85,
   },
@@ -101,7 +80,7 @@ export const EPOCH_DENSITY_META: Readonly<Record<DensityEpochId, EpochDensityMet
     benchmarkYearLabel: 'c. 1 CE',
     benchmarkYearCe: 1,
     globalPopulationMillions: 230,
-    citationDoi: HYDE_CITATION_DOI,
+    citationDoi: null,
     baseHabitableDensity: 1.4,
     peakReferenceDensity: 210,
   },
@@ -110,7 +89,7 @@ export const EPOCH_DENSITY_META: Readonly<Record<DensityEpochId, EpochDensityMet
     benchmarkYearLabel: 'c. 500 CE',
     benchmarkYearCe: 500,
     globalPopulationMillions: 210,
-    citationDoi: HYDE_CITATION_DOI,
+    citationDoi: null,
     baseHabitableDensity: 1.25,
     peakReferenceDensity: 195,
   },
@@ -119,7 +98,7 @@ export const EPOCH_DENSITY_META: Readonly<Record<DensityEpochId, EpochDensityMet
     benchmarkYearLabel: 'c. 1100 CE',
     benchmarkYearCe: 1100,
     globalPopulationMillions: 340,
-    citationDoi: HYDE_CITATION_DOI,
+    citationDoi: null,
     baseHabitableDensity: 2.0,
     peakReferenceDensity: 280,
   },
@@ -128,7 +107,7 @@ export const EPOCH_DENSITY_META: Readonly<Record<DensityEpochId, EpochDensityMet
     benchmarkYearLabel: 'c. 1500 CE (Indigenous Baseline)',
     benchmarkYearCe: 1500,
     globalPopulationMillions: 460,
-    citationDoi: HYDE_CITATION_DOI,
+    citationDoi: null,
     baseHabitableDensity: 2.6,
     peakReferenceDensity: 340,
   },
@@ -137,7 +116,7 @@ export const EPOCH_DENSITY_META: Readonly<Record<DensityEpochId, EpochDensityMet
     benchmarkYearLabel: 'c. 1900 CE (Post-European Migration)',
     benchmarkYearCe: 1900,
     globalPopulationMillions: 1650,
-    citationDoi: HYDE_CITATION_DOI,
+    citationDoi: '10.1111/joes.12618',
     baseHabitableDensity: 4.5,
     peakReferenceDensity: 780,
   },
@@ -146,7 +125,7 @@ export const EPOCH_DENSITY_META: Readonly<Record<DensityEpochId, EpochDensityMet
     benchmarkYearLabel: '2026 CE (Simulated Demographics)',
     benchmarkYearCe: 2026,
     globalPopulationMillions: 8200,
-    citationDoi: HYDE_CITATION_DOI,
+    citationDoi: '10.18356/9789211065138',
     baseHabitableDensity: 9.0,
     peakReferenceDensity: 1450,
   },
@@ -177,7 +156,7 @@ export interface EpochDensityOverlayResult {
   readonly estimatedPeoplePerKm2: Float32Array;
   readonly globalPopulationMillions: number;
   readonly benchmarkYearLabel: string;
-  readonly citationDoi: string;
+  readonly citationDoi: string | null;
 }
 
 export interface PointDensityEstimate {
@@ -219,7 +198,7 @@ interface EpochDensityPayload {
 
 const EPOCH_DENSITY_MAX_INFLATED_BYTES = 65_536;
 
-/** RFC 1951 raw-DEFLATE Base64 HYDE 3.3 suppression envelopes and 7-epoch Gaussian kernels. */
+/** RFC 1951 raw-DEFLATE Base64 suppression envelopes and 7-epoch Gaussian kernels. */
 const EPOCH_DENSITY_Z64 = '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';
 
 const DECODED_DENSITY_PAYLOAD: EpochDensityPayload = JSON.parse(
@@ -338,7 +317,7 @@ export function estimateEpochPopulationDensityAt(
 }
 
 /**
- * Compute an epoch-specific HYDE 3.3 population density translucency overlay grid
+ * Compute an epoch-specific modeled population density translucency overlay grid
  * aligned 1:1 with the Ordinary Kriging and territory grid coordinate convention.
  */
 export function computeEpochPopulationDensityOverlay(

@@ -2,7 +2,7 @@
  * Release v3.5.0 (`m89-5`, `H22-A-06`) M89 Wave 3C Individual-Level & Multi-Archive Scaling Regression Suite.
  * Locks all 49 epoch-by-region coverage floors (3 of 6 ancient and early-modern epochs expanded after purging 1-LSB clones,
  * superseded placeholder-site legacy pools, and pooled placeholder duplicates), exact cohort/individual/DOI totals,
- * `.ohge v2` compression efficiency (<= 1,850,000 B, <= 47 B/cohort), 25D quantization RMSE <= 0.00015,
+ * `.ohge v2` compression efficiency (<= 1,850,000 B, <= 46.5 B/cohort), 25D quantization RMSE <= 0.00015,
  * exact 0.000000 KDE delta, and zero-anomaly invariants using single-source-of-truth `scripts/m89-dedup-helpers.mjs`.
  */
 
@@ -82,48 +82,48 @@ const DOI_SLUG_RE = /\bs(?:415\d\d|41467|13059)-\d{3}-\d+/i;
 const CGG_RE = /(?<![A-Za-z0-9])cgg(?:_\d_)?(\d{5,6})(?![A-Za-z0-9])/gi;
 
 const WAVE3C_7X7_FLOORS = Object.freeze({
-  'prehistoric|europe': 2972,
-  'prehistoric|mena': 460,
+  'prehistoric|europe': 2533,
+  'prehistoric|mena': 411,
   'prehistoric|south_asia': 0,
-  'prehistoric|east_asia': 562,
-  'prehistoric|southeast_asia': 4,
-  'prehistoric|sub_saharan_africa': 26,
-  'prehistoric|americas': 114,
-  'copper_bronze|europe': 3163,
-  'copper_bronze|mena': 546,
-  'copper_bronze|south_asia': 69,
-  'copper_bronze|east_asia': 1269,
-  'copper_bronze|southeast_asia': 28,
-  'copper_bronze|sub_saharan_africa': 25,
-  'copper_bronze|americas': 119,
-  'iron_age|europe': 1951,
-  'iron_age|mena': 341,
-  'iron_age|south_asia': 64,
-  'iron_age|east_asia': 795,
-  'iron_age|southeast_asia': 62,
-  'iron_age|sub_saharan_africa': 35,
-  'iron_age|americas': 131,
-  'migration|europe': 3264,
-  'migration|mena': 142,
+  'prehistoric|east_asia': 451,
+  'prehistoric|southeast_asia': 3,
+  'prehistoric|sub_saharan_africa': 25,
+  'prehistoric|americas': 109,
+  'copper_bronze|europe': 2938,
+  'copper_bronze|mena': 499,
+  'copper_bronze|south_asia': 70,
+  'copper_bronze|east_asia': 1209,
+  'copper_bronze|southeast_asia': 30,
+  'copper_bronze|sub_saharan_africa': 21,
+  'copper_bronze|americas': 109,
+  'iron_age|europe': 1880,
+  'iron_age|mena': 319,
+  'iron_age|south_asia': 54,
+  'iron_age|east_asia': 735,
+  'iron_age|southeast_asia': 60,
+  'iron_age|sub_saharan_africa': 34,
+  'iron_age|americas': 119,
+  'migration|europe': 3227,
+  'migration|mena': 135,
   'migration|south_asia': 27,
   'migration|east_asia': 293,
   'migration|southeast_asia': 84,
   'migration|sub_saharan_africa': 22,
   'migration|americas': 162,
-  'medieval|europe': 2318,
-  'medieval|mena': 103,
-  'medieval|south_asia': 26,
-  'medieval|east_asia': 234,
-  'medieval|southeast_asia': 103,
-  'medieval|sub_saharan_africa': 74,
-  'medieval|americas': 675,
-  'early_modern|europe': 262,
+  'medieval|europe': 2069,
+  'medieval|mena': 97,
+  'medieval|south_asia': 18,
+  'medieval|east_asia': 217,
+  'medieval|southeast_asia': 102,
+  'medieval|sub_saharan_africa': 71,
+  'medieval|americas': 681,
+  'early_modern|europe': 256,
   'early_modern|mena': 16,
   'early_modern|south_asia': 17,
-  'early_modern|east_asia': 213,
+  'early_modern|east_asia': 211,
   'early_modern|southeast_asia': 97,
   'early_modern|sub_saharan_africa': 66,
-  'early_modern|americas': 135,
+  'early_modern|americas': 147,
   'modern|europe': 1244,
   'modern|mena': 881,
   'modern|south_asia': 887,
@@ -134,16 +134,16 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
 });
 
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
-  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,850,000 B payload (<= 47 B/cohort), and zero anomalies', () => {
+  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,850,000 B payload (<= 46.5 B/cohort), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(manifest.version, '3.5.0');
     assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
     assert.equal(manifest.totalShards, 93);
-    assert.equal(manifest.totalUniqueCohorts, 25545);
-    assert.equal(manifest.totalUniqueIndividuals, 76666);
+    assert.equal(manifest.totalUniqueCohorts, 24100);
+    assert.equal(manifest.totalUniqueIndividuals, 73944);
     assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
     assert.ok(
-      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 47,
+      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 46.5,
       `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} > 46.5`,
     );
     assert.ok(manifest.vectorRmse25d <= 0.00015, `25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
@@ -232,6 +232,12 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       }
     };
 
+    // The label checks below would read LP116_14 and LP117_11 as one person. The ledger knows better.
+    const decodedRows = manifest.shards.flatMap(entry => m89Loader.decodeM89ShardBytes(
+      entry.shardPath, new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/')))), sharedDict).pooledRows);
+    const provenIds = new Set([...reconcileWithLedger(decodedRows, readLedger()).personByPin.keys()].map(r => r.id));
+    const areTwoPeople = (a, b) => provenIds.has(a.id) && provenIds.has(b.id);
+
     for (const entry of manifest.shards) {
       const shardFile = path.join(M89_DIR, ...entry.shardPath.split('/'));
       const raw = new Uint8Array(readFileSync(shardFile));
@@ -272,7 +278,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           assert.equal(sidSet.has(tok), false, `Within-track duplicate sample-ID token ${tok} on ${r.id} (${r.groupId})`);
           if (tok.includes(':')) {
             const scHits = scopedMap.get(tok.replace(':', '|'));
-            assert.equal(Boolean(scHits && scHits.some(p => scopedTokensCollide(p, r))), false, `Within-track twin/lab token collision ${tok} on ${r.id}`);
+            assert.equal(Boolean(scHits && scHits.some(p => !areTwoPeople(p, r) && scopedTokensCollide(p, r))), false, `Within-track twin/lab token collision ${tok} on ${r.id}`);
           }
           sidSet.add(tok);
         }
@@ -335,7 +341,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
               if (arr) {
                 for (const e of arr) {
                   assert.equal(
-                    isPrefixSupersededN1(r, nb, e.r, e.nb) || isPrefixSupersededN1(e.r, e.nb, r, nb),
+                    !areTwoPeople(e.r, r) && (isPrefixSupersededN1(r, nb, e.r, e.nb) || isPrefixSupersededN1(e.r, e.nb, r, nb)),
                     false,
                     `Prefix-superseded n=1 duplicate on ${r.id} vs ${e.r.id}: ${r.groupId} / ${e.r.groupId}`,
                   );
@@ -351,16 +357,16 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           const tt = extractTrailingSampleToken(r.groupId);
           if (tt) {
             if (GLOBAL_ACCESSION_RE.test(tt)) {
-              if (!toks.includes(tt)) {
+              if (!toks.includes(tt) && !provenIds.has(r.id)) {
                 assert.equal(sidSet.has(tt), false, `Within-track duplicate global sample token ${tt} on ${r.id}`);
                 sidSet.add(tt);
               }
             } else {
-              assert.equal(sidSet.has(`${cLow}:${tt}`) && !toks.includes(`${cLow}:${tt}`), false, `Within-track scoped token collision ${cLow}:${tt} on ${r.id}`);
+              assert.equal(!provenIds.has(r.id) && sidSet.has(`${cLow}:${tt}`) && !toks.includes(`${cLow}:${tt}`), false, `Within-track scoped token collision ${cLow}:${tt} on ${r.id}`);
               const sk = `${cLow}|${tt}`;
               const prevs = scopedMap.get(sk);
               assert.equal(
-                Boolean(prevs && prevs.some(p => scopedTokensCollide(p, r))),
+                Boolean(prevs && prevs.some(p => !areTwoPeople(p, r) && scopedTokensCollide(p, r))),
                 false,
                 `Within-track duplicate scoped sample token ${sk} on ${r.id} (${r.groupId})`,
               );
@@ -375,6 +381,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           if (prevList) {
             for (const p of prevList) {
               const dup =
+                !areTwoPeople(p, r) &&
                 Math.abs(p.dateMeanCe - r.dateMeanCe) <= 100 &&
                 (p.primaryDoi === r.primaryDoi || (!hasSampleSuffix(p) && !hasSampleSuffix(r) && p.dateMeanCe === r.dateMeanCe)) &&
                 isSameOrPlaceholderSite(p, r) &&
@@ -531,21 +538,22 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           const hs = sufBase.get(nbk);
           if (hs) {
             for (const h of hs) {
-              const dup = h.id !== r.id && isSameOrPlaceholderSite(r, h) && Math.abs(h.lat - r.lat) <= 0.05 && Math.abs(h.lon - r.lon) <= 0.05;
+              const dup = h.id !== r.id && !areTwoPeople(h, r) && isSameOrPlaceholderSite(r, h) && Math.abs(h.lat - r.lat) <= 0.05 && Math.abs(h.lon - r.lon) <= 0.05;
               assert.equal(dup, false, `Within-track unsuffixed-vs-suffixed n=1 duplicate ${r.id} (${r.groupId}) vs ${h.groupId}`);
             }
           }
         }
       }
     }
-    for (const r of allTbN1) {
+    for (const r of allTbN1.filter(x => !provenIds.has(x.id))) {
       assert.equal(isCrossTrackSiteBaseN1Superseded(r, taSufN1BySite), false, `Cross-track normSiteBase n=1 duplicate ${r.id} (${r.groupId})`);
     }
-    for (const { r, toks, trail } of tbRowsForCrossSet) {
+    for (const { r, toks, trail } of tbRowsForCrossSet.filter(x => !provenIds.has(x.r.id))) {
       const hit = hasCrossSetSampleCollision(taSampleIds, seenTrailScopedTa, r, toks, trail);
       assert.equal(hit, null, `Cross-track sample-ID/trailing-token collision ${hit} on ${r.id} (${r.groupId})`);
     }
     for (const [sk, taRows] of seenTrailScopedTa) {
+      if (taRows.every(r => provenIds.has(r.id))) continue;
       const cSc = sk.replace('|', ':');
       assert.equal(tbSampleIds.has(cSc), false, `Cross-track reverse collision ${cSc} (TA trailing vs TB sample-ID)`);
     }
@@ -554,7 +562,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       if (taRows) {
         for (const r of tbRows) {
           assert.equal(
-            taRows.some(p => scopedTokensCollide(p, r)),
+            taRows.some(p => !areTwoPeople(p, r) && scopedTokensCollide(p, r)),
             false,
             `Cross-track duplicate scoped sample token ${sk} on ${r.id}`,
           );
@@ -566,6 +574,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       if (taHits) {
         for (const p of taHits) {
           const dup =
+            !areTwoPeople(p, tbRow) &&
             Math.abs(p.dateMeanCe - tbRow.dateMeanCe) <= 100 &&
             (p.primaryDoi === tbRow.primaryDoi || (!hasSampleSuffix(p) && !hasSampleSuffix(tbRow) && p.dateMeanCe === tbRow.dateMeanCe)) &&
             isSameOrPlaceholderSite(p, tbRow) &&
@@ -579,6 +588,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       if (taHits) {
         for (const p of taHits) {
           const dup =
+            !areTwoPeople(p, tbRow) &&
             hasSampleSuffix(tbRow) !== hasSampleSuffix(p) &&
             isSameOrPlaceholderSite(p, tbRow) &&
             Math.abs(p.lat - tbRow.lat) <= 0.05 &&
@@ -589,10 +599,10 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 428);
-    assert.ok(kdeActiveCount >= 3030, `Expected >= 3,030 zero-duplicate KDE-active cohorts, got ${kdeActiveCount}`);
+    assert.equal(usedDois.size, 422);
+    assert.ok(kdeActiveCount >= 2924, `Expected >= 2,924 KDE-active cohorts, got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 247, `Expected >= 247 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
-    assert.ok(subStrataRows >= 505, `Expected >= 505 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
+    assert.ok(subStrataRows >= 488, `Expected >= 488 disjoint _sK sub-strata preserved, got ${subStrataRows}`);
     assert.ok(
       structuralUnpooledCount >= 10000,
       `Expected >= 10,000 structurally indexed unpooled rows (non-vacuous overlap gate), got ${structuralUnpooledCount}`,

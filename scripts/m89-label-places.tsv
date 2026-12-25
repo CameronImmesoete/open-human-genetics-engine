@@ -1,0 +1,232 @@
+# Where the place named by a group label is. Used for rows that match no archive person.
+# The first matching line counts. A row farther than "km" from the position moves there. Positions are towns or
+# area midpoints from public maps, and a large "km" marks an area.
+# label start	site	lat	lon	km
+China_Beijing_Donghulin	Donghulin (Beijing)	39.98	115.73	20
+China_Beijing_Qianweigou	Qianweigou (Beijing)	39.90	116.40	40
+China_Changan_	Chang'an (Xi'an)	34.16	108.94	30
+China_Chongqing_Wushan	Wushan (Chongqing)	31.07	109.88	30
+China_Gansu_Haizang	Haizang (Gansu, Wuwei)	37.95	102.62	30
+China_Gansu_Wuba	Wuba (Gansu, Minle)	38.43	100.82	30
+China_Gansu_Qijiaping	Qijiaping (Gansu, Guanghe)	35.49	103.83	30
+China_Gansu_Maojiaping	Maojiaping (Gansu, Gangu)	34.70	105.10	30
+China_Gansu_Tianshui	Tianshui (Gansu)	34.58	105.72	60
+China_Gansu_Xingfucheng	Xingfucheng (eastern Gansu)	35.70	107.40	150
+China_Guangxi_Baise	Baise (Guangxi)	23.90	106.62	60
+China_Guizhou_Anshun_Puding	Puding (Guizhou, Anshun)	26.30	105.74	30
+China_Guizhou_Anshun_Songshan	Songshan (Guizhou, Anshun)	26.25	105.93	30
+China_Guizhou_Songshan	Songshan (Guizhou, Anshun)	26.25	105.93	30
+China_Guizhou_Guian	Gui'an (Guizhou)	26.42	106.45	30
+China_Guizhou_Guiyang	Guiyang (Guizhou)	26.41	106.67	30
+China_Guizhou_Huishui	Huishui (Guizhou)	26.13	106.66	30
+China_Guizhou_Longli	Longli (Guizhou)	26.45	106.98	30
+China_Guizhou_Qiannan_Pingtang	Pingtang (Guizhou, Qiannan)	25.83	107.32	30
+China_Hebei_Kangbao	Xinglong (Hebei, Kangbao)	41.85	114.60	30
+China_Hebei_EN_Xinglong	Xinglong (Hebei, Kangbao)	41.85	114.60	80
+China_Hebei_Shangyi	Shangyi (Hebei)	41.29	114.23	30
+China_Hebei_Xiong'an	Xiong'an (Hebei)	38.98	116.00	40
+China_Hebei_Zhangjiakou_Dengcaogouliang	Dengcaogouliang (Hebei, Zhangjiakou)	40.97	115.28	30
+China_Hebei_Zhangjiakou	Zhangjiakou (Hebei)	40.77	114.89	50
+China_Henan_Dengfeng_Nanwa	Nanwa (Henan, Dengfeng)	34.42	112.97	30
+China_Henan_Hebi	Hebi (Henan)	35.61	114.20	30
+China_Henan_Jiaozuo_	Jiaozuo (Henan)	35.22	113.24	30
+China_Henan_Lingbao	Lingbao (Henan)	34.52	110.89	30
+China_Henan_Nanyang	Nanyang (Henan)	33.00	112.53	50
+China_Henan_Sanmenxia_Yima	Yima (Henan, Sanmenxia)	34.75	111.87	20
+China_Henan_Sanmenxia	Sanmenxia (Henan)	34.77	111.20	55
+China_Henan_Zhengzhou_Yangshao_ShuangHuaiShu	Shuanghuaishu (Henan, Gongyi)	34.80	113.08	20
+China_Henan_Zhengzhou	Zhengzhou (Henan)	34.75	113.63	45
+China_Jiangsu_Lianyungang	Lianyungang (Jiangsu)	34.60	119.22	40
+China_Jiangsu_Suqian	Suqian (Jiangsu)	33.96	118.28	40
+China_Jiangsu_Xuzhou	Xuzhou (Jiangsu)	34.26	117.19	75
+China_NingxiaHui_Pengyang	Pengyang (Ningxia)	35.85	106.64	30
+China_NingxiaHui_Yuanzhou	Yuanzhou (Ningxia, Guyuan)	36.01	106.28	30
+China_Shaanxi_Dai_JianjiMausoleum	Jianji Mausoleum (Daixian)	39.07	112.96	30
+China_Shaanxi_Xiangfen_Taosi	Taosi	35.88	111.49	30
+China_Shaanxi_Jiangxian_Taosi	Taosi	35.88	111.49	30
+China_Shaanxi_Liuying	Liuying (Shaanxi, Guanzhong plain)	34.50	108.20	150
+China_Shaanxi_Weinan	Weinan (Shaanxi)	34.50	109.50	50
+China_Shaanxi_Weiyang	Weiyang (Xi'an)	34.30	108.94	30
+China_Shaanxi_Xi'an	Xi'an (Shaanxi)	34.30	108.94	40
+China_Shaanxi_Xianyang	Xianyang (Shaanxi)	34.35	108.72	30
+China_Shaanxi_HP_Northern_Zhou_Dynasty_Xianyang	Xianyang (Shaanxi)	34.35	108.72	30
+China_Xianbei_Wudi	Xiaoling Mausoleum (Shaanxi, Xianyang)	34.42	108.73	30
+China_Shaanxi_Yanan	Yan'an (Shaanxi)	36.66	109.33	40
+China_Shaanxi_Yulin	Yulin (Shaanxi)	38.28	109.73	80
+China_Shandong_Dongkangliu	Dongkangliu (Shandong, Tengzhou)	35.00	117.20	40
+China_Shandong_Dongying_Wucun	Wucun (Shandong, Dongying)	37.05	118.40	25
+China_Shandong_Jiaojia	Jiaojia (Shandong, Zhangqiu)	36.73	117.35	30
+China_Shandong_Jining_Xixiahou	Xixiahou (Shandong, Qufu)	35.53	117.06	30
+China_Shandong_Qingdao_Sanlihe	Sanlihe (Shandong, Jiaozhou)	36.27	120.00	30
+China_Shandong_Weifang_Changle	Changle (Shandong, Weifang)	36.70	118.83	30
+China_Shandong_Weifang_Chingzi	Chengzi (Shandong, Zhucheng)	36.00	119.40	40
+China_Shanxi_LN_Longshan-EBA_Xia_Dynasty_Zhoujiazhuang	Zhoujiazhuang (Shanxi, Jiangxian)	35.55	111.55	30
+China_Shanxi_LN_Longshan_Taosi	Taosi	35.88	111.49	30
+China_Shanxi_Taiyuan	Taiyuan (Shanxi)	37.87	112.55	50
+China_Shanxi_Yuncheng	Yuncheng (Shanxi)	35.03	111.00	80
+China_Xinjiang_Hami	Hami (Xinjiang)	42.83	93.51	100
+Xinjiang_HP_Tang_Dynasty-Uygur_Period_Lafuqueke	Lafuqueke (Xinjiang, Hami)	42.83	93.51	100
+Xinjiang_IA_Gongnaisi	Gongnaisi (Xinjiang, Xinyuan)	43.42	83.26	50
+Xinjiang_IA_Kuokesuxi	Kuokesuxi (Xinjiang, Tekes)	43.20	81.90	50
+China_Yunnan_Weixin	Weixin (Yunnan)	27.85	105.05	40
+China_Yunnan_Yanjin	Yanjin (Yunnan)	28.11	104.23	40
+Argentina_Ansilta	Ansilta (San Juan)	-31.33	-69.42	60
+Argentina_CentralPampas	Central Pampas	-37.50	-63.00	350
+Argentina_NorthwestPatagonia	Northwest Patagonia	-39.50	-70.50	350
+Argentina_SouthernPampas	Southern Pampas	-38.00	-60.00	300
+Argentina_Hualfin	Hualfín (Catamarca)	-27.23	-66.83	60
+Argentina_Antofagasta	Antofagasta de la Sierra (Catamarca)	-26.06	-67.41	60
+Argentina_Mar_Chiquita	Mar Chiquita (Córdoba)	-30.90	-62.70	80
+Argentina_Traslasierra	Traslasierra (Córdoba)	-31.90	-65.00	80
+Kazakhstan_MLBA_Andronovo_(Alakul)_Maitan	Maitan	50.09	74.44	20
+Kazakhstan_EBA_Yamnaya_Karagash	Karagash	49.134	75.852	20
+Bashkortostan_IA_Sarmatian_Avlasovo	Avlasovo	53.089	58.660	20
+China_Qinghai_LN_Qijia_Jinchankou	Jinchankou	36.920	102.532	20
+Peru_Cusco_Torontoy	Torontoy	-13.235	-72.426	20
+Dominican_Atajadizo	Atajadizo	18.394	-68.610	20
+Czechia_Moravia-Silesia_GregorMendel	Brno	49.195	16.608	20
+Austria_EBA_Unetice_Drasenhofen	Drasenhofen	48.75	16.65	20
+Austria_EBA_Unetice_Schleinbach	Schleinbach	48.43	16.47	20
+Austria_EBA_Unetice_Ulrichskirchen	Ulrichskirchen	48.41	16.47	20
+Austria_EBA_Unetice_Unterhautzenthal	Unterhautzenthal	48.50	16.10	20
+Austria_EBA_Unterwolbling_Franzhausen	Franzhausen	48.35	15.75	20
+Austria_Early_Medieval_Moedling	Mödling	48.086	16.289	20
+Austria_Early_Medieval_Wels	Wels	48.16	14.03	20
+Austria_IA_La_Tene_Durrnberg	Dürrnberg (Hallein)	47.67	13.09	20
+Bashkortostan_IA_Sarmatian_Temyasovo	Temyasovo	52.99	58.10	40
+Belgium_High_Medieval_Holy_Roman_Empire_St._Rombout's	St. Rumbold's (Mechelen)	51.028	4.48	15
+Belgium_Late_Medieval_Holy_Roman_Empire_St._Rombout's	St. Rumbold's (Mechelen)	51.028	4.48	15
+Belgium_High-Late_Medieval_Holy_Roman_Empire_St._Rombout's	St. Rumbold's (Mechelen)	51.028	4.48	15
+Chelyabinsk_IA_Scythian_Nikolaevka	Nikolaevka (Chelyabinsk Oblast)	53.02	61.97	40
+Chelyabinsk_Early_Medieval_Karayakupovo_Uyelgi	Uyelgi (Chelyabinsk Oblast)	55.70	61.50	60
+Crimea_Classical-Hellenistic_Chersonesus	Chersonesus	44.61	33.49	20
+Crimea_Late_Antiquity_Pantikapaion	Pantikapaion (Kerch)	45.35	36.47	20
+Crimea_Late_Antiquity_Suvlu	Suvlu-Kaya (Sevastopol)	44.60	33.60	30
+Croatia_Early_Medieval_Brekinjova_Kosa	Brekinjova Kosa (Glina)	45.20	16.00	40
+Croatia_Varaždin_County_Lepoglava	Lepoglava	46.21	16.03	20
+Cuba_Maisi	Maisí	20.24	-74.15	40
+Czechia_Prague	Prague	50.08	14.43	30
+Denmark_Early_Medieval_Mon	Møn	54.98	12.30	40
+Denmark_High_Medieval_Randers	Randers	56.46	10.04	20
+Denmark_Late_Medieval_Randers	Randers	56.46	10.04	20
+England_Cambridgeshire_Croft_Gardens	Croft Gardens (Cambridge)	52.20	0.11	10
+England_Cambridgeshire_Edix_Hill	Edix Hill (Barrington)	52.13	0.03	8
+England_Cambridgeshire_Gamlingay	Gamlingay	52.155	-0.19	10
+England_Cambridgeshire_Melbourn	Water Lane (Melbourn)	52.083	0.016	10
+England_Dorset_Fir_Tree_Field	Fir Tree Field (Cranborne Chase)	50.94	-2.00	12
+England_Dorset_Monkton_up_Wimborne	Monkton Up Wimborne	50.94	-2.00	12
+England_Dorset_Wor_Barrow	Wor Barrow (Cranborne Chase)	50.95	-1.98	12
+England_Dorset_Handley_Barrow	Handley Barrow (Cranborne Chase)	50.95	-1.98	12
+England_Essex_Great_Chesterford	Great Chesterford	52.06	0.19	15
+England_Norfolk_Burnham_Market	Burnham Market	52.945	0.728	8
+England_Oxford_	Oxford	51.752	-1.25	10
+England_Suffolk_Oulton	Oulton	52.48	1.71	15
+France_Dordogne_Chancelade	Chancelade	45.21	0.67	15
+France_Dordogne_La_Roche_de_Lalinde	Lalinde	44.84	0.74	15
+France_Gironde_Saint-Germain-la-Riviere	Saint-Germain-la-Rivière	44.95	-0.33	20
+France_Hauts-de-France_Oise_LN	Bury (Oise)	49.32	2.35	20
+France_Jean-Paul_Marat	Paris	48.85	2.35	20
+Germany_BA_Tollense	Tollense Valley	53.72	13.30	40
+Germany_Early_Medieval_Merovingian_Lauchheim	Lauchheim	48.87	10.24	20
+Germany_High-Late_Medieval_Krakauer_Berg	Krakauer Berg (Halle)	51.50	12.03	20
+Germany_LBA_Urnfield_Neckarsulm	Neckarsulm	49.19	9.22	20
+Germany_LN_Benzigerode	Benzingerode	51.83	10.87	20
+Germany_Late_Antiquity-Early_Medieval_Thuringian_Brucken	Brücken	51.44	11.19	20
+Greece_Epirus_Arta	Arta (Epirus)	39.16	20.98	25
+Greece_Peloponnese_Korinthia_Tenea	Tenea (Korinthia)	37.80	22.93	20
+Hungary_Fuzesabony	Füzesabony	47.75	20.41	20
+Iraq_Achaemenid_Bakr_Awa	Bakr Awa	35.22	45.94	20
+Iraq_EBA-MBA_Bakr_Awa	Bakr Awa	35.22	45.94	20
+Italy_Apulia_Foggia_CoppaNevigata	Coppa Nevigata	41.56	15.84	15
+Italy_Apulia_MBA_Early_Apennine_Coppa_Nevigata	Coppa Nevigata	41.56	15.84	15
+Italy_Apulia_Lecce_Grotta_Romanelli	Grotta Romanelli	40.02	18.43	15
+Italy_Apulia_Lecce_Rocavecchia	Roca Vecchia	40.29	18.43	15
+Italy_Apulia_Ostuni	Santa Maria di Agnano (Ostuni)	40.73	17.58	15
+Italy_Apulia_High_Medieval_Foggia	Foggia	41.46	15.54	20
+Italy_Basilicata_Early_Medieval_Venosa	Venosa	40.96	15.82	15
+Italy_Calabria_MBA_Protoapennine_Grotta_della_Monaca	Grotta della Monaca	39.62	16.01	15
+Italy_Lazio_Viterbo_CastelSozzio	Castel Sozzio (Viterbo)	42.55	12.20	30
+Italy_Marche_Early_Medieval_Pesaro	Pesaro	43.91	12.91	20
+Italy_Marche_Early_Medieval_(Byzantine)_Pesaro	Pesaro	43.91	12.91	20
+Italy_Romagna_CA_Gattolino	Gattolino (Cesena)	44.17	12.28	20
+Italy_Sicily_Agrigento	Agrigento	37.31	13.58	20
+Italy_Sicily_Catania	Catania	37.50	15.09	15
+Italy_Sicily_Palermo_MonteIato	Monte Iato	37.967	13.196	15
+Italy_Sicily_Palermo_MonteMaranfusa	Monte Maranfusa	37.88	13.20	15
+Italy_Sicily_Palermo_PianaDegliAlbanesi	Piana degli Albanesi	37.995	13.28	12
+Italy_Sicily_Palermo	Palermo	38.116	13.36	12
+Italy_Sicily_Segesta	Segesta	37.941	12.832	6
+Italy_Sicily_Syracuse_VillaDelTellaro	Villa del Tellaro (Syracuse)	36.86	15.09	15
+Italy_Veneto_MBA_Olmo_di_Nogara	Olmo di Nogara	45.18	11.07	20
+Japan_Honshu_Gunma_Iyai	Iyai (Gunma)	36.55	138.65	40
+Kazakhstan_High_Medieval_Kipchak_Nurataldy	Nurataldy	49.04	73.62	40
+Kazakhstan_IA_Pazyryk_Berel	Berel	49.36	86.40	50
+Kazakhstan_IA_Turgen	Turgen	43.22	77.85	50
+Lithuania_Vilnius	Vilnius	54.69	25.28	20
+Mexico_Mesoamerica_600BP_Country_Uncertain	Mesoamerica	19.40	-99.10	700
+Netherlands_Middelburg	Middelburg	51.50	3.61	15
+Norway_Central_	Trøndelag	63.43	10.40	250
+Norway_North_	Northern Norway	69.00	18.00	400
+Norway_South_	Southern Norway	59.50	9.50	250
+Poland_High_Medieval_Dziekanowice	Dziekanowice	52.52	17.37	20
+Poland_High_Medieval_Lad	Ląd	52.20	17.90	20
+Poland_High_Medieval_Legowo	Łęgowo	52.79	17.17	20
+Poland_High_Medieval_Plonsk	Płońsk	52.62	20.38	20
+Poland_LowerSilesia_Wrocław	Wrocław	51.108	17.038	20
+Portugal_Norte_	Northern Portugal	41.40	-7.70	120
+Krasnodar_Phanagoria	Phanagoria	45.28	36.97	20
+Russia_Krasnodar_Phanagoria	Phanagoria	45.28	36.97	20
+Russia_Bashkortostan_	Bashkortostan	54.20	56.50	330
+Russia_Kalmykia_	Kalmykia	46.30	45.00	250
+Russia_MariEl_	Mari El	56.60	47.90	150
+Russia_Novgorod_	Novgorod	58.52	31.27	60
+Russia_Orenburg_Bulanovo	Bulanovo (Orenburg Oblast)	52.45	55.15	50
+Russia_Samara_	Samara Oblast	53.20	50.20	230
+Russia_Stavropol_	Stavropol Krai	45.00	43.00	250
+Russia_Volgograd_	Volgograd Oblast	49.50	44.60	300
+Russia_Yakutia_Indigirka	Indigirka (Yakutia)	67.50	145.00	450
+Russia_Yakutia_Verkhoyansk	Verkhoyansk (Yakutia)	67.55	133.39	250
+Russia_Yakutia_Vilyuy	Vilyuy (Yakutia)	63.75	121.62	250
+Spain_Barcelona_L'Esquerda	L'Esquerda (Roda de Ter)	41.98	2.31	15
+Spain_CanaryIslands_ElHierro	El Hierro	27.74	-18.00	25
+Spain_CanaryIslands_Fuerteventura	Fuerteventura	28.36	-14.05	60
+Spain_CanaryIslands_GranCanaria	Gran Canaria	27.95	-15.60	30
+Spain_CanaryIslands_LaGomera	La Gomera	28.10	-17.20	20
+Spain_CanaryIslands_LaPalma	La Palma	28.68	-17.86	30
+Spain_CanaryIslands_Lanzarote	Lanzarote	29.04	-13.63	35
+Spain_CanaryIslands_Tenerife	Tenerife	28.29	-16.63	45
+Spain_Catalonia_CampDeLesLloses	Camp de les Lloses (Tona)	41.85	2.23	15
+Spain_Catalonia_ElsVilars	Els Vilars (Arbeca)	41.57	0.90	15
+Spain_Catalonia_Mas_d'en_Boixos	Mas d'en Boixos (Penedès)	41.36	1.68	15
+Spain_Catalonia_Olerdola	Olèrdola	41.30	1.70	15
+Spain_Catalonia_Tàrrega	Tàrrega	41.65	1.14	15
+Spain_Catalonia_Tarrega	Tàrrega	41.65	1.14	15
+Spain_Guadalajara_Illana	Illana (Guadalajara)	40.18	-2.90	20
+Spain_Malaga_Pizarra	Pizarra (Málaga)	36.77	-4.71	15
+Spain_Málaga_Acinipo	Acinipo (Ronda)	36.83	-5.24	15
+Spain_Málaga_Estepona	Estepona (Málaga)	36.43	-5.15	15
+Spain_Malaga_Estepona	Estepona (Málaga)	36.43	-5.15	15
+Spain_Murcia_EBA_Argaric_Late_Zapateria	Zapatería (Lorca)	37.67	-1.70	15
+Spain_SantiagoDeCompostela	Santiago de Compostela	42.88	-8.54	15
+Spain_Tarragona_Amposta	Amposta	40.71	0.58	15
+Spain_Tarragona_Cambrils	Cambrils	41.07	1.06	12
+Spain_Tarragona_La_Canonja	La Canonja	41.12	1.18	10
+Spain_Tarragona_La_Selva_del_Camp	La Selva del Camp	41.21	1.14	8
+Spain_Tarragona_Manuel_de_Falla	Manuel de Falla (Tarragona)	41.12	1.25	10
+Spain_Tarragona_Reus	Reus	41.15	1.11	10
+Spain_Tarragona_Vilardida	Vilardida	41.33	1.35	10
+Spain_Visigoth_North_Girona_Pla	Pla de l'Horta	42.0166	2.8149	10
+Sweden_Skane_Fjalkinge	Fjälkinge	56.04	14.28	20
+Sweden_Östergötland_Skänninge	Skänninge	58.39	15.09	15
+Switzerland_Late_Antiquity_Basel	Basel	47.557	7.59	15
+Syria_EMBA_Ebla	Ebla	35.80	36.80	20
+Turkey_Marmara_AsagiPinar	Aşağı Pınar (Kırklareli)	41.73	27.22	20
+Turkey_Marmara_Gedikkaya	Gedikkaya (Bilecik)	40.05	30.40	30
+Turkey_Marmara_Gulpinar	Gülpınar (Çanakkale)	39.53	26.10	20
+Turkey_Mesopotamia_IA_Neo-Assyrian-Achaemenid_Batman	Batman	37.88	41.13	30
+Turkey_Mesopotamia_IA_Batman	Batman	37.88	41.13	30
+Turkey_Mesopotamia_IA_Neo-Assyrian-Achaemenid_Nevali_Cori	Nevalı Çori	37.52	38.61	20
+Turkey_Anatolia_Hellenistic-Roman_Republic_Ephesus	Ephesus	37.94	27.34	15
+USA_MD_StMarysCity	St. Mary's City (Maryland)	38.19	-76.43	15
+USA_Santa_Rosa_Island	Santa Rosa Island (California)	33.97	-120.10	30
+Yemen_Socotra	Socotra	12.50	53.90	100

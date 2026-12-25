@@ -47,13 +47,14 @@ describe('Track 4 Stage A: File size & writing style invariants', () => {
   });
 });
 
-describe('Module 1: HYDE 3.3 Epoch Population Density Overlay (src/epochDensity.ts)', () => {
-  it('exports HYDE 3.3 DOI and metadata for all 7 density epochs', () => {
+describe('Module 1: Epoch Population Density Overlay (src/epochDensity.ts)', () => {
+  it('exports metadata for all 7 density epochs and cites no source for its own ancient totals', () => {
     assert.equal(epochDensity.DENSITY_EPOCHS.length, 7);
-    assert.ok(
-      epochDensity.EPOCH_DENSITY_CITATIONS.some(c => c.doi === '10.5194/essd-9-927-2017'),
-      'Missing HYDE 3.3 DOI citation',
-    );
+    const dois = epochDensity.EPOCH_DENSITY_CITATIONS.map(c => c.doi);
+    for (const [epoch, meta] of Object.entries(epochDensity.EPOCH_DENSITY_META)) {
+      assert.equal(meta.citationDoi !== null, ['modern_1900', 'modern_2026'].includes(epoch), epoch);
+      if (meta.citationDoi !== null) assert.ok(dois.includes(meta.citationDoi), epoch);
+    }
     assert.equal(epochDensity.EPOCH_DENSITY_META.copper_bronze.globalPopulationMillions, 35);
     assert.equal(epochDensity.EPOCH_DENSITY_META.iron_age.globalPopulationMillions, 230);
     assert.equal(epochDensity.EPOCH_DENSITY_META.migration.globalPopulationMillions, 210);
@@ -68,7 +69,7 @@ describe('Module 1: HYDE 3.3 Epoch Population Density Overlay (src/epochDensity.
       assert.equal(grid.normalizedDensity.length, 48 * 32);
       assert.equal(grid.alphaMultiplier.length, 48 * 32);
       assert.equal(grid.estimatedPeoplePerKm2.length, 48 * 32);
-      assert.equal(grid.citationDoi, '10.5194/essd-9-927-2017');
+      assert.equal(grid.citationDoi, epochDensity.EPOCH_DENSITY_META[epoch].citationDoi);
 
       let landCount = 0;
       let seaCount = 0;

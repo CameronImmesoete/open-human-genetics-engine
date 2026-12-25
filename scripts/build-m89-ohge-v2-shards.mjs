@@ -33,8 +33,13 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
-import { ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins } from './m89-archive-harvest.mjs';
-import { readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
+import {
+  ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, citeOriginalStudy, correctCitations, correctLibraryDates, correctPlaces,
+  harvestArchivePins, placeByLabel, releaseWrongStudies,
+} from './m89-archive-harvest.mjs';
+import { personKey, readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
+import { settleAssumedDates } from './m89-dates.mjs';
+import { findRestatedAverages } from './m89-pool-overlap.mjs';
 import {
   AADR_LIB_SID_RE,
   COUNTRY_SCOPED_LAB_RE,
@@ -345,7 +350,7 @@ function parseArgs(argv) {
   }
   if (!fromExistingShards && !inputDir) {
     throw new Error(
-      'Missing --input-dir <staged_wave3b_dir> (or --from-existing-shards / M89_WAVE3B_STAGED_DIR env var)',
+      'Missing --input-dir <staged_wave3c_dir> (or --from-existing-shards / M89_WAVE3B_STAGED_DIR env var)',
     );
   }
   return { inputDir: inputDir ? path.resolve(inputDir) : '', implicitRowIds, fromExistingShards, archivesDir, reportPath };
@@ -355,8 +360,10 @@ function align4KiB(bytes, factor = 1.25) {
   return Math.ceil((bytes * factor) / 4096) * 4096;
 }
 
-function compressL9(buf) {
-  return new Uint8Array(deflateRawSync(buf, { level: 9 }));
+/** Smaller blocks suit these mixed columns, and the best size differs by shard, so keep the smallest result. */
+function compressSmallest(buf) {
+  const tries = [6, 7, 8, 9].flatMap(level => [2, 3, 4, 5, 6, 8].map(memLevel => deflateRawSync(buf, { level, memLevel })));
+  return new Uint8Array(tries.reduce((best, t) => (t.length < best.length ? t : best)));
 }
 
 function sha256Hex(buf) {
@@ -915,21 +922,33 @@ async function main() {
     rawTrackBRows = parseJsonl('m89-wave3b-track-b.jsonl', 'track_b');
   }
 
+  correctCitations(citMap);
   const ledger = readLedger();
-  console.log(`[build-m89] rows returned to their real place: ${correctPlaces([...rawTrackARows, ...rawTrackBRows])}`);
-  const first = reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger);
+  const repairs = { libraryDates: correctLibraryDates([...rawTrackARows, ...rawTrackBRows]), places: correctPlaces([...rawTrackARows, ...rawTrackBRows]) };
+  const named = reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger);
+  const placed = placeByLabel(named.rows, ledger, r => named.personByPin.has(r));
+  Object.assign(repairs, { namedSites: placed.moved, siteNames: placed.renamed });
+  repairs.wrongStudies = releaseWrongStudies(named.rows, ledger, r => named.personByPin.get(r)?.dois.includes(r.primaryDoi));
+  const first = reconcileUntilStable(named.rows, ledger);
+  first.changes.unshift(...named.changes);
   const reconcileChanges = [...first.changes];
-  console.log(`[build-m89] pins that inherited a dropped average's study: ${adoptPoolCitation(first.changes)}`);
+  const settled = settleAssumedDates(first.rows, r => first.peopleByRow.get(r) ?? [], r => first.personByPin.has(r));
+  first.rows = first.rows.filter(r => !settled.held.includes(r));
+  Object.assign(repairs, { datesFromArchive: settled.archive, datesByPeriod: settled.period, undatable: settled.held.length });
+  const restated = new Map(findRestatedAverages(first.rows.filter(r => r.epoch !== 'modern'), r => first.personByPin.has(r)).map(x => [x.row, x.members]));
+  first.rows = first.rows.filter(r => !restated.has(r));
+  for (const [row, members] of restated) reconcileChanges.push({ row, from: row.n, to: 0, reason: 'restates-pins', keptBy: members[0], pins: members });
+  repairs.inheritedStudies = adoptPoolCitation(first.changes);
+  repairs.originalStudies = citeOriginalStudy(first.rows, r => first.peopleByRow.get(r) ?? [], new Set(citMap.keys()));
   let harvest = { pins: [], rejected: {} };
   if (archivesDir) {
     for (const cit of ARCHIVE_CITATIONS) if (!citMap.has(cit[0])) citMap.set(cit[0], [...cit]);
     const citLowerSet = new Set(citMap.keys());
     const people = loadArchivePeople(archivesDir);
-    const repaired = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet);
-    console.log(`[build-m89] descriptor-cited pins repaired from the archives: ${JSON.stringify(repaired)}`);
-    console.log(`[build-m89] rows cited from their group label: ${adoptLabelCitation(first.rows)}`);
+    const { citation, location, site, date, haplogroup } = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet, r => first.peopleByRow.get(r) ?? []);
+    Object.assign(repairs, { archiveStudies: citation, archivePlaces: location, archiveSites: site, archiveDates: date, wrongHaplogroups: haplogroup, labelStudies: adoptLabelCitation(first.rows) });
     harvest = harvestArchivePins(people, first.rows, {
-      unrepresented: new Set(first.unrepresented.map(p => p.ids[0])),
+      unrepresented: new Set(first.unrepresented.map(personKey)),
       pins: first.claimants,
     });
     const uncited = harvest.pins.filter(p => !citLowerSet.has(p.primaryDoi)).map(p => p.primaryDoi);
@@ -938,7 +957,8 @@ async function main() {
   }
   rawTrackARows = first.rows.filter(r => r.coords);
   rawTrackBRows = [...first.rows.filter(r => !r.coords), ...harvest.pins];
-  // The ledger already proves these pins are people beyond any nearby pool's own count.
+  // The ledger proves that each of these pins is a different person, so the older label rules below, which
+  // would read LP116_14 and LP117_11 as one, must not drop them.
   const ledgerPins = new Set(reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger).personByPin.keys());
 
   const FALLBACK_DATES = new Set([-5000, -3000, -2400, -1800, -1200, -250, -200, 525, 1100]);
@@ -1054,6 +1074,10 @@ async function main() {
           continue;
         }
       }
+      if (ledgerPins.has(r)) {
+        out.push(r);
+        continue;
+      }
       if (r.n === 1) {
         if (hasN1GeoMatch(n1ByCountryDoi, r, normBasePrefix(r.groupId), isPrefixSupersededN1)) {
           droppedSuperseded++;
@@ -1096,7 +1120,7 @@ async function main() {
 
   function dedupWithinTrack(rows, dedupVectors) {
     const pre = pruneSupersededLegacyPools(rows);
-    const sorted = [...pre.kept].sort(compareRankDesc);
+    const sorted = [...pre.kept].sort((a, b) => Number(ledgerPins.has(b)) - Number(ledgerPins.has(a)) || compareRankDesc(a, b));
     const kept = [];
     const seenSids = new Map();
     const seenScopedToks = new Map();
@@ -1123,6 +1147,7 @@ async function main() {
       }
     };
     for (const r of sorted) {
+      const isProven = ledgerPins.has(r);
       const cLow = r.country.toLowerCase();
       const globalToks = [...extractSampleIdTokens(r)];
       const trailTok = r.n === 1 ? extractTrailingSampleToken(r.groupId) : null;
@@ -1139,7 +1164,7 @@ async function main() {
         (trailTok && !GLOBAL_ACCESSION_RE.test(trailTok) && seenSids.has(`${cLow}:${trailTok}`)
           ? `${cLow}:${trailTok}`
           : null);
-      if (hitTok) {
+      if (hitTok && !isProven) {
         upgradeDoiIfFallback(seenSids.get(hitTok), r);
         droppedSid++;
         continue;
@@ -1149,13 +1174,13 @@ async function main() {
         const lst = seenScopedToks.get(t.replace(':', '|'));
         return Boolean(lst && lst.some(prev => scopedTokensCollide(prev, r)));
       });
-      if (twinScopedHit) {
+      if (twinScopedHit && !isProven) {
         const winner = seenScopedToks.get(twinScopedHit.replace(':', '|')).find(prev => scopedTokensCollide(prev, r));
         upgradeDoiIfFallback(winner, r);
         droppedSid++;
         continue;
       }
-      if (scopedKey && seenScopedToks.has(scopedKey)) {
+      if (scopedKey && !isProven && seenScopedToks.has(scopedKey)) {
         const hitScoped = seenScopedToks.get(scopedKey).find(prev => scopedTokensCollide(prev, r));
         if (hitScoped) {
           upgradeDoiIfFallback(hitScoped, r);
@@ -1167,20 +1192,20 @@ async function main() {
       if (dedupVectors && r.coords) {
         qCoords = r.coords.map(c => Math.round(c * 10_000));
         const nearWinner = hasNear25dVec(vecBuckets, qCoords);
-        if (nearWinner) {
+        if (nearWinner && !isProven) {
           upgradeDoiIfFallback(nearWinner, r);
           droppedVec++;
           continue;
         }
       }
       const triple = `${r.epoch}|${cLow}|${normSite(r.site)}|${r.groupId.toLowerCase()}`;
-      if (seenTriples.has(triple)) {
+      if (seenTriples.has(triple) && !isProven) {
         droppedTriple++;
         continue;
       }
       const binOnlyGid = stripC14BinOnly(r.groupId).toLowerCase();
       const binKey = `${r.epoch}|${cLow}|${normSite(r.site)}|${binOnlyGid}|${r.dateMeanCe}|${r.n}|${r.primaryDoi}`;
-      if (seenBinRenamed.has(binKey)) {
+      if (seenBinRenamed.has(binKey) && !isProven) {
         droppedBinRenamed++;
         continue;
       }
@@ -1202,7 +1227,7 @@ async function main() {
       // same-group n=1 dedup within |dt| <= 100 and dist <= 0.05
       const strippedGid = stripC14BinAndSubTags(r.groupId).toLowerCase();
       const n1Key = r.n === 1 ? `${cLow}|${strippedGid}` : null;
-      if (n1Key && seenN1ByKey.has(n1Key)) {
+      if (n1Key && !isProven && seenN1ByKey.has(n1Key)) {
         const prevList = seenN1ByKey.get(n1Key);
         const isPhOverlap = prevList.some(
           prev =>
@@ -1320,6 +1345,10 @@ async function main() {
   const trackBRows = [];
   let prunedCrossTrackDups = 0;
   for (const r of tbDedup.kept) {
+    if (ledgerPins.has(r)) {
+      trackBRows.push(r);
+      continue;
+    }
     const cLow = r.country.toLowerCase();
     const triple = `${cLow}|${normSite(r.site)}|${r.groupId.toLowerCase()}`;
     if (taTriples.has(triple)) {
@@ -1334,7 +1363,7 @@ async function main() {
         continue;
       }
     }
-    if (r.epoch !== 'modern' && isStructUnpooledCross(r) && !ledgerPins.has(r)) {
+    if (r.epoch !== 'modern' && isStructUnpooledCross(r)) {
       if (isCoveredByAncientPool(r, taPoolsByBase)) {
         prunedCrossTrackDups++;
         continue;
@@ -1466,12 +1495,13 @@ async function main() {
     tally[k].rows++;
     tally[k].individuals += c.from - c.to;
   }
+  console.log('[build-m89] repairs:', JSON.stringify(repairs));
   console.log('[build-m89] archive reconciliation:', JSON.stringify(tally));
   console.log(`[build-m89] archive harvest: ${harvest.pins.length} candidates, ${keptHarvest} kept, rejected ${JSON.stringify(harvest.rejected)}`);
   if (reportPath) {
     const brief = r => (r ? { groupId: r.groupId, site: r.site, dateMeanCe: r.dateMeanCe, primaryDoi: r.primaryDoi } : null);
     writeFileSync(reportPath, JSON.stringify({
-      tally, harvest: { candidates: harvest.pins.length, kept: keptHarvest, rejected: harvest.rejected },
+      tally, repairs, harvest: { candidates: harvest.pins.length, kept: keptHarvest, rejected: harvest.rejected },
       changes: reconcileChanges.map(c => ({ ...brief(c.row), from: c.from, to: c.to, reason: c.reason, keptBy: brief(c.keptBy) })),
     }, null, 1), 'utf8');
   }
@@ -1479,7 +1509,7 @@ async function main() {
 
   // Build shared dictionary across all Wave 3C rows
   const sharedDict = v2.buildOhgeV2SharedDictionary(allRows);
-  const sharedDictBytes = v2.encodeOhgeV2SharedDictionary(sharedDict, compressL9);
+  const sharedDictBytes = v2.encodeOhgeV2SharedDictionary(sharedDict, compressSmallest);
   const decodedDict = v2.decodeOhgeV2SharedDictionary(sharedDictBytes);
   if (decodedDict.dictHash32 !== sharedDict.dictHash32) {
     throw new Error('Shared dictionary round-trip dictHash32 mismatch');
@@ -1535,7 +1565,7 @@ async function main() {
             vectorScale: 10_000,
             sharedDict,
             implicitRowIds: useImplicitForTrack,
-            compressRaw: compressL9,
+            compressRaw: compressSmallest,
           });
           const fileSha = sha256Hex(fileBytes);
           const decoded = v2.decodeOhgeV2Shard(fileBytes, {

@@ -618,7 +618,7 @@ export function clearSharedLandMaskCache(): void {
 
 /**
  * Compute or retrieve a cached base Natural Earth land mask for `(region, cols, rows, bounds)`.
- * Shared across Kriging, People Group Territories, and HYDE Epoch Density to eliminate duplicate
+ * Shared across Kriging, People Group Territories, and Epoch Density to eliminate duplicate
  * cold polygon ray-casts when switching map modes.
  */
 export function getCachedBaseLandMask(
