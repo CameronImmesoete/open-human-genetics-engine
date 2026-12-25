@@ -1,7 +1,7 @@
 ---
 title: M89 Wave 3C Archive-Reconciled .ohge v2 Corpus (v3.5.0)
 audience: developer
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-25
 review_cadence_days: 30
 owner: CameronImmesoete
 ---
@@ -10,93 +10,82 @@ owner: CameronImmesoete
 
 ## Outcome
 
-The atlas under `shards/m89/` holds `23,687` rows (`19,921` Track A with calibrated 25D coordinates, `3,766` Track B with `coords: null`) covering `72,143` individuals, of which `22,727` are ancient. It compiles to `93` shards plus a shared dictionary at `1,098,383 B` (`46.37 B/row`).
+The atlas under `shards/m89/` holds `25,180` rows covering `70,120` individuals: `20,705` named ancient burials, one per row, and `4,475` modern rows for `49,415` people. Calibrated 25D coordinates exist for `18,745` rows (Track A), and the other `6,435` (Track B) have `coords: null`. It compiles to `94` shards plus a shared dictionary at `1,092,995 B` (`43.41 B/row`). A separate layer holds `797` averages of `5,638` burials for density maps.
 
-The individual count is lower than in `v3.4.2` because earlier releases counted many burials more than once. Dover Buckland shows the pattern: the study published `74` people, but `v3.4.2` counted `251`. An unreleased Wave 3C build still counted `182`: one pool of `56`, a county-wide pool of `42`, five pools of `4`, and `64` individual pins of the same burials. This release counts `74`.
+The individual count is lower than in `v3.4.2` because earlier releases counted many burials more than once. Dover Buckland shows the pattern: the study published `74` people, but `v3.4.2` counted `251`. This release counts `73`, each with a name.
+
+## Why averages of unnamed people are gone
+
+Earlier releases took averages from published G25 tables. Such a table states how many people an average holds, but not who they are. Many averages repeated people who also had rows of their own, and rules that tried to guess the members kept failing on new cases. A corpus of named burials needs no guess: a person is present or not. Averages for maps are now computed from those burials, so their members are known.
 
 ## How reconciliation works
 
-1. `scripts/build-m89-archive-ledger.mjs` merges the Poseidon AADR `v66.p1`, Community, and Minotaur archives into one line per ancient person. People whose names hold no number, such as Mota, are listed too. It joins records by sample name, by samples that the archives state are one skeleton, and by grave code only when the code is unambiguous within the same study, site, and sex. It also corrects sites that an archive places wrongly.
-2. `scripts/m89-archive-reconcile.mjs` lets named pins (rows for one identified burial) claim their person first. Two pins that name one person become one. A grave number that the archives do not list uses up one of the people published for that site.
-3. `scripts/m89-pool-overlap.mjs` finds averages that restate named pins. For pools of up to five people it searches for the exact pins whose average matches, first nearby and once per build across the whole country. For larger pools it compares the pool with the average of all pins in the same group. The pins stay unless they cover less than half of the pool, and they inherit the citation of the pool they replace.
-4. Remaining pools keep only as many people as are unclaimed at their site and date. A pool named after a site counts against that site only, and a study that published enough people there is the only one that can back it. A pool that finds nobody near, and cites a study in the archives or only the general AADR paper, is settled last and may draw on unclaimed people of its period from the same country within `300 km`. A pool with fewer than half of its people left is removed. Averages from `10.1038/s41586-025-09064-1` and `10.1038/s41586-023-06862-3` count against people of any study, because they also hold genomes published by others.
-5. Pools from studies outside the archives have no list to count against. They give way to pins that share their place or group label, and a study never counts more people than it published (`scripts/m89-study-sizes.tsv`). Records without coordinates leave first, because they often name the same people under another code.
-6. Burials known only from a preprint are held back. So are averages of genomes that the cited paper only reused, and single burials of that kind unless the archives show who they are.
-7. `scripts/m89-archive-harvest.mjs` adds people that no row represents, and counts each refusal under a named reason. The steps repeat with the archives until nothing changes.
+1. `scripts/build-m89-archive-ledger.mjs` merges the Poseidon AADR `v66.p1`, Community, and Minotaur archives into one line per ancient person. It joins records by sample name, by a shared DNA library, by samples that the archives state are one skeleton, and by grave code when the code is unambiguous within the same study, site, and sex. Sex, maternal line, place, and date must allow it, and twins stay apart. The build fails when a library of one person still bears the name of another. It also corrects sites and dates that an archive gives wrongly.
+2. `scripts/m89-archive-reconcile.mjs` drops ancient averages and burials without a name. A sample code, a library number, a grave number, or a name such as `mendel` counts as a name.
+3. Each remaining row claims the archive person it names, and a second row for that person goes. A plain library number is only a hint, because it can also be a grave number, so its place or date has to fit.
+4. A row that names nobody in the ledger can still be one of the listed people. When its study published people at that site, it uses up one of them. When its name is only a word, or a number without a study, it is compared with other burials by coordinates.
+5. A study that the archives do not hold never counts more people than it published (`scripts/m89-study-sizes.tsv`). Records without coordinates leave first, because they often name the same people under another code.
+6. Burials known only from a preprint are held back. So are genomes that the cited paper only reused, unless the archives show who the person is.
+7. `scripts/m89-archive-harvest.mjs` adds people that no row represents, and counts each refusal under a named reason. A label must lead back to its person, so the next build recognizes it. The steps repeat with the archives until nothing changes.
 
-The release gate runs the same reconciliation on the shipped shards and fails if any row would change. The table counts what reconciliation changed in the unreleased Wave 3C build. The older label rules removed another `17` rows (`69` individuals).
+The release gate runs the same reconciliation on the shipped shards and fails if any row would change. A separate check looks for archive people whom two rows name, without using the claims above.
 
-| Change | Rows | Individuals |
-| :--- | ---: | ---: |
-| `repeats-study:removed` | 40 | 315 |
-| `no-study:removed` | 2 | 7 |
-| `same-person:removed` | 1,777 | 1,777 |
-| `preprint-only:removed` | 424 | 435 |
-| `republished:removed` | 634 | 2,135 |
-| `archive-count:removed` | 2,874 | 12,569 |
-| `archive-count:reduced` | 226 | 363 |
-| `inside-larger-pool:removed` | 53 | 53 |
-| `named-overlap:removed` | 258 | 1,596 |
-| `study-count:reduced` | 7 | 9 |
-| `study-count:removed` | 164 | 244 |
-| `restates-pins:removed` | 73 | 119 |
-| Harvested, of whom 805 are new to the corpus | 818 | 818 |
+## How map averages work
 
-### Why small groups with a shared label remain
-
-Hundreds of small groups share a label with named pins, but a shared label does not prove overlap. Averages that restate pins usually match them to within `0.0003`. Among the groups of two to six people that remain, none comes closer than `0.0044`. That includes `376` small strata with enough nearby pins, so they were kept as other people from the same cemeteries. The test cannot see a group that shares only some of its members with the pins.
+`scripts/build-m89-map-averages.mjs` groups burials within `10 km` and `200` years. It keeps named cultures apart, splits groups whose ancestry differs, and leaves out close relatives, marked outliers, undocumented sites, and dates wider than `500` years (`1,000` before `3000 BCE`). Three people are the minimum. An average unlike its region waits for review and does not color a map. The layer lists the `groupId` of every member, nobody is in two averages, and the gate recomputes each one. The averages describe burials that the atlas already counts, so they never add to its totals.
 
 ## Known limits
 
-- These checks can miss a duplicate. `3,292` ancient rows (`3,963` individuals) match nobody in the ledger, including `1,688` rows from studies the archives do not hold. Those studies cannot count more people than they published (`scripts/m89-study-sizes.tsv`), but a repeat can hide below that number. The checks compare how many people stand behind an average, not which ones, and an average can mix people from several papers but cites one. `71` rows without a named person differ by more than `200` years from the archive people counted for them. `1,669` ancient rows cite only the general AADR paper, so their exact study is unknown and their site can be wrong. Another `618` rows, nearly all modern, cite the AADR dataset itself, and modern rows have no ledger.
-- The ledger lists `19,592` ancient individuals, which caps how far this corpus can grow from the archives. Up to `128` of them may be second records of somebody already listed.
-- Averages that repeated named pins are gone, and single burials stay out of density surfaces. KDE-active rows, the groups of three or more people that feed the density maps, fall from `4,934` in `v3.4.2` to `2,837`. Ancient KDE-active rows with coordinates fall from `2,121` to `606`, so ancient maps show fewer points than in `v3.4.2`.
-- Harvested people have no calibrated 25D coordinates. The archives publish genotypes, and this repository does not derive 25D vectors from them.
+- These checks can still miss a duplicate, when two laboratories used different names and neither the archives nor the coordinates show it. `17,633` ancient rows match a person in the ledger by name or library number, and `3,072` match nobody, including `1,643` from studies the archives do not hold. Those studies cannot count more people than they published (`scripts/m89-study-sizes.tsv`), but a repeat can hide below that number. `1,111` ancient rows cite only the general AADR paper, so their exact study is unknown and their site can be wrong. Modern rows can be averages and have no ledger, and `618` rows, nearly all modern, cite the AADR dataset itself.
+- The ledger lists `19,500` ancient individuals, which caps how far this corpus can grow from the archives. Up to `80` of them may be second records of somebody already listed.
+- Ancient maps show `797` averages, against `2,121` in `v3.4.2`. Many of the older ones repeated the same people or stood in the wrong place, but maps are now sparse in many regions. Medieval Europe, for example, falls from `249` points to `55`. The last table shows every region.
+- `5,535` ancient burials have no calibrated 25D coordinates. The archives publish genotypes, and this repository does not derive 25D vectors from them.
 
 ## Rows by epoch and region (`v3.4.2` -> `v3.5.0`)
 
 | Epoch | `europe` | `mena` | `south_asia` | `east_asia` | `southeast_asia` | `sub_saharan_africa` | `americas` | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `prehistoric` | 3,295 -> 2,536 | 502 -> 407 | 1 -> 0 | 539 -> 446 | 8 -> 3 | 60 -> 22 | 155 -> 111 | 4,560 -> 3,525 |
-| `copper_bronze` | 3,862 -> 2,855 | 708 -> 484 | 49 -> 73 | 1,184 -> 1,022 | 33 -> 28 | 46 -> 20 | 161 -> 105 | 6,043 -> 4,587 |
-| `iron_age` | 2,238 -> 1,878 | 384 -> 302 | 96 -> 43 | 743 -> 710 | 72 -> 59 | 51 -> 34 | 191 -> 120 | 3,775 -> 3,146 |
-| `migration` | 2,132 -> 3,217 | 169 -> 134 | 27 -> 27 | 234 -> 274 | 79 -> 83 | 38 -> 22 | 234 -> 157 | 2,913 -> 3,914 |
-| `medieval` | 1,925 -> 2,060 | 114 -> 95 | 37 -> 17 | 271 -> 210 | 113 -> 108 | 96 -> 68 | 816 -> 673 | 3,372 -> 3,231 |
-| `early_modern` | 135 -> 254 | 15 -> 19 | 12 -> 18 | 30 -> 206 | 63 -> 97 | 55 -> 68 | 141 -> 146 | 451 -> 808 |
-| `modern` | 1,289 -> 1,244 | 979 -> 881 | 925 -> 887 | 626 -> 605 | 204 -> 203 | 535 -> 501 | 156 -> 155 | 4,714 -> 4,476 |
-| Total | 14,876 -> 14,044 | 2,871 -> 2,322 | 1,147 -> 1,065 | 3,627 -> 3,473 | 572 -> 581 | 881 -> 735 | 1,854 -> 1,467 | 25,828 -> 23,687 |
+| `prehistoric` | 3,295 -> 2,692 | 502 -> 405 | 1 -> 0 | 539 -> 447 | 8 -> 2 | 60 -> 21 | 155 -> 111 | 4,560 -> 3,678 |
+| `copper_bronze` | 3,862 -> 3,106 | 708 -> 560 | 49 -> 73 | 1,184 -> 1,138 | 33 -> 24 | 46 -> 19 | 161 -> 111 | 6,043 -> 5,031 |
+| `iron_age` | 2,238 -> 2,060 | 384 -> 333 | 96 -> 52 | 743 -> 730 | 72 -> 60 | 51 -> 35 | 191 -> 122 | 3,775 -> 3,392 |
+| `migration` | 2,132 -> 3,456 | 169 -> 154 | 27 -> 33 | 234 -> 314 | 79 -> 89 | 38 -> 35 | 234 -> 163 | 2,913 -> 4,244 |
+| `medieval` | 1,925 -> 2,176 | 114 -> 102 | 37 -> 14 | 271 -> 213 | 113 -> 137 | 96 -> 88 | 816 -> 785 | 3,372 -> 3,515 |
+| `early_modern` | 135 -> 274 | 15 -> 19 | 12 -> 17 | 30 -> 211 | 63 -> 110 | 55 -> 60 | 141 -> 154 | 451 -> 845 |
+| `modern` | 1,289 -> 1,243 | 979 -> 881 | 925 -> 887 | 626 -> 605 | 204 -> 203 | 535 -> 501 | 156 -> 155 | 4,714 -> 4,475 |
+| Total | 14,876 -> 15,007 | 2,871 -> 2,454 | 1,147 -> 1,076 | 3,627 -> 3,658 | 572 -> 625 | 881 -> 759 | 1,854 -> 1,601 | 25,828 -> 25,180 |
 
 ## Individuals by epoch and region (`v3.4.2` -> `v3.5.0`)
 
 | Epoch | `europe` | `mena` | `south_asia` | `east_asia` | `southeast_asia` | `sub_saharan_africa` | `americas` | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `prehistoric` | 5,938 -> 2,805 | 832 -> 466 | 1 -> 0 | 860 -> 509 | 8 -> 3 | 73 -> 22 | 220 -> 117 | 7,932 -> 3,922 |
-| `copper_bronze` | 9,070 -> 3,311 | 1,726 -> 590 | 129 -> 104 | 3,285 -> 1,257 | 52 -> 34 | 74 -> 20 | 248 -> 109 | 14,584 -> 5,425 |
-| `iron_age` | 5,095 -> 2,224 | 875 -> 355 | 364 -> 50 | 1,368 -> 840 | 121 -> 61 | 66 -> 36 | 293 -> 129 | 8,182 -> 3,695 |
-| `migration` | 7,902 -> 3,871 | 322 -> 170 | 57 -> 31 | 589 -> 340 | 188 -> 91 | 86 -> 31 | 351 -> 178 | 9,495 -> 4,712 |
-| `medieval` | 6,646 -> 2,609 | 263 -> 107 | 84 -> 17 | 625 -> 273 | 358 -> 130 | 247 -> 92 | 1,885 -> 798 | 10,108 -> 4,026 |
-| `early_modern` | 316 -> 302 | 15 -> 19 | 19 -> 18 | 43 -> 244 | 89 -> 120 | 110 -> 79 | 274 -> 165 | 866 -> 947 |
-| `modern` | 13,451 -> 12,656 | 8,632 -> 7,468 | 9,002 -> 8,605 | 7,329 -> 6,811 | 2,315 -> 2,234 | 9,287 -> 9,089 | 2,697 -> 2,553 | 52,713 -> 49,416 |
-| Total | 48,418 -> 27,778 | 12,665 -> 9,175 | 9,656 -> 8,825 | 14,099 -> 10,274 | 3,131 -> 2,673 | 9,943 -> 9,369 | 5,968 -> 4,049 | 103,880 -> 72,143 |
+| `prehistoric` | 5,938 -> 2,692 | 832 -> 405 | 1 -> 0 | 860 -> 447 | 8 -> 2 | 73 -> 21 | 220 -> 111 | 7,932 -> 3,678 |
+| `copper_bronze` | 9,070 -> 3,106 | 1,726 -> 560 | 129 -> 73 | 3,285 -> 1,138 | 52 -> 24 | 74 -> 19 | 248 -> 111 | 14,584 -> 5,031 |
+| `iron_age` | 5,095 -> 2,060 | 875 -> 333 | 364 -> 52 | 1,368 -> 730 | 121 -> 60 | 66 -> 35 | 293 -> 122 | 8,182 -> 3,392 |
+| `migration` | 7,902 -> 3,456 | 322 -> 154 | 57 -> 33 | 589 -> 314 | 188 -> 89 | 86 -> 35 | 351 -> 163 | 9,495 -> 4,244 |
+| `medieval` | 6,646 -> 2,176 | 263 -> 102 | 84 -> 14 | 625 -> 213 | 358 -> 137 | 247 -> 88 | 1,885 -> 785 | 10,108 -> 3,515 |
+| `early_modern` | 316 -> 274 | 15 -> 19 | 19 -> 17 | 43 -> 211 | 89 -> 110 | 110 -> 60 | 274 -> 154 | 866 -> 845 |
+| `modern` | 13,451 -> 12,655 | 8,632 -> 7,468 | 9,002 -> 8,605 | 7,329 -> 6,811 | 2,315 -> 2,234 | 9,287 -> 9,089 | 2,697 -> 2,553 | 52,713 -> 49,415 |
+| Total | 48,418 -> 26,419 | 12,665 -> 9,041 | 9,656 -> 8,794 | 14,099 -> 9,864 | 3,131 -> 2,656 | 9,943 -> 9,347 | 5,968 -> 3,999 | 103,880 -> 70,120 |
 
-## KDE-active rows by epoch and region (`v3.4.2` -> `v3.5.0`)
+## Ancient map averages by epoch and region (`v3.4.2` -> `v3.5.0`)
 
 | Epoch | `europe` | `mena` | `south_asia` | `east_asia` | `southeast_asia` | `sub_saharan_africa` | `americas` | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `prehistoric` | 353 -> 75 | 48 -> 15 | 0 -> 0 | 42 -> 11 | 0 -> 0 | 4 -> 0 | 13 -> 2 | 460 -> 103 |
-| `copper_bronze` | 446 -> 73 | 99 -> 13 | 9 -> 9 | 137 -> 29 | 3 -> 0 | 4 -> 0 | 11 -> 0 | 709 -> 124 |
-| `iron_age` | 308 -> 80 | 48 -> 10 | 6 -> 1 | 65 -> 22 | 3 -> 1 | 3 -> 1 | 15 -> 1 | 448 -> 116 |
-| `migration` | 375 -> 121 | 23 -> 4 | 1 -> 0 | 37 -> 7 | 7 -> 3 | 6 -> 4 | 17 -> 4 | 466 -> 143 |
-| `medieval` | 309 -> 100 | 14 -> 3 | 2 -> 0 | 30 -> 8 | 14 -> 2 | 8 -> 1 | 78 -> 18 | 455 -> 132 |
-| `early_modern` | 16 -> 14 | 0 -> 0 | 0 -> 0 | 2 -> 12 | 5 -> 8 | 3 -> 3 | 17 -> 5 | 43 -> 42 |
-| `modern` | 535 -> 494 | 447 -> 395 | 539 -> 524 | 380 -> 336 | 99 -> 96 | 281 -> 273 | 72 -> 59 | 2,353 -> 2,177 |
-| Total | 2,342 -> 957 | 679 -> 440 | 557 -> 534 | 693 -> 425 | 131 -> 110 | 309 -> 282 | 223 -> 89 | 4,934 -> 2,837 |
+| `prehistoric` | 280 -> 109 | 40 -> 17 | 0 -> 0 | 39 -> 14 | 0 -> 0 | 1 -> 0 | 12 -> 6 | 372 -> 146 |
+| `copper_bronze` | 367 -> 150 | 94 -> 38 | 7 -> 3 | 133 -> 26 | 2 -> 1 | 3 -> 0 | 9 -> 5 | 615 -> 223 |
+| `iron_age` | 226 -> 85 | 34 -> 13 | 6 -> 5 | 63 -> 27 | 3 -> 1 | 2 -> 0 | 9 -> 8 | 343 -> 139 |
+| `migration` | 309 -> 102 | 23 -> 8 | 1 -> 1 | 36 -> 11 | 5 -> 7 | 6 -> 1 | 14 -> 10 | 394 -> 140 |
+| `medieval` | 249 -> 55 | 14 -> 6 | 2 -> 0 | 30 -> 7 | 13 -> 5 | 7 -> 2 | 56 -> 42 | 371 -> 117 |
+| `early_modern` | 10 -> 10 | 0 -> 0 | 0 -> 0 | 2 -> 5 | 5 -> 5 | 1 -> 2 | 8 -> 10 | 26 -> 32 |
+| Total | 1,441 -> 511 | 205 -> 82 | 16 -> 9 | 303 -> 90 | 28 -> 19 | 20 -> 5 | 108 -> 81 | 2,121 -> 797 |
 
 ## Rebuild
 
 ```bash
 node scripts/build-m89-archive-ledger.mjs --archives <dir>
 node scripts/build-m89-ohge-v2-shards.mjs --from-existing-shards --implicit-row-ids --archives <dir>
+npm run build
+node scripts/build-m89-map-averages.mjs
 ```
 
 `<dir>` holds clones of `aadr-archive`, `community-archive`, and `minotaur-archive`. The ledger header records their commits.

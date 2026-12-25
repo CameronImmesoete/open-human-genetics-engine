@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 import { archivePlaceOf } from './build-m89-archive-ledger.mjs';
-import { AADR_DESCRIPTOR_DOI, foldPlace, isRepublished, personKey, pinsAgainstRecord } from './m89-archive-reconcile.mjs';
+import { AADR_DESCRIPTOR_DOI, foldPlace, indexPeople, isRepublished, personKey, personNamedBy, pinsAgainstRecord } from './m89-archive-reconcile.mjs';
 import { epochOf, labelConflictsWithDate } from './m89-dates.mjs';
 import { normSiteBase } from './m89-dedup-helpers.mjs';
 import { kmBetween, placeFromLabel, readBorders, readLabelPlaces, readLocalities, siteNameFromLabel } from './m89-place-check.mjs';
@@ -225,24 +225,18 @@ export function adoptArchiveContext(personByPin, people, corpusRows, citedDois) 
 /** Published studies that only the group label identifies, or that an earlier build confused with another one. */
 const LABEL_STUDIES = Object.freeze([
   { doi: '10.1016/j.cell.2026.09.052', label: /^Spain_(?:Cordoba_Lucena|Girona_Pla_de_l'Horta|Zaragoza_[ÉE]pila)_/ },
-  // The archives list the nine people of this average under the 2019 study.
-  { doi: '10.1126/science.aav4040', label: /^Spain_Girona_Pla_de_lHorta_LateAntiquity_/, insteadOf: '10.1016/j.cell.2026.09.052' },
   { doi: '10.3389/fgene.2026.1864752', label: /^Bulgaria_(?:AquaeCalidae|AulKhanOmurtag)_/ },
   { doi: '10.1038/s42003-025-09194-2', label: /^Italy_Calabria_GrottaDellaMonaca_/ },
-  // Averages of these cemeteries cite the study, but their single burials did not.
   { doi: '10.1038/s41586-025-09799-x', label: /^China_Shaanxi_(?:Jingbian_preShimao|Jiangxian_Taosi)_/ },
   { doi: '10.1016/j.cell.2026.07.050', label: /^China_Gansu_Tianshui_.*DaDiWan/ },
   { doi: '10.1186/s12915-025-02299-4', label: /^China_Guizhou_Anshun_Songshan_/ },
   // The 2025 study is about Songshan and has nobody from this cave.
   { doi: '10.1093/nsr/nwag398', label: /^China_Guizhou_Huishui_XianrenqiaoCave_/, insteadOf: '10.1186/s12915-025-02299-4' },
-  { doi: '10.1016/j.cub.2026.06.046', label: /^China_Hebei_EN_Xinglong/ },
   { doi: '10.1002/ajpa.24236', label: /^SouthAfrica_VaalkransShelter_/, insteadOf: '10.1038/s41586-023-06770-6' },
   { doi: '10.1186/s13059-023-03013-9', label: /^Poland_Lutomiersk_/ },
   { doi: '10.1038/s41467-023-40072-9', label: /^Poland_BA_(?=(?:Trzciniec|Mierzanowice|Strzyzow|Komarow|Iwno)_)/, insteadOf: '10.1186/s13059-026-03969-4' },
   { doi: '10.1016/j.isci.2026.117783', label: /^Italy_Abruzzo_Amiternum_/, insteadOf: '10.1126/science.aay6826' },
   { doi: '10.1186/s13059-025-03707-2', label: /^Portugal_Centro_(?:LateMedieval|EarlyModern)_/ },
-  // "VLBA" is Valencina near Seville. The build read it as a Rhine-Meuse sample.
-  { doi: '10.1126/sciadv.abi7038', label: /^Olalde2026_Rhine_(?=VLBA)/, insteadOf: '10.1038/s41586-026-10111-8', name: 'Spain_SW_Iberia_C_', site: 'PP4-Montelirio (Valencina de la Concepción)' },
 ]);
 
 /** Group name without date bins, strata, or library suffixes. */
@@ -269,9 +263,7 @@ export function adoptLabelCitation(rows, named = readLabelStudies()) {
     const site = isOpen && named.find(s => (stem === s.stem || stem.startsWith(`${s.stem}_`)));
     const study = LABEL_STUDIES.find(s => s.label.test(row.groupId) && [AADR_DESCRIPTOR_DOI, s.insteadOf].includes(row.primaryDoi)) || site;
     if (!study) continue;
-    const showsPlace = row.display === standardDisplay(row);
-    Object.assign(row, { primaryDoi: study.doi, dois: [study.doi], site: study.site ?? row.site, groupId: study.name ? row.groupId.replace(study.label, study.name) : row.groupId });
-    if (showsPlace) row.display = standardDisplay(row);
+    Object.assign(row, { primaryDoi: study.doi, dois: [study.doi] });
     count++;
   }
   return count;
@@ -322,47 +314,36 @@ const outside = (lat, lon, deg = 0.8) => r => Math.hypot(r.lat - lat, r.lon - lo
 
 /**
  * Rows that an earlier build placed by matching part of a word, or by a culture named after a village.
- * Positions come from the archives or from a cited average of the same cemetery. Zwingendorf takes its
- * village. The islands and Lower Austria take the middle of the area, so a row already there keeps its place.
+ * Positions come from the archives or from the cited study. The islands and Lower Austria take the middle of
+ * the area, so a row already there keeps its place.
  */
 const PLACE_ERRATA = Object.freeze([
   [/^Spain_Cordoba_Lucena/, { country: 'Spain', site: 'Lucena (Andalusia, Córdoba)', lat: 37.41, lon: -4.48, worldScope: 'europe' }],
-  [/^Austria_EBA_Unetice_Zwingendorf/, { country: 'Austria', site: 'Zwingendorf', lat: 48.7042, lon: 16.2392, worldScope: 'europe' }],
   [/^Austria_Lower_Unetice/, { country: 'Austria', site: 'Lower Austria', lat: 48.55, lon: 16.65, worldScope: 'europe' }, outside(48.55, 16.65)],
   [/^Poland_GreaterPoland_LekiMale/, { country: 'Poland', site: 'Łęki Małe', lat: 52.143, lon: 16.538, worldScope: 'europe' }],
-  [/^Czechia_EBA_Unetice_Classic/, { country: 'Czechia', site: 'Unetice', lat: 50.153, lon: 14.353, worldScope: 'europe' }],
   [/^Denmark_Baltic_Bornholm/, { country: 'Denmark', site: 'Bornholm', lat: 55.1, lon: 14.9, worldScope: 'europe' }, outside(55.1, 14.9)],
   [/^Sweden_Baltic_Oland/, { country: 'Sweden', site: 'Öland', lat: 56.7, lon: 16.6, worldScope: 'europe' }, outside(56.7, 16.6)],
-  [/^Finland_IA_Kaldamaki/, { country: 'Finland', site: 'Kaldamäki', lat: 63.151, lon: 22.178, worldScope: 'europe' }],
-  [/^Belgium_.*Pommeroeul$/, { country: 'Belgium', site: 'Pommeroeul', lat: 50.461, lon: 3.712, worldScope: 'europe' }],
   [/^Ireland_Megalithic_prs/, { country: 'Ireland', site: 'Primrose Grange', lat: 54.2469, lon: -8.5561, worldScope: 'europe' }],
-  [/^Mongolia_LN_Erdenemandal/, { country: 'Mongolia', site: 'Erdenemandal', lat: 48.5147, lon: 101.3077, worldScope: 'east_asia' }],
-  [/^China_Fujian_LN_Tanshishan/, { country: 'China', site: 'Tanshishan', lat: 26.2, lon: 119.1, worldScope: 'east_asia' }],
   [/^Bulgaria_AquaeCalidae/, { site: 'Aquae Calidae' }],
-  [/^England_EarlyMedieval\.AG_s14533/, { site: 'United Kingdom' }],
   [/^Spain_Malaga_Calle_Rosarito/, { site: 'Calle Rosarito (Málaga)' }],
   [/^Denmark_Baltic_Zealand/, { country: 'Denmark', site: 'Zealand', lat: 55.5, lon: 11.8, worldScope: 'europe' }, outside(55.5, 11.8)],
   [/^Finland_.*Levanluhta/, { country: 'Finland', site: 'Levänluhta', lat: 62.95, lon: 22.41, worldScope: 'europe' }],
-  [/^Sweden_.*Gotland_\(Baltic/, { country: 'Sweden', site: 'Gotland', lat: 57.5, lon: 18.5, worldScope: 'europe' }, outside(57.5, 18.5)],
-  [/^China_Fujian_N_Qihe/, { country: 'China', site: 'Qihe', lat: 25.4, lon: 117.6, worldScope: 'east_asia' }],
   [/^MD_/, { country: 'Greenland' }, r => r.country === 'United Kingdom' && r.lon < -40],
   [/^LaVentanaCave_/, { country: 'United States' }],
+  [/^Thailand_BanChiang_BAIA_I2948/, { country: 'Vietnam', site: 'Nui Nap', lat: 19.8, lon: 105.78, worldScope: 'southeast_asia', groupId: 'Vietnam_NuiNap_BAIA_I2948' }],
   [/^Spain_Girona_Pla_de_l'?Horta/, { country: 'Spain', site: "Pla de l'Horta", lat: 42.0166, lon: 2.8149, worldScope: 'europe' }],
   [/^Spain_Zaragoza_[ÉE]pila/, { country: 'Spain', site: 'Las Lomas del Molino (Épila)', lat: 41.6, lon: -1.28, worldScope: 'europe' }],
-  [/^Netherlands_.*_Valkenburg(?:_|$)/, { country: 'Netherlands', site: 'Valkenburg Marktveld', lat: 52.1744, lon: 4.437, worldScope: 'europe' }, outside(52.1744, 4.437)],
   [/^Italy_Calabria_GrottaDellaMonaca/, { country: 'Italy', site: 'Grotta della Monaca', lat: 39.62, lon: 16.01, worldScope: 'europe' }],
   [/^Portugal_Centro_LateMedieval/, { country: 'Portugal', site: 'Santarém - Rua dos Barcos', lat: 39.23, lon: -8.69, worldScope: 'europe' }],
   [/^Portugal_Centro_EarlyModern/, { country: 'Portugal', site: 'Castelo de Montemor o Velho', lat: 40.176, lon: -8.683, worldScope: 'europe' }],
-  // Dated by the study from animal bones, because the human dates carry old carbon from fish.
-  [/^Russia_Samara_Ekaterinovka_Meso/, { dateMeanCe: -4750, cal14cMinCe: -5050, cal14cMaxCe: -4450 }],
-  [/^Germany_EIA_Hallstatt_D_Romerhugel/, { site: 'Ludwigsburg "Römerhügel"', lat: 48.8946, lon: 9.2156 }],
   [/^Italy_Abruzzo_Amiternum_/, { site: 'Amiternum, Santa Maria in Civitate', lat: 42.4, lon: 13.31 }, outside(42.4, 13.31, 0.1)],
+  // Hospital of St John, in use from 1195 to 1511. AADR gives these burials the years 1550 to 1900.
+  [/^England_Cambridgeshire_Medieval_EarlyModern_(?:jds\d+|psn31_j05)$/, { site: 'Hospital of St John (Cambridge)', epoch: 'medieval', dateMeanCe: 1353, cal14cMinCe: 1195, cal14cMaxCe: 1511 }],
   [/^China_Shaanxi_Jingbian_preShimao_/, { site: 'Wuzhuangguoliang (Shaanxi)', lat: 37.8206, lon: 109.0506 }, outside(37.8206, 109.0506)],
   [/^China_Shaanxi_Jiangxian_Taosi_/, { site: 'Taosi', lat: 35.88, lon: 111.49 }, outside(35.88, 111.49)],
   [/^China_Gansu_Tianshui_.*DaDiWan/, { site: 'Dadiwan (Gansu, Tianshui)', lat: 34.58, lon: 105.72 }, outside(34.58, 105.72)],
   [/^China_Guizhou_Anshun_Songshan_/, { site: 'Songshan (Guizhou, Anshun)', lat: 26.25, lon: 105.93 }, outside(26.25, 105.93)],
   [/^Poland_Lutomiersk_/, { site: 'Lutomiersk', lat: 51.75, lon: 19.21 }, outside(51.75, 19.21)],
-  [/^Peru_La_Galgada_4100BP/, { site: 'La Galgada', lat: -8.467, lon: -78.15 }],
   // The first build copied these from AADR v66, which moved them away from the site they come from.
   [/^Russia_Chukotka_.*_neo(?:229|230|299)$/, r => ({
     country: 'Russia', site: "Ust'-Belaya (Angara)", lat: 52.9169, lon: 103.6572, worldScope: 'east_asia', groupId: r.groupId.replace('Chukotka', 'UstBelaya'),
@@ -431,6 +412,7 @@ export function harvestArchivePins(people, corpusRows, claimed) {
   const ancient = corpusRows.filter(r => r.epoch !== 'modern');
   const byCountry = Map.groupBy(ancient, r => r.country);
   const pinsWithoutPerson = ancient.filter(r => r.n === 1 && !claimed.pins.has(r));
+  const byId = indexPeople(people);
   const pins = [];
   const rejected = {};
   const reject = reason => {
@@ -448,6 +430,7 @@ export function harvestArchivePins(people, corpusRows, claimed) {
     if (!doi) { reject('no-peer-reviewed-study-doi'); continue; }
     if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || (p.lat === 0 && p.lon === 0)) { reject('no-coordinates'); continue; }
     if (!epoch) { reject('no-ancient-date'); continue; }
+    if (p.dateDoubt) { reject('date-in-doubt'); continue; }
     if (hi - lo > MAX_DATE_SPAN_YEARS) { reject('date-span'); continue; }
     if (labelConflictsWithDate(p.group, date)) { reject('label-date-conflict'); continue; }
     if (p.possibleTwin) { reject('possible-archive-twin'); continue; }
@@ -468,7 +451,7 @@ export function harvestArchivePins(people, corpusRows, claimed) {
     const groupId = `${labelled ? '' : `${slug(country)}_`}${group}_${sampleSlug(p.name)}`;
     const y = /^[A-T](?:[A-Z0-9]{0,3}-[A-Za-z0-9]+|\d[A-Za-z0-9]*~?)$/.test(p.y) && p.sex === 'M' ? p.y : '';
     const mt = /^[A-Z]/.test(p.mt) ? p.mt.replace(/\s+/g, '') : '';
-    pins.push({
+    const pin = {
       id: `archive_${foldPlace(p.ids[0])}_${pins.length}`, track: 'track_b', display: standardDisplay({ country, site, groupId }), epoch,
       worldScope: sameCountry.row.worldScope, country, site, groupId,
       lat: Number(p.lat.toFixed(4)), lon: Number(p.lon.toFixed(4)), n: 1, effectiveN: 1,
@@ -476,7 +459,10 @@ export function harvestArchivePins(people, corpusRows, claimed) {
       isOutlier: false, excludeFromKde: true, isMinorityDiasporaEnclave: /african/i.test(group) && epoch === 'early_modern',
       primaryDoi: doi, dois: [doi], spdx: 'CC-BY-4.0', coords: null, m26Horizon: null, m68Subgroup: null,
       ...(y ? { ySubcladeShares: { [y]: 1 } } : {}), ...(mt ? { mtSubcladeShares: { [mt]: 1 } } : {}),
-    });
+    };
+    // A label that does not lead back to its person could count somebody twice in the next build.
+    if (personNamedBy(pin, byId) !== p) { reject('name-not-unique'); continue; }
+    pins.push(pin);
   }
   return { pins, rejected };
 }

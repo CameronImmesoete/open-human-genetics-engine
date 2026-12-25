@@ -56,14 +56,11 @@ import {
   hasN1GeoMatch,
   hasSampleSuffix,
   indexNear25dVec,
-  isCoveredByAncientPool,
   isCrossTrackSiteBaseN1Superseded,
-  isLegacyPoolSuperseded,
   isPlaceholderSite,
   isPrefixSupersededN1,
   isSameOrPlaceholderSite,
   isW5N1Superseded,
-  isW5PoolSuperseded,
   normBasePrefix,
   normSite,
   normSiteBase,
@@ -934,8 +931,7 @@ async function main() {
   const first = reconcileUntilStable(named.rows, ledger);
   first.changes.unshift(...named.changes);
   const reconcileChanges = [...first.changes];
-  const personOf = r => (first.personByPin.has(r) ? [first.personByPin.get(r)] : []);
-  const settled = settleAssumedDates(first.rows, personOf, r => first.personByPin.has(r));
+  const settled = settleAssumedDates(first.rows, first.personByPin);
   first.rows = first.rows.filter(r => !settled.held.includes(r));
   Object.assign(repairs, { datesFromArchive: settled.archive, datesByPeriod: settled.period, undatable: settled.held.length });
   repairs.originalStudies = citeOriginalStudy(first.rows, first.personByPin, new Set(citMap.keys()));
@@ -980,59 +976,14 @@ async function main() {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   };
 
-  function indexUnpooledRow(bySite, byBase, r) {
-    const cLow = r.country.toLowerCase();
-    const sNorm = normSite(r.site);
-    const add = (map, k, val) => {
-      let arr = map.get(k);
-      if (!arr) { arr = []; map.set(k, arr); }
-      arr.push(val);
-    };
-    const bases = new Set();
-    bases.add(baseGroupWithoutSample(r.groupId, r.n));
-    const stripped = stripC14BinAndSubTags(r.groupId).toLowerCase();
-    bases.add(stripped);
-    if (r.n === 1) {
-      const noCgg = stripped.replace(/_cgg_\d_\d{5,6}$/i, '');
-      if (noCgg !== stripped) bases.add(noCgg);
-      const lastUs = stripped.lastIndexOf('_');
-      if (lastUs > 0) bases.add(stripped.slice(0, lastUs));
-    }
-    const entry = { dm: r.dateMeanCe, id: r.id, r };
-    for (const b of bases) {
-      add(bySite, `${cLow}|${sNorm}|${b}|${r.primaryDoi}`, entry);
-      add(byBase, `${cLow}|${b}|${r.primaryDoi}`, entry);
-    }
-  }
-
-  function pruneSupersededLegacyPools(rows) {
-    // prune superseded ancient legacy pools (exact-site, placeholder/same-base-site <= 0.05 deg,
-    // _SiteMean*, and _w5 pools) plus prefix-superseded and siteBase+DOI unsuffixed-vs-suffixed n=1 duplicates.
-    const hasStagedW3c = rows.some(r => /^w3c/i.test(r.id));
-    const unpooledBySite = new Map();
-    const unpooledByBase = new Map();
-    const nonW5ByCountryDoi = new Map();
+  function pruneRenamedBurials(rows) {
+    // prune prefix-superseded and siteBase+DOI unsuffixed-vs-suffixed n=1 duplicates.
     const suffixedN1ByBase = new Map();
     const suffixedN1NoDoi = new Map();
     const suffixedN1BySiteDoi = new Map();
     const n1ByCountryDoi = new Map();
-    const isStructUnpooled = r =>
-      hasSampleSuffix(r) || /_s[1-9]\d?$/i.test(r.groupId) || /_p\d*(?:25|50|75)B?CE/i.test(r.groupId);
-    const isUnpooledSource = r =>
-      !/_(?:sitemean|w5)(?:_[a-z0-9]+)?(?=_|$)/i.test(r.groupId) &&
-      (hasStagedW3c ? /^w3c/i.test(r.id) || isStructUnpooled(r) : isStructUnpooled(r));
-    const isLegacyPool = r =>
-      !isStructUnpooled(r) &&
-      (/_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(r.groupId) ||
-        (hasStagedW3c ? !/^w3c/i.test(r.id) && r.n >= 2 : r.n >= 6));
     const isPubAlias = g => /(?:_published|_snpa|_snpca|\.DG\b)/i.test(g);
     for (const r of rows) {
-      if (r.epoch !== 'modern' && !/_w5(?=_|$)/i.test(r.groupId) && !/_sitemean(?:_[a-z0-9]+)?(?=_|$)/i.test(r.groupId)) {
-        const w5k = `${r.country.toLowerCase()}|${r.primaryDoi}`;
-        let wl = nonW5ByCountryDoi.get(w5k);
-        if (!wl) { wl = []; nonW5ByCountryDoi.set(w5k, wl); }
-        wl.push(r);
-      }
       if (r.n === 1) {
         addN1Geo(n1ByCountryDoi, r, normBasePrefix(r.groupId));
       }
@@ -1054,24 +1005,10 @@ async function main() {
           sdl.push(r);
         }
       }
-      if (r.epoch === 'modern' || !isUnpooledSource(r)) continue;
-      indexUnpooledRow(unpooledBySite, unpooledByBase, r);
     }
     const out = [];
     let droppedSuperseded = 0;
     for (const r of rows) {
-      if (r.epoch !== 'modern' && r.n >= 2 && /_w5(?=_|$)/i.test(r.groupId)) {
-        if (isW5PoolSuperseded(r, nonW5ByCountryDoi)) {
-          droppedSuperseded++;
-          continue;
-        }
-      }
-      if (r.epoch !== 'modern' && isLegacyPool(r)) {
-        if (isLegacyPoolSuperseded(r, unpooledBySite, unpooledByBase)) {
-          droppedSuperseded++;
-          continue;
-        }
-      }
       if (ledgerPins.has(r)) {
         out.push(r);
         continue;
@@ -1117,7 +1054,7 @@ async function main() {
   }
 
   function dedupWithinTrack(rows, dedupVectors) {
-    const pre = pruneSupersededLegacyPools(rows);
+    const pre = pruneRenamedBurials(rows);
     const sorted = [...pre.kept].sort((a, b) => Number(ledgerPins.has(b)) - Number(ledgerPins.has(a)) || compareRankDesc(a, b));
     const kept = [];
     const seenSids = new Map();
@@ -1274,34 +1211,20 @@ async function main() {
   const taSampleIds = new Set();
   const taScopedToks = new Map();
   const taPooledByKey = new Map();
-  const taPoolsByBase = new Map();
-  const taUnpooledBySite = new Map();
-  const taUnpooledByBase = new Map();
   const taN1ByKey = new Map();
   const taN1ByBase = new Map();
   const taN1NoDoi = new Map();
   const taN1ByCountryDoi = new Map();
   const taSuffixedN1BySiteDate = new Map();
   const isPubAliasCross = g => /(?:_published|_snpa|_snpca|\.DG\b)/i.test(g);
-  const isStructUnpooledCross = r =>
-    hasSampleSuffix(r) || /_s[1-9]\d?$/i.test(r.groupId) || /_p\d*(?:25|50|75)B?CE/i.test(r.groupId);
   for (const r of trackARows) {
     const cLow = r.country.toLowerCase();
     for (const tok of extractSampleIdTokens(r)) taSampleIds.add(tok);
-    if (r.epoch !== 'modern' && isStructUnpooledCross(r)) {
-      indexUnpooledRow(taUnpooledBySite, taUnpooledByBase, r);
-    }
     if (r.n >= 2) {
       const pk = `${cLow}|${stripC14BinOnly(stripLibAndProcSuffixes(r.groupId)).toLowerCase()}`;
       let pl = taPooledByKey.get(pk);
       if (!pl) { pl = []; taPooledByKey.set(pk, pl); }
       pl.push(r);
-      if (r.epoch !== 'modern') {
-        const pbk = `${cLow}|${stripC14BinAndSubTags(r.groupId).toLowerCase()}|${r.primaryDoi}`;
-        let pbl = taPoolsByBase.get(pbk);
-        if (!pbl) { pbl = []; taPoolsByBase.set(pbk, pbl); }
-        pbl.push(r);
-      }
     }
     if (r.n === 1) {
       const trTok = extractTrailingSampleToken(r.groupId);
@@ -1354,19 +1277,6 @@ async function main() {
       continue;
     }
     const tbToks = [...extractSampleIdTokens(r)];
-    // symmetric cross-track pool pruning (TB pool covered by TA unpooled, or TB unpooled covered by TA pool)
-    if (r.epoch !== 'modern' && r.n >= 2 && !isStructUnpooledCross(r)) {
-      if (isLegacyPoolSuperseded(r, taUnpooledBySite, taUnpooledByBase)) {
-        prunedCrossTrackDups++;
-        continue;
-      }
-    }
-    if (r.epoch !== 'modern' && isStructUnpooledCross(r)) {
-      if (isCoveredByAncientPool(r, taPoolsByBase)) {
-        prunedCrossTrackDups++;
-        continue;
-      }
-    }
     if (r.n >= 2) {
       const pk = `${cLow}|${stripC14BinOnly(stripLibAndProcSuffixes(r.groupId)).toLowerCase()}`;
       const taPHits = taPooledByKey.get(pk);

@@ -72,36 +72,26 @@ export function isAssumedDate(r) {
     (width === 50 && ASSUMED_NARROW_YEARS.has(r.dateMeanCe) && !/_(?:ad|bc)(?:_|$)/i.test(r.groupId));
 }
 
-/** True when a year looks made up and no archive person behind the row has it. */
-export const isInventedDate = (r, people) => isAssumedDate(r) && !people.some(p => Math.abs(p.date - r.dateMeanCe) <= 1);
-
-const DATED_WITHIN_DEG = 0.5;
+/** True when a year looks made up and the archive person of the row does not have it. */
+export const isInventedDate = (r, person) => isAssumedDate(r) && !(person && Math.abs(person.date - r.dateMeanCe) <= 1);
 
 /** What a row may claim when only its period is known. The oldest burials with such a label are Mesolithic. */
 const PERIOD_START = { prehistoric: -10000 };
 
-const isNear = (p, row) => Math.hypot(p.lat - row.lat, (p.lon - row.lon) * Math.cos((row.lat * Math.PI) / 180)) <= DATED_WITHIN_DEG;
-
 /**
- * Replace made-up dates. A row that stands for archive people of its own place takes their date. Any other
- * states its whole period, and is held back when its label contradicts even that. So is a row that has no
- * person and whose own dates contradict its label. `peopleOf(row)` lists
- * the archive people behind a row. Returns the held rows and how many were settled each way.
+ * Replace made-up dates. A row that names an archive person takes the date of that person. Any other states
+ * its whole period, and is held back when its label contradicts even that. So is a row that has no person and
+ * whose own dates contradict its label. Returns the held rows and how many were settled each way.
  */
-export function settleAssumedDates(rows, peopleOf, isKnown = () => false) {
-  const held = rows.filter(r => r.epoch !== 'modern' && !isAssumedDate(r) && !isKnown(r) && isMisdated(r));
+export function settleAssumedDates(rows, personByPin) {
+  const held = rows.filter(r => r.epoch !== 'modern' && !isAssumedDate(r) && !personByPin.has(r) && isMisdated(r));
   const counts = { archive: 0, period: 0 };
   for (const row of rows.filter(isAssumedDate)) {
-    // People from elsewhere in the country can back an average, but they do not date it.
-    const people = peopleOf(row).filter(p => (isKnown(row) || isNear(p, row)) && !p.dateDoubt && epochOf(Math.round(p.date)) && !labelConflictsWithDate(row.groupId, p.date));
-    const dates = people.map(p => p.date);
-    if (dates.length > 0 && Math.max(...dates) - Math.min(...dates) <= 500) {
-      const date = Math.round(dates.reduce((a, b) => a + b, 0) / dates.length);
-      if (!isInventedDate(row, people)) continue;
-      Object.assign(row, {
-        dateMeanCe: date, epoch: epochOf(date),
-        cal14cMinCe: Math.round(Math.min(date, ...people.map(p => p.lo))), cal14cMaxCe: Math.round(Math.max(date, ...people.map(p => p.hi))),
-      });
+    const person = personByPin.get(row);
+    if (person && !person.dateDoubt && epochOf(Math.round(person.date)) && !labelConflictsWithDate(row.groupId, person.date)) {
+      const date = Math.round(person.date);
+      if (!isInventedDate(row, person)) continue;
+      Object.assign(row, { dateMeanCe: date, epoch: epochOf(date), cal14cMinCe: Math.round(Math.min(date, person.lo)), cal14cMaxCe: Math.round(Math.max(date, person.hi)) });
       counts.archive++;
       continue;
     }

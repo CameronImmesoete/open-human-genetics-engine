@@ -65,24 +65,18 @@ export function parseLedger(text) {
 /** Lines of a small table next to this script, without its comments. */
 const readTable = name => readFileSync(new URL(name, import.meta.url), 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(l => l.split('\t'));
 
-/**
- * People that each study outside the archives published, in total or at one site that the label names, and rows
- * that repeat others of their study or whose study is unknown.
- */
-let studyLimits;
-export function readStudyLimits() {
-  studyLimits ??= {
-    sizes: Map.groupBy(readTable('./m89-study-sizes.tsv').map(([doi, people, , names]) => ({ doi, people: Number(people), names: names ? names.split('|') : [''] })), s => s.doi),
-    withheld: new Map(readTable('./m89-withheld-rows.tsv').map(([label, reason]) => [label, reason])),
-  };
-  return studyLimits;
+/** People that each study outside the archives published, in total or at one site that the label names. */
+let studySizes;
+export function readStudySizes() {
+  studySizes ??= Map.groupBy(readTable('./m89-study-sizes.tsv').map(([doi, people, , names]) => ({ doi, people: Number(people), names: names ? names.split('|') : [''] })), s => s.doi);
+  return studySizes;
 }
 
 export function readLedger(ledgerPath = LEDGER_PATH) {
   return parseLedger(readFileSync(ledgerPath, 'utf8'));
 }
 
-/** Remove date bins, strata, pool sizes, ancestry profiles, and outlier tags from a group label. */
+/** Remove date bins, ancestry profiles, and outlier tags from a label. */
 function stripLabelTags(groupId) {
   return String(groupId)
     .replace(/\.(?:AG|SG|DG|TW|HO|SDG)(?=_|$)/gi, '')
@@ -91,7 +85,7 @@ function stripLabelTags(groupId) {
     // AADR extracts end in "_ad_232": the number before "_ad" belongs to the sample, as in "afm_1255_ad_23".
     .replace(/_(?:AD|BC)(?:_\d*)?(?:_[a-z]{1,4})?$/i, '')
     .replace(/_(?:\d{2,5}_?(?:BP|BCE|CE)|\d{2,5}(?:BC|AD))(?=_|$)/gi, '')
-    .replace(/_(?:s|o)\d{1,2}(?=_|$)/gi, '');
+    .replace(/_o\d{1,2}(?=_|$)/gi, '');
 }
 
 const PERIOD_CODE_RE = /^(?:[a-z]{1,4}[1-9]?|ppn[abc]?\d?|t2|w5|1240k|2m)$/i;
@@ -120,7 +114,7 @@ const SITE_TAGGED_RE = /(?:^|_)(pca\d{4})[a-z]{4,}$/i;
 const LABEL_ALIASES = [
   [SITE_TAGGED_RE, m => m[1].toLowerCase()],
   [/(?:^|_)k(sha\d{3})(?=_|$)/i, m => m[1].toLowerCase()],
-  [/(?:^|_)jinlianshanm32$/i, () => 'jinlianshanm3221'],
+  [/(?:^|_)jinlianshanm32$/i, () => 'jinlianshanm3221'], [/(?:^|_)jinlianshanm75$/i, () => 'jinlianshanm7541'],
   // The 2023 Polish study calls POZ551 "chyl23_551trzc", or just "551".
   [/(?:^|_)chyl23_(\d{3})[a-z]{4}$/i, m => `poz${m[1]}`],
   [/^Poland_BA_(?:p\d+BCE_)?(\d{3})$/, m => `poz${m[1]}`],
@@ -128,6 +122,8 @@ const LABEL_ALIASES = [
   [/(?:^|_)cgg_2_023268$/, () => 'neo946'], [/(?:^|_)cgg_2_018138$/, () => 'neo306'], [/(?:^|_)cgg_2_022139$/, () => 'neo917'],
   // Museum numbers of the 2023 Ice Age study: AADR writes "8622 (Karavaikha)".
   [/^(Karavaikha|Yazykovo)(?:_p\d+BCE)?[ _](\d{4})$/, m => `${m[2]}${m[1].toLowerCase()}`],
+  // AADR v54 dropped a digit of I11537, and one Cambridge skeleton has a number from each of two lists.
+  [/^Sarmatian_IA_(?:p\d+BCE_)?i1153$/, () => 'i11537'], [/_jds005(?=_|$)/, () => 'psn31j05'],
   // The two samples of this skeleton were later merged.
   [/(?:^|_)mlz00[35](?=_|$)/i, () => 'mlz005003'],
   // AADR adds the sex to two names from Bergsgraven.
@@ -197,8 +193,8 @@ export function sampleKeys(row) {
 /** Lowercase words at the end of a label that name a group or a processing step, or that lost their number. */
 const NO_NAME_RE = /^(?:published|minus|plus|all|cov?|c|x|ukraine|odesa|russia|saratov|moldova|eneoli|archai|lhelle|mhl|wuzhuangguolia|muzhuzhuliang)$/;
 
-/** Two princes and a numbered grave that the label rules do not recognize. */
-const NAMED_RE = /_Bela_of_Macso$|_Ladislaus_I_|_Burial39_/;
+/** Two princes whom the label rules do not recognize. */
+const NAMED_RE = /_Bela_of_Macso$|_Ladislaus_I_/;
 
 /**
  * True when a label singles out one burial, by a sample code, a grave number, or a name such as "mendel".
@@ -209,7 +205,7 @@ export function namesBurial(row) {
   // Three letters without a number after "MP" or "SP" are what is left of a longer code.
   if (/^[MS]P(?:_|$)|profile\)/i.test(row.groupId)) return false;
   const label = stripLabelTags(row.groupId.replace(/_-_[A-Z][a-z]+_\d{4}$/, '')).replace(PROCESSING_TAIL_RE, '');
-  if (/_(?:s\d{2}|S\d{1,2}|s\d_(?:ad|bc)|[a-z]{1,4}\d{0,3}_\d{1,2}|[A-Z]{2}-M\d+)(?=_|\.|$)/.test(row.groupId.replace(/_(?:ad|bc)_\d.*$/, m => m.slice(0, 3))) || /(?<=[_ -])[A-Z]?\d{2,}[a-zA-Z\d-]*(?=_|$)/.test(label)) return true;
+  if (/_(?:s\d{2}|S\d{1,2}|s\d_(?:ad|bc)|[a-z]{1,4}\d{0,3}_\d{1,2}|[A-Z]{1,4}\d?-[A-Z]?\d{1,3})(?=_|\.|$)/.test(row.groupId.replace(/_(?:ad|bc)_\d.*$/, m => m.slice(0, 3))) || /(?<=[_ -])[A-Z]?\d{2,}[a-zA-Z\d-]*(?=_|$)/.test(label)) return true;
   const last = label.split('_').at(-1);
   if (/^(?![opOP]\d|w5$|[EML]?(?:N|BA|IA|MA)\d)[a-zA-Z]{1,2}\d{1,3}[ns]?$/.test(last) || NAMED_RE.test(row.groupId)) return true;
   return label.includes('_') && /^[a-z]{3,}$/.test(last) && !NO_NAME_RE.test(last);
@@ -337,9 +333,9 @@ export function reconcileUntilStable(rows, ledger, maxPasses = 12) {
 const isLoose = r => isAssumedDate(r) || r.cal14cMaxCe - r.cal14cMinCe >= 400;
 const TWIN_DEG = 0.3;
 const REGION_DEG = 3;
-/** Of 188,761 pairs of different named people at one site and time, 0.01% lie this close in 25D. */
+/** Among about 240,000 pairs of different archive people at one site within a century, none lies this close in 25D. */
 const TWIN_DISTANCE = 0.012;
-/** Two G25 versions of one genome differ by up to about this much. */
+/** Two G25 versions of one genome differ by up to about this much. Fewer than 1 in 1,000 of those pairs do. */
 const SAME_SITE_TWIN_DISTANCE = 0.02;
 
 /** The burial with practically the same coordinates, or null. */
@@ -361,10 +357,33 @@ const groupBy = (map, key, value) => {
   else map.set(key, [value]);
 };
 
-/** Run one reconciliation pass. A reconciled corpus yields zero changes. */
-export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStudyLimits()) {
+/** People by every identifier the archives give them. */
+export function indexPeople(ledger) {
   const byId = new Map();
   for (const person of ledger) for (const id of person.ids) groupBy(byId, id, person);
+  return byId;
+}
+
+/** The archive person that a row names, or null. A name with a number is more specific than any name without one. */
+export function personNamedBy(row, byId) {
+  let match = null;
+  let matchLength = 0;
+  for (const id of labelIds(row.groupId)) {
+    const weight = /^[=~?]/.test(id) ? id.length / 100 : id.length;
+    if (weight <= matchLength) continue;
+    const owners = byId.get(id.replace(/^[~?]/, '')) ?? [];
+    const people = owners.filter(p => namesPerson(row, p, id, owners.length === 1));
+    if (people.length > 0) {
+      match = people.reduce((a, b) => (separation(b, row) < separation(a, row) ? b : a));
+      matchLength = weight;
+    }
+  }
+  return match;
+}
+
+/** Run one reconciliation pass. A reconciled corpus yields zero changes. */
+export function reconcileWithLedger(rows, ledger, sizes = readStudySizes()) {
+  const byId = indexPeople(ledger);
   const heldStudies = new Set(ledger.flatMap(p => p.dois));
   const claimedBy = new Map();
   const personByPin = new Map();
@@ -375,10 +394,7 @@ export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStud
     changes.push({ row, reason, keptBy });
   };
 
-  for (const row of rows) {
-    if (withheld.has(row.groupId)) drop(row, withheld.get(row.groupId));
-    else if (row.epoch !== 'modern' && row.n !== 1) drop(row, 'unnamed-average');
-  }
+  for (const row of rows) if (row.epoch !== 'modern' && row.n !== 1) drop(row, 'unnamed-average');
 
   // Pass 1: the preferred pin per person keeps the claim.
   const preference = r => [
@@ -403,19 +419,7 @@ export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStud
   };
   for (const pin of pins) {
     const isAncient = pin.epoch !== 'modern';
-    let match = null;
-    let matchLength = 0;
-    for (const id of isAncient ? labelIds(pin.groupId) : []) {
-      // A name with a number is more specific than any name without one.
-      const weight = /^[=~?]/.test(id) ? id.length / 100 : id.length;
-      if (weight <= matchLength) continue;
-      const owners = byId.get(id.replace(/^[~?]/, '')) ?? [];
-      const people = owners.filter(p => namesPerson(pin, p, id, owners.length === 1));
-      if (people.length > 0) {
-        match = people.reduce((a, b) => (separation(b, pin) < separation(a, pin) ? b : a));
-        matchLength = weight;
-      }
-    }
+    const match = isAncient ? personNamedBy(pin, byId) : null;
     if (isAncient && isPreprintOnly(pin, match)) {
       drop(pin, 'preprint-only');
       continue;
@@ -513,8 +517,7 @@ export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStud
  * checks them.
  */
 export function peopleNamedTwice(rows, ledger) {
-  const byId = new Map();
-  for (const person of ledger) for (const id of person.ids) groupBy(byId, id, person);
+  const byId = indexPeople(ledger);
   const rowsOf = new Map();
   for (const row of rows.filter(r => r.epoch !== 'modern')) {
     const people = [...sampleKeys(row)].flatMap(key => [...(byId.get(key) ?? []), ...(byId.get(key.replace(/^i(?=\d{4})/, 's')) ?? [])])

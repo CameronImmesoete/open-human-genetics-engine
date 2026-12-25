@@ -37,7 +37,7 @@ const MIN_COMMUNITY_SNPS = 20_000;
 /** The AADR dataset and its data descriptor collect many studies, and each study names its samples freely. */
 const DATASET_DOIS = new Set([AADR_DESCRIPTOR_DOI, '10.7910/dvn/ffidcw']);
 
-function readTable(file) {
+export function readTable(file) {
   const lines = readFileSync(file, 'utf8').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean);
   const head = lines[0].split('\t');
   return lines.slice(1).map(line => {
@@ -49,7 +49,7 @@ function readTable(file) {
   });
 }
 
-function findFiles(dir, ext) {
+export function findFiles(dir, ext) {
   return readdirSync(dir, { withFileTypes: true })
     .filter(e => e.name !== '.git')
     .flatMap(e => {
@@ -117,6 +117,9 @@ const SITE_ERRATA = [
   [/maddalena di muccia/i, 45.1353, 11.7572, 43.075, 13.059],
   [/domah[aá]za/i, 48.1786, 20.1032, 47.5592, 20.7212],
   [/apc.?berekalya/i, 47.167, 19.833, 47.7962, 19.681],
+  // The archives moved the graves of the Grossgartach culture at Trebur to the village of that name.
+  [/^tr\d+.*trebur/i, 49.144, 9.117, 49.928, 8.405, { site: 'Trebur' }],
+  [/^trebur|^\S*tr\S* trebur/i, 49.144, 9.117, 49.928, 8.405, { site: 'Trebur' }],
   [/kretuonas/i, 55.808, 26.098, 55.26, 26.098],
   [/stora f[oö]rvar/i, 58.391, 15.046, 57.285, 17.971],
   [/stora bjers/i, 58.391, 15.046, 57.792, 18.538],
@@ -158,7 +161,7 @@ function correctRecord(raw) {
 
 const num = v => (v === '' || v === undefined ? NaN : Number(v));
 
-function personIds(names) {
+export function personIds(names) {
   return [...new Set(names.flatMap(idForms))].filter(isUsableId);
 }
 
@@ -186,7 +189,7 @@ function addUniqueSkeletonIds(records) {
     const place = firstPlaceName(r.site).replace(/\d+$/, '');
     const unique = r.codes.filter(
       code =>
-        isUsableId(code) && owners.get(code).size === 1 &&
+        isUsableId(code) && owners.get(code).size === 1 && !code.startsWith('noinformation') &&
         !/^(?:grave|grab|burial|tomb|kurgan|mound|skeleton|individual|ind|sk|obj|object|pit)\d/.test(code) &&
         !(place.length >= 4 && code.replace(/\d+$/, '') === place),
     );
@@ -465,8 +468,10 @@ const SAMPLED_TWICE = [
   ['neo68', 'i6847'], ['neo292', 'i1522'], ['bul001', 'i14037'], ['neo232', 'i1526'], ['suc004', 'r28'], ['ros3', 'ros003'], ['mur007', 'i8450'], ['mur017', 'i8455'], ['neo234', 'i1525'], ['neo539', 'mnn006'], ['nea2', 'i10433'],
   ['popovo2', 'i0963'], ['sua003', 'jk2720'], ['sua002', 'jk2716'], ['grg056', 'gln313'], ['neo961', 'avl001'], ['neo259', 'fra042'],
   ['ra44', 'snpra44'], ['ra45', 'snpra45'], ['ra62', 'snpra62'], ['ra63', 'snpra63'], ['goyetq37619', 'q37619'], ['rigney1', 'rigney1published'],
+  // One archive merged two samples of a skeleton that another lists apart.
+  ['prs006alldata', 'prs006011'], ['prs013alldata', 'prs013014'], ['vk347', 'vk348'], ['xan003007', 'xan003'], ['xan003007', 'xan007'],
   // Later releases redated these by more than 1,500 years.
-  ['chaudardes1', 'chaudardes1publishedd'], ['goyetq531', 'goyetq531publishedd'], ['mom6sta', 'mom6'],
+  ['chaudardes1', 'chaudardes1publishedd'], ['goyetq531', 'goyetq531publishedd'], ['mom6', 'mom6'],
   ['olv054', 'st2889'], ['olv071', 'st2043'], ['olv021', 'st0162'], ['olv050', 'st2954'], ['olv055', 'st3000'],
 ];
 
@@ -488,7 +493,7 @@ function linkStatedDuplicates(records, byId, find, parent) {
   for (const [a, b] of SAMPLED_TWICE) {
     const [first, ...rest] = [a, b].flatMap(id => byId.get(id) ?? []);
     for (const j of rest) {
-      if (Math.hypot(records[j].lat - records[first].lat, records[j].lon - records[first].lon) <= 1.5) parent[find(j)] = find(first);
+      if (!(Math.hypot(records[j].lat - records[first].lat, records[j].lon - records[first].lon) > 1.5)) parent[find(j)] = find(first);
     }
   }
 }
