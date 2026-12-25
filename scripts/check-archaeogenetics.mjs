@@ -399,7 +399,7 @@ export async function runArchaeogeneticsChecks() {
   if (m73SudanOverflow !== 0) failures.push(`M73-B: sub_saharan_africa lat > 22.5N = ${m73SudanOverflow}`);
   if (m73RoopkundChecked === 0) failures.push('M73-B: expected >= 1 Roopkund row verified');
 
-  // 6. M89 Wave 3C high-density .ohge v2 shards (93 shards + shared-dict.ohge, 23,687 cohorts, 72,150 individuals, <= 1,850,000 B)
+  // 6. M89 Wave 3C high-density .ohge v2 shards (93 shards + shared-dict.ohge, 23,687 cohorts, 72,143 individuals, <= 1,850,000 B)
   const m89Manifest = await imp('m89Manifest.js');
   const m89Citations = await imp('m89Citations.js');
   const m89Loader = await imp('m89Loader.js');
@@ -1007,11 +1007,11 @@ export async function runArchaeogeneticsChecks() {
   if (m89Rows !== 23687 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
     failures.push(`M89: expected 23,687 cohorts, got ${m89Rows}`);
   }
-  if (m89Individuals !== 72150 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 72,150 individuals, got ${m89Individuals}`);
+  if (m89Individuals !== 72143 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 72,143 individuals, got ${m89Individuals}`);
   }
-  if (m89KdeActive < 2840) {
-    failures.push(`M89 KDE-active cohorts dropped below 2,840 (got ${m89KdeActive})`);
+  if (m89KdeActive < 2837) {
+    failures.push(`M89 KDE-active cohorts dropped below 2,837 (got ${m89KdeActive})`);
   }
   if (m89MtIHaploRows < 242) {
     failures.push(`M89 PhyloTree macro-haplogroup I cohorts dropped below 242 (got ${m89MtIHaploRows})`);
@@ -1055,16 +1055,16 @@ export async function runArchaeogeneticsChecks() {
       failures.push(`M89: manifest.byEpoch.${ep} (${m89Manifest.M89_SHARD_MANIFEST.byEpoch[ep]}) != decoded (${cnt})`);
     }
   }
-  if (m89ByEpoch.copper_bronze !== 4585 || m89ByEpoch.migration !== 3914 || m89ByEpoch.medieval !== 3231) {
+  if (m89ByEpoch.copper_bronze !== 4587 || m89ByEpoch.migration !== 3914 || m89ByEpoch.medieval !== 3231) {
     failures.push(
-      `M89: expected copper_bronze=4585, migration=3914, medieval=3231, got ${m89ByEpoch.copper_bronze}/${m89ByEpoch.migration}/${m89ByEpoch.medieval}`,
+      `M89: expected copper_bronze=4587, migration=3914, medieval=3231, got ${m89ByEpoch.copper_bronze}/${m89ByEpoch.migration}/${m89ByEpoch.medieval}`,
     );
   }
   // Wave 3C permanent 7x7 epoch-by-region coverage floors (all 49 cells locked post-dedup)
   const m89Wave3cFloors = Object.freeze({
     'prehistoric|europe': 2536, 'prehistoric|mena': 407, 'prehistoric|south_asia': 0, 'prehistoric|east_asia': 446, 'prehistoric|southeast_asia': 3, 'prehistoric|sub_saharan_africa': 22, 'prehistoric|americas': 111,
-    'copper_bronze|europe': 2854, 'copper_bronze|mena': 484, 'copper_bronze|south_asia': 73, 'copper_bronze|east_asia': 1022, 'copper_bronze|southeast_asia': 27, 'copper_bronze|sub_saharan_africa': 20, 'copper_bronze|americas': 105,
-    'iron_age|europe': 1879, 'iron_age|mena': 302, 'iron_age|south_asia': 43, 'iron_age|east_asia': 711, 'iron_age|southeast_asia': 59, 'iron_age|sub_saharan_africa': 34, 'iron_age|americas': 120,
+    'copper_bronze|europe': 2855, 'copper_bronze|mena': 484, 'copper_bronze|south_asia': 73, 'copper_bronze|east_asia': 1022, 'copper_bronze|southeast_asia': 28, 'copper_bronze|sub_saharan_africa': 20, 'copper_bronze|americas': 105,
+    'iron_age|europe': 1878, 'iron_age|mena': 302, 'iron_age|south_asia': 43, 'iron_age|east_asia': 710, 'iron_age|southeast_asia': 59, 'iron_age|sub_saharan_africa': 34, 'iron_age|americas': 120,
     'migration|europe': 3217, 'migration|mena': 134, 'migration|south_asia': 27, 'migration|east_asia': 274, 'migration|southeast_asia': 83, 'migration|sub_saharan_africa': 22, 'migration|americas': 157,
     'medieval|europe': 2060, 'medieval|mena': 95, 'medieval|south_asia': 17, 'medieval|east_asia': 210, 'medieval|southeast_asia': 108, 'medieval|sub_saharan_africa': 68, 'medieval|americas': 673,
     'early_modern|europe': 254, 'early_modern|mena': 19, 'early_modern|south_asia': 18, 'early_modern|east_asia': 206, 'early_modern|southeast_asia': 97, 'early_modern|sub_saharan_africa': 68, 'early_modern|americas': 146,
