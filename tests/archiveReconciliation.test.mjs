@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { placeFromLabel, placeProblems, readBorders, readLocalities } from '../scripts/m89-place-check.mjs';
+import { placeFromLabel, placeProblems, readBorders, readLocalities, siteOfAverage } from '../scripts/m89-place-check.mjs';
 import { cleanDoi, mergePeople, prepareRecords, statedDuplicates } from '../scripts/build-m89-archive-ledger.mjs';
-import { adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, correctPlaces, harvestArchivePins, placeByLabel } from '../scripts/m89-archive-harvest.mjs';
-import { isAssumedDate, isMisdated, settleAssumedDates } from '../scripts/m89-dates.mjs';
+import { adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, citeBackingStudy, correctPlaces, harvestArchivePins, placeByLabel } from '../scripts/m89-archive-harvest.mjs';
+import { isAssumedDate, isMisdated, redateByPeople, settleAssumedDates } from '../scripts/m89-dates.mjs';
 import { findRestatedAverages } from '../scripts/m89-pool-overlap.mjs';
 import {
   AADR_DESCRIPTOR_DOI,
@@ -22,6 +22,8 @@ import {
   readLedger,
   reconcileUntilStable,
   reconcileWithLedger,
+  unbackedAverages,
+  unlimitedStudies,
 } from '../scripts/m89-archive-reconcile.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,9 +51,11 @@ describe('archive reconciliation rules', () => {
     assert.deepEqual(summary(reconcileWithLedger([...pins, pool], people(2))), [
       ['England_EMA_buk001', 1], ['England_EMA_buk002', 1],
     ]);
-    const partly = reconcileWithLedger([...pins, row('England_Kent_(n=9)', 9)], people(5));
+    const partly = reconcileWithLedger([...pins, row('England_Kent_(n=5)', 5)], people(5));
     assert.deepEqual(summary(partly).at(-1), ['England_Kent_(n=3)', 3]);
     assert.equal(partly.unrepresented.length, 0);
+    const mostly = reconcileWithLedger([...pins, row('England_Kent_(n=9)', 9)], people(5));
+    assert.deepEqual([mostly.rows.length, mostly.unrepresented.length], [2, 3], 'an average of nine is no record of three');
   });
 
   it('never lets two pools share the same people, and quarantines a pool that falls below three', () => {
@@ -190,6 +194,9 @@ describe('archive reconciliation rules', () => {
     assert.deepEqual([known, unknown, iceAge, measured].map(isAssumedDate), [true, true, true, false]);
     const { held, archive, period } = settleAssumedDates([known, unknown, iceAge, measured], r => (r === known ? [person('x1', { date: -7211, lo: -7472, hi: -7042 })] : []));
     assert.deepEqual([held, archive, period], [[iceAge], 1, 1]);
+    const middles = [[-2400, 1200], [-250, 550], [525, 225], [1100, 350]].map(([date, half]) => row('Croatia_Site', 5, { dateMeanCe: date, cal14cMinCe: date - half, cal14cMaxCe: date + half }));
+    assert.ok(middles.every(isAssumedDate), 'the middle of a period with half its length either way');
+    assert.equal(isAssumedDate({ ...middles[2], groupId: 'Hungary_Hegyko_p525CE_s1' }), false);
     const goth = made('Romania_Ostrogoth_Hill', 1150, 'medieval');
     settleAssumedDates([goth], () => []);
     assert.deepEqual([goth.epoch, goth.cal14cMinCe, goth.cal14cMaxCe], ['migration', 250, 849], 'the label allows one period only');
@@ -225,11 +232,38 @@ describe('archive reconciliation rules', () => {
 
   it('counts the averages of a study that pools published genomes against the same people', () => {
     const people = ['a01', 'a02', 'a03', 'a04'].map(id => person(id));
-    const pins = people.slice(0, 3).map(p => row(`Denmark_IA_${p.ids[0]}`, 1));
+    const pins = people.slice(0, 2).map(p => row(`Denmark_IA_${p.ids[0]}`, 1));
     const average = doi => row('Denmark_Simonsborg_SiteMean', 3, { primaryDoi: doi, dois: [doi] });
     const kept = doi => reconcileUntilStable([...pins, average(doi)], people).rows.find(r => /Simonsborg/.test(r.groupId))?.n;
-    assert.equal(kept('10.1038/s41586-025-09064-1'), 1);
+    assert.equal(kept('10.1038/s41586-025-09064-1'), 2);
     assert.equal(kept('10.1000/new-people'), 3);
+  });
+
+  it('keeps an average without a known site only when the archives list that many people nobody else uses', () => {
+    const general = { country: 'Haiti', site: 'Haiti', lat: 19.05, lon: -72.4, primaryDoi: AADR_DESCRIPTOR_DOI, dois: [AADR_DESCRIPTOR_DOI] };
+    const haiti = (id, over) => person(id, { lat: 19.7, lon: -72.1, place: 'fortliberte', ...over });
+    // Somebody elsewhere who lists the AADR paper must not make that paper a study.
+    const elsewhere = person('g1', { lat: 13.4, lon: 144.7, place: 'naton', dois: [AADR_DESCRIPTOR_DOI] });
+    const pins = ['i12575', 'i12576'].map(id => row(`Haiti_Ceramic_${id}`, 1, { country: 'Haiti', lat: 19.7, lon: -72.1 }));
+    const run = extra => {
+      const ledger = [haiti('i12575'), haiti('i12576'), elsewhere, ...extra];
+      const rows = [...pins, row('Haiti_Ceramic', 2, general)];
+      const out = reconcileWithLedger(rows, ledger);
+      return [out.rows.find(r => r.groupId === 'Haiti_Ceramic')?.n ?? 0, unbackedAverages(rows, out, ledger).length];
+    };
+    assert.deepEqual(run([]), [0, 1], 'both people have their own pins');
+    assert.deepEqual(run([haiti('i90001')]), [1, 1]);
+    assert.deepEqual(run([haiti('i90001'), haiti('i90002')]), [2, 0]);
+    assert.deepEqual(run([haiti('i90001', { lat: 21.5, lon: -78 }), haiti('i90002', { lat: 21.5, lon: -78 })]), [0, 1], 'people of Cuba do not count');
+  });
+
+  it('reads a site from the label of a row that cites only the AADR paper', () => {
+    const near = Array.from({ length: 25 }, (_, d) => (d < 2 ? 0.12 : 0.01));
+    const ledger = [person('i15706', { lat: 41.05, lon: 20.05, place: 'albania', places: ['albania', 'pazhok2'] }), person('g1', { lat: 13.4, lon: 144.7, dois: [AADR_DESCRIPTOR_DOI] })];
+    const pin = row('Albania_EMod_i15706', 1, { country: 'Albania', lat: 41.05, lon: 20.05, coords: near });
+    const single = shift => row('Albania_Early_Modern_Pazhok', 1, { country: 'Albania', site: 'Albania', lat: 41.6, lon: 20.4, primaryDoi: AADR_DESCRIPTOR_DOI, dois: [AADR_DESCRIPTOR_DOI], coords: near.map((v, d) => (d === 3 ? v + shift : v)) });
+    assert.deepEqual(reconcileWithLedger([pin, single(0.0123)], ledger).rows.map(r => r.groupId), ['Albania_EMod_i15706']);
+    assert.equal(reconcileWithLedger([pin, single(0.05)], ledger).rows.length, 2, 'another person of the same village stays');
   });
 
   it('finds a pool that restates pins under another name or place, and leaves separate people alone', () => {
@@ -273,6 +307,27 @@ describe('archive reconciliation rules', () => {
     const reused = { primaryDoi: '10.1038/s41467-024-46161-7', dois: ['10.1038/s41467-024-46161-7'], coords: null };
     const { changes, personByPin } = reconcileWithLedger([row('Estonia_BA_xx14', 1, reused), row('Estonia_BA_yy15', 1, reused)], [person('yy15')]);
     assert.deepEqual([changes.map(c => [c.row.groupId, c.reason]), personByPin.size], [[['Estonia_BA_xx14', 'republished']], 1]);
+  });
+
+  it('drops an average of reused genomes even when the archives have people to spare', () => {
+    const doi = '10.1038/s41586-024-08409-6';
+    const average = id => row(id, 3, { primaryDoi: doi, dois: [doi] });
+    assert.deepEqual(reconcileWithLedger([average('MD_p700CE')], people(6)).changes.map(c => c.reason), ['republished']);
+    assert.equal(reconcileWithLedger([average('England_EMA')], people(6)).rows.length, 1);
+  });
+
+  it('counts a named site even when the average carries a wrong date', () => {
+    const ledger = ['tzb01', 'tzb02'].map(id => person(id, { place: 'tuzovskiebugry', places: ['tuzovskiebugry'], date: -3700, lo: -4000, hi: -3500 }));
+    const pins = ledger.map(p => row(`Altai_Eneolithic_${p.ids[0]}`, 1, { epoch: 'prehistoric', dateMeanCe: -3700, cal14cMinCe: -4000, cal14cMaxCe: -3500 }));
+    const spare = ['xab01', 'xab02'].map(id => person(id, { place: 'elsewhere', date: -1900, lo: -2000, hi: -1800 }));
+    const average = row('Altai_Eneolithic_Tuzovskie_Bugry', 2, { epoch: 'copper_bronze', dateMeanCe: -1900, cal14cMinCe: -3000, cal14cMaxCe: -801 });
+    assert.deepEqual(reconcileWithLedger([...pins, average], [...ledger, ...spare]).rows, pins);
+  });
+
+  it('reads a date limit from a period name, but not from a phase such as "C_IA_c"', () => {
+    const at = (groupId, date) => isMisdated(row(groupId, 1, { dateMeanCe: date, cal14cMinCe: date, cal14cMaxCe: date }));
+    assert.deepEqual([at('Albania_Early_Modern_Bardhoc', -500), at('Slovakia_LIA_La_Tene', -5187), at('Norway_CA_Dagger_Period', 1200)], [true, true, true]);
+    assert.deepEqual([at('Spain_C_IA_c', -2900), at('Albania_Early_Modern_Bardhoc', 1600), at('Slovakia_LIA_La_Tene', -200)], [false, false, false]);
   });
 
   it('hands the study of a dropped average to its own pins', () => {
@@ -335,6 +390,83 @@ describe('archive reconciliation rules', () => {
     assert.deepEqual([seville.groupId, seville.primaryDoi], ['Spain_SW_Iberia_C_VLBA020.AG', '10.1126/sciadv.abi7038']);
   });
 
+  it('cites the study that names the site of an average, and leaves a burial with its own study alone', () => {
+    const site = 'England_Cambridgeshire_Melbourn_Water_Lane_AngloSaxon';
+    const own = '10.1038/s41586-022-05247-2';
+    const rows = [row(`${site}_p625CE_s1`, 4, { primaryDoi: AADR_DESCRIPTOR_DOI }), row(`${site}_wlm006`, 1, { primaryDoi: AADR_DESCRIPTOR_DOI }),
+      row(`${site}_WLM027`, 1, { primaryDoi: own }), row(`${site}s_other`, 1, { primaryDoi: AADR_DESCRIPTOR_DOI })];
+    assert.equal(adoptLabelCitation(rows), 2);
+    assert.deepEqual(rows.map(r => r.primaryDoi), ['10.1038/s41562-026-02631-0', '10.1038/s41562-026-02631-0', own, AADR_DESCRIPTOR_DOI]);
+  });
+
+  it('counts an average against the site its label names, not against its neighbors', () => {
+    const at = (id, place, lat) => person(id, { place, places: [place], lat, lon: 11.8 });
+    const steuden = ['s1', 's2', 's3'].map(id => at(id, 'steudenmelmesdorf', 51.42));
+    const ledger = [...steuden, ...['n1', 'n2', 'n3'].map(id => at(id, 'niederwunsch', 51.35))];
+    const pins = steuden.map(p => row(`Germany_SP_${p.ids[0]}`, 1, { country: 'Germany', lat: 51.42, lon: 11.8 }));
+    const average = row('Germany_Elbe_Slav_Steuden', 3, { country: 'Germany', lat: 51.35, lon: 11.8 });
+    assert.equal(siteOfAverage(average, readLocalities(ledger)).name, 'steudenmelmesdorf');
+    assert.deepEqual(reconcileWithLedger([...pins, average], ledger).rows.map(r => r.groupId), pins.map(r => r.groupId));
+    assert.equal(reconcileWithLedger([average], ledger).rows[0].n, 3);
+  });
+
+  it('leaves an average to its own study when that study published enough people there', () => {
+    const own = ['i1', 'i2'].map(id => person(id));
+    const others = ['x1', 'x2'].map(id => person(id, { dois: ['10.1000/other'] }));
+    const pins = own.map(p => row(`England_Dover_${p.ids[0]}`, 1));
+    const average = row('England_EarlyMedieval', 2);
+    assert.deepEqual(reconcileWithLedger([...pins, average], [...own, ...others]).rows, pins, 'people of another study cannot back it');
+    const elsewhere = person('i9', { lat: 55 });
+    assert.equal(citeBackingStudy([average], () => others, [...others, elsewhere], new Set(['10.1000/other'])), 1);
+    assert.equal(average.primaryDoi, '10.1000/other');
+    assert.equal(citeBackingStudy([row('England_EarlyMedieval', 2)], () => others, [...others, ...own], new Set(['10.1000/other'])), 0);
+  });
+
+  it('never dates an average by people from elsewhere', () => {
+    const undated = () => row('Slovakia_LIA_La_Tene', 2, { country: 'Slovakia', lat: 48.7, lon: 19.5, epoch: 'iron_age', dateMeanCe: -250, cal14cMinCe: -800, cal14cMaxCe: 300 });
+    const [near, far] = [48.7, 46].map(lat => person('i1', { lat, lon: 19.5, date: -300, lo: -350, hi: -250 }));
+    const [dated, open] = [undated(), undated()];
+    settleAssumedDates([dated], () => [near]);
+    settleAssumedDates([open], () => [far]);
+    assert.deepEqual([dated.dateMeanCe, open.cal14cMinCe, open.cal14cMaxCe], [-300, -800, 249]);
+  });
+
+  it('never backs an average with people from the far end of its country', () => {
+    const zhou = row('China_Henan_ZhouDynasty', 2, { country: 'China', lat: 35.6, lon: 114.2, dateMeanCe: -500, cal14cMinCe: -550, cal14cMaxCe: -450, primaryDoi: AADR_DESCRIPTOR_DOI, dois: [AADR_DESCRIPTOR_DOI] });
+    const at = (lat, lon) => ['zho01', 'zho02'].map(id => person(id, { lat, lon, date: -500, lo: -600, hi: -400, place: 'elsewhere' }));
+    assert.equal(reconcileWithLedger([zhou], at(43.8, 87.6)).rows.length, 0);
+    assert.equal(reconcileWithLedger([zhou], at(36.5, 117)).rows.length, 1);
+  });
+
+  it('gives an average the dates of its people when its own miss them all', () => {
+    const kumsay = groupId => row(groupId, 2, { dateMeanCe: -1750, cal14cMinCe: -1750, cal14cMaxCe: -1750, epoch: 'copper_bronze' });
+    const people = [-3000, -2900].map((date, i) => person(`kum0${i}`, { date, lo: date - 50, hi: date + 50 }));
+    const [plain, binned] = [kumsay('Kazakhstan_EBA_Kumsay'), kumsay('Kazakhstan_EBA_Kumsay_p1750BCE')];
+    assert.equal(redateByPeople([plain, binned], () => people, () => false), 1);
+    assert.deepEqual([plain.dateMeanCe, plain.cal14cMinCe, plain.cal14cMaxCe, binned.dateMeanCe], [-2950, -3050, -2850, -1750]);
+  });
+
+  it('never counts more people for a study than it published', () => {
+    const doi = '10.1000/outside';
+    const at = { primaryDoi: doi, dois: [doi] };
+    const vector = x => Array.from({ length: 25 }, (_, i) => (i === 0 ? x : 0));
+    const placed = [0.1, 0.2, 0.3].map((x, i) => row(`China_Fujia_hrr10${i}`, 1, { ...at, coords: vector(x) }));
+    const stratum = row('China_Fujia_South_s1', 4, { ...at, coords: vector(0.7) });
+    const whole = row('China_Fujia_SiteMean', 31, { ...at, lat: 53, lon: -2, coords: vector(-0.5) });
+    const unplaced = ['a119', 'a120', 'a121'].map(id => row(`China_Fujia_${id}`, 1, { ...at, coords: null }));
+    const repeat = row('China_Fujia_Dawenkou', 2, { ...at, coords: vector(-0.9) });
+    const limits = { sizes: new Map([[doi, [{ people: 9, names: [''] }, { people: 1, names: ['_a1'] }]]]), withheld: new Map([['China_Fujia_Dawenkou', 'repeats-study']]) };
+    const { rows, changes } = reconcileWithLedger([...unplaced, repeat, whole, stratum, ...placed], [person('i1')], limits);
+    assert.equal(rows.reduce((sum, r) => sum + r.n, 0), 8, 'one site of the study has a limit of its own');
+    assert.deepEqual(rows.filter(r => r.coords).map(r => r.groupId), [stratum, ...placed].map(r => r.groupId), 'people with coordinates stay first');
+    assert.deepEqual(new Set(changes.map(c => c.reason)), new Set(['repeats-study', 'named-overlap', 'study-count']));
+    const alone = reconcileWithLedger([row('Germany_Ellwangen', 10, at)], [person('i1')], limits);
+    assert.deepEqual(alone.rows.map(r => r.n), [9], 'an average of ten samples from nine people counts nine');
+    assert.equal(reconcileWithLedger(rows, [person('i1')], limits).changes.length, 0, 'a second run changes nothing');
+    assert.deepEqual(unlimitedStudies([stratum], [person('i1')], { sizes: new Map() }), [doi]);
+    assert.deepEqual(unlimitedStudies([stratum], [person('i1')], limits), []);
+  });
+
   it('holds back burials known only from a preprint, but keeps those a journal has published', () => {
     const arras = id => row(`England_EastYorkshire_Pocklington_Arras_IA_${id}`, 1, { primaryDoi: AADR_DESCRIPTOR_DOI });
     const pool = row('England_EastYorkshire_Pocklington_Arras_IA_p225BCE_s1', 4, { primaryDoi: AADR_DESCRIPTOR_DOI });
@@ -345,7 +477,7 @@ describe('archive reconciliation rules', () => {
 
   it('ignores modern rows and settles so that a second pass changes nothing', () => {
     const modern = row('English_Kent', 40, { epoch: 'modern' });
-    const rows = [modern, row('England_A_(n=9)', 9), row('England_B', 5), row('England_EMA_buk001', 1)];
+    const rows = [modern, row('England_A_(n=2)', 2), row('England_B', 5), row('England_EMA_buk001', 1)];
     const out = reconcileUntilStable(rows, people(7));
     assert.ok(out.rows.includes(modern));
     assert.equal(out.rows.filter(r => r.epoch !== 'modern').reduce((s, r) => s + r.n, 0), 7);
@@ -481,7 +613,20 @@ describe('shipped M89 corpus against the archives', () => {
     );
     const ledger = readLedger();
     assert.ok(ledger.length > 19_000, `ledger ${ledger.length}`);
-    const { changes } = reconcileWithLedger(rows, ledger);
+    const settled = reconcileWithLedger(rows, ledger);
+    const { changes } = settled;
+    assert.deepEqual(unbackedAverages(rows, settled, ledger).map(r => r.groupId), []);
+    const copies = rows.map(r => ({ ...r }));
+    assert.equal(adoptLabelCitation(copies), 0, 'every row already cites the study its label names');
+    for (const label of ['Austria_EBA_Unterwolbling_Pottenbrunn', 'China_Shandong_HP_Tang_Dynasty_Fudamen', 'China_Guizhou_HP_Ming_Dynasty_Songshan']) {
+      assert.ok(rows.some(r => r.groupId.startsWith(label) && r.n > 1), `${label} was deleted before it got its study`);
+    }
+    const skeletons = Map.groupBy(rows.filter(r => r.n === 1 && /_[a-z]{3}0*\d+(?=_|$)/i.test(r.groupId)), r => {
+      const [, letters, number] = /_([a-z]{3})0*(\d+)(?=_|$)/i.exec(r.groupId);
+      return `${letters}${number}|${r.primaryDoi}|${r.country}`.toLowerCase();
+    });
+    assert.deepEqual([...skeletons].filter(([key, l]) => key.startsWith('gog') && l.length > 1).map(([key]) => key), []);
+    assert.deepEqual(unlimitedStudies(rows, ledger), [], 'every study with averages has a head count or an archive list');
     assert.deepEqual(changes.map(c => `${c.reason}: ${c.row.groupId}`), []);
 
     // The gate shares its matching rules with the builder, so look for repeated people another way.
@@ -499,6 +644,12 @@ describe('shipped M89 corpus against the archives', () => {
     }
     assert.deepEqual(repeated, []);
 
+    // The text on the package page has to match what ships.
+    const { totalUniqueCohorts, totalUniqueIndividuals } = M89_SHARD_MANIFEST;
+    const { description } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const ancient = rows.filter(r => r.epoch !== 'modern').reduce((s, r) => s + r.n, 0);
+    for (const n of [totalUniqueCohorts, totalUniqueIndividuals, ancient]) assert.ok(description.includes(n.toLocaleString('en-US')), `description lacks ${n}`);
+
     // Dover Buckland was the case that exposed the double count: 182 corpus people for 74 burials.
     const atDover = r => Math.hypot(r.lat - 51.14, r.lon - 1.3) < 0.08;
     const dover = rows.filter(r => r.epoch !== 'modern' && atDover(r)).reduce((s, r) => s + r.n, 0);
@@ -508,6 +659,7 @@ describe('shipped M89 corpus against the archives', () => {
   it('fails when a double-counting pool is put back', () => {
     const ledger = parseLedger('# header\r\nbuk001,sk1\t51.1\t1.3\t600\t500\t700\t10.1000/example\tdover\r\n');
     assert.equal(ledger[0].place, 'dover');
+    assert.deepEqual(parseLedger('x1\t51\t1\t600\t500\t700\t10.1000/a\tkent|dover')[0].places, ['kent', 'dover']);
     const { changes } = reconcileWithLedger([row('England_EMA_buk001', 1), row('England_Kent_SiteMean', 42)], ledger);
     assert.deepEqual(changes.map(c => [c.from, c.to]), [[42, 0]]);
   });

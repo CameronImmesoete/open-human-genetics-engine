@@ -154,6 +154,39 @@ function namedElsewhere(row, localities, borders) {
   return deg > NAMED_PLACE_DEG ? best : null;
 }
 
+/** Ledger place names that hold several sites, or that a label uses for a culture. */
+const WIDE_PLACE = new Set([
+  'andalusia', 'cambridgeshire', 'crete', 'murcia', 'hetian', 'langeland', 'newmexico', 'kilifi', 'samana', 'lombardy', 'balearicislands', 'barcelona',
+  'madrid', 'lisbon', 'prague', 'hautrhin', 'buryatia', 'gumelnita', 'swifterbant', 'swifterbants2', 'sardinia', 'sicily',
+]);
+const SITE_ALIASES = { alalakh: 'tellatchana' };
+const AVERAGE_SITE_KM = 600;
+
+/**
+ * The archive place that an average is named after, or null. The label holds the whole name, or a word that
+ * starts it, as "Nepluyevsky" starts "Nepluyevsky barrow necropolis", or ends in it, as "Kaman-Kalehoyuk" does.
+ */
+export function siteOfAverage(row, localities) {
+  const parts = plainLabel(row.groupId).split(/[_\s]+/).filter(Boolean);
+  let best = null;
+  const offer = (name, word) => {
+    const place = localities.get(name);
+    if (word.length > (best?.word.length ?? 0) && !WIDE_PLACE.has(name) && kmBetween(row, place) <= AVERAGE_SITE_KM) best = { name, word, ...place };
+  };
+  for (let i = 1; i < parts.length; i++) {
+    for (let j = i; j < Math.min(parts.length, i + 4); j++) {
+      const words = parts.slice(i, j + 1);
+      const word = SITE_ALIASES[fold(words.join(''))] ?? fold(words.join(''));
+      if (word.length < 5) continue;
+      if (localities.has(word)) offer(word, word);
+      else if (word.length >= 7 && !words.every(isPeriod)) {
+        for (const name of localities.keys()) if (name.startsWith(word) || (name.length >= 8 && word.endsWith(name))) offer(name, word);
+      }
+    }
+  }
+  return best;
+}
+
 export const kmBetween = (a, b) => Math.hypot(a.lat - b.lat, lonGap(a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111.2;
 const plainLabel = groupId => groupId.replace(/_?\([^()]*\)/g, '');
 

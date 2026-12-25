@@ -34,11 +34,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { loadArchivePeople } from './build-m89-archive-ledger.mjs';
 import {
-  ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, citeOriginalStudy, correctCitations, correctLibraryDates, correctPlaces,
+  ARCHIVE_CITATIONS, adoptArchiveContext, adoptLabelCitation, adoptPoolCitation, citeBackingStudy, citeOriginalStudy, correctCitations, correctLibraryDates, correctPlaces,
   harvestArchivePins, placeByLabel, releaseWrongStudies,
 } from './m89-archive-harvest.mjs';
 import { personKey, readLedger, reconcileUntilStable } from './m89-archive-reconcile.mjs';
-import { settleAssumedDates } from './m89-dates.mjs';
+import { redateByPeople, settleAssumedDates } from './m89-dates.mjs';
 import { findRestatedAverages } from './m89-pool-overlap.mjs';
 import {
   AADR_LIB_SID_RE,
@@ -925,6 +925,11 @@ async function main() {
   correctCitations(citMap);
   const ledger = readLedger();
   const repairs = { libraryDates: correctLibraryDates([...rawTrackARows, ...rawTrackBRows]), places: correctPlaces([...rawTrackARows, ...rawTrackBRows]) };
+  if (archivesDir) {
+    // The studies come first, because an average with the wrong one would be counted against the wrong people.
+    for (const cit of ARCHIVE_CITATIONS) if (!citMap.has(cit[0])) citMap.set(cit[0], [...cit]);
+    repairs.labelStudies = adoptLabelCitation([...rawTrackARows, ...rawTrackBRows]);
+  }
   const named = reconcileUntilStable([...rawTrackARows, ...rawTrackBRows], ledger);
   const placed = placeByLabel(named.rows, ledger, r => named.personByPin.has(r));
   Object.assign(repairs, { namedSites: placed.moved, siteNames: placed.renamed });
@@ -934,19 +939,20 @@ async function main() {
   const reconcileChanges = [...first.changes];
   const settled = settleAssumedDates(first.rows, r => first.peopleByRow.get(r) ?? [], r => first.personByPin.has(r));
   first.rows = first.rows.filter(r => !settled.held.includes(r));
+  settled.archive += redateByPeople(first.rows, r => first.peopleByRow.get(r) ?? [], r => first.personByPin.has(r));
   Object.assign(repairs, { datesFromArchive: settled.archive, datesByPeriod: settled.period, undatable: settled.held.length });
   const restated = new Map(findRestatedAverages(first.rows.filter(r => r.epoch !== 'modern'), r => first.personByPin.has(r)).map(x => [x.row, x.members]));
   first.rows = first.rows.filter(r => !restated.has(r));
   for (const [row, members] of restated) reconcileChanges.push({ row, from: row.n, to: 0, reason: 'restates-pins', keptBy: members[0], pins: members });
   repairs.inheritedStudies = adoptPoolCitation(first.changes);
   repairs.originalStudies = citeOriginalStudy(first.rows, r => first.peopleByRow.get(r) ?? [], new Set(citMap.keys()));
+  repairs.originalStudies += citeBackingStudy(first.rows, r => first.peopleByRow.get(r) ?? [], ledger, new Set(citMap.keys()));
   let harvest = { pins: [], rejected: {} };
   if (archivesDir) {
-    for (const cit of ARCHIVE_CITATIONS) if (!citMap.has(cit[0])) citMap.set(cit[0], [...cit]);
     const citLowerSet = new Set(citMap.keys());
     const people = loadArchivePeople(archivesDir);
     const { citation, location, site, date, haplogroup } = adoptArchiveContext(first.personByPin, people, first.rows, citLowerSet, r => first.peopleByRow.get(r) ?? []);
-    Object.assign(repairs, { archiveStudies: citation, archivePlaces: location, archiveSites: site, archiveDates: date, wrongHaplogroups: haplogroup, labelStudies: adoptLabelCitation(first.rows) });
+    Object.assign(repairs, { archiveStudies: citation, archivePlaces: location, archiveSites: site, archiveDates: date, wrongHaplogroups: haplogroup, labelStudies: repairs.labelStudies + adoptLabelCitation(first.rows) });
     harvest = harvestArchivePins(people, first.rows, {
       unrepresented: new Set(first.unrepresented.map(personKey)),
       pins: first.claimants,

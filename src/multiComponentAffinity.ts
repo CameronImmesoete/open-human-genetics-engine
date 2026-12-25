@@ -469,7 +469,7 @@ const MAX_SWAP_ROUNDS = 12;
 // 90th percentile 0.42), which is why it is only reported and never refused.
 const NO_SIGNAL = 0.1;
 const UNSCALED_SIGNAL = 0.4;
-// Valid targets reached 0.24 even with heavy noise; doubled or wrongly scaled ones start at 0.44.
+// Valid targets reached 0.24 even with heavy noise. Most doubled targets exceed 0.35, but 2 of the 190 core populations still pass when doubled.
 const MAX_RELATIVE_FIT_ERROR = 0.35;
 
 /** Target magnitude relative to the panel, and the magnitude a fit error should be judged against. */

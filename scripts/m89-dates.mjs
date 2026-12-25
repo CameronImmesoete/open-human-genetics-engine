@@ -1,7 +1,7 @@
 /**
  * Dates of ancient rows: the map periods, what a label says about its date, and dates an older build
- * made up. That build gave rows without a date a fixed year per period and a range of 75 years either
- * way, which looks like a measurement.
+ * made up. That build gave rows without a date a fixed year per period, with a range of 75 years or half
+ * the period either way, which looks like a measurement.
  */
 
 export const EPOCHS = [
@@ -15,8 +15,11 @@ const LABEL_NOT_BEFORE = [
   [/viking|medieval|germanic|migration|(?<![bn])avar|merovingian|islamic/i, 200],
   [/(?<!preimperial)(?<!pre)(?<!BA_)roman(?!ia|elli|ov)/i, -550],
   [/late_?antiquity|ostrogoth|gepid|lombard|langobard|chernyakhiv|(?:^|_)hun(?=_|$)/i, 0],
-  [/ottoman|earlymodern|postmedieval|kaingang/i, 1200],
+  [/ottoman|early_?modern|post_?medieval|kaingang/i, 1200],
   [/yamnaya/i, -3500],
+  [/(?:^|_)early_medieval/i, 400],
+  [/(?:high|late)_?medieval/i, 800],
+  [/phoenician|punic|la_?tene|hallstatt|(?<!_C)(?:^|_)[EML]?IA(?=_|$)/i, -1400],
   [/(?:^|_)(?:[EML]{1,2})?BA(?=_|$)/, -5000],
   [/(?:^|_)(?:EN|MN|LN|N)(?=_|$)/, -11000],
   [/(?<!^USA)_CA(?=_|$)/, -7500],
@@ -30,6 +33,7 @@ const LABEL_NOT_AFTER = [
   // "Anatolian_BA_Profile" describes ancestry and "LBA_IA" spans two periods. Bronze Age lasts longest in Southeast Asia.
   [/(?:^|_)EM?BA(?=_(?!Profile|IA)|$)|(?:^|_)MBA(?=_(?!Profile|IA)|$)/, -700],
   [/(?:^|_)(?:[ML]{1,2})?BA(?=_(?!Profile|IA)|$)/, 200],
+  [/(?<!^USA)(?:^|_)CA(?=_|$)|dagger_?period/i, -1200],
   [/la_?tene|hallstatt|phoenician|wielbark/i, 700],
   [/scythian|sarmatian|(?<![a-z])saka(?![a-z])/i, 500],
   [/ostrogoth|gepid|lombard|langobard|chernyakhiv|xianbei-hun|(?:^|_)hun(?=_|$)/i, 849],
@@ -56,10 +60,14 @@ const ASSUMED_HALF_WIDTH = 75;
 /** Another early build used some of the years with 50 years either way. Labels ending in "_bc_1800" state a date. */
 const ASSUMED_NARROW_YEARS = new Set([-5000, -1800, 600]);
 
+/** That build also wrote the middle of a period with half its length either way: [year, half width]. */
+const ASSUMED_PERIODS = [[-2400, 1200], [-250, 550], [525, 225], [1100, 350]];
+
 /** True for a year that an older build may have made up. */
 export function isAssumedDate(r) {
   const width = r.dateMeanCe - r.cal14cMinCe;
   if (r.epoch === 'modern' || r.cal14cMaxCe - r.dateMeanCe !== width) return false;
+  if (ASSUMED_PERIODS.some(([year, half]) => year === r.dateMeanCe && half === width) && !/_p\d+B?CE(?=_|$)/.test(r.groupId)) return true;
   return (width === ASSUMED_HALF_WIDTH && ASSUMED_YEARS.has(r.dateMeanCe)) ||
     (width === 50 && ASSUMED_NARROW_YEARS.has(r.dateMeanCe) && !/_(?:ad|bc)(?:_|$)/i.test(r.groupId));
 }
@@ -67,11 +75,33 @@ export function isAssumedDate(r) {
 /** True when a year looks made up and no archive person behind the row has it. */
 export const isInventedDate = (r, people) => isAssumedDate(r) && !people.some(p => Math.abs(p.date - r.dateMeanCe) <= 1);
 
+const DATED_WITHIN_DEG = 0.5;
+
 /** What a row may claim when only its period is known. The oldest burials with such a label are Mesolithic. */
 const PERIOD_START = { prehistoric: -10000 };
 
+const isNear = (p, row) => Math.hypot(p.lat - row.lat, (p.lon - row.lon) * Math.cos((row.lat * Math.PI) / 180)) <= DATED_WITHIN_DEG;
+
 /**
- * Replace made-up dates. A row that stands for one archive person takes that person's date. Any other
+ * An average takes the dates of its people when all of them lie at its own place and outside its own range, by more
+ * than 200 years. A label with a date bin states a date of its own and keeps it.
+ */
+export function redateByPeople(rows, peopleOf, isKnown) {
+  let count = 0;
+  for (const row of rows) {
+    const people = peopleOf(row);
+    if (row.epoch === 'modern' || row.n < 2 || isKnown(row) || people.length === 0 || /_p\d+B?CE(?=_|$)/.test(row.groupId)) continue;
+    if (people.some(p => p.dateDoubt || !isNear(p, row) || (p.lo <= row.cal14cMaxCe + 200 && p.hi >= row.cal14cMinCe - 200))) continue;
+    const date = Math.round(people.reduce((a, p) => a + p.date, 0) / people.length);
+    if (!epochOf(date) || people.some(p => labelConflictsWithDate(row.groupId, p.date))) continue;
+    Object.assign(row, { dateMeanCe: date, epoch: epochOf(date), cal14cMinCe: Math.round(Math.min(date, ...people.map(p => p.lo))), cal14cMaxCe: Math.round(Math.max(date, ...people.map(p => p.hi))) });
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Replace made-up dates. A row that stands for archive people of its own place takes their date. Any other
  * states its whole period, and is held back when its label contradicts even that. So is a row that has no
  * person and whose own dates contradict its label. `peopleOf(row)` lists
  * the archive people behind a row. Returns the held rows and how many were settled each way.
@@ -80,7 +110,8 @@ export function settleAssumedDates(rows, peopleOf, isKnown = () => false) {
   const held = rows.filter(r => r.epoch !== 'modern' && !isAssumedDate(r) && !isKnown(r) && isMisdated(r));
   const counts = { archive: 0, period: 0 };
   for (const row of rows.filter(isAssumedDate)) {
-    const people = peopleOf(row).filter(p => !p.dateDoubt && epochOf(Math.round(p.date)) && !labelConflictsWithDate(row.groupId, p.date));
+    // People from elsewhere in the country can back an average, but they do not date it.
+    const people = peopleOf(row).filter(p => (isKnown(row) || isNear(p, row)) && !p.dateDoubt && epochOf(Math.round(p.date)) && !labelConflictsWithDate(row.groupId, p.date));
     const dates = people.map(p => p.date);
     if (dates.length > 0 && Math.max(...dates) - Math.min(...dates) <= 500) {
       const date = Math.round(dates.reduce((a, b) => a + b, 0) / dates.length);

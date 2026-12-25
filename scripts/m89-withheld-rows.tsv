@@ -1,0 +1,40 @@
+# Rows held back because their people are counted elsewhere in the same study, or because no study is known for them.
+# Group label	Reason	Evidence
+Austria_EBA_Unetice_Drasenhofen	repeats-study	The study of Lower Austria published these people, and ten of them are single burials here under the code DSH.
+Austria_EBA_Unetice_Schleinbach	repeats-study	The study of Lower Austria published these people, and 30 of them are single burials here under the code SLB.
+Austria_EBA_Unetice_Ulrichskirchen	repeats-study	The study of Lower Austria published these people, and nine of them are single burials here under the code ULK.
+Austria_EBA_Unetice_Unterhautzenthal	repeats-study	The study of Lower Austria published these people, and 28 of them are single burials here under the code UZH.
+Caribbean_Ceramic_Medieval_SiteMean	repeats-study	The study tested bone and tooth samples, many of them from people that earlier papers had published, and the average names no site.
+China_Guizhou_HP_Song-Ming_Dynasty_Songshan_SiteMean	repeats-study	The average of the whole Songshan cemetery. Its people are also in the averages and single burials by dynasty.
+China_Inner_Mongolia_HP_Tang_Dynasty_Naobaowan_(Inner_Mongolia_Profile)	repeats-study	See the Upper Yellow River profile of the same cemetery.
+China_Inner_Mongolia_HP_Tang_Dynasty_Naobaowan_(North_China_Profile)	repeats-study	See the Upper Yellow River profile of the same cemetery.
+China_Inner_Mongolia_HP_Tang_Dynasty_Naobaowan_(Upper_Yellow_River_Profile)	repeats-study	The study published 38 people of the Naobaowan cemetery. The site average already counts 13, and this set of averages, dated about 370 years too late and placed 500 km away, adds 29 more.
+China_Shaanxi_Jingbian_preShimao_5000BP_SiteMean	repeats-study	The average of the Jingbian cemeteries. Its people are also in the two averages by date.
+China_Shaanxi_LN_Yangshao-Longshan_Wuzhuangguoliang	repeats-study	Wuzhuangguoliang lies in Jingbian, so its people are also in the two Jingbian averages by date.
+China_Shaanxi_SGDL-2_c319	repeats-study	The same skeleton as sgdl_2, which has coordinates and a measured date.
+China_Shaanxi_SGDL-9_c4805	repeats-study	The same skeleton as sgdl_9, which has coordinates and a measured date.
+China_Shandong_Fujia_Dawenkou_SiteMean	repeats-study	The study published 60 people of Fujia, and the single burials of both cemeteries already count most of them.
+China_Shandong_IA_Han_Dynasty-HP_Tang_Dynasty_Linzi	repeats-study	The study published 21 people from Shandong, and the single burials, their group average, and the Western Han average already count 21. It also has nobody of the Tang.
+China_Shandong_IA_Warring_States-HP_Ming_Dynasty_Linzi	repeats-study	The study published 21 people from Shandong, and the single burials, their group average, and the Western Han average already count 21. It also has nobody of the Ming.
+China_Shandong_N_Late_Dawenkou_Fujia_SiteMean	repeats-study	The study published 60 people of Fujia, and the single burials of both cemeteries already count most of them.
+Germany_BavariaUpper_Weilheim_EarlyMedieval_SiteMean_2	repeats-study	The study has 13 people from Weilheim, and 12 of them are counted as single burials or by date.
+Germany_SecondPandemic_Medieval_SiteMean	no-study	The cited study is about plague bacteria and has no sample from Germany. The source is unknown.
+Iraq_BakrAwa_BA_SiteMean	repeats-study	The study published 17 people, and all 17 are single burials here.
+Iraq_EBA-MBA_Bakr_Awa	repeats-study	The study of Bakr Awa published 17 people, and all 17 are single burials here.
+Mexico_Classic-Postclassic_Tayopa	repeats-study	Its coordinates equal the average of the other nine people of Tayopa within 0.0002.
+Poland_Mesolithic_poz503dr_bc_66	repeats-study	The same skeleton as poz503 of the same study, with the same date.
+Russia_Bashkortostan_Early_Medieval_Karayakupovo_Karanayevo	repeats-study	Its coordinates equal the average of the other five people of Karanayevo within 0.0002.
+Russia_Ivanovo_IA	repeats-study	The archives list nine Iron Age people of Ivanovo Oblast, and all nine are single burials here.
+Russia_Orenburg_EBA_Yamnaya	repeats-study	Its coordinates lie within 0.0014 of the average of six of the seven Yamnaya burials from Orenburg that are listed one by one.
+Serbia_Branicevo_Viminacium_LateRoman_SiteMean	repeats-study	The study has 10 people from Viminacium, and 9 of them are counted under their own date.
+SouthAfrica_BallitoBayB_bab003	repeats-study	Ballito Bay B is one skeleton, already present as bab001 of 10.1126/science.aao6266.
+SouthAfrica_ChampagneCastle_chaa001	repeats-study	The same skeleton as cha001 of 10.1126/science.aao6266.
+Spain_Aragon_LBA_Urnfield	repeats-study	Los Castellets II has 24 published people, and the site average and the single burials count 23 of them.
+Spain_Valencia_late_medieval_gog56	repeats-study	The same skeleton as gog056, which has coordinates and a measured date.
+Spain_Valencia_late_medieval_gog57	repeats-study	The same skeleton as gog057, which has coordinates and a measured date.
+Spain_Valencia_late_roman_gog50	repeats-study	The same skeleton as gog050, which has coordinates and a measured date.
+Spain_Valencia_post_medieval_gog59	repeats-study	The same skeleton as gog059, which has coordinates and a measured date.
+Spain_Valencia_post_medieval_gog60	repeats-study	The same skeleton as gog060, which has coordinates and a measured date.
+Spain_Valencia_visigothic_gog34	repeats-study	The same skeleton as gog034, which has coordinates and a measured date.
+Spain_Valencia_visigothic_gog35	repeats-study	The same skeleton as gog035, which has coordinates and a measured date.
+Sweden_Ostergotland_Skanninge_Viking_EarlyChristian_SiteMean	no-study	The cited study has nobody from Skanninge. A short article from 2020 may be the source, but it has no DOI and no data record.

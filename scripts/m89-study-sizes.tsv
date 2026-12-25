@@ -1,0 +1,91 @@
+# Ancient people with new genome-wide data in each study that the archives do not hold. No study may count more here.
+# A line with label parts limits only the rows whose label contains one of them.
+# Study	People	Evidence	Label parts
+10.1002/ajpa.24236	1	Abstract: "we sequenced the genome (1.01 times coverage) of a Later Stone Age individual".
+10.1002/oa.70016	27	Data record PRJEB90874, "Sexing Children from Viking Age Gotland", lists 27 human samples with 27 different names (ihr193 and others). The paper itself did not open.
+10.1007/s12520-024-02033-1	4	Abstract, read through a record at kjs.gxmzu.edu.cn: "we present the genomic data from four ancient individuals from cave burial sites Baitaishan and Huatudong".
+10.1016/j.cell.2026.07.050	149	Abstract: "genome sequences of 149 individuals from the large Mogou cemetery and ten other sites in Gansu, dating between 4,700 and 3,000 years ago".
+10.1016/j.cell.2026.09.052	243	Abstract: "We report genetic data from 243 ancient individuals dating to 100-800 CE, analyzed alongside 58 previously published individuals". The full text did not open, so the sites were not checked. AADR v66 already lists nine people of Pla de l'Horta from 10.1126/science.aav4040, so that average needs a check.
+10.1016/j.cell.2026.10.041	44	Abstract: "Using 44 new genomes combined with published data".
+10.1016/j.celrep.2026.118367	14	Abstract: "34 individuals from the Apulum-Dealul Furcilor (ADF) necropolis, 14 of whom yielded sufficient genome-wide data for population-genetic analyses".
+10.1016/j.cub.2023.07.063	53	Abstract: "new paleogenomic data for a set of 38 burials" at Lake Balaton. The study also has a data record for Bardonecchia and Torino, PRJNA936918, with 15 people, and 10.1073/pnas.2317868121 credits both sites to it. 38 plus 15 gives 53.
+10.1016/j.cub.2023.07.063	8	Data record PRJNA936918 lists 8 people from Bardonecchia.	Bardonecchia
+10.1016/j.cub.2024.07.063	69	Abstract: "we report genome-wide data from 69 individuals dating to 5,410-1,345 years before present". Site counts are from Table 1 and the site text of an open copy.
+10.1016/j.cub.2025.09.047	13	Abstract: "We recovered and sequenced ancient DNA from the teeth of 13 soldiers". It is a study of pathogens; the human reads come with it in data record PRJNA1188812.
+10.1016/j.cub.2026.03.081	52	Abstract: "We present genome-wide data from 52 individuals spanning 6,000 years".
+10.1016/j.cub.2026.06.046	11	Abstract: "we present genome-wide data from eleven individuals from the Xinglong site in northern China".
+10.1016/j.cub.2026.06.086	38	Abstract: "we present genome-wide data from 38 individuals of an elite clan from the Naobaowan cemetery".
+10.1016/j.fsigen.2025.103381	1	Abstract: "the remains of a male were discovered in a 13th-century monastery on Margaret Island, Budapest" and "Ancient DNA confirmed descent from King Béla III". One person.
+10.1016/j.isci.2023.107911	13	Main text: "sequencing the genomes of 13 out of the 14 human remains found in the old chapel".
+10.1016/j.isci.2025.112968	34	Main text: "A total of 34 individuals from the Qianweigou archaeological site were subjected to shotgun sequencing".
+10.1016/j.isci.2025.113676	16	Abstract: "By analyzing 16 newly sequenced genomes from the Mabu Co site".
+10.1016/j.isci.2026.117783	14	Discussion: "The genomic data obtained on 14 individuals". Sixteen people were sequenced and two had too little data.
+10.1016/j.isci.2026.117983	37	Main text: "a total of 37 individuals yielded enough ancient DNA data that passed standard authenticity metrics".
+10.1016/j.jas.2025.106459	22	Abstract, read through a bibliographic record at archaeobib.iseaarchaeology.org: "genome-wide ancient DNA analysis from 22 individuals recovered from the cave".
+10.1016/j.jasrep.2024.104510	8	Data record PRJNA1023923 is titled "Shotgun sequencing of ten archaeological individuals", but it holds samples for eight people only (Individual1 to Individual8) and one blank.
+10.1016/j.jgg.2022.06.008	4	Data record PRJEB51515 of this study lists four human samples: "HUAA ; HU3B ; SZTL ; HU52". The paper did not open. HU3B is probably King Bela III, whose genome 10.1038/s41598-021-98796-x had already published, so the number of people seen here for the first time may be lower.
+10.1016/j.jgg.2024.07.008	21	Abstract: "we present 21 ancient genomes from Shandong dating from the Warring States period to the Northern Dynasties".
+10.1016/j.scib.2023.12.031	13	Search results quote the paper with 13 people sampled at Foyemiaowan.	Foyemiaowan
+10.1016/j.scib.2023.12.031	17	Search results quote the paper with 17 people sampled at Heishuiguo.	Heishuiguo
+10.1016/j.scib.2023.12.031	25	The paper did not open. The news release of Fudan University (January 2024) counts "25例" (25 cases) of new ancient genomes. Search results quote the paper with "Of the 30 Hexi Corridor individuals sequenced"; 17 were sampled at Heishuiguo and 13 at Foyemiaowan.
+10.1016/j.xgen.2025.100976	74	Main text: "we extracted DNA from 74 ancient individuals". Table 1 lists the 70 samples that passed the filters.
+10.1016/j.xinn.2025.101186	35	Main text: "we successfully retrieved genome-wide data from 35 ancient individuals at 4 sites".
+10.1038/nature14317	69	Abstract: "We generated genome-wide data from 69 Europeans". The text lists the countries and names no site in Ukraine, Kalmykia, Rostov or Volgograd.
+10.1038/s41467-018-03857-x	53	Figure 5: "Principal component analysis plot for 53 medieval St. Jørgen individuals". Shotgun reads exist for 68 people, but only 53 were used for genome-wide ancestry.
+10.1038/s41467-025-65264-3	15	Abstract: "Here we report eleven ancient genomes from four Hanging Coffin sites in China" and "We also sequence four ancient genomes from Log Coffin sites in northwestern Thailand", together 15.
+10.1038/s41467-025-67906-y	129	Abstract: "newly generated genome-wide data of 129 individuals". Data record PRJEB89777 also lists 129 samples. The text elsewhere speaks of 138 people, but its own sum is 126 plus 15 minus 12, which gives 129.
+10.1038/s41467-026-70615-9	13	Abstract: "the genetic and metagenomic profiles of 13 individuals from an Islamic cemetery in Ibiza".
+10.1038/s41467-026-71457-1	17	Figure 2: "the kinships among the 17 examined individuals that we determined on the basis of the obtained genome-wide data". Ten of them were named as Piasts.
+10.1038/s41467-026-72216-y	13	The text reports 13 people from the middle Chincha Valley and 8 from Las Huacas.	MiddleValley
+10.1038/s41467-026-72216-y	21	Abstract: "Genome-wide data for 21 sampled individuals from the lower and middle Chincha Valley".
+10.1038/s41559-024-02539-w	9	The later study 10.1016/j.isci.2025.113676 counts them: "We combined the previously published 9 Mabu Co individuals". The paper itself did not open.
+10.1038/s41559-026-03027-z	132	Abstract: "we sequenced 132 ancient genomes". Main text: "132 genomes above ×0.01, which we term sufficient coverage".
+10.1038/s41562-025-02399-9	25	Main text: "we generated low-coverage genomes (0.1-3.8× Depth of Coverage) for 25 of the 77 individuals in the grave".
+10.1038/s41562-026-02631-0	96	Abstract: "524 individuals dated 400-1000 CE from the North Sea region, including 96 newly reported from eastern England".
+10.1038/s41586-022-05349-x	206	Main text: samples with too few calls were excluded, "retaining n = 206 individuals". The data are targeted captures of immune genes, trait loci and neutral regions, not whole genomes.
+10.1038/s41586-023-06770-6	12	Abstract: "generated whole-genome sequences from 12 Late Iron Age individuals". The paper names all 12 (UPS013, UPS017a, UPS029, WUD034, WUD037, WUD038b, WUD003, WUD004, WUD008, WUD010, WUD012, WUD018). The atlas rows vaa001, bab003 and chaa001 are not among them.
+10.1038/s41586-023-06862-3	100	Abstract: "shotgun-sequenced genomes from 100 skeletons". AADR v66 lists exactly 100 people of this study in Denmark; 16 of them date to 2400 to 1700 BCE and 5 to 1500 to 1100 BCE.
+10.1038/s41586-025-09103-x	14	Main text: "14 individuals from Fujia_N and 46 individuals from Fujia_S".	Fujia_N_|Fujia_North_
+10.1038/s41586-025-09103-x	46	Main text: "14 individuals from Fujia_N and 46 individuals from Fujia_S".	Fujia_S_|Fujia_South_
+10.1038/s41586-025-09103-x	60	Abstract: "60 individuals in 2 separate cemeteries at the Fujia archaeological site". Main text: "14 individuals from Fujia_N and 46 individuals from Fujia_S".
+10.1038/s41586-025-09799-x	169	Main text: "We generated genome-wide data for 169 ancient individuals out of 207 human remains". The abstract says "144 ancient genomes" because 25 relatives were set aside. Two of the 169 are the same people as three earlier Shengedaliang samples of 10.1038/s41467-020-16557-2. Site counts are only in Supplementary Table 1, which did not open.
+10.1038/s41586-026-10437-3	10	Data record PRJEB87112 lists 10 people from Viminacium.	iminacium
+10.1038/s41586-026-10437-3	13	Data record PRJEB87112 lists 13 people from Weilheim.	eilheim
+10.1038/s41586-026-10437-3	258	Abstract: "258 ancient genomes from the former Roman frontier of southern Germany". Data record PRJEB87112 lists 258 people. Its names hold only 10 people from Viminacium, while the two Viminacium averages together count 12, so these two overlap or one is not fully from here.
+10.1038/s41586-026-10540-5	42	Data record PRJEB111316 lists 42 samples with 42 different names. The paper shows "Ancient genomes for 46 ancient individuals", of whom some had been published before.
+10.1038/s41598-020-75163-w	11	Main text: "ten skeletal elements from each of eleven individuals".
+10.1038/s41598-020-75163-w	11	Main text: "ten skeletal elements from each of eleven individuals".	Krakauer_Berg
+10.1038/s41598-021-98796-x	1	Abstract: "we here analyzed the genome of Bela III one of the most prominent members of the early Hungarian dynasty". One person.
+10.1038/s42003-025-07665-0	17	Abstract: "genome-wide SNP data for 17 Tang dynasty individuals from Fudamen cemetery".
+10.1038/s42003-025-08668-7	24	Abstract: "24 inhumed individuals from a collective burial mound at the site of Los Castellets II".	LosCastellets|Aragon_LBA
+10.1038/s42003-025-08668-7	25	Abstract: "genome-wide data from 24 inhumed individuals from a collective burial mound at the site of Los Castellets II (Spain)", plus one person from Los Piojos.
+10.1038/s42003-025-09194-2	14	Main text: "Palaeogenomic data were successfully generated for 14 individuals". Nine more samples had too little data and were used only for sex and kinship.
+10.1093/molbev/msab147	40	Methods: "Forty-four data sets from ancient samples (40 from petrous bones and four from teeth)". The abstract says "36 plague victims", which is 40 minus the four relatives ELW017, ELW030, ELW037 and ELW039. The four teeth could not be tied to a person, so 40 is the count of people.
+10.1093/molbev/msaf139	19	Abstract: "we report genome-wide data from 19 individuals associated with the Hongshan culture".
+10.1093/molbev/msaf335	48	Main text: "we obtained usable data from 48 individuals who passed our quality control filters". The abstract says 46, after relatives were set aside.
+10.1093/molbev/msag034	14	Abstract: "We generated 14 newly sequenced ancient human genomes from cave burial sites in Guangxi".
+10.1093/nsr/nwae387	99	Main text: "we report genome-wide data of 99 ancient individuals".
+10.1093/nsr/nwag395	112	Abstract: "we present 112 newly sequenced ancient genomes from 8 archaeological sites". Site counts are from Table 1.
+10.1093/nsr/nwag398	28	Main text: "Five out of twenty-eight newly sequenced individuals passing filters date to over 10 000 years ago".
+10.1098/rsos.240436	21	Main text: "Endogenous human DNA was successfully extracted from 21 of the AMS-dated individuals". Data record PRJNA1082095 lists 21 people, all from Segesta.
+10.1098/rsos.260217	296	Methods: "low-coverage shotgun sequencing data from 318 human skeletal and dental samples". Data record PRJEB75577 lists 318 samples; names that differ only in a .1 or .2 ending leave 296. The paper gives no count of people, and 82 of the samples already had published capture data.
+10.1101/gr.260141.119	12	Main text: "A summary of sequencing results for the 16 individuals reported in this paper", and "For four individuals, both the cochlea and ossicles were considered to have 'failed' our analysis", which leaves 12.
+10.1126/sciadv.ads8179	113	Main text: "we were able to obtain data from 85% ( n = 131) of the individuals", but "These data included 18 ancient individuals for whom only mitochondrial genomes were reconstructed". That leaves 113 with genome-wide data. The abstract says 131.
+10.1126/sciadv.ads8179	12	Main text: "Don Forest-Steppe Srubnaya culture (n = 12)".	Srubnaya
+10.1126/sciadv.ady8614	78	Abstract: "Analyzing genome-wide data from 78 individuals".
+10.1126/sciadv.aea7469	25	Main text: "42 Jomon genomes (25 sequenced in this study and 17".
+10.1126/sciadv.aeb3636	10	Abstract: "We report genome-wide data for 10 individuals from Old Lady Spider Cave".
+10.1126/sciadv.aeb8588	121	Main text: "newly sequenced genomes (coverage, >0.01× to 19×; n = 121)". The abstract says "genomic screening of 142 individuals"; 21 of them had too little data. The site counts refer to the 142.
+10.1126/science.adv1295	135	Abstract: "Here we report genome-wide data from 135 ancient individuals from 11 archaeological sites". 10.1093/molbev/msag057 also published people from Heigouliang.
+10.1126/science.aec2634	314	Abstract: "two Roman ( n = 68) and five post-Roman ( n = 246) sites", together 314. Data record PRJNA1285465 also lists 314 samples.
+10.1186/s12915-025-02299-4	8	Abstract: "genome-wide data of eight ancient individuals from the Songshan site in Guizhou". The text says they come from the unreported Xiejiazhai area.
+10.1186/s12915-025-02343-3	8	Abstract: "the first set of ancient human genomes from the lower Yangtze River basin, comprising eight individuals".
+10.1186/s13059-025-03570-1	12	Main text: "we generated shotgun genome data from 12 individuals from various locations across the Valencian region".
+10.1186/s13059-025-03925-8	178	Methods: "genotype data for 178 medieval individuals"; data record PRJEB66169 lists 178 human samples. A wider count, "352 individuals had sufficient endogenous DNA", is about HLA typing and screening. The site counts are from Table 1 and refer to the 352.
+10.1186/s13059-026-03968-5	26	Main text: "we performed deep whole genome sequencing on 26 out of the 41 samples".
+10.1186/s13059-026-04145-4	17	Abstract: "we sequence DNA from 17 individuals spanning the Bronze and Iron Ages at Bakr Awa".
+10.1186/s13059-026-04277-7	34	Abstract: "newly generated genomic data from 34 ancient individuals". The methods name 38 captured people, of whom four were contaminated.
+10.1371/journal.pone.0293434	12	Main text: "The remaining twelve individuals showed preservation of endogenous DNA (shotgun + enrichment)". Three more failed the quality criteria.
+10.1371/journal.pone.0350298	32	Main text: "genome-wide analyses for 32 individuals".
+10.3389/fgene.2026.1864752	37	Abstract: "We report genome-wide ancient DNA from 37 individuals retained after conservative archaeological and genomic reassessment of 53 screened samples".
+10.3389/fmicb.2024.1471740	11	Abstract: "we successfully obtained 11 ancient genomes from the Guanzhuang site".

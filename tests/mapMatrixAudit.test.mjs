@@ -306,12 +306,15 @@ describe('m20-9: Permanent Every-Map Matrix Audit (8 scopes x 4 ancient epochs x
 
   it('attaches pin citations only from the verified registry and fails closed on unknown ones', () => {
     const dois = new Set(Object.values(g25Index.G25_CITATIONS).map(c => c.doi));
+    const titles = new Map(Object.values(g25Index.G25_CITATIONS).map(c => [c.doi, c.title.replace(/siberia/gi, 'north Asia')]));
     const cat = pinning.getKnownGroupPinCatalog();
     for (const [label, table] of Object.entries(cat)) {
       for (const [rule, spec] of Object.entries(table)) {
         for (const pin of Object.values(spec).flatMap(b => Object.values(b).flat())) {
           assert.equal(pin.citation === undefined, pin.doi === undefined, `${label}:${rule}`);
           if (pin.doi) assert.ok(dois.has(pin.doi), `${rule} cites unregistered ${pin.doi}`);
+          // "Siberia" contains "iberia", which once gave Siberian sources papers about Spain.
+          if (/siberia|baikal/i.test(pin.group)) assert.doesNotMatch(titles.get(pin.doi) ?? '', /iberia(?!n ancestry)|Spain|Portugal/i, `${rule}: ${pin.group}`);
         }
       }
     }

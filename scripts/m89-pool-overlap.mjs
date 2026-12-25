@@ -164,7 +164,7 @@ const countryKey = r => String(r.country).replace(/^Russia.*/, 'Russia').replace
 /** Whole cemeteries are compared at this distance. Unrelated averages of ten people or more never came so close. */
 const SAME_GROUP_DISTANCE = 0.003;
 const SAME_GROUP_RATIO = 0.3;
-/** None of 8,056 named people lies this close to the average of the others in their cemetery. */
+/** Only one of 8,994 named people lies this close to the average of the others within 25 km and 500 years. */
 const CENTER_DISTANCE = 0.012;
 const CENTER_KM = 25;
 const COMMON_WORD_RE = /^(?:early|late|middle|high|medieval|modern|roman|empire|period|culture|north|south|east|west|central|euro|ancient|mixed|europe|northern|southern|eastern|western|profile|bronze|iron|sitemean|antiquity|neolithic|mesolithic|eneolithic|chalcolithic)$/;

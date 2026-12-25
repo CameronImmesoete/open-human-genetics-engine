@@ -4,23 +4,26 @@
  * The ledger lists the ancient individuals of the Poseidon AADR, Community, and Minotaur archives. Each person can back at most one corpus individual: pins that name a person
  * claim that person first, and unnamed rows (pools and unlabelled singletons) keep only as many
  * individuals as remain unclaimed at their site and date. Studies outside the archives are checked
- * against the corpus's own pins, by label and by coordinates. The compiler applies the result, and
+ * against the corpus's own pins, by label and by coordinates, and never count more people than they published. The compiler applies the result, and
  * `scripts/check-archaeogenetics.mjs` fails when running it again would still change a row.
  */
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isAssumedDate, labelConflictsWithDate } from './m89-dates.mjs';
-import { countryNamed, kmOutside, readBorders } from './m89-place-check.mjs';
+import { epochOf, isAssumedDate, labelConflictsWithDate } from './m89-dates.mjs';
+import { countryNamed, kmBetween, kmOutside, readBorders, readLocalities, siteOfAverage } from './m89-place-check.mjs';
 import { GLOBAL_ACCESSION_RE, hasSampleSuffix } from './m89-dedup-helpers.mjs';
 import { poolOverlapFinder } from './m89-pool-overlap.mjs';
 
 export const LEDGER_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'm89-archive-ledger.tsv');
 /** Data descriptor for the whole AADR, so it never identifies which study a row came from. */
 export const AADR_DESCRIPTOR_DOI = '10.1038/s41597-024-03031-7';
-/** A study whose averages also include people that other papers published first. */
-const AVERAGES_OTHER_STUDIES = new Set(['10.1038/s41586-025-09064-1']);
+/**
+ * Studies whose averages also hold people of other papers: one averages people published before it, and the Danish
+ * averages of the other mix it with later and earlier genomes.
+ */
+const AVERAGES_OTHER_STUDIES = new Set(['10.1038/s41586-025-09064-1', '10.1038/s41586-023-06862-3']);
 
 /**
  * Studies no journal has published yet. Their burials cite only the AADR data descriptor, which hides
@@ -33,6 +36,7 @@ export const PREPRINT_ONLY_STUDIES = Object.freeze([
 const SAME_SITE_DEG = 0.03;
 const SITE_RADIUS_DEG = 0.15;
 const DATE_SLACK_YEARS = 200;
+const COUNTRY_KM = 300;
 const LEGACY_POOL_RE = /_sitemean(?:_[a-z0-9]+)?(?=_|$)|\(n=\d+\)|_w5(?=_|$)/i;
 const DISJOINT_STRATUM_RE = /_s[1-9]\d?$/i;
 
@@ -54,7 +58,7 @@ export function foldPlace(value) {
 }
 
 /**
- * Columns: ids, lat, lon, date, date min, date max, DOIs, locality, and "date?" when the archive's own
+ * Columns: ids, lat, lon, date, date min, date max, DOIs, localities joined by "|", and "date?" when the archive's own
  * group name contradicts its date, so that date is not used as evidence.
  */
 export function parseLedger(text) {
@@ -62,9 +66,25 @@ export function parseLedger(text) {
     const [ids, lat, lon, date, lo, hi, dois, place, doubt] = line.split('\t');
     return {
       ids: ids.split(','), lat: Number(lat), lon: Number(lon), date: Number(date),
-      lo: Number(lo), hi: Number(hi), dois: dois ? dois.split(',') : [], place: place ?? '', dateDoubt: doubt === 'date?',
+      lo: Number(lo), hi: Number(hi), dois: dois ? dois.split(',') : [], place: (place ?? '').split('|')[0], places: (place ?? '').split('|'), dateDoubt: doubt === 'date?',
     };
   });
+}
+
+/** Lines of a small table next to this script, without its comments. */
+const readTable = name => readFileSync(new URL(name, import.meta.url), 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(l => l.split('\t'));
+
+/**
+ * People that each study outside the archives published, in total or at one site that the label names, and rows
+ * that repeat others of their study or whose study is unknown.
+ */
+let studyLimits;
+export function readStudyLimits() {
+  studyLimits ??= {
+    sizes: Map.groupBy(readTable('./m89-study-sizes.tsv').map(([doi, people, , names]) => ({ doi, people: Number(people), names: names ? names.split('|') : [''] })), s => s.doi),
+    withheld: new Map(readTable('./m89-withheld-rows.tsv').map(([label, reason]) => [label, reason])),
+  };
+  return studyLimits;
 }
 
 export function readLedger(ledgerPath = LEDGER_PATH) {
@@ -119,6 +139,8 @@ const LABEL_ALIASES = [
   [/^(Karavaikha|Yazykovo)(?:_p\d+BCE)?[ _](\d{4})$/, m => `${m[2]}${m[1].toLowerCase()}`],
   // The two samples of this skeleton were later merged.
   [/(?:^|_)mlz00[35](?=_|$)/i, () => 'mlz005003'],
+  // AADR adds the sex to two names from Bergsgraven.
+  [/(?:^|_)ber([12])[mf]_sg$/i, m => `ber${m[1]}`],
   // Three rows of the 2023 Brazilian study carry the skeleton's grave number, and a date in years BP.
   [/_palmeira_121$/, () => 'plm001'], [/_jab_29$/, () => 'jbt019'], [/_galhe4_03$/, () => 'ga4002'],
   // Labelled as London plague burials. AADR lists the same skeleton numbers from Cambridge.
@@ -321,7 +343,43 @@ function calibratedTwin(row, pins, limit = TWIN_DISTANCE) {
 }
 
 /** Run one reconciliation pass. A reconciled corpus yields zero changes. */
-export function reconcileWithLedger(rows, ledger) {
+/** Names of a person's site from every archive. "Ivanovka 1" and "Ivanovka" are one name. */
+const placesOf = p => (p.places ?? [p.place]).map(place => place.replace(/(?<=\D{5})\d+$/, '')).filter(place => place.length >= 5);
+
+/** Two G25 versions of one genome differ by up to about this much. */
+const SAME_SITE_TWIN_DISTANCE = 0.02;
+const coordinateDistance = (a, b) => (a.coords?.length && b.coords?.length ? Math.sqrt(a.coords.reduce((t, x, d) => t + (x - b.coords[d]) ** 2, 0)) : Infinity);
+
+const countryLists = new WeakMap();
+
+/** Everyone the archives list inside a country, or nobody for a name the borders do not know. */
+function peopleOfCountry(ledger, name, borders) {
+  if (!countryLists.has(ledger)) countryLists.set(ledger, new Map());
+  const lists = countryLists.get(ledger);
+  if (!lists.has(name)) {
+    const rings = borders.get(name) ?? [];
+    const lats = rings.flatMap(ring => ring.map(p => p[1]));
+    const [south, north] = [lats.reduce((a, b) => Math.min(a, b), 90) - 1, lats.reduce((a, b) => Math.max(a, b), -90) + 1];
+    lists.set(name, ledger.filter(p => p.lat >= south && p.lat <= north && kmOutside(p, rings) <= 80));
+  }
+  return lists.get(name);
+}
+
+const siteLists = new WeakMap();
+
+/** Everyone the archives list at the site an average is named after, whatever study published them. */
+function peopleOfNamedSite(row, ledger) {
+  if (!siteLists.has(ledger)) siteLists.set(ledger, { localities: readLocalities(ledger.flatMap(p => placesOf(p).map(place => ({ place, lat: p.lat, lon: p.lon })))), known: new Map() });
+  const { localities, known } = siteLists.get(ledger);
+  const key = `${row.groupId}|${row.lat}|${row.lon}`;
+  if (!known.has(key)) {
+    const site = siteOfAverage(row, localities);
+    known.set(key, site ? ledger.filter(p => kmBetween(p, site) <= 25 && placesOf(p).some(place => place.startsWith(site.word) || place.startsWith(site.name))) : []);
+  }
+  return known.get(key);
+}
+
+export function reconcileWithLedger(rows, ledger, { sizes, withheld } = readStudyLimits()) {
   const byId = new Map();
   const byDoi = new Map();
   for (const person of ledger) {
@@ -347,11 +405,12 @@ export function reconcileWithLedger(rows, ledger) {
   };
 
   // Pass 1: named pins. The preferred pin per person keeps the claim.
-  const ancient = rows.filter(r => r.epoch !== 'modern');
+  for (const row of rows) if (withheld.has(row.groupId)) drop(row, withheld.get(row.groupId));
+  const ancient = rows.filter(r => r.epoch !== 'modern' && result.get(r));
   const preference = r => [
     r.coords ? 1 : 0, r.primaryDoi === AADR_DESCRIPTOR_DOI ? 0 : 1, r.cal14cMaxCe > r.cal14cMinCe ? 1 : 0,
   ];
-  const pins = rows.filter(r => r.n === 1).sort((a, b) => {
+  const pins = rows.filter(r => r.n === 1 && result.get(r)).sort((a, b) => {
     const pa = preference(a);
     const pb = preference(b);
     for (let i = 0; i < pa.length; i++) if (pa[i] !== pb[i]) return pb[i] - pa[i];
@@ -461,31 +520,51 @@ export function reconcileWithLedger(rows, ledger) {
   };
   const findOverlap = poolOverlapFinder(ancient.filter(r => r.n === 1));
   const isLive = r => Boolean(result.get(r));
-  // Named pins can be checked one by one, so they win unless they cover less than half of the pool.
+  // Named pins can be checked one by one, so they win unless they cover less than half of a pool its study can back.
+  const absorbing = new Set();
+  const limitsOf = row => (byDoi.has(row.primaryDoi) ? [] : (sizes.get(row.primaryDoi) ?? []).filter(s => s.names.some(name => row.groupId.includes(name))));
+  const studyLimit = row => Math.min(Infinity, ...limitsOf(row).map(s => s.people));
   const settleOverlap = (pool, inside) => {
-    if (inside.length * 2 >= pool.n) drop(pool, 'named-overlap', inside[0], inside);
-    else for (const pin of inside) drop(pin, 'inside-larger-pool', pool);
+    if (inside.length * 2 >= pool.n || pool.n > studyLimit(pool)) drop(pool, 'named-overlap', inside[0], inside);
+    else {
+      for (const pin of inside) drop(pin, 'inside-larger-pool', pool);
+      absorbing.add(pool);
+    }
   };
   const keptSingles = new Map();
   const mayRepeat = (a, b) => isLoose(a) || isLoose(b) || separation(a, b) <= TWIN_DEG || Math.abs(a.dateMeanCe - b.dateMeanCe) <= 100;
-  for (const row of unnamed) {
-    if (!isLive(row)) continue;
+  const shrink = (row, allowed, reason) => {
+    const effectiveN = Math.round(Math.min(row.effectiveN, (row.effectiveN * allowed) / row.n) * 100) / 100;
+    const retag = label => label.replace(/\(n=\d+\)/g, `(n=${allowed})`);
+    result.set(row, {
+      ...row, groupId: retag(row.groupId), display: retag(row.display), n: allowed, effectiveN, excludeFromKde: row.excludeFromKde || allowed < 3 || effectiveN < 3,
+    });
+    changes.push({ row, from: row.n, to: allowed, reason, keptBy: null });
+  };
+  const deferred = [];
+  const settle = (row, isLast) => {
+    if (!isLive(row)) return;
+    // People whose genomes a paper only reused are counted under the studies that published them.
+    if (row.n >= 2 && isRepublished(row)) {
+      drop(row, 'republished');
+      return;
+    }
     if (row.n >= 2 && isPreprintOnly(row)) {
       drop(row, 'preprint-only');
-      continue;
+      return;
     }
     if (row.n === 1) {
       const twin = calibratedTwin(row, twinsOf(row).filter(isLive));
       if (twin) {
         drop(row, 'same-person', twin);
-        continue;
+        return;
       }
       const others = keptSingles.get(countryOf(row)) ?? [];
       const other = calibratedTwin(row, others.filter(p => isLive(p) && mayRepeat(p, row)), UNNAMED_TWIN_DISTANCE);
       // The better dated of two unnamed records stays.
       if (other && isLoose(row) >= isLoose(other)) {
         drop(row, 'same-person', other);
-        continue;
+        return;
       }
       if (other) drop(other, 'same-person', row);
       keptSingles.set(countryOf(row), [...others, row]);
@@ -493,10 +572,11 @@ export function reconcileWithLedger(rows, ledger) {
     const overlap = row.n >= 2 ? findOverlap(row, isLive) : { members: [], sharedLabel: [] };
     if (overlap.members.length > 0) {
       settleOverlap(row, overlap.members);
-      continue;
+      return;
     }
-    const study = byDoi.get(row.primaryDoi);
     const anyStudy = row.primaryDoi === AADR_DESCRIPTOR_DOI || AVERAGES_OTHER_STUDIES.has(row.primaryDoi) || isRepublished(row);
+    // Some people list the descriptor too, but it never says which study a row came from.
+    const study = anyStudy ? null : byDoi.get(row.primaryDoi);
     const isUndated = isAssumedDate(row);
     const inDate = p => (isUndated ? !labelConflictsWithDate(row.groupId, p.date) : datesOverlap(row, p.lo, p.hi, DATE_SLACK_YEARS));
     // Reanalysis papers re-release earlier genomes, so any study's people at this site can back a row.
@@ -513,24 +593,49 @@ export function reconcileWithLedger(rows, ledger) {
       const everyone = nearPeople(row, SAME_SITE_DEG).filter(p => p.dateDoubt || Math.abs(p.date - row.dateMeanCe) <= 1000);
       if (everyone.length > 0) people = everyone;
     }
+    // An average named after a site cannot hold its neighbors, and is a repeat once that site is used up.
+    // Its own date can be wrong, so the site counts even when only people of another date are listed there.
+    const named = row.n > 1 && (study || anyStudy) ? peopleOfNamedSite(row, ledger) : [];
+    if (named.length >= row.n) people = named.filter(inDate).length >= row.n ? named.filter(inDate) : [...named];
     people.sort((a, b) => ownStudy(a) - ownStudy(b));
     if (people.length === 0) {
       // Pools placed at a regional midpoint still name their site in the label.
       const label = foldPlace(`${row.groupId} ${row.site}`);
       const pool = study ?? (anyStudy ? nearPeople(row, 8) : []);
-      people = pool.filter(p => p.place.length >= 5 && label.includes(p.place) && inDate(p));
+      people = pool.filter(p => inDate(p) && placesOf(p).some(place => label.includes(place)));
+      // One burial repeats a person of that site only when the coordinates agree too. A label such as "Sicily" is wide.
+      if (row.n === 1 && people.every(p => claimedBy.has(p))) {
+        people = people.filter(p => coordinateDistance(claimedBy.get(p), row) <= SAME_SITE_TWIN_DISTANCE);
+      }
     }
     if (people.length === 0 && study) people = study.filter(p => inDate(p) && separation(p, row) <= 8 && inCountry(p, row));
+    if (people.length === 0 && row.n > 1 && (study || anyStudy)) {
+      if (!isLast) {
+        deferred.push(row);
+        return;
+      }
+      // People from the far end of a large country say nothing about this average.
+      people = peopleOfCountry(ledger, countryOf(row), borders).filter(p => kmBetween(p, row) <= COUNTRY_KM && inDate(p) && (!isUndated || epochOf(Math.round(p.date)) === row.epoch));
+      if (people.length === 0) {
+        drop(row, 'archive-count');
+        return;
+      }
+    }
 
     let allowed;
     if (people.length > 0) {
-      const free = people.filter(p => !claimedBy.has(p));
+      // A study that published enough people here made the average from them, so only they can back it.
+      const own = row.n > 1 && study ? people.filter(p => p.dois.includes(row.primaryDoi)) : [];
+      const free = (own.length >= row.n ? own : people).filter(p => !claimedBy.has(p));
       allowed = Math.min(row.n, free.length);
+      // An average mostly made of people already counted is no record of the few who are left.
+      if (allowed * 2 < row.n) allowed = 0;
       for (const p of free.slice(0, allowed)) claimedBy.set(p, row);
     } else {
       // The archives do not cover this study, so compare it with the corpus's own named pins at this
       // place or under this group name. Both describe the same burials.
-      const pinsHere = DISJOINT_STRATUM_RE.test(row.groupId)
+      // A published head count for the site decides better than the place alone.
+      const pinsHere = DISJOINT_STRATUM_RE.test(row.groupId) || limitsOf(row).some(s => s.names[0] !== '')
         ? []
         : nearNamed(row, 0.05).filter(
             p =>
@@ -540,19 +645,39 @@ export function reconcileWithLedger(rows, ledger) {
           ).concat(overlap.sharedLabel.filter(p => anyStudy || (personByPin.get(p)?.dois.includes(row.primaryDoi) ?? true)));
       if (pinsHere.length > 0) settleOverlap(row, [...new Set(pinsHere)]);
       else if (isRepublished(row)) drop(row, 'republished');
-      continue;
+      return;
     }
-    if (allowed === row.n) continue;
+    if (allowed === row.n) return;
     if (allowed === 0) {
       drop(row, 'archive-count');
-      continue;
+      return;
     }
-    const effectiveN = Math.round(Math.min(row.effectiveN, (row.effectiveN * allowed) / row.n) * 100) / 100;
-    const retag = label => label.replace(/\(n=\d+\)/g, `(n=${allowed})`);
-    result.set(row, {
-      ...row, groupId: retag(row.groupId), display: retag(row.display), n: allowed, effectiveN, excludeFromKde: row.excludeFromKde || allowed < 3 || effectiveN < 3,
-    });
-    changes.push({ row, from: row.n, to: allowed, reason: 'archive-count', keptBy: null });
+    shrink(row, allowed, 'archive-count');
+  };
+  // Averages placed at the middle of a country come last, so they can only use people no other row needs.
+  for (const row of unnamed) settle(row, false);
+  for (const row of deferred) settle(row, true);
+
+  // Pass 3: a study the archives do not hold cannot count more people than it published. Records without
+  // coordinates often name the same people under another code, so they give way first, nearest site first.
+  const outside = Map.groupBy(ancient.filter(r => isLive(r) && sizes.has(r.primaryDoi) && !byDoi.has(r.primaryDoi)), r => r.primaryDoi);
+  for (const list of outside.values()) {
+    const placed = list.filter(r => r.coords?.length);
+    const rank = r => (absorbing.has(r) ? -1 : (r.coords?.length ? 0 : 3) + (r.n === 1 ? 0 : DISJOINT_STRATUM_RE.test(r.groupId) ? 1 : 2));
+    const apart = new Map(list.map(r => [r, r.coords?.length ? 0 : Math.min(...placed.map(p => separation(p, r)))]));
+    const left = new Map(sizes.get(list[0].primaryDoi).map(s => [s, s.people]));
+    for (const row of list.sort((a, b) => rank(a) - rank(b) || (apart.get(b) === apart.get(a) ? 0 : apart.get(b) - apart.get(a)) || compareText(a.groupId, b.groupId))) {
+      const mine = limitsOf(row);
+      const { n } = result.get(row);
+      const allowed = Math.min(n, ...mine.map(s => left.get(s)));
+      // An average mostly made of people already counted says nothing new.
+      if (allowed * 2 < n || allowed === 0) {
+        drop(row, 'study-count');
+        continue;
+      }
+      if (allowed < n) shrink(row, allowed, 'study-count');
+      for (const s of mine) left.set(s, left.get(s) - allowed);
+    }
   }
   return {
     rows: rows.map(r => result.get(r)).filter(Boolean),
@@ -562,4 +687,18 @@ export function reconcileWithLedger(rows, ledger) {
     personByPin,
     peopleByRow: Map.groupBy([...claimedBy.keys()], p => claimedBy.get(p)),
   };
+}
+
+/** Studies with ancient averages that neither the archives nor the table of study sizes can limit. */
+export function unlimitedStudies(rows, ledger, { sizes } = readStudyLimits()) {
+  const held = new Set(ledger.flatMap(p => p.dois));
+  const isLimited = doi => doi === AADR_DESCRIPTOR_DOI || AVERAGES_OTHER_STUDIES.has(doi) || held.has(doi) || sizes.has(doi);
+  return [...new Set(rows.filter(r => r.epoch !== 'modern' && r.n > 1 && !isLimited(r.primaryDoi)).map(r => r.primaryDoi))];
+}
+
+/** Ancient averages that claim an archive study, or only the AADR paper, without that many people nobody else uses. */
+export function unbackedAverages(rows, { peopleByRow }, ledger) {
+  const held = new Set(ledger.flatMap(p => p.dois));
+  const claims = r => r.primaryDoi === AADR_DESCRIPTOR_DOI || AVERAGES_OTHER_STUDIES.has(r.primaryDoi) || held.has(r.primaryDoi);
+  return rows.filter(r => r.epoch !== 'modern' && r.n > 1 && claims(r) && (peopleByRow.get(r)?.length ?? 0) < r.n);
 }

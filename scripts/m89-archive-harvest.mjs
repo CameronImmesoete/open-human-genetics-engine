@@ -20,6 +20,33 @@ export const ARCHIVE_CITATIONS = Object.freeze([
   ['10.3389/fgene.2026.1864752', 'Stamov et al.', 2026, 'Paleogenomic evidence for genetic heterogeneity and prior admixture in Gothic-associated communities of late antique Bulgaria', 'Frontiers in Genetics'],
   ['10.1038/s41598-022-10899-1', 'Scorrano et al.', 2022, 'Bioarchaeological and palaeogenomic portrait of two Pompeians that died during the eruption of Vesuvius in 79 AD', 'Scientific Reports'],
   ['10.1038/s41598-019-56029-2', 'Nikitin et al.', 2019, 'Interactions between earliest Linearbandkeramik farmers and central European hunter gatherers at the dawn of European Neolithization', 'Scientific Reports'],
+  ['10.1016/j.cub.2024.07.063', 'Du et al.', 2024, 'Genomic dynamics of the Lower Yellow River Valley since the Early Neolithic', 'Current Biology'],
+  ['10.1038/s41562-026-02631-0', 'Scheib et al.', 2026, 'Broad continental migration reshaped ancestry and probably impacted appearance and disease risk in early medieval England', 'Nature Human Behaviour'],
+  ['10.1016/j.isci.2025.112968', 'Wang et al.', 2025, 'Genomic profiling of a six-generation patrilineal family of the Ming-Qing dynasties in China', 'iScience'],
+  ['10.1093/nsr/nwag398', 'Bai et al.', 2026, 'Paleogenomics retraces the ancient population history of Southwestern East Asia for the past 12 000 years', 'National Science Review'],
+  ['10.1016/j.jas.2025.106459', 'Dong et al.', 2026, 'Genomic insights into the ancestry and mortality of a historical era population from Southwest China', 'Journal of Archaeological Science'],
+  ['10.1093/nsr/nwae387', 'Zhu et al.', 2024, 'The demic diffusion of Han culture into the Yunnan-Guizhou plateau inferred from ancient genomes', 'National Science Review'],
+  ['10.1093/molbev/msaf139', 'Wang et al.', 2025, 'Genetic Formation of Neolithic Hongshan People and Demic Expansion of Hongshan Culture Inferred From Ancient Human Genomes', 'Molecular Biology and Evolution'],
+  ['10.1093/nsr/nwag395', 'Wang et al.', 2026, 'A 6000-year genomic transect in the middle Yellow River', 'National Science Review'],
+  ['10.1093/molbev/msaf335', 'Zhou et al.', 2026, 'Ancient genomes from the Qing Dynasty reveal unbroken genetic continuity in China\'s Central Plains', 'Molecular Biology and Evolution'],
+  ['10.1016/j.xgen.2025.100976', 'Xiong et al.', 2025, 'The genomic history of East Asian Middle Neolithic millet- and rice-agricultural populations', 'Cell Genomics'],
+  ['10.3389/fmicb.2024.1471740', 'Wu et al.', 2024, 'Genomic insights into the complex demographic history and inbreeding phenomena during Zhou Dynasty on the Central Plains of China', 'Frontiers in Microbiology'],
+  ['10.1016/j.isci.2026.117983', 'Wang et al.', 2026, 'Ancient human genomes reveal farmer-pastoralist interactions in the formation of Iron Age Qin people', 'iScience'],
+  ['10.1016/j.cub.2025.09.047', 'Barbieri et al.', 2025, 'Paratyphoid fever and relapsing fever in 1812 Napoleon\'s devastated army', 'Current Biology'],
+  ['10.1016/j.isci.2023.107911', 'Gînguță et al.', 2023, 'Genetic identification of members of the prominent Báthory aristocratic family', 'iScience'],
+  ['10.1093/molbev/msag034', 'Tao et al.', 2026, 'Genetic formation and regional disparities of Kra-Dai and Hmong-Mien speakers inferred from ancient genomes of cave burial populations in southwest China', 'Molecular Biology and Evolution'],
+  ['10.1007/s12520-024-02033-1', 'Guo et al.', 2024, 'Genetic affinity of cave burial and Hmong-Mien populations in Guangxi inferred from ancient genomes', 'Archaeological and Anthropological Sciences'],
+  ['10.1016/j.xinn.2025.101186', 'Liu et al.', 2026, 'The genetic history around the southeastern Mongolian Plateau traces Neolithic cultural diffusions in northern East Asia', 'The Innovation'],
+  ['10.1186/s12915-025-02343-3', 'He et al.', 2025, 'Genetic stability in the lower Yangtze River basin from Song to Qing Dynasty', 'BMC Biology'],
+  ['10.1126/sciadv.aea7469', 'Watanabe et al.', 2026, 'Jomon genomics reveal cold adaptation in Upper Paleolithic hunter-gatherers of eastern Eurasia', 'Science Advances'],
+  ['10.1016/j.jasrep.2024.104510', 'Wright et al.', 2024, 'Ancient DNA and paleoproteomic analysis on Roman Imperial-era individuals from Histria, Romania', 'Journal of Archaeological Science: Reports'],
+  ['10.1016/j.isci.2025.113676', 'Ran et al.', 2025, 'Ancient genomes reveal basal Asian ancestries and dynamic population interactions over time on the southern Tibetan Plateau', 'iScience'],
+  ['10.1016/j.scib.2023.12.031', 'Xiong et al.', 2024, 'Inferring the demographic history of Hexi Corridor over the past two millennia from ancient genomes', 'Science Bulletin'],
+  ['10.1038/s42003-025-07665-0', 'Wang et al.', 2025, 'East and West admixture in eastern China of Tang Dynasty inferred from ancient human genomes', 'Communications Biology'],
+  ['10.1038/s41559-024-02539-w', 'Yang et al.', 2024, 'Lake-centred sedentary lifestyle of early Tibetan Plateau Indigenous populations at high elevation 4,400 years ago', 'Nature Ecology & Evolution'],
+  ['10.1371/journal.pone.0350298', 'Monnereau et al.', 2026, 'Genetic histories of individuals from multi-faith medieval Sicily', 'PLOS One'],
+  ['10.1002/ajpa.24236', 'Coutinho et al.', 2021, 'Later Stone Age human hair from Vaalkrans Shelter, Cape Floristic Region of South Africa, reveals genetic affinity to Khoe groups', 'American Journal of Physical Anthropology'],
+  ['10.1038/s41598-020-75163-w', 'Parker et al.', 2020, 'A systematic investigation of human DNA preservation in medieval skeletons', 'Scientific Reports'],
 ]);
 
 /** Replace the titles, authors, and years that an earlier build paraphrased or left as a placeholder. */
@@ -110,11 +137,13 @@ const PERIOD_SITE_RE = /^(?:(?:[EML]*BA|IA)_)+/;
 /** Tells whether a named pin carries another place's name: the archives know that name, but only far from this person. */
 function siteBorrowing(people) {
   const byName = Map.groupBy(people.filter(p => p.site && Number.isFinite(p.lat)), p => normSiteBase(clean(p.site)));
+  const countries = new Set([...readBorders().keys()].map(foldPlace));
   return (pin, source, limitKm = BORROWED_KM) => {
     const [own, published] = [pin.site, source.site].map(s => foldPlace(clean(s).split(/[(,;/]/)[0]));
     if (published.length < 3 || !Number.isFinite(source.lat) || own.startsWith('unknown')) return false;
     if (PERIOD_SITE_RE.test(pin.site)) return true;
-    if (own === foldPlace(pin.country)) return published !== own && published !== 'none';
+    // A whole country is no site, whether or not it is the right one.
+    if (own === foldPlace(pin.country) || countries.has(own)) return published !== own && published !== 'none';
     if (foldPlace(source.site).includes(own) || foldPlace(pin.site).includes(published)) return false;
     const elsewhere = byName.get(normSiteBase(pin.site)) ?? [];
     return elsewhere.length > 0 && elsewhere.every(p => kmBetween(p, source) > limitKm);
@@ -206,7 +235,10 @@ const LABEL_STUDIES = Object.freeze([
   { doi: '10.1038/s41586-025-09799-x', label: /^China_Shaanxi_(?:Jingbian_preShimao|Jiangxian_Taosi)_/ },
   { doi: '10.1016/j.cell.2026.07.050', label: /^China_Gansu_Tianshui_.*DaDiWan/ },
   { doi: '10.1186/s12915-025-02299-4', label: /^China_Guizhou_Anshun_Songshan_/ },
+  // The 2025 study is about Songshan and has nobody from this cave.
+  { doi: '10.1093/nsr/nwag398', label: /^China_Guizhou_Huishui_XianrenqiaoCave_/, insteadOf: '10.1186/s12915-025-02299-4' },
   { doi: '10.1016/j.cub.2026.06.046', label: /^China_Hebei_EN_Xinglong/ },
+  { doi: '10.1002/ajpa.24236', label: /^SouthAfrica_VaalkransShelter_/, insteadOf: '10.1038/s41586-023-06770-6' },
   { doi: '10.1186/s13059-023-03013-9', label: /^Poland_Lutomiersk_/ },
   { doi: '10.1038/s41467-023-40072-9', label: /^Poland_BA_(?=(?:Trzciniec|Mierzanowice|Strzyzow|Komarow|Iwno)_)/, insteadOf: '10.1186/s13059-026-03969-4' },
   { doi: '10.1016/j.isci.2026.117783', label: /^Italy_Abruzzo_Amiternum_/, insteadOf: '10.1126/science.aay6826' },
@@ -215,11 +247,21 @@ const LABEL_STUDIES = Object.freeze([
   { doi: '10.1126/sciadv.abi7038', label: /^Olalde2026_Rhine_(?=VLBA)/, insteadOf: '10.1038/s41586-026-10111-8', name: 'Spain_SW_Iberia_C_', site: 'PP4-Montelirio (Valencina de la Concepción)' },
 ]);
 
+/** Study by group name for averages whose site a paper outside the archives names, with its evidence in the file. */
+function readLabelStudies() {
+  const text = readFileSync(new URL('./m89-label-studies.tsv', import.meta.url), 'utf8');
+  return text.split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(l => l.split('\t')).map(([label, doi]) => ({ stem: groupStem(label), doi }));
+}
+
 /** Give rows the study that their group label identifies, when they cite only the AADR data descriptor or a wrong study. */
-export function adoptLabelCitation(rows) {
+export function adoptLabelCitation(rows, named = readLabelStudies()) {
   let count = 0;
   for (const row of rows) {
-    const study = LABEL_STUDIES.find(s => s.label.test(row.groupId) && [AADR_DESCRIPTOR_DOI, s.insteadOf].includes(row.primaryDoi));
+    const stem = groupStem(row.groupId);
+    // A single burial with a study of its own keeps it.
+    const isOpen = row.epoch !== 'modern' && (row.n > 1 || row.primaryDoi === AADR_DESCRIPTOR_DOI);
+    const site = isOpen && named.find(s => row.primaryDoi !== s.doi && (stem === s.stem || stem.startsWith(`${s.stem}_`)));
+    const study = LABEL_STUDIES.find(s => s.label.test(row.groupId) && [AADR_DESCRIPTOR_DOI, s.insteadOf].includes(row.primaryDoi)) || site;
     if (!study) continue;
     const showsPlace = row.display === standardDisplay(row);
     Object.assign(row, { primaryDoi: study.doi, dois: [study.doi], site: study.site ?? row.site, groupId: study.name ? row.groupId.replace(study.label, study.name) : row.groupId });
@@ -243,6 +285,26 @@ export function releaseWrongStudies(rows, ledger, isConfirmed) {
     if (row.epoch === 'modern' || !people || isConfirmed(row) || row.primaryDoi === AADR_DESCRIPTOR_DOI || DATASETS.has(row.primaryDoi)) continue;
     if (/(?:^|_)(?:NEO|CGG_?)\d/i.test(row.groupId) || people.some(p => !Number.isFinite(p.lat) || kmBetween(p, row) <= STUDY_KM)) continue;
     Object.assign(row, { primaryDoi: AADR_DESCRIPTOR_DOI, dois: [AADR_DESCRIPTOR_DOI] });
+    count++;
+  }
+  return count;
+}
+
+/**
+ * An average takes the study of its people when its own published nobody at that place and another one published
+ * all of them. People from farther away prove nothing.
+ */
+export function citeBackingStudy(rows, peopleOf, ledger, citedDois) {
+  const held = new Set(ledger.flatMap(p => p.dois));
+  let count = 0;
+  for (const row of rows) {
+    const people = peopleOf(row);
+    if (row.epoch === 'modern' || row.n < 2 || people.length === 0 || row.primaryDoi === AADR_DESCRIPTOR_DOI || !held.has(row.primaryDoi)) continue;
+    if (people.some(p => p.dois.includes(row.primaryDoi) || kmBetween(p, row) > 50)) continue;
+    if (ledger.some(p => p.dois.includes(row.primaryDoi) && kmBetween(p, row) <= 50)) continue;
+    const shared = people[0].dois.filter(d => !DATASETS.has(d) && citedDois.has(d) && people.every(p => p.dois.includes(d)));
+    if (shared.length === 0) continue;
+    Object.assign(row, { primaryDoi: shared[0], dois: [shared[0]] });
     count++;
   }
   return count;
