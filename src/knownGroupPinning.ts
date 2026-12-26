@@ -290,6 +290,8 @@ export function decodeKnownGroupPinningPayload(
   }
   if (
     !Array.isArray(parsed.r) ||
+    !parsed.r.every(v => typeof v === 'string') ||
+    (parsed.c !== undefined && !Array.isArray(parsed.c)) ||
     !isPlainRecord(parsed.reg) ||
     !isPlainRecord(parsed.mod) ||
     !isPlainRecord(parsed.anc)
@@ -297,7 +299,7 @@ export function decodeKnownGroupPinningPayload(
     throw new RangeError('Malformed known-group pinning payload fields');
   }
   const rTable = parsed.r as readonly string[];
-  const cTable = Array.isArray(parsed.c) ? parsed.c.map(pinCitation) : [];
+  const cTable = parsed.c !== undefined ? parsed.c.map(pinCitation) : [];
   return {
     regionalPins: unpackSpecMap(parsed.reg, rTable, cTable),
     modernSubgroupPins: unpackSpecMap(parsed.mod, rTable, cTable),

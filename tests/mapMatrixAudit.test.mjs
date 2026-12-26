@@ -343,6 +343,8 @@ describe('m20-9: Permanent Every-Map Matrix Audit (8 scopes x 4 ancient epochs x
     assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack(spec('constructor'))), RangeError);
     assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack({ ...spec(0), reg: { x: { migration: { p: [['Germanic', 0.4, 'map']] } } } })), RangeError);
     assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack({ ...spec(0), reg: { x: { migration: { p: [['Germanic', 0.4, 99]] } } } })), RangeError);
+    assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack({ ...spec(0), r: [null] })), RangeError);
+    assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack({ ...spec(0), c: 'bad' })), RangeError);
     assert.throws(() => pinning.decodeKnownGroupPinningPayload(pack({ ...spec(0), c: ['not_a_paper'] })), RangeError);
   });
 

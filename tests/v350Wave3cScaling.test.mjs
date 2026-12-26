@@ -482,15 +482,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     for (const r of allTbN1) {
       // A row matched to a proven archive person (e.g. sh_175) is a named burial, not an unsuffixed site row.
       if (!hasSampleSuffix(r) && !provenIds.has(r.id)) {
-        const sb = normSiteBase(r.site);
-        if (sb.length >= 4) {
-          const hits = taSufN1BySite.get(`${r.country.toLowerCase()}|${sb}`);
-          const filtered = hits?.filter(prev => !areTwoPeople(prev, r));
-          if (filtered?.length) {
-            const subMap = new Map([[`${r.country.toLowerCase()}|${sb}`, filtered]]);
-            assert.equal(isCrossTrackSiteBaseN1Superseded(r, subMap), false, `Cross-track normSiteBase n=1 duplicate ${r.id} (${r.groupId})`);
-          }
-        }
+        assert.equal(isCrossTrackSiteBaseN1Superseded(r, taSufN1BySite), false, `Cross-track normSiteBase n=1 duplicate ${r.id} (${r.groupId})`);
       }
     }
     for (const { r, toks, trail } of tbRowsForCrossSet) {

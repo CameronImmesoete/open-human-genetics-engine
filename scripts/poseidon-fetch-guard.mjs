@@ -290,9 +290,13 @@ export async function fetchGuarded(rawUrl, options = {}) {
     if (fetchImpl) {
       const res = await fetchImpl(url.href, { headers: HEADERS, redirect: 'error', signal: controller.signal });
       if (res.redirected || (res.status >= 300 && res.status < 400)) {
+        await res.body?.cancel();
         throw new PoseidonFetchError('REDIRECT_REFUSED', 'Poseidon redirect refused');
       }
-      if (!res.ok) throw new PoseidonFetchError('HTTP_STATUS', `Poseidon request returned HTTP ${res.status}`);
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new PoseidonFetchError('HTTP_STATUS', `Poseidon request returned HTTP ${res.status}`);
+      }
       return readCapped(res, maxBytes);
     }
     return requestPinned(url, addresses, { requestImpl, signal: controller.signal, maxBytes });

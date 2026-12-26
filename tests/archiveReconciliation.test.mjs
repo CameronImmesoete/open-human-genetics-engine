@@ -663,15 +663,28 @@ describe('shipped M89 corpus against the archives', () => {
   });
 
   it('wraps gridIndex longitude buckets across the +-180 antimeridian', () => {
+    // Unbordered region + |dt| = 200 (> 100 isClose threshold, <= 500 nearPlaced threshold) forces nearPlaced only.
     const vec = Array.from({ length: 25 }, (_, i) => (i + 1) * 0.001);
-    const east = row('Fiji_Medieval_beethoven', 1, {
-      country: 'Fiji', site: 'Lau', lat: -17.8, lon: 179.95, dateMeanCe: 1100, cal14cMinCe: 1000, cal14cMaxCe: 1200, coords: vec,
+    const east = row('Polynesia_Medieval_beethoven', 1, {
+      country: 'Polynesia', site: 'Lau', lat: -17.8, lon: 179.95, dateMeanCe: 1000, cal14cMinCe: 950, cal14cMaxCe: 1050, coords: vec,
     });
-    const west = row('Fiji_Medieval_beethoven_b', 1, {
-      country: 'Fiji', site: 'Lau', lat: -17.8, lon: -179.95, dateMeanCe: 1100, cal14cMinCe: 1000, cal14cMaxCe: 1200, coords: vec,
+    const west = row('Polynesia_Medieval_beethoven_b', 1, {
+      country: 'Polynesia', site: 'Lau', lat: -17.8, lon: -179.95, dateMeanCe: 1200, cal14cMinCe: 1150, cal14cMaxCe: 1250, coords: vec,
     });
-    const out = reconcileWithLedger([east, west], []);
-    assert.equal(out.rows.length, 1);
-    assert.deepEqual(out.changes.map(c => c.reason), ['same-person']);
+    const twinOut = reconcileWithLedger([east, west], []);
+    assert.equal(twinOut.rows.length, 1);
+    assert.deepEqual(twinOut.changes.map(c => c.reason), ['same-person']);
+
+    // Ledger person at +179.95 vs two unlisted study graves at -179.95 forces nearPeople across +-180.
+    const ledger = [person('lau001', { lat: -17.8, lon: 179.95, date: 1100, lo: 1000, hi: 1200, place: 'lau' })];
+    const g1 = row('Polynesia_Medieval_g1', 1, {
+      country: 'Polynesia', site: 'Lau', lat: -17.8, lon: -179.95, dateMeanCe: 1100, cal14cMinCe: 1000, cal14cMaxCe: 1200, coords: null,
+    });
+    const g2 = row('Polynesia_Medieval_g2', 1, {
+      country: 'Polynesia', site: 'Lau', lat: -17.8, lon: -179.95, dateMeanCe: 1100, cal14cMinCe: 1000, cal14cMaxCe: 1200, coords: null,
+    });
+    const archiveOut = reconcileWithLedger([g1, g2], ledger);
+    assert.equal(archiveOut.rows.length, 1);
+    assert.deepEqual(archiveOut.changes.map(c => [c.row.groupId, c.reason]), [['Polynesia_Medieval_g2', 'archive-count']]);
   });
 });
