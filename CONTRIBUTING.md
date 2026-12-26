@@ -2,34 +2,45 @@
 
 ## Outside contributions are closed; forks are welcome
 
-Cameron Immesoete ([@CameronImmesoete](https://github.com/CameronImmesoete)) maintains this repository and does not accept outside contributions or external pull requests at this time.
+Cameron Immesoete ([@CameronImmesoete](https://github.com/CameronImmesoete)) maintains this repository and does not accept outside contributions or external pull requests beyond the maintainer at this time.
 
 The project is licensed under Apache-2.0. If you have an expansion, a new model, a dataset addition, or an improvement in mind, create and publish your own fork. Keep `LICENSE`, `NOTICE`, and `CITATION.cff` in your fork so the attribution stays intact.
 
 ## Maintainer and agent rules
 
-The rest of this document applies to the maintainer and to autonomous agents working in this repository (formerly `g25-ancestry-engine`). Licensed under **Apache-2.0** (`LICENSE`) with mandatory attribution preserved in `NOTICE` and `CITATION.cff`.
+The rest of this document applies to the maintainer and to automated contributors working in this repository (formerly `g25-ancestry-engine`). Licensed under **Apache-2.0** (`LICENSE`) with mandatory attribution preserved in `NOTICE` and `CITATION.cff`.
 
 ## Prerequisites
 
 - Node `>=22.18.0` (matching `.node-version`)
 - npm (`package-lock.json` only; no `yarn.lock`)
-- Clean git worktree on a feature branch named `user/CameronImmesoete/<description>`
+- Clean git worktree on a dedicated feature branch
+
+## Public Engineering Standard
+
+Every pull request merged into `main` satisfies six non-negotiable standards:
+
+1. **Small, single-purpose Tier 1/2/3 PRs:** Keep every pull request focused on one clear goal and sized to `<= 15` non-data files. Classify risk as Tier 1 (docs or narrow hygiene), Tier 2 (bounded feature or bug fix), or Tier 3 (statistical model, shard/dataset schema, security boundary, or multi-module architecture). When binary shards or archive ledgers expand the diff, isolate data rebuilds from unrelated refactors and list the file breakdown in the PR body.
+2. **Primary-source provenance, open license, and checksums:** Every dataset, shard, citation, and archive input must trace to a verified peer-reviewed DOI or primary open archive (`Apache-2.0`, `CC0-1.0`, `CC-BY-4.0`, `BSD-3-Clause`, `ISC`, or public INSDC/AADR/Poseidon release) with pinned SHA-256 or MD5 checksums (`src/manifest.ts`, `src/licenseMeta.ts`, `scripts/poseidon-community-archive.lock.json`). Zero synthetic approximations, zero unrefereed preprints, zero embargoed DOIs, and zero orphan citations.
+3. **Adversarial RED tests before implementation:** Write failing adversarial RED tests first to reproduce the defect, boundary condition, or hostile input before implementing the fix, then verify the tests turn GREEN. Any security, leak, or policy rule change requires a matching mutation/false-green test.
+4. **Deterministic domain and statistical invariants:** Keep `src/` 100% pure TypeScript with zero runtime dependencies, zero React/Next/DOM/Node imports, zero network calls, and explicit `.js` ESM relative specifiers so both `NodeNext` (`dist/`) and TypeScript bundlers resolve cleanly. Preserve bit-identical numerical outputs and pass all 9 local gates in `npm run check:all` (`lint`, `typecheck`, `build`, `test:coverage`, `check:policy`, `check:archaeogenetics`, `check:no-genomes`, `check:bin-loc`, `check:leaks`) plus `gitleaks protect --staged --no-banner`.
+5. **Independent code and math review before merge:** Complete an independent pre-merge review covering code correctness, statistical and archaeogenetic math, security/zero-leak hygiene, and prose accuracy with `0` open MEDIUM or higher findings before squash-merging into `main`.
+6. **Continuous regression shielding:** Every fixed defect, numerical edge case, or corpus anomaly adds a permanent regression test in `tests/` or a fail-closed gate in `scripts/check-archaeogenetics.mjs` so the defect class stays permanently closed.
 
 ## Workflow
 
 1. **Plan first:** For new features, statistical models, dataset expansions, or contract changes, add or update a design plan under `docs/plans/<slug>.md` with required YAML frontmatter (`title`, `audience`, `last_reviewed`, `review_cadence_days`, `owner`).
-2. **Implement cleanly:** Keep `src/` 100% pure TypeScript with zero runtime dependencies, zero React/Next/DOM/Node imports, zero network calls, and explicit `.js` ESM relative import specifiers so both `NodeNext` (`dist/`) and TypeScript bundlers resolve cleanly.
-3. **Verify scientific provenance:** Every ancient cohort in `src/datasets.ts`, `src/shard*.ts`, and `src/prehistoricAtlasShard.ts` must map to a valid peer-reviewed DOI record in `src/citations.ts` (`376` zero-preprint primary entries, `527` unique DOIs across all six exported citation tables), and every citation record must be referenced by at least one cohort.
-4. **Expand tests with behavior:** Add deterministic unit, property/fuzz, performance, and regression tests in `tests/engine.test.mjs` (and matrix invariants in `tests/mapMatrixAudit.test.mjs`) for every new feature or bug fix. Any security, leak, or policy rule change requires a matching mutation/false-green test.
-5. **Run all local gates before pushing:**
+2. **Write RED tests, then implement cleanly:** Add failing adversarial tests first, then implement pure-TypeScript code under `src/` with zero runtime dependencies and explicit `.js` ESM relative import specifiers.
+3. **Verify primary-source scientific provenance:** Every ancient cohort in `src/datasets.ts`, `src/shard*.ts`, `src/prehistoricAtlasShard.ts`, `shards/m64/`, `shards/m73/`, and `shards/m89/` must map to a valid peer-reviewed DOI record (`src/citations.ts`, `src/m64Citations.ts`, `src/m89Citations.ts`), carry verified open-license metadata and pinned checksums where fetched, and leave zero orphan citations and zero synthetic approximations.
+4. **Lock regression coverage:** Add deterministic unit, property/fuzz, performance, domain-invariant, and regression tests under `tests/` (including matrix invariants in `tests/mapMatrixAudit.test.mjs`) for every new feature or bug fix.
+5. **Run all 9 local gates before pushing:**
 
 ```bash
 npm run check:all
 gitleaks protect --staged --no-banner
 ```
 
-6. **Open a draft PR:** Fill out every section of `.github/PULL_REQUEST_TEMPLATE.md` with measured outputs, update `docs/STATE.md`, complete independent pre-merge review, resolve all review threads, and squash-merge into `main`.
+6. **Open a PR and complete independent review:** Fill out every section of `.github/PULL_REQUEST_TEMPLATE.md` with measured outputs, update `docs/STATE.md`, complete independent code, math, security, and prose review with `0` open MEDIUM or higher findings, resolve all review threads, and squash-merge into `main`.
 
 ## Mandatory Multi-Pass Every-Map Matrix Inspection Gate (`m20-9`)
 
