@@ -34,6 +34,7 @@ import {
   isTransIsthmusNorthOfPanama,
   resolveKnownGroupPins,
   TRANS_ISTHMUS_SOUTH_AMERICAN_GROUPS,
+  getExcludedSourceGroups,
   TRANS_ISTHMUS_SOUTH_AMERICAN_MODERN_GROUPS,
   type KnownGroupPin,
   type KnownPinConstituent,
@@ -3552,6 +3553,16 @@ export function computeMapAncestryPies(
         activePrepared = sub.preparedPanel;
         activeGroups = sub.panelGroups;
         panelTag = `${panelTag}A`;
+      }
+    }
+    if (knownGroupPinning && pinDescriptor && activePrepared.k > 4) {
+      const barred = getExcludedSourceGroups({ ...pinDescriptor, targetEpoch: mapEpoch }, sourceBasis, granularity);
+      const kept = barred.length > 0 ? [...activeGroups.keys()].filter(i => !barred.includes(activeGroups[i])) : [];
+      if (kept.length >= 4 && kept.length < activePrepared.k) {
+        const sub = getSubPanel(kept);
+        activePrepared = sub.preparedPanel;
+        activeGroups = sub.panelGroups;
+        panelTag = `${panelTag}G`;
       }
     }
     let lowerBounds: Readonly<Record<string, number>> | undefined;

@@ -1,6 +1,18 @@
+<!-- Outside contributions beyond Cameron Immesoete (@CameronImmesoete) are not accepted at this time. Fork this Apache-2.0 repository with LICENSE, NOTICE, and CITATION.cff intact to publish your own changes. -->
+
+> **Fork-only policy:** Outside contributions beyond Cameron Immesoete ([@CameronImmesoete](https://github.com/CameronImmesoete)) are not accepted at this time. Readers are welcome to create and publish their own Apache-2.0 fork with `LICENSE`, `NOTICE`, and `CITATION.cff` preserved.
+
 ## Summary
 
 <!-- Describe what this PR changes, why it is needed, and how it preserves pure-TypeScript client-side execution. -->
+
+## PR Scope and Engineering Standard
+
+- [ ] **Small, single-purpose PR (`Tier 1 / Tier 2 / Tier 3`):** Scoped to one clear change and `<= 15` non-data files (any binary shard or archive-ledger file expansion is documented below)
+- [ ] **Primary-source provenance, open license, and checksums:** All datasets, shards, and citations trace to verified peer-reviewed DOIs or open archives (`Apache-2.0`, `CC0-1.0`, `CC-BY-4.0`, `BSD-3-Clause`, `ISC`, or public INSDC/AADR/Poseidon releases) with pinned SHA-256/MD5 checksums and zero synthetic approximations
+- [ ] **Adversarial RED tests before implementation:** Failing adversarial tests were written first to reproduce the defect or boundary case before implementing the fix
+- [ ] **Deterministic domain and statistical invariants:** Numerical outputs and binary shard rebuilds are deterministic and pass all domain/statistical gates
+- [ ] **Continuous regression shielding:** Every fixed defect or corpus anomaly is locked with a permanent regression or mutation test so the defect class cannot recur
 
 ## Code Changes
 
@@ -8,14 +20,16 @@
 
 ## Mandatory Local Verification Gates
 
-GitHub Actions is disabled for this personal repository; all local gates on Node `>=22.18.0` are authoritative and must pass cleanly before merge:
+GitHub Actions is disabled for this personal repository; all 9 local gates in `npm run check:all` on Node `>=22.18.0` are authoritative and must pass cleanly before merge:
 
 - [ ] `npm run lint` (`scripts/check-code-hygiene.mjs`: zero framework/DOM/network/eval/any/cycle violations, valid `.js` ESM specifiers)
 - [ ] `npm run typecheck` (`tsc --noEmit` clean in strict `NodeNext` mode)
 - [ ] `npm run build` (`dist/*.js` and `dist/*.d.ts` emitted cleanly with zero source maps)
 - [ ] `npm run test:coverage` (unit, integration, empirical benchmark, schema/contract, `tests/mapMatrixAudit.test.mjs` every-map matrix invariants, property/fuzz, performance budgets, determinism, mutation, and `>= 85%` coverage thresholds)
 - [ ] `npm run check:policy` (governance files, YAML frontmatter, writing style, safe-if-public doc rules, competitor-brand policy, Apache-2.0/NOTICE/CITATION parity, zero runtime dependencies, `check:all` ratchet)
-- [ ] `npm run check:archaeogenetics` (`scripts/check-archaeogenetics.mjs`: 1900 CE Prussia `< 5%` Gothic, Polish Thracian `< 3%`, non-Lusatian Slavic territories, Roopkund-B 100% `excludeFromKde`, Morocco-in-Spain `= 0`, Sudan `<= 22.5 N`, exact `0.000000` `n = 1` KDE delta)
+- [ ] `npm run check:archaeogenetics` (`scripts/check-archaeogenetics.mjs`: 1900 CE Prussia `< 5%` Gothic, Polish Thracian `< 3%`, non-Lusatian Slavic territories, Roopkund-B 100% `excludeFromKde`, Morocco-in-Spain `= 0`, Sudan `<= 22.5 N`, archive ledger reconciliation, zero-preprint DOI gate, exact `0.000000` `n < 3`/outlier KDE delta)
+- [ ] `npm run check:no-genomes` (`scripts/check-no-genomes.mjs`: zero raw microarray/VCF/PLINK/BAM/CRAM/FASTQ files or opaque archives)
+- [ ] `npm run check:bin-loc` (`scripts/check-bin-loc-ratchet.mjs`: CLI/MCP LOC budgets within cap)
 - [ ] `npm run check:leaks` (tracked and untracked repo files, zero secrets/OS paths/personal emails/source maps, `100%` `https://registry.npmjs.org/` lockfile provenance with integrity hashes)
 - [ ] `gitleaks protect --staged --no-banner` (`0` findings)
 
@@ -32,7 +46,7 @@ Required whenever a PR touches datasets, shards, presets, pinning (`src/knownGro
 
 - [ ] No gate, coverage floor, or latency budget in `docs/QUALITY_CONTRACT.md` was weakened, bypassed, or disabled
 - [ ] New behavior includes deterministic regression tests (and mutation tests for security, leak, or policy changes)
-- [ ] Any new ancient cohorts include verified peer-reviewed DOI citations in `src/citations.ts` with zero orphan references
+- [ ] Any new ancient cohorts include verified peer-reviewed DOI citations in `src/citations.ts`, `src/m64Citations.ts`, or `src/m89Citations.ts` with zero orphan references
 
 ## Documentation and Four-Way Sync
 

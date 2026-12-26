@@ -399,7 +399,11 @@ describe('H21-A-01..06: Wave 3B .ohge v2 Shard Empirical Archaeogenetic Quality 
       if (m) {
         assert.equal(Number(m[1]), r.n, `display (n=${m[1]}) != row.n (${r.n}) on ${r.id}: "${r.display}"`);
       }
-      const txt = `${r.id} ${r.groupId} ${r.display} ${r.site}`;
+      // Archive labels can name relatives, as in "sister.NEO236.mother.NEO238", and those are other people.
+      // One label ends in a cut copy of its own sample name, "rise1280_rise1", which is not RISE1.
+      const txt = `${r.id} ${r.groupId} ${r.display} ${r.site}`
+        .replace(/(?<![a-z])(?:sister|brother|sibling|mother|father|daughter|son|cousin|aunt|uncle)[._][a-z]+\d+/gi, '')
+        .replace(/([a-z]+\d+)_([a-z]+\d+)(?![a-z0-9])/gi, (both, name, cut) => (name.toLowerCase().startsWith(cut.toLowerCase()) ? name : both));
       const toks = new Set();
       sidRe.lastIndex = 0;
       let sm;

@@ -161,7 +161,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     assert.ok(m64Bytes <= 110_000, `m64 (${m64Bytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.4.2');
+    assert.equal(pkg.version, '3.5.0');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(Object.keys(pkg.exports).length, 175, 'Expected exact 175 subpath exports');
     for (const sp of STUDIO_12_13_SUBPATHS) {

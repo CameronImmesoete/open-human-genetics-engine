@@ -146,6 +146,8 @@ export interface LanguageNodeBase {
   readonly name: string;
   readonly glottocode: string;
   readonly att: EpigraphicAttestationStatus;
+  /** Earliest written attestation. The shard dates tier 3 only; other tiers derive it from tier 3. */
+  readonly firstCe?: number;
   readonly epochs: readonly LanguageEpochCheckpointId[];
   readonly c: readonly [lat: number, lon: number];
   readonly sc: LanguageScopeCode;
@@ -176,7 +178,6 @@ export interface ParentLanguageNode extends LanguageNodeBase {
   readonly tier: 3;
   readonly parentId: string;
   readonly iso?: string;
-  readonly firstCe?: number;
   readonly script?: string;
   readonly anc?: string;
 }
@@ -731,6 +732,24 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
     }
   }
 
+  // Tiers 1 and 2 take the earliest date among their attested descendants
+  const subCe: number[] = [];
+  const famCe: number[] = [];
+  for (let i = 0; i < parentLanguages.length; i++) {
+    const { att, firstCe } = parentLanguages[i];
+    if (att !== 'attested_written' || firstCe === undefined) continue;
+    const s = raw.l[i][2];
+    const f = raw.s[s][2];
+    subCe[s] = Math.min(subCe[s] ?? firstCe, firstCe);
+    famCe[f] = Math.min(famCe[f] ?? firstCe, firstCe);
+  }
+  subCe.forEach((firstCe, i) => {
+    subfamilies[i] = Object.freeze({ ...subfamilies[i], firstCe });
+  });
+  famCe.forEach((firstCe, i) => {
+    families[i] = Object.freeze({ ...families[i], firstCe });
+  });
+
   const dialects: DialectNode[] = [];
   for (let i = 0; i < raw.d.length; i++) {
     const t = assertTuple(raw.d[i], 16, 'dialect');
@@ -766,6 +785,8 @@ function buildInternalIndex(raw: RawLanguageAtlasPayload): InternalAtlasIndex {
         borderDark: assertHexColor(t[13], 'dialect borderDark'),
         borderContrastLight: assertContrast(t[14], 'dialect borderContrastLight'),
         borderContrastDark: assertContrast(t[15], 'dialect borderContrastDark'),
+        // A dialect cannot be attested before its own language
+        ...(parent.firstCe !== undefined ? { firstCe: parent.firstCe } : {}),
       }),
     );
   }
