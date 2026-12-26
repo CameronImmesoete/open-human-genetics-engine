@@ -207,18 +207,27 @@ function unpackPins(
   const out: KnownGroupPin[] = new Array(arr.length);
   for (let i = 0; i < arr.length; i++) {
     const rawTuple: unknown = arr[i];
-    if (!Array.isArray(rawTuple) || rawTuple.length < 3) {
+    if (!Array.isArray(rawTuple) || rawTuple.length < 3 || rawTuple.length > 4) {
       throw new RangeError(`Malformed known-group pin tuple at index ${i}`);
     }
-    const t = rawTuple as unknown as PackedPinTuple;
-    if (t[3] !== undefined && !cTable[t[3]]) {
+    const group: unknown = rawTuple[0];
+    const minShare: unknown = rawTuple[1];
+    const rIdx: unknown = rawTuple[2];
+    const cIdx: unknown = rawTuple[3];
+    if (typeof group !== 'string' || typeof minShare !== 'number' || !Number.isFinite(minShare)) {
+      throw new RangeError(`Malformed known-group pin values at index ${i}`);
+    }
+    if (typeof rIdx !== 'number' || !Number.isInteger(rIdx) || rIdx < 0 || rIdx >= rTable.length) {
+      throw new RangeError(`Malformed known-group pin rationale index at ${i}`);
+    }
+    if (cIdx !== undefined && (typeof cIdx !== 'number' || !Number.isInteger(cIdx) || cIdx < 0 || cIdx >= cTable.length)) {
       throw new RangeError(`Malformed known-group pin citation index at ${i}`);
     }
     out[i] = {
-      group: t[0],
-      minShare: t[1],
-      rationale: rTable[t[2]] ?? '',
-      ...(t[3] !== undefined ? cTable[t[3]] : {}),
+      group,
+      minShare,
+      rationale: rTable[rIdx],
+      ...(cIdx !== undefined ? cTable[cIdx] : {}),
     };
   }
   return out;

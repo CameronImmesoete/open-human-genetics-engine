@@ -4,7 +4,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -19,7 +20,9 @@ import {
   fetchLockedFile,
   isForbiddenAddress,
   resolveOutputPath,
+  resolveSafeOutputDir,
   sha256Hex,
+  writeVerifiedFile,
 } from '../scripts/poseidon-fetch-guard.mjs';
 import { readLock, selectLockEntries, syncPoseidon } from '../scripts/fetch-poseidon-ydna.mjs';
 
@@ -189,6 +192,130 @@ describe('SEC-S27-03 Poseidon ETL guard', () => {
         blob('2019_Old/2019_Old.janno'), blob(`${PKG}/nested/x.janno`), blob('2024_NoJanno/a.bib'),
       ]).map(e => e.path),
       [LOCK_KEY, `${PKG}/${PKG}.bib`],
+    );
+  });
+
+  it('rejects symlinked poseidon directories and writes verified files atomically', async () => {
+    const outsideDir = mkdtempSync(path.join(tmpdir(), 'ohge-outside-'));
+    const trapInput = mkdtempSync(path.join(tmpdir(), 'ohge-trap-'));
+    try {
+      symlinkSync(outsideDir, path.join(trapInput, 'poseidon'), process.platform === 'win32' ? 'junction' : 'dir');
+      assert.throws(() => resolveSafeOutputDir(trapInput, 'poseidon'), code('PATH_OUTSIDE_OUTPUT_DIR'));
+      assert.throws(() => resolveSafeOutputDir(trapInput, '..'), code('PATH_OUTSIDE_OUTPUT_DIR'));
+      let fetched = 0;
+      const lock = { commit: POSEIDON_COMMIT_SHA, files: { [LOCK_KEY]: sha256Hex(BODY) } };
+      await assert.rejects(
+        syncPoseidon({
+          inputDir: trapInput,
+          lock,
+          fetchOptions: { lookupImpl: publicDns, fetchImpl: async () => { fetched++; return new Response(BODY); } },
+        }),
+        code('PATH_OUTSIDE_OUTPUT_DIR'),
+      );
+      assert.equal(fetched, 0);
+      assert.deepEqual(readdirSync(outsideDir), []);
+
+      // Atomic write leaves no stray temp files and refuses pre-existing file symlinks when permitted.
+      const cleanDir = resolveSafeOutputDir(outsideDir, 'poseidon');
+      const written = writeVerifiedFile(cleanDir, PKG, '.janno', BODY);
+      assert.deepEqual(readFileSync(written), BODY);
+      assert.deepEqual(readdirSync(cleanDir), [`${PKG}.janno`]);
+
+      const symPkg = '2024_SymTarget';
+      const symTarget = path.join(outsideDir, 'secret.txt');
+      writeFileSync(symTarget, 'keep');
+      let fileSymlinkCreated = false;
+      try {
+        symlinkSync(symTarget, path.join(cleanDir, `${symPkg}.janno`), 'file');
+        fileSymlinkCreated = true;
+      } catch (err) {
+        if (err.code !== 'EPERM') throw err;
+      }
+      if (fileSymlinkCreated) {
+        assert.throws(() => resolveOutputPath(cleanDir, symPkg, '.janno'), code('PATH_OUTSIDE_OUTPUT_DIR'));
+        assert.throws(() => writeVerifiedFile(cleanDir, symPkg, '.janno', BODY), code('PATH_OUTSIDE_OUTPUT_DIR'));
+        assert.equal(readFileSync(symTarget, 'utf8'), 'keep');
+      }
+    } finally {
+      rmSync(trapInput, { recursive: true, force: true });
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it('pins the validated IP into the default HTTPS transport lookup to prevent DNS rebinding', async () => {
+    let dnsCalls = 0;
+    const rebindingDns = async () => {
+      dnsCalls++;
+      // If the transport performed a second DNS lookup, it would receive a metadata address.
+      return dnsCalls === 1
+        ? [{ address: '185.199.108.133', family: 4 }]
+        : [{ address: '169.254.169.254', family: 4 }];
+    };
+    const fakeRequest = ({ statusCode = 200, headers = {}, chunks = [BODY], premature = false }) => {
+      let seenOpts;
+      const requestImpl = (opts, cb) => {
+        seenOpts = opts;
+        const req = new EventEmitter();
+        req.destroy = () => {};
+        req.end = () => {
+          const res = new EventEmitter();
+          res.statusCode = statusCode;
+          res.headers = headers;
+          res.complete = !premature;
+          res.resume = () => {};
+          res.destroy = () => {};
+          queueMicrotask(() => {
+            cb(res);
+            for (const c of chunks) res.emit('data', c);
+            if (premature) res.emit('close');
+            else res.emit('end');
+          });
+        };
+        return req;
+      };
+      return { requestImpl, getOpts: () => seenOpts };
+    };
+
+    const ok = fakeRequest({});
+    const out = await fetchGuarded(URL_OK, { lookupImpl: rebindingDns, requestImpl: ok.requestImpl });
+    assert.deepEqual(out, BODY);
+    assert.equal(dnsCalls, 1);
+    assert.equal(ok.getOpts().servername, 'raw.githubusercontent.com');
+    const singleResolved = await new Promise((resolve, reject) =>
+      ok.getOpts().lookup('raw.githubusercontent.com', (err, addr, fam) => (err ? reject(err) : resolve([addr, fam]))),
+    );
+    assert.deepEqual(singleResolved, ['185.199.108.133', 4]);
+    const allResolved = await new Promise((resolve, reject) =>
+      ok.getOpts().lookup('raw.githubusercontent.com', { all: true }, (err, list) => (err ? reject(err) : resolve(list))),
+    );
+    assert.deepEqual(allResolved, [{ address: '185.199.108.133', family: 4 }]);
+
+    await assert.rejects(
+      fetchGuarded(URL_OK, { lookupImpl: publicDns, requestImpl: fakeRequest({ statusCode: 302 }).requestImpl }),
+      code('REDIRECT_REFUSED'),
+    );
+    await assert.rejects(
+      fetchGuarded(URL_OK, { lookupImpl: publicDns, requestImpl: fakeRequest({ statusCode: 404 }).requestImpl }),
+      code('HTTP_STATUS'),
+    );
+    await assert.rejects(
+      fetchGuarded(URL_OK, {
+        lookupImpl: publicDns,
+        requestImpl: fakeRequest({ headers: { 'content-length': String(MAX_RESPONSE_BYTES + 1) } }).requestImpl,
+      }),
+      code('RESPONSE_TOO_LARGE'),
+    );
+    await assert.rejects(
+      fetchGuarded(URL_OK, {
+        lookupImpl: publicDns,
+        maxBytes: 8,
+        requestImpl: fakeRequest({ chunks: [Buffer.alloc(16)] }).requestImpl,
+      }),
+      code('RESPONSE_TOO_LARGE'),
+    );
+    await assert.rejects(
+      fetchGuarded(URL_OK, { lookupImpl: publicDns, requestImpl: fakeRequest({ premature: true }).requestImpl }),
+      code('FETCH_ABORTED'),
     );
   });
 });

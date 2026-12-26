@@ -332,9 +332,11 @@ function isPreprintOnly(row, person) {
 }
 
 function gridIndex(items, size) {
+  const cols = Math.round(360 / size);
+  const wrapCol = c => ((c % cols) + cols) % cols;
   const map = new Map();
   for (const it of items) {
-    const k = `${Math.floor(it.lat / size)},${Math.floor(it.lon / size)}`;
+    const k = `${Math.floor(it.lat / size)},${wrapCol(Math.floor(it.lon / size))}`;
     const list = map.get(k);
     if (list) list.push(it);
     else map.set(k, [it]);
@@ -344,9 +346,11 @@ function gridIndex(items, size) {
     const r = Math.ceil(radius / size);
     const a = Math.floor(p.lat / size);
     const b = Math.floor(p.lon / size);
+    const seenCols = new Set();
+    for (let j = -r; j <= r; j++) seenCols.add(wrapCol(b + j));
     for (let i = -r; i <= r; i++) {
-      for (let j = -r; j <= r; j++) {
-        for (const it of map.get(`${a + i},${b + j}`) ?? []) if (separation(it, p) <= radius) out.push(it);
+      for (const col of seenCols) {
+        for (const it of map.get(`${a + i},${col}`) ?? []) if (separation(it, p) <= radius) out.push(it);
       }
     }
     return out;

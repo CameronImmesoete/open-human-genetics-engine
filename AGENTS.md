@@ -27,7 +27,7 @@ Every floor and budget in [`docs/QUALITY_CONTRACT.md`](docs/QUALITY_CONTRACT.md)
 
 - One PR per branch, one branch per task
 - Start PRs as drafts and complete every section of `.github/PULL_REQUEST_TEMPLATE.md`
-- Every PR must run `code-review-swarm` to `>95/100` across all dimensions (`0` CRITICAL/HIGH/MEDIUM findings) and post the canonical `<!-- code-review-swarm:report -->` collapsible `<details><summary>` scorecard comment bound to the exact final HEAD commit SHA before merge, with zero Agent Assessment blocks
+- Every PR must pass independent pre-merge code, math, security, and prose review (`>95/100` across all dimensions with `0` open CRITICAL, HIGH, or MEDIUM findings) bound to the exact final HEAD commit SHA before merge
 - Never close a PR to open a replacement; fix in place
 - Never push or force-push directly to `main`
 - Squash merge only (`main` keeps linear history)

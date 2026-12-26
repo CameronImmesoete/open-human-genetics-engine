@@ -46,7 +46,7 @@ Required whenever a PR touches datasets, shards, presets, pinning (`src/knownGro
 
 - [ ] No gate, coverage floor, or latency budget in `docs/QUALITY_CONTRACT.md` was weakened, bypassed, or disabled
 - [ ] New behavior includes deterministic regression tests (and mutation tests for security, leak, or policy changes)
-- [ ] Any new ancient cohorts include verified peer-reviewed DOI citations in `src/citations.ts` with zero orphan references
+- [ ] Any new ancient cohorts include verified peer-reviewed DOI citations in `src/citations.ts`, `src/m64Citations.ts`, or `src/m89Citations.ts` with zero orphan references
 
 ## Documentation and Four-Way Sync
 

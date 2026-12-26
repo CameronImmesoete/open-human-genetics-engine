@@ -14,7 +14,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -27,7 +27,9 @@ import {
   gitBlobSha1Hex,
   parseLockPath,
   resolveOutputPath,
+  resolveSafeOutputDir,
   sha256Hex,
+  writeVerifiedFile,
 } from './poseidon-fetch-guard.mjs';
 
 export const LOCK_PATH = path.join(
@@ -102,8 +104,7 @@ async function updateLock(repoDir) {
 }
 
 export async function syncPoseidon({ inputDir, refresh = false, lock = readLock(), fetchOptions = {} }) {
-  const poseidonDir = path.join(inputDir, 'poseidon');
-  mkdirSync(poseidonDir, { recursive: true });
+  const poseidonDir = resolveSafeOutputDir(inputDir, 'poseidon');
   const counts = { downloaded: 0, cached: 0 };
   for (const [lockPath, digest] of Object.entries(lock.files)) {
     const { pkg, ext } = parseLockPath(lockPath);
@@ -112,7 +113,8 @@ export async function syncPoseidon({ inputDir, refresh = false, lock = readLock(
       counts.cached++;
       continue;
     }
-    writeFileSync(outPath, await fetchLockedFile(lockPath, digest, fetchOptions));
+    const bytes = await fetchLockedFile(lockPath, digest, fetchOptions);
+    writeVerifiedFile(poseidonDir, pkg, ext, bytes);
     counts.downloaded++;
   }
   return counts;

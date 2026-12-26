@@ -630,9 +630,14 @@ describe('shipped M89 corpus against the archives', () => {
     );
     const repeated = [];
     for (const [code, list] of numbered) {
-      const [a, ...rest] = [...new Set(list.map(x => x.r))];
-      for (const b of rest) {
-        if (Math.hypot(a.lat - b.lat, a.lon - b.lon) <= 2.5 && Math.abs(a.dateMeanCe - b.dateMeanCe) <= 1500) repeated.push(code);
+      const uniq = [...new Set(list.map(x => x.r))];
+      for (let i = 0; i < uniq.length; i++) {
+        const a = uniq[i];
+        for (let j = i + 1; j < uniq.length; j++) {
+          const b = uniq[j];
+          const dLon = Math.min(Math.abs(a.lon - b.lon), 360 - Math.abs(a.lon - b.lon));
+          if (Math.hypot(a.lat - b.lat, dLon) <= 2.5 && Math.abs(a.dateMeanCe - b.dateMeanCe) <= 1500) repeated.push(code);
+        }
       }
     }
     assert.deepEqual(repeated, []);
@@ -655,5 +660,18 @@ describe('shipped M89 corpus against the archives', () => {
     assert.deepEqual(parseLedger('x1\t51\t1\t600\t500\t700\t10.1000/a\tkent|dover')[0].places, ['kent', 'dover']);
     const { changes } = reconcileWithLedger([row('England_EMA_buk001', 1), row('England_Kent_SiteMean', 42)], ledger);
     assert.deepEqual(changes.map(c => [c.row.n, c.reason]), [[42, 'unnamed-average']]);
+  });
+
+  it('wraps gridIndex longitude buckets across the +-180 antimeridian', () => {
+    const vec = Array.from({ length: 25 }, (_, i) => (i + 1) * 0.001);
+    const east = row('Fiji_Medieval_beethoven', 1, {
+      country: 'Fiji', site: 'Lau', lat: -17.8, lon: 179.95, dateMeanCe: 1100, cal14cMinCe: 1000, cal14cMaxCe: 1200, coords: vec,
+    });
+    const west = row('Fiji_Medieval_beethoven_b', 1, {
+      country: 'Fiji', site: 'Lau', lat: -17.8, lon: -179.95, dateMeanCe: 1100, cal14cMinCe: 1000, cal14cMaxCe: 1200, coords: vec,
+    });
+    const out = reconcileWithLedger([east, west], []);
+    assert.equal(out.rows.length, 1);
+    assert.deepEqual(out.changes.map(c => c.reason), ['same-person']);
   });
 });

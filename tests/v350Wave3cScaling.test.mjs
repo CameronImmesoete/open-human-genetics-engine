@@ -19,7 +19,6 @@ import {
   collapseDupTail,
   extractSampleIdTokens,
   extractTrailingSampleToken,
-  hasCrossSetSampleCollision,
   hasNear25dVec,
   hasSampleSuffix,
   indexNear25dVec,
@@ -182,8 +181,17 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     const seenIds = new Set();
     const seenCgg = new Set();
     const seenAadrLib = new Set();
-    const taSampleIds = new Set();
-    const tbSampleIds = new Set();
+    const taSampleIds = new Map();
+    const tbSampleIds = new Map();
+    const addTokenRow = (map, tok, r) => {
+      const list = map.get(tok);
+      if (list) list.push(r);
+      else map.set(tok, [r]);
+    };
+    const hasUnprovenTokenCollision = (map, tok, r) => {
+      const list = map.get(tok);
+      return Boolean(list && list.some(prev => prev.id !== r.id && !areTwoPeople(prev, r)));
+    };
     const seenTrailScopedTa = new Map();
     const seenTrailScopedTb = new Map();
     const taVecs = new Set();
@@ -244,16 +252,16 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
 
         // Full sample-ID token extractor parity (includes I/VK/RISE/NEO/CGG/HGDP/ERR/NA/AADR/bon0xx/rXXXX/vkMer/preAadr/to_-guarded twin)
         const cLow = r.country.toLowerCase();
-        const sidSet = entry.track === 'track_a' ? taSampleIds : tbSampleIds;
+        const sidMap = entry.track === 'track_a' ? taSampleIds : tbSampleIds;
         const scopedMap = entry.track === 'track_a' ? seenTrailScopedTa : seenTrailScopedTb;
         const toks = [...extractSampleIdTokens(r)];
         for (const tok of toks) {
-          assert.equal(sidSet.has(tok), false, `Within-track duplicate sample-ID token ${tok} on ${r.id} (${r.groupId})`);
+          assert.equal(hasUnprovenTokenCollision(sidMap, tok, r), false, `Within-track duplicate sample-ID token ${tok} on ${r.id} (${r.groupId})`);
           if (tok.includes(':')) {
             const scHits = scopedMap.get(tok.replace(':', '|'));
             assert.equal(Boolean(scHits && scHits.some(p => !areTwoPeople(p, r) && scopedTokensCollide(p, r))), false, `Within-track twin/lab token collision ${tok} on ${r.id}`);
           }
-          sidSet.add(tok);
+          addTokenRow(sidMap, tok, r);
         }
         if (entry.track === 'track_b') {
           tbRowsForCrossSet.push({ r, toks, trail: r.n === 1 ? extractTrailingSampleToken(r.groupId) : null });
@@ -330,12 +338,12 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           const tt = extractTrailingSampleToken(r.groupId);
           if (tt) {
             if (GLOBAL_ACCESSION_RE.test(tt)) {
-              if (!toks.includes(tt) && !provenIds.has(r.id)) {
-                assert.equal(sidSet.has(tt), false, `Within-track duplicate global sample token ${tt} on ${r.id}`);
-                sidSet.add(tt);
+              if (!toks.includes(tt)) {
+                assert.equal(hasUnprovenTokenCollision(sidMap, tt, r), false, `Within-track duplicate global sample token ${tt} on ${r.id}`);
+                addTokenRow(sidMap, tt, r);
               }
             } else {
-              assert.equal(!provenIds.has(r.id) && sidSet.has(`${cLow}:${tt}`) && !toks.includes(`${cLow}:${tt}`), false, `Within-track scoped token collision ${cLow}:${tt} on ${r.id}`);
+              assert.equal(!toks.includes(`${cLow}:${tt}`) && hasUnprovenTokenCollision(sidMap, `${cLow}:${tt}`, r), false, `Within-track scoped token collision ${cLow}:${tt} on ${r.id}`);
               const sk = `${cLow}|${tt}`;
               const prevs = scopedMap.get(sk);
               assert.equal(
@@ -471,17 +479,56 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
         }
       }
     }
-    for (const r of allTbN1.filter(x => !provenIds.has(x.id))) {
-      assert.equal(isCrossTrackSiteBaseN1Superseded(r, taSufN1BySite), false, `Cross-track normSiteBase n=1 duplicate ${r.id} (${r.groupId})`);
+    for (const r of allTbN1) {
+      // A row matched to a proven archive person (e.g. sh_175) is a named burial, not an unsuffixed site row.
+      if (!hasSampleSuffix(r) && !provenIds.has(r.id)) {
+        const sb = normSiteBase(r.site);
+        if (sb.length >= 4) {
+          const hits = taSufN1BySite.get(`${r.country.toLowerCase()}|${sb}`);
+          const filtered = hits?.filter(prev => !areTwoPeople(prev, r));
+          if (filtered?.length) {
+            const subMap = new Map([[`${r.country.toLowerCase()}|${sb}`, filtered]]);
+            assert.equal(isCrossTrackSiteBaseN1Superseded(r, subMap), false, `Cross-track normSiteBase n=1 duplicate ${r.id} (${r.groupId})`);
+          }
+        }
+      }
     }
-    for (const { r, toks, trail } of tbRowsForCrossSet.filter(x => !provenIds.has(x.r.id))) {
-      const hit = hasCrossSetSampleCollision(taSampleIds, seenTrailScopedTa, r, toks, trail);
-      assert.equal(hit, null, `Cross-track sample-ID/trailing-token collision ${hit} on ${r.id} (${r.groupId})`);
+    for (const { r, toks, trail } of tbRowsForCrossSet) {
+      const cLow = r.country.toLowerCase();
+      for (const tok of toks) {
+        assert.equal(hasUnprovenTokenCollision(taSampleIds, tok, r), false, `Cross-track sample-ID collision ${tok} on ${r.id} (${r.groupId})`);
+        if (tok.includes(':')) {
+          const scHits = seenTrailScopedTa.get(tok.replace(':', '|'));
+          assert.equal(
+            Boolean(scHits && scHits.some(prev => prev.id !== r.id && !areTwoPeople(prev, r) && scopedTokensCollide(prev, r))),
+            false,
+            `Cross-track sample-ID/trailing-token collision ${tok} on ${r.id} (${r.groupId})`,
+          );
+        }
+      }
+      if (trail) {
+        if (GLOBAL_ACCESSION_RE.test(trail)) {
+          assert.equal(hasUnprovenTokenCollision(taSampleIds, trail, r), false, `Cross-track global trailing-token collision ${trail} on ${r.id} (${r.groupId})`);
+        } else {
+          const cScoped = `${cLow}:${trail}`;
+          assert.equal(hasUnprovenTokenCollision(taSampleIds, cScoped, r), false, `Cross-track scoped trailing-token collision ${cScoped} on ${r.id} (${r.groupId})`);
+          const scHits = seenTrailScopedTa.get(`${cLow}|${trail}`);
+          assert.equal(
+            Boolean(scHits && scHits.some(prev => prev.id !== r.id && !areTwoPeople(prev, r) && scopedTokensCollide(prev, r))),
+            false,
+            `Cross-track trailing-token collision ${cLow}|${trail} on ${r.id} (${r.groupId})`,
+          );
+        }
+      }
     }
     for (const [sk, taRows] of seenTrailScopedTa) {
-      if (taRows.every(r => provenIds.has(r.id))) continue;
       const cSc = sk.replace('|', ':');
-      assert.equal(tbSampleIds.has(cSc), false, `Cross-track reverse collision ${cSc} (TA trailing vs TB sample-ID)`);
+      const tbHits = tbSampleIds.get(cSc);
+      assert.equal(
+        Boolean(tbHits && taRows.some(p => tbHits.some(r => !areTwoPeople(p, r)))),
+        false,
+        `Cross-track reverse collision ${cSc} (TA trailing vs TB sample-ID)`,
+      );
     }
     for (const [sk, tbRows] of seenTrailScopedTb) {
       const taRows = seenTrailScopedTa.get(sk);

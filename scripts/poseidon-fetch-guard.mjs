@@ -4,9 +4,10 @@
  * response times, and content digests are all validated before a byte reaches disk.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import path from 'node:path';
 import { isPathWithinRoot } from '../bin/path-jail.mjs';
@@ -72,6 +73,33 @@ export function parseLockPath(lockPath) {
   return { pkg: assertPackageName(parts[0]), fileName: parts[1], ext: path.posix.extname(parts[1]) };
 }
 
+const SAFE_CHILD_DIR_RE = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Create or verify `<parentDir>/<childName>` without following a symbolic link on the child
+ * directory or allowing its real path to escape `<parentDir>`.
+ */
+export function resolveSafeOutputDir(parentDir, childName = 'poseidon') {
+  if (typeof childName !== 'string' || !SAFE_CHILD_DIR_RE.test(childName) || childName === '.' || childName === '..') {
+    throw new PoseidonFetchError('PATH_OUTSIDE_OUTPUT_DIR', 'Poseidon output directory name rejected');
+  }
+  const parentReal = realpathSync.native(parentDir);
+  const childPath = path.join(parentReal, childName);
+  const st = lstatSync(childPath, { throwIfNoEntry: false });
+  if (st) {
+    if (st.isSymbolicLink() || !st.isDirectory()) {
+      throw new PoseidonFetchError('PATH_OUTSIDE_OUTPUT_DIR', 'Poseidon output directory is a symbolic link or non-directory');
+    }
+  } else {
+    mkdirSync(childPath, { recursive: true });
+  }
+  const childReal = realpathSync.native(childPath);
+  if (!isPathWithinRoot(childReal, parentReal) || path.dirname(childReal) !== parentReal) {
+    throw new PoseidonFetchError('PATH_OUTSIDE_OUTPUT_DIR', 'Poseidon output directory escaped input root');
+  }
+  return childReal;
+}
+
 export function resolveOutputPath(outputDir, pkg, ext) {
   assertPackageName(pkg);
   if (ext !== '.janno' && ext !== '.bib') {
@@ -86,6 +114,30 @@ export function resolveOutputPath(outputDir, pkg, ext) {
     throw new PoseidonFetchError('PATH_OUTSIDE_OUTPUT_DIR', 'Poseidon output path is a symbolic link');
   }
   return target;
+}
+
+/**
+ * Write verified bytes atomically via an exclusive temporary file (`O_CREAT | O_EXCL`) inside
+ * `outputDir` followed by `renameSync`, preventing partial writes and symlink-swap TOCTOU races.
+ */
+export function writeVerifiedFile(outputDir, pkg, ext, bytes) {
+  const outPath = resolveOutputPath(outputDir, pkg, ext);
+  const tmpPath = path.join(
+    path.dirname(outPath),
+    `.${path.basename(outPath)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`,
+  );
+  try {
+    writeFileSync(tmpPath, bytes, { flag: 'wx' });
+    renameSync(tmpPath, outPath);
+    return outPath;
+  } catch (err) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup errors if the temp file was never created or already moved.
+    }
+    throw err;
+  }
 }
 
 export function assertAllowedUrl(rawUrl) {
@@ -125,14 +177,98 @@ async function readCapped(res, maxBytes) {
   return Buffer.concat(chunks, total);
 }
 
+function requestPinned(url, addresses, { requestImpl, signal, maxBytes }) {
+  const primary = addresses[0];
+  const pinnedLookup = (_host, opts, cb) => {
+    const callback = typeof opts === 'function' ? opts : cb;
+    const wantAll = typeof opts === 'object' && opts !== null && Boolean(opts.all);
+    if (wantAll) {
+      callback(null, addresses.map(a => ({ address: a.address, family: a.family })));
+    } else {
+      callback(null, primary.address, primary.family);
+    }
+  };
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let req;
+    const fail = err => {
+      if (settled) return;
+      settled = true;
+      req?.destroy();
+      reject(err);
+    };
+    req = requestImpl(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port ? Number(url.port) : 443,
+        path: `${url.pathname}${url.search}`,
+        method: 'GET',
+        headers: { ...HEADERS, Host: url.hostname },
+        servername: url.hostname,
+        lookup: pinnedLookup,
+        signal,
+      },
+      res => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          res.resume();
+          fail(new PoseidonFetchError('REDIRECT_REFUSED', 'Poseidon redirect refused'));
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          fail(new PoseidonFetchError('HTTP_STATUS', `Poseidon request returned HTTP ${status}`));
+          return;
+        }
+        const tooLarge = () =>
+          new PoseidonFetchError('RESPONSE_TOO_LARGE', `Poseidon response exceeds ${maxBytes} bytes`);
+        const declared = Number(res.headers['content-length'] ?? 0);
+        if (declared > maxBytes) {
+          res.destroy();
+          fail(tooLarge());
+          return;
+        }
+        const chunks = [];
+        let total = 0;
+        res.on('data', chunk => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          total += buf.length;
+          if (total > maxBytes) {
+            res.destroy();
+            fail(tooLarge());
+            return;
+          }
+          chunks.push(buf);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          resolve(Buffer.concat(chunks, total));
+        });
+        res.on('close', () => {
+          if (!settled && !res.complete) {
+            fail(new PoseidonFetchError('FETCH_ABORTED', 'Poseidon response ended prematurely'));
+          }
+        });
+        res.on('error', fail);
+      },
+    );
+    req.on('error', fail);
+    req.end();
+  });
+}
+
 /**
  * Fetch one allowlisted URL. Redirects, non-public addresses, oversize bodies, and slow responses
- * all reject. TLS hostname verification covers the gap between this address check and the
- * connection's own DNS lookup.
+ * all reject. The default HTTPS transport pins the pre-validated IP address into the socket lookup
+ * while keeping TLS SNI and certificate hostname verification for `raw.githubusercontent.com`,
+ * eliminating DNS-rebinding TOCTOU between validation and connection.
  */
 export async function fetchGuarded(rawUrl, options = {}) {
   const {
-    fetchImpl = fetch,
+    fetchImpl,
+    requestImpl = httpsRequest,
     lookupImpl = dnsLookup,
     maxBytes = MAX_RESPONSE_BYTES,
     timeoutMs = FETCH_TIMEOUT_MS,
@@ -151,12 +287,15 @@ export async function fetchGuarded(rawUrl, options = {}) {
     if (addresses.length === 0 || addresses.some(a => isForbiddenAddress(a.address))) {
       throw new PoseidonFetchError('ADDRESS_NOT_PUBLIC', 'Poseidon host resolved to a non-public address');
     }
-    const res = await fetchImpl(url.href, { headers: HEADERS, redirect: 'error', signal: controller.signal });
-    if (res.redirected || (res.status >= 300 && res.status < 400)) {
-      throw new PoseidonFetchError('REDIRECT_REFUSED', 'Poseidon redirect refused');
+    if (fetchImpl) {
+      const res = await fetchImpl(url.href, { headers: HEADERS, redirect: 'error', signal: controller.signal });
+      if (res.redirected || (res.status >= 300 && res.status < 400)) {
+        throw new PoseidonFetchError('REDIRECT_REFUSED', 'Poseidon redirect refused');
+      }
+      if (!res.ok) throw new PoseidonFetchError('HTTP_STATUS', `Poseidon request returned HTTP ${res.status}`);
+      return readCapped(res, maxBytes);
     }
-    if (!res.ok) throw new PoseidonFetchError('HTTP_STATUS', `Poseidon request returned HTTP ${res.status}`);
-    return readCapped(res, maxBytes);
+    return requestPinned(url, addresses, { requestImpl, signal: controller.signal, maxBytes });
   };
   try {
     return await Promise.race([run(), deadline]);
