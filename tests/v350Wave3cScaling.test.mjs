@@ -130,17 +130,17 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
 });
 
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
-  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,850,000 B payload (<= 46.5 B/cohort), and zero anomalies', () => {
+  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,650,000 B payload (<= 47.5 B/row), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '3.5.0');
-    assert.equal(manifest.deliveryTier, 'wave3c_ohge_v2_pooled');
-    assert.equal(manifest.totalShards, 94);
-    assert.equal(manifest.totalUniqueCohorts, 25512);
+    assert.equal(manifest.version, '3.6.0');
+    assert.equal(manifest.deliveryTier, 'wave3d_openpca25_ohge_v2');
+    assert.equal(manifest.totalShards, 89);
+    assert.equal(manifest.totalUniqueCohorts, 26621);
     assert.equal(manifest.totalUniqueIndividuals, 70452);
-    assert.ok(manifest.totalOhgeBytes <= 1_850_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,850,000 B`);
+    assert.ok(manifest.totalOhgeBytes <= 1_650_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,650,000 B`);
     assert.ok(
-      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 46.5,
-      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} > 46.5`,
+      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 47.5,
+      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} > 47.5`,
     );
     assert.ok(manifest.vectorRmse25d <= 0.00015, `25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
 
@@ -215,8 +215,15 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     const usedDois = new Set();
 
     // The label checks below would read LP116_14 and LP117_11 as one person. The ledger knows better.
-    const decodedRows = manifest.shards.flatMap(entry => m89Loader.decodeM89ShardBytes(
-      entry.shardPath, new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/')))), sharedDict).pooledRows);
+    const decodedRows = manifest.shards.flatMap(entry =>
+      m89Loader
+        .decodeM89ShardBytes(
+          entry.shardPath,
+          new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/')))),
+          sharedDict,
+        )
+        .pooledRows.filter(r => !(entry.epoch !== 'modern' && r.groupId.startsWith('SitePool_'))),
+    );
     const provenIds = new Set([...reconcileWithLedger(decodedRows, readLedger()).personByPin.keys()].map(r => r.id));
     const areTwoPeople = (a, b) => provenIds.has(a.id) && provenIds.has(b.id);
 
@@ -231,12 +238,18 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
       const shardSeenBin = new Set();
 
       for (const r of dec.pooledRows) {
+        const isSitePool = entry.epoch !== 'modern' && r.groupId.startsWith('SitePool_');
         const ck = `${entry.epoch}|${entry.worldScope}`;
-        cellCounts[ck] = (cellCounts[ck] ?? 0) + 1;
+        if (!isSitePool) cellCounts[ck] = (cellCounts[ck] ?? 0) + 1;
         assert.equal(seenIds.has(r.id), false, `Duplicate ID ${r.id}`);
         seenIds.add(r.id);
 
-        if (entry.epoch !== 'modern') assert.equal(r.n, 1, `Ancient row ${r.id} (${r.groupId}) counts people without naming them`);
+        if (entry.epoch !== 'modern' && !isSitePool) {
+          assert.equal(r.n, 1, `Ancient row ${r.id} (${r.groupId}) counts people without naming them`);
+        }
+        if (isSitePool) {
+          assert.ok(r.n >= 3 && r.effectiveN >= 3 && !r.excludeFromKde, `Invalid SitePool_ anchor ${r.id}`);
+        }
         if (r.mtSubcladeShares && Object.keys(r.mtSubcladeShares).some(k => /^I(?:$|[0-9a-z'+*@_-])/.test(k))) {
           mtIRows++;
         }
@@ -294,7 +307,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
         shardSeenBin.add(bk);
 
         // bin-stripped pooled (n >= 2) placeholder/same-siteBase proximity dedup (|dt| <= 25, dist <= 0.05)
-        if (r.n >= 2) {
+        if (r.n >= 2 && !isSitePool) {
           const pk = `${cLow}|${stripC14BinOnly(stripLibAndProcSuffixes(r.groupId)).toLowerCase()}`;
           const prevP = pooledByKey.get(pk);
           if (prevP) {
@@ -416,14 +429,17 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
 
         if (entry.track === 'track_a') {
           assert.ok(Array.isArray(r.coords) && r.coords.length === 25);
-          const q = r.coords.map(c => Math.round(c * 10000));
-          const vk = q.join(',');
-          assert.equal(taVecs.has(vk), false, `Duplicate quantized 25D vector on ${r.id}`);
-          taVecs.add(vk);
-          assert.equal(hasNear25dVec(taVecBuckets, q), null, `Near-identical 25D vector clone (L_inf<=0.00035 & L2<0.0005) on ${r.id}`);
-          indexNear25dVec(taVecBuckets, q, r);
-        } else {
-          assert.equal(r.coords, null);
+          if (!isSitePool) {
+            const q = r.coords.map(c => Math.round(c * 10000));
+            const vk = q.join(',');
+            assert.equal(taVecs.has(vk), false, `Duplicate quantized 25D vector on ${r.id}`);
+            taVecs.add(vk);
+            assert.equal(hasNear25dVec(taVecBuckets, q), null, `Near-identical 25D vector clone (L_inf<=0.00035 & L2<0.0005) on ${r.id}`);
+            indexNear25dVec(taVecBuckets, q, r);
+          }
+        } else if (r.coords !== null) {
+          assert.equal(dec.header.basisCode, 3);
+          assert.equal(r.coords.length, 25);
         }
 
         if (r.ySubcladeShares) {

@@ -34,7 +34,7 @@ export type OhgeEngineManifest = G25EngineManifest;
 
 export const G25_ENGINE_MANIFEST: G25EngineManifest = {
   packageName: 'open-human-genetics-engine',
-  version: '3.5.0',
+  version: '3.6.0',
   mode: 'external-package',
   targetRepositorySlug: 'CameronImmesoete/open-human-genetics-engine',
   targetRepositoryUrl: 'https://github.com/CameronImmesoete/open-human-genetics-engine',
@@ -46,7 +46,8 @@ export const G25_ENGINE_MANIFEST: G25EngineManifest = {
     commitSha: '4ff94ca6953b30257429405c1f1313372b09ad43',
     commitDate: '2026-12-08',
     companionInspirationUrl: 'https://xorpde.github.io/',
-    coordinateSystem: 'Global25 (Eurogenes / Davidski) scaled 25-component PCA coordinates',
+    coordinateSystem:
+      'Sovereign Apache-2.0 OpenPCA-25 (openpca25_1kgp_hgdp_sgdp_v1, basisCode=3) + segregated Global25 (Eurogenes / Davidski, basisCode=1) scaled 25-component PCA coordinates',
     rebuildStatement:
       'All algorithms (parser, deterministic simplex solver, ghost subtraction, Jacobi PCA, Ordinary Kriging contour renderer, pure-TS RFC 1951 raw-DEFLATE decoder, and ZigZag-delta Int16 vector codec) are written from scratch in pure TypeScript with zero copied code and zero server-side execution.',
   },
@@ -56,6 +57,7 @@ export const G25_ENGINE_MANIFEST: G25EngineManifest = {
     license: 'CC0-1.0',
     md5: '548b011b4adbcd46f0ff66b957c59c3f',
     coordinateSources: [
+      'OpenPCA-25 (openpca25_1kgp_hgdp_sgdp_v1, Apache-2.0 clean-room exact double-precision SVD on 2,247 unrelated 1000G+HGDP+SGDP diploid WGS x 250,856 LD-pruned 1240K SNPs, lsqproject+shrinkmode projection across 64 AADR v66.p1 + Poseidon Community/Minotaur archives)',
       'v66.p1_HO.aadr.PUB.anno (Harvard Reich Lab AADR v66.p1 metadata, dates, QC, Y-DNA, DOIs)',
       'Global25_PCA_ancient_scaled.txt (Davidski Official G25 scaled ancients joined to AADR v66.p1 or audited Track 2 primary study DOIs)',
       'G25-Ancients-Ajeje.txt (Ajeje/ilabv G25 scaled ancients joined to AADR v66.p1, Poseidon 2023-2026 archives, and audited peer-reviewed 2020-2026 studies)',

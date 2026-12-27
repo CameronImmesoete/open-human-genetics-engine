@@ -605,13 +605,19 @@ describe('shipped M89 corpus against the archives', () => {
     const loader = await imp('m89Loader.js');
     const read = p => new Uint8Array(readFileSync(path.join(ROOT, 'shards', 'm89', ...p.split('/'))));
     const dict = loader.decodeM89SharedDictBytes(read('shared-dict.ohge'));
-    const rows = M89_SHARD_MANIFEST.shards.flatMap(
+    const allDecoded = M89_SHARD_MANIFEST.shards.flatMap(
       e => loader.decodeM89ShardBytes(e.shardPath, read(e.shardPath), dict).pooledRows,
     );
+    const sitePools = allDecoded.filter(r => r.epoch !== 'modern' && r.groupId.startsWith('SitePool_'));
+    assert.ok(sitePools.length >= 1100, `expected >= 1100 compiled SitePool_ anchors, got ${sitePools.length}`);
+    for (const sp of sitePools) {
+      assert.ok(sp.n >= 3 && sp.effectiveN >= 3 && !sp.excludeFromKde, `invalid SitePool_ anchor ${sp.groupId}`);
+    }
+    const rows = allDecoded.filter(r => !(r.epoch !== 'modern' && r.groupId.startsWith('SitePool_')));
     const ledger = readLedger();
     assert.ok(ledger.length > 19_000, `ledger ${ledger.length}`);
     const { changes, personByPin } = reconcileWithLedger(rows, ledger);
-    assert.deepEqual(rows.filter(r => r.epoch !== 'modern' && (r.n !== 1 || !(personByPin.has(r) || namesBurial(r)))).map(r => r.groupId), [], 'every ancient row is one named burial');
+    assert.deepEqual(rows.filter(r => r.epoch !== 'modern' && (r.n !== 1 || !(personByPin.has(r) || namesBurial(r)))).map(r => r.groupId), [], 'every non-SitePool ancient row is one named burial');
     assert.deepEqual(peopleNamedTwice(rows, ledger).map(x => x.rows.map(r => r.groupId)), []);
     const copies = rows.map(r => ({ ...r }));
     assert.equal(adoptLabelCitation(copies), 0, 'every row already cites the study its label names');

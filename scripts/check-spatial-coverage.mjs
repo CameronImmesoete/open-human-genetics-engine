@@ -111,8 +111,10 @@ export async function runSpatialCoverageAudit() {
     failures.push(`Himalayan barrier isolation failed at Tibet: nnKm=${barrierRes.nearestAnchorKm[tibetIdx]}, conf=${barrierRes.confidenceMask[tibetIdx]}`);
   }
 
-  // 2. Decode live shards/m89/ and compile clean site-stratum anchors
-  const ancientInputs = [];
+  // 2. Decode live shards/m89/ and compile clean site-stratum anchors strictly segregated by basis
+  //    (basisCode=3 OpenPCA-25 on track_b vs basisCode=1 legacy G25 on track_a; never mix bases).
+  const openInputs = [];
+  const legacyInputs = [];
   const rawByCell = new Map();
   for (const ep of ANCIENT_EPOCHS) {
     for (const sc of REGIONAL_SCOPES) {
@@ -125,13 +127,14 @@ export async function runSpatialCoverageAudit() {
     const dec = m89Loader.decodeM89ShardBytes(entry.shardPath, raw, sharedDict);
     const cellStat = rawByCell.get(`${entry.epoch}|${entry.worldScope}`);
     for (const row of dec.pooledRows) {
-      const isTrackA = entry.track === 'track_a' && Array.isArray(row.coords) && row.coords.length === 25;
+      if (row.groupId.startsWith('SitePool_')) continue;
+      const hasCoords = Array.isArray(row.coords) && row.coords.length === 25;
       if (cellStat) {
         cellStat.namedBurials += 1;
-        if (isTrackA) cellStat.trackA += 1;
+        if (hasCoords) cellStat.trackA += 1;
         else cellStat.trackB += 1;
       }
-      ancientInputs.push({
+      const item = {
         id: row.id,
         display: row.display,
         epoch: entry.epoch,
@@ -144,73 +147,80 @@ export async function runSpatialCoverageAudit() {
         dateMeanCe: row.dateMeanCe,
         cal14cMinCe: row.cal14cMinCe,
         cal14cMaxCe: row.cal14cMaxCe,
-        coords: isTrackA ? row.coords : null,
+        coords: hasCoords ? row.coords : null,
         snpCount: null,
-        isLegacyTrackA: isTrackA,
+        isLegacyTrackA: hasCoords,
         cultureTag: row.m68Subgroup ?? row.m26Horizon ?? null,
         isOutlier: row.isOutlier,
         isMinorityDiasporaEnclave: row.isMinorityDiasporaEnclave,
         primaryDoi: row.primaryDoi,
         dois: row.dois,
-      });
+      };
+      if (entry.track === 'track_b') openInputs.push(item);
+      else legacyInputs.push(item);
     }
   }
 
-  const compiled = pool.compileSiteStratumPools(ancientInputs);
-  // True non-tautological differential recompile: strip all non-Tier-1 burials (Track B, _o* outliers,
-  // enclaves, wide-C14, WGA) AND all exact isolated n <= 2 spatial sites (<= 10 km Tier-1 components
-  // of size <= 2), then recompile from scratch and solve both Kriging grids with cleared caches.
-  const burialById = new Map(compiled.burials.map(b => [b.id, b]));
-  const isTier1Candidate = b => {
-    const st = burialById.get(b.id);
-    if (!st || st.rejected) return false;
-    return !st.exclusionReasons.some(
-      r =>
-        r !== 'effective_n_lt_3' &&
-        r !== 'local_mad_trim' &&
-        r !== 'kin_pruned_direct' &&
-        r !== 'regional_mahalanobis_outlier' &&
-        r !== 'regional_cross_scope_outlier',
-    );
-  };
-  const tier1ByCell = new Map();
-  for (const b of ancientInputs) {
-    if (!isTier1Candidate(b)) continue;
-    const k = `${b.epoch}|${b.worldScope}`;
-    const list = tier1ByCell.get(k);
-    if (list) list.push(b);
-    else tier1ByCell.set(k, [b]);
-  }
-  const isolatedNLe2Ids = new Set();
-  for (const list of tier1ByCell.values()) {
-    const m = list.length;
-    const visited = new Uint8Array(m);
-    for (let i = 0; i < m; i++) {
-      if (visited[i]) continue;
-      const comp = [i];
-      visited[i] = 1;
-      for (let q = 0; q < comp.length; q++) {
-        const u = list[comp[q]];
-        for (let j = 0; j < m; j++) {
-          if (visited[j]) continue;
-          const v = list[j];
-          if (Math.abs(u.lat - v.lat) * 111.0 > 10.01) continue;
-          if (pool.haversineDistanceKm(u.lat, u.lon, v.lat, v.lon) <= 10.0 + 1e-9) {
-            visited[j] = 1;
-            comp.push(j);
+  const compileAndFilterNonIsolated = inputs => {
+    const compiled = pool.compileSiteStratumPools(inputs);
+    const burialById = new Map(compiled.burials.map(b => [b.id, b]));
+    const isTier1Candidate = b => {
+      const st = burialById.get(b.id);
+      if (!st || st.rejected) return false;
+      return !st.exclusionReasons.some(
+        r =>
+          r !== 'effective_n_lt_3' &&
+          r !== 'local_mad_trim' &&
+          r !== 'kin_pruned_direct' &&
+          r !== 'regional_mahalanobis_outlier' &&
+          r !== 'regional_cross_scope_outlier',
+      );
+    };
+    const tier1ByCell = new Map();
+    for (const b of inputs) {
+      if (!isTier1Candidate(b)) continue;
+      const k = `${b.epoch}|${b.worldScope}`;
+      const list = tier1ByCell.get(k);
+      if (list) list.push(b);
+      else tier1ByCell.set(k, [b]);
+    }
+    const isolatedNLe2Ids = new Set();
+    for (const list of tier1ByCell.values()) {
+      const m = list.length;
+      const visited = new Uint8Array(m);
+      for (let i = 0; i < m; i++) {
+        if (visited[i]) continue;
+        const comp = [i];
+        visited[i] = 1;
+        for (let q = 0; q < comp.length; q++) {
+          const u = list[comp[q]];
+          for (let j = 0; j < m; j++) {
+            if (visited[j]) continue;
+            const v = list[j];
+            if (Math.abs(u.lat - v.lat) * 111.0 > 10.01) continue;
+            if (pool.haversineDistanceKm(u.lat, u.lon, v.lat, v.lon) <= 10.0 + 1e-9) {
+              visited[j] = 1;
+              comp.push(j);
+            }
           }
         }
-      }
-      if (comp.length <= 2) {
-        for (const idx of comp) isolatedNLe2Ids.add(list[idx].id);
+        if (comp.length <= 2) {
+          for (const idx of comp) isolatedNLe2Ids.add(list[idx].id);
+        }
       }
     }
-  }
-  const nonIsolatedInputs = ancientInputs.filter(b => isTier1Candidate(b) && !isolatedNLe2Ids.has(b.id));
-  const compiledActiveOnly = pool.compileSiteStratumPools(nonIsolatedInputs);
-  // Enforce zero n <= 2 or outlier anchor leaks
+    const nonIsolatedInputs = inputs.filter(b => isTier1Candidate(b) && !isolatedNLe2Ids.has(b.id));
+    const compiledActiveOnly = pool.compileSiteStratumPools(nonIsolatedInputs);
+    return { compiled, compiledActiveOnly };
+  };
+
+  const openRes = compileAndFilterNonIsolated(openInputs);
+  const legacyRes = compileAndFilterNonIsolated(legacyInputs);
+  const allCompiledAnchors = [...openRes.compiled.siteAnchors, ...legacyRes.compiled.siteAnchors];
+
+  // Enforce zero n <= 2 or outlier anchor leaks across both segregated bases
   let unexcludedNLe2OrOutlier = 0;
-  for (const a of compiled.siteAnchors) {
+  for (const a of allCompiledAnchors) {
     if (!a.excludeFromKde && (a.effectiveN < 3 || a.isOutlier || a.empiricalBayesWeight <= 0)) {
       unexcludedNLe2OrOutlier += 1;
     }
@@ -222,24 +232,23 @@ export async function runSpatialCoverageAudit() {
     failures.push(`Unexcluded n<=2 or outlier anchors detected: ${unexcludedNLe2OrOutlier}`);
   }
 
-  const activeByCell = new Map();
-  for (const a of compiled.siteAnchors) {
-    if (a.excludeFromKde) continue;
-    const key = `${a.epoch}|${a.worldScope}`;
-    const list = activeByCell.get(key);
-    if (list) list.push(a);
-    else activeByCell.set(key, [a]);
-  }
-  const activeOnlyByCell = new Map();
-  for (const a of compiledActiveOnly.siteAnchors) {
-    if (a.excludeFromKde) continue;
-    const key = `${a.epoch}|${a.worldScope}`;
-    const list = activeOnlyByCell.get(key);
-    if (list) list.push(a);
-    else activeOnlyByCell.set(key, [a]);
-  }
+  const groupActiveByCell = anchors => {
+    const map = new Map();
+    for (const a of anchors) {
+      if (a.excludeFromKde) continue;
+      const key = `${a.epoch}|${a.worldScope}`;
+      const list = map.get(key);
+      if (list) list.push(a);
+      else map.set(key, [a]);
+    }
+    return map;
+  };
+  const openActiveByCell = groupActiveByCell(openRes.compiled.siteAnchors);
+  const openActiveOnlyByCell = groupActiveByCell(openRes.compiledActiveOnly.siteAnchors);
+  const legacyActiveByCell = groupActiveByCell(legacyRes.compiled.siteAnchors);
+  const legacyActiveOnlyByCell = groupActiveByCell(legacyRes.compiledActiveOnly.siteAnchors);
 
-  // 3. Audit all 42 (epoch x worldScope) cells + verify exact 0.000000 isolated KDE delta
+  // 3. Audit all 42 (epoch x worldScope) cells strictly within each pure basis + verify exact 0.000000 isolated KDE delta
   let maxIsolatedKdeDelta = 0;
   const cells = [];
 
@@ -247,8 +256,13 @@ export async function runSpatialCoverageAudit() {
     for (const sc of REGIONAL_SCOPES) {
       const key = `${ep}|${sc}`;
       const rawStat = rawByCell.get(key);
-      const activeAnchors = activeByCell.get(key) ?? [];
-      const scalarPts = activeAnchors.map(a => ({
+      const openAnchors = openActiveByCell.get(key) ?? [];
+      const legacyAnchors = legacyActiveByCell.get(key) ?? [];
+      const primaryAnchors = openAnchors.length > 0 ? openAnchors : legacyAnchors;
+      const primaryActiveOnly =
+        openAnchors.length > 0 ? (openActiveOnlyByCell.get(key) ?? []) : (legacyActiveOnlyByCell.get(key) ?? []);
+
+      const scalarPts = primaryAnchors.map(a => ({
         lon: a.lon,
         lat: a.lat,
         value: Math.abs(a.coords[0]) + 0.01,
@@ -262,25 +276,41 @@ export async function runSpatialCoverageAudit() {
         atlanticBarrier: true,
       });
 
-      // Differential 0.000000 KDE delta verification across independently compiled full vs active-only pools
-      const activeOnlyAnchors = activeOnlyByCell.get(key) ?? [];
-      if (activeAnchors.length > 0 || activeOnlyAnchors.length > 0) {
-        const cleanPts = activeOnlyAnchors.map(a => ({
+      // Differential 0.000000 KDE delta verification strictly within each pure basis
+      for (const [fullSet, activeOnlySet] of [
+        [openAnchors, openActiveOnlyByCell.get(key) ?? []],
+        [legacyAnchors, legacyActiveOnlyByCell.get(key) ?? []],
+      ]) {
+        if (fullSet.length === 0 && activeOnlySet.length === 0) continue;
+        const ptsFull = fullSet.map(a => ({
+          lon: a.lon,
+          lat: a.lat,
+          value: Math.abs(a.coords[0]) + 0.01,
+          weight: a.empiricalBayesWeight,
+        }));
+        const ptsClean = activeOnlySet.map(a => ({
           lon: a.lon,
           lat: a.lat,
           value: Math.abs(a.coords[0]) + 0.01,
           weight: a.empiricalBayesWeight,
         }));
         g25.clearKrigingCache();
-        const gridCheck = g25.solveScalarKrigingGrid(cleanPts, sc, {
+        const gFull = g25.solveScalarKrigingGrid(ptsFull, sc, {
           gridSize: AUDIT_GRID,
           maxScale: 0.1,
           skipContours: true,
           atlanticBarrier: true,
         });
-        for (let i = 0; i < grid.values.length; i++) {
-          if (!grid.landMask[i]) continue;
-          const d = Math.abs(grid.values[i] - gridCheck.values[i]);
+        g25.clearKrigingCache();
+        const gClean = g25.solveScalarKrigingGrid(ptsClean, sc, {
+          gridSize: AUDIT_GRID,
+          maxScale: 0.1,
+          skipContours: true,
+          atlanticBarrier: true,
+        });
+        for (let i = 0; i < gFull.values.length; i++) {
+          if (!gFull.landMask[i]) continue;
+          const d = Math.abs(gFull.values[i] - gClean.values[i]);
           if (d > maxIsolatedKdeDelta) maxIsolatedKdeDelta = d;
         }
       }
@@ -309,11 +339,12 @@ export async function runSpatialCoverageAudit() {
         namedBurials: rawStat.namedBurials,
         trackABurials: rawStat.trackA,
         trackBBurials: rawStat.trackB,
-        activeSites: activeAnchors.length,
+        activeSites: openAnchors.length + legacyAnchors.length,
         pctLandWithin350Km: landCells > 0 ? Number(((within350 / landCells) * 100).toFixed(2)) : 0,
         maxNearestAnchorKm: Number(maxNnKm.toFixed(1)),
         meanConfidence: landCells > 0 ? Number((confSum / landCells).toFixed(4)) : 0,
       });
+      void primaryActiveOnly;
     }
   }
 
@@ -325,8 +356,9 @@ export async function runSpatialCoverageAudit() {
     ok: failures.length === 0,
     monotonicVariancePassed,
     maxIsolatedKdeDelta,
-    totalActiveSites: compiled.stats.activeSiteAnchors,
-    totalRegionalQuarantined: compiled.stats.regionalQuarantinedAnchors,
+    totalActiveSites: openRes.compiled.stats.activeSiteAnchors + legacyRes.compiled.stats.activeSiteAnchors,
+    totalRegionalQuarantined:
+      openRes.compiled.stats.regionalQuarantinedAnchors + legacyRes.compiled.stats.regionalQuarantinedAnchors,
     cells,
     failures,
   };
