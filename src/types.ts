@@ -561,6 +561,10 @@ export interface KrigingGridResult {
   readonly contours: readonly ContourSegment[];
   readonly contourStep: number;
   readonly elapsedMs: number;
+  readonly krigingVariance?: Float32Array;
+  readonly normalizedUncertainty?: Float32Array;
+  readonly nearestAnchorKm?: Float32Array;
+  readonly confidenceMask?: Float32Array;
 }
 
 export interface HaplogroupKeyEntry {

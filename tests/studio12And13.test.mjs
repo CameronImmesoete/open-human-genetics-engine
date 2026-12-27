@@ -140,7 +140,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
       'pcaMissingnessLab.js',
       'qpadmFdrSslAuditor.js',
       'structuredCoalescentIicr.js',
-      'adnaCaptureBias.js', 'yCladeNormalizer.js',
+      'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
     ]);
     const allDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = allDistJs.filter(f => !nonPriorSet.has(f));
