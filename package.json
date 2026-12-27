@@ -1,8 +1,8 @@
 {
   "name": "open-human-genetics-engine",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "license": "Apache-2.0",
-  "description": "Zero-dependency, 100% client-side pure TypeScript Open Human Genetics & Global25 (G25) population genetics and local microarray analysis engine: 7 world regions, Wave 5A+5B+5C 11,887 zero-preprint cited core-epoch cohorts (69,619 individuals) + lazy M26-2 prehistoric atlas shard + lazy v4.0.0 Sovereign Apache-2.0 OpenPCA-25 3-Tier M89 .ohge v2 columnar shards (27,638 rows / 70,578 unique individuals: 21,164 named ancient burials [17,186 native OpenPCA-25], 2,000 active 3-Tier site-stratum anchors [1,094 T1 / 462 T2 / 444 T3], 4,474 modern rows, 438 DOIs, 1.30 MB) + calibrated Ordinary Kriging variance (sigma_K) + lazy Studio 11-14 & 21-23 G25-free modules (0 B eager root FLJS), Language Atlas, Native GenUI, local rsID Explorer, archaeogenetics/spatial/no-genomes gates + O(N) STDIO MCP server (52 tools) and 58-command CLI.",
+  "description": "Zero-dependency, 100% client-side pure TypeScript Open Human Genetics & Global25 (G25) population genetics and local microarray analysis engine: 7 world regions, Wave 5A+5B+5C 11,887 zero-preprint cited core-epoch cohorts (69,619 individuals) + lazy M26-2 prehistoric atlas shard + lazy v4.1.0 Sovereign Apache-2.0 OpenPCA-25 3-Tier M89 .ohge v2 columnar shards (29,246 rows / 70,581 unique individuals: 21,167 named ancient burials [17,189 native OpenPCA-25], 3,605 active 3-Tier site-stratum anchors [1,266 T1 / 678 T2 / 1,661 T3], 4,474 modern rows, 440 DOIs, 1.41 MB) + calibrated Ordinary Kriging variance (sigma_K) + lazy Studio 11-14 & 21-23 G25-free modules (0 B eager root FLJS), Language Atlas, Native GenUI, local rsID Explorer, archaeogenetics/spatial/no-genomes gates + O(N) STDIO MCP server (52 tools) and 58-command CLI.",
   "type": "module",
   "sideEffects": [
     "./dist/mtdnaBaselines.js",

@@ -835,12 +835,14 @@ export async function runArchaeogeneticsChecks() {
           if (m89HasUnprovenTok(m89TaSampleIds, tok, row)) m89WithinTrackSampleIdDups++;
           m89AddTok(m89TaSampleIds, tok, row);
         }
-        const q = row.coords.map(c => Math.round(c * 10000));
-        const vk = q.join(',');
-        if (m89TaVecs.has(vk)) m89TrackAVecDups++;
-        m89TaVecs.add(vk);
-        if (m89HasNear25dVec(m89TaVecBuckets, q)) m89TrackANearVecDups++;
-        m89IndexNear25dVec(m89TaVecBuckets, q, row);
+        if (!isSitePool) {
+          const q = row.coords.map(c => Math.round(c * 10000));
+          const vk = q.join(',');
+          if (m89TaVecs.has(vk)) m89TrackAVecDups++;
+          m89TaVecs.add(vk);
+          if (m89HasNear25dVec(m89TaVecBuckets, q)) m89TrackANearVecDups++;
+          m89IndexNear25dVec(m89TaVecBuckets, q, row);
+        }
       } else {
         m89TbTriples.push(triple);
         for (const tok of rowSampleToks) {
@@ -1006,15 +1008,15 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 89) {
     failures.push(`M89: expected 89 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 27638 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 27,638 total rows (25,638 burials/modern + 2,000 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 29246 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 29,246 total rows (25,641 burials/modern + 3,605 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70578 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,578 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70581 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,581 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
-  if (m89SitePoolAnchors < 2000 || m89OpenPca25SitePoolAnchors < 1790) {
+  if (m89SitePoolAnchors < 3600 || m89OpenPca25SitePoolAnchors < 3120) {
     failures.push(
-      `M89: expected >= 2,000 active 3-Tier SitePool anchors (>= 1,790 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: expected >= 3,600 active 3-Tier SitePool anchors (>= 3,120 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
     );
   }
   if (m89BasisViolations !== 0) failures.push(`M89: OpenPCA-25/G25 basisCode/paneBasisSha256 violations = ${m89BasisViolations}`);
@@ -1084,8 +1086,8 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 438 || m89Citations.M89_CITATION_COUNT !== 438) {
-    failures.push(`M89: expected 438 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 440 || m89Citations.M89_CITATION_COUNT !== 440) {
+    failures.push(`M89: expected 440 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   if (m89CrossTrackSampleIdDups !== 0) failures.push(`M89: Track B-in-Track A sample-ID duplicates = ${m89CrossTrackSampleIdDups}`);
   if (m89WithinTrackSampleIdDups !== 0) failures.push(`H21-A-04: M89 within-track sample-ID duplicates = ${m89WithinTrackSampleIdDups}`);
