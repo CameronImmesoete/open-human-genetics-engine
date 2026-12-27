@@ -89,7 +89,7 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (25,512 Cohorts / 70,45
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
     assert.equal(m89Meta.version, '4.0.0');
-    assert.ok(m89Meta.title.includes('27,741 Rows') && m89Meta.title.includes('70,578 Unique Individuals'));
+    assert.ok(m89Meta.title.includes('27,638 Rows') && m89Meta.title.includes('70,578 Unique Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -106,9 +106,9 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (25,512 Cohorts / 70,45
     assert.equal(manifest.version, '4.0.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.shards.length, 89);
-    assert.equal(manifest.totalUniqueCohorts, 27741);
+    assert.equal(manifest.totalUniqueCohorts, 27638);
     assert.equal(manifest.totalUniqueIndividuals, 70578);
-    assert.ok((manifest.activeSiteAnchors ?? 0) >= 2100);
+    assert.ok((manifest.activeSiteAnchors ?? 0) >= 2000);
     assert.ok((manifest.byScope?.south_asia ?? 0) >= 1101);
     assert.ok((manifest.byScope?.sub_saharan_africa ?? 0) >= 759);
     assert.ok((manifest.byScope?.americas ?? 0) >= 1669);
@@ -213,7 +213,7 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (25,512 Cohorts / 70,45
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 27741);
+    assert.equal(totalRows, 27638);
     assert.equal(totalInds, 70578);
     assert.deepEqual(byScope, manifest.byScope);
     assert.deepEqual(byEpoch, manifest.byEpoch);

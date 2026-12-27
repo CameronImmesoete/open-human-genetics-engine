@@ -23,34 +23,34 @@ Expand global ancient DNA spatial anchor density across all six ancient epochs (
 
 Replaces the blunt `n >= 3` cliff with a statistically calibrated 3-tier Empirical Bayes hierarchy (`Q-01..Q-18`):
 
-- **Tier 1 (`tier1_site_pool`, `SitePool_T1_*`, `1,090` active anchors):** `n >= 3` unrelated sites (`>= 50k` SNPs, `alpha_lsq >= 0.990`, contamination `<= 3.0%`, C14 span `<= 500 yr`, direct-edge kinship MIS pruned, `<= 10 km` complete-linkage spatial & `<= 200 yr` DP temporal partition, `d_25 = 0.075` UPGMA mixed-cemetery split, iterative `> 2.5 MAD` local trim with `0.004` floor, Ledoit-Wolf MCD regional Mahalanobis `D_M^2 <= 29.59` with local corroboration + cross-scope margin `>= -0.025`). Weight `w = n_eff / (n_eff + 3.0)`.
-- **Tier 2 (`tier2_concordant_pair`, `SitePool_T2_*`, `460` active anchors):** `n = 2` concordant unrelated local pairs (both `>= 100k` SNPs or curated legacy pair, contamination `<= 2.5%`, C14 span `<= 400 yr`, pairwise `d_25 <= 0.045`, regional Mahalanobis `D_M^2 <= 22.0` with local corroboration + `k = 5` geodesic neighbor concordance + cross-scope margin `>= -0.025`). Weight `w = 2.0 / (2.0 + 5.0)`.
-- **Tier 3 (`tier3_regional_concordant_fill`, `SitePool_T3_*`, `553` active anchors):** `n = 1` high-coverage (`>= 200k` SNPs, contamination `<= 2.0%`, C14 span `<= 400 yr`, zero outlier/migrant/enclave flags) gap-fill sites strictly `> 60 km` from every active Tier 1/2 anchor in the same `(epoch, worldScope)` cell, passing `D_M^2 <= 18.0` (with tight local corroboration `<= 0.045`), `k = 5` geodesic neighbor concordance (`d_25 <= min(0.070, 2.2 * sigma_k5)`), cross-scope margin `>= -0.025`, Empirical Bayes shrinkage (`alpha = 0.65`) toward `mu_k5`, and post-admission LOO geodesic consistency (`<= 0.075`). Weight `w = 1.0 / (1.0 + 7.0)`.
-- **Quarantine Rule (`Q-18`, `quarantined_traveler`):** All flagged outliers, migrants, enclaves, and discordant candidates stay in the clickable named-burial layer with `excludeFromKde = true` and proven IEEE-754 `0.000000` Kriging/KDE delta.
+- **Tier 1 (`tier1_site_pool`, `SitePool_T1_*`, `1,094` active anchors):** `n >= 3` unrelated sites (`>= 50k` SNPs, `alpha_lsq >= 0.990`, contamination `<= 3.0%`, C14 span `<= 500 yr`, direct-edge kinship MIS pruned, `<= 10 km` complete-linkage spatial & `<= 200 yr` DP temporal partition, `d_25 = 0.075` UPGMA mixed-cemetery split, iterative `> 2.5 MAD` local trim with `0.004` floor, Ledoit-Wolf MCD regional Mahalanobis `D_M^2 <= 29.59` with symmetric local corroboration + cross-scope margin `>= -0.025`). Weight `w = n_eff / (n_eff + 3.0)`.
+- **Tier 2 (`tier2_concordant_pair`, `SitePool_T2_*`, `462` active anchors):** `n = 2` concordant unrelated local pairs (both `>= 100k` SNPs or curated legacy pair, contamination `<= 2.5%`, C14 span `<= 400 yr`, pairwise `d_25 <= 0.045`, regional Mahalanobis `D_M^2 <= 22.0` with local corroboration + same-epoch `k = 5` geodesic neighbor concordance + cross-scope margin `>= -0.025`). Weight `w = 2.0 / (2.0 + 5.0)`.
+- **Tier 3 (`tier3_regional_concordant_fill`, `SitePool_T3_*`, `444` active anchors):** `n = 1` high-coverage (`>= 200k` SNPs, contamination `<= 2.0%`, C14 span `<= 400 yr`, zero outlier/migrant/enclave flags) gap-fill sites strictly `> 60 km` from every active Tier 1/2 AND already-admitted Tier 3 anchor in the same `(epoch, worldScope)` cell, requiring `>= 2` certified same-epoch Tier 1/2 regional reference anchors (zero cross-epoch shrinkage), passing `D_M^2 <= 18.0` (with tight local corroboration `<= 0.045`), same-epoch `k = 5` geodesic neighbor concordance (`d_25 <= min(0.070, 2.2 * sigma_k5)`), cross-scope margin `>= -0.025`, Empirical Bayes shrinkage (`alpha = 0.65`) toward same-epoch `mu_k5`, and post-admission LOO geodesic consistency (`<= 0.075`). Weight `w = 1.0 / (1.0 + 7.0)`.
+- **Quarantine Rule (`Q-18`, `quarantined_traveler`):** All flagged outliers, migrants (including CamelCase `*Migrant` tags), enclaves, hospital/battlefield/invading-army/war-bog deposits (`NapoleonArmy`, `StJohnsHospital`, `Alken Enge` / `BogWar`), and discordant candidates stay in the clickable named-burial layer with `excludeFromKde = true` and proven IEEE-754 `0.000000` Kriging/KDE delta.
 
 ### 3. Before vs After Active Site-Stratum Anchor Counts
 
 | Dimension | `v3.5.0` Track A | `v3.6.0` (`n >= 3`) | `v4.0.0` (3-Tier) | Gain vs `v3.6.0` |
 |---|---:|---:|---:|---:|
-| **Total Active Anchors** | **925** | **1,109** | **2,103** | **+89.6% (`2.27x` vs `v3.5.0`)** |
-| Prehistoric | 164 | 185 | 402 | +117.3% (`2.17x`) |
-| Copper / Bronze Age | 243 | 286 | 568 | +98.6% (`1.99x`) |
-| Iron Age | 155 | 212 | 392 | +84.9% (`1.85x`) |
-| Migration Period | 190 | 202 | 338 | +67.3% (`1.67x`) |
-| Medieval | 122 | 167 | 304 | +82.0% (`1.82x`) |
-| Early Modern | 51 | 57 | 99 | +73.7% (`1.74x`) |
-| Europe | - | 712 | 1,260 | +77.0% (`1.77x`) |
-| MENA | - | 107 | 187 | +74.8% (`1.75x`) |
+| **Total Active Anchors** | **925** | **1,109** | **2,000** | **+80.3% (`2.16x` vs `v3.5.0`)** |
+| Prehistoric | 164 | 185 | 381 | +105.9% (`2.06x`) |
+| Copper / Bronze Age | 243 | 286 | 527 | +84.3% (`1.84x`) |
+| Iron Age | 155 | 212 | 380 | +79.2% (`1.79x`) |
+| Migration Period | 190 | 202 | 322 | +59.4% (`1.59x`) |
+| Medieval | 122 | 167 | 297 | +77.8% (`1.78x`) |
+| Early Modern | 51 | 57 | 93 | +63.2% (`1.63x`) |
+| Europe | - | 712 | 1,207 | +69.5% (`1.70x`) |
+| MENA | - | 107 | 181 | +69.2% (`1.69x`) |
 | South Asia | - | 6 | 9 | +50.0% (`1.50x`) |
-| East Asia | - | 161 | 366 | +127.3% (`2.27x`) |
-| Southeast Asia | - | 24 | 35 | +45.8% (`1.46x`) |
-| Africa (`sub_saharan_africa`) | - | 8 | 14 | +75.0% (`1.75x`) |
-| Americas | - | 91 | 232 | +154.9% (`2.55x`) |
+| East Asia | - | 161 | 341 | +111.8% (`2.12x`) |
+| Southeast Asia | - | 24 | 34 | +41.7% (`1.42x`) |
+| Africa (`sub_saharan_africa`) | - | 8 | 12 | +50.0% (`1.50x`) |
+| Americas | - | 91 | 216 | +137.4% (`2.37x`) |
 
 ### 4. `.ohge v2` Payload & Permanent Geodesic Anti-Anomaly CI Gate
 
-- `shards/m89/`: `89` `.ohge v2` shards + `shared-dict.ohge` = **`1,309,486 B`** (`<= 2,200,000 B`, `47.20 B/row`), 25D quantization RMSE **`0.0000255 <= 0.00015`**, `27,741` total rows (`21,164` named burials + `2,103` active 3-Tier anchors + `4,474` modern rows), `70,578` unique individuals with zero double-counting, `438` zero-orphan DOIs, and `0 B` eager root FLJS.
-- `scripts/check-spatial-coverage.mjs`: Audits all `42` `(epoch x worldScope)` cells with leave-one-out (LOO) geodesic `k = 5` residual checks across `2,066` active anchors (`maxT1 = 0.2798`, `maxT2 = 0.1028`, `maxT3 = 0.0746`), verified non-preprint DOI checks on every anchor, monotonic `sigma_K` fade, and exact `0.000000` quarantined-traveler KDE delta.
+- `shards/m89/`: `89` `.ohge v2` shards + `shared-dict.ohge` = **`1,304,462 B`** (`<= 2,200,000 B`, `47.20 B/row`), 25D quantization RMSE **`0.0000255 <= 0.00015`**, `27,638` total rows (`21,164` named burials + `2,000` active 3-Tier anchors [`1,094` T1 / `462` T2 / `444` T3; `1,797` OpenPCA-25 + `203` Legacy G25] + `4,474` modern rows), `70,578` unique individuals with zero double-counting, `438` zero-orphan DOIs, and `0 B` eager root FLJS.
+- `scripts/check-spatial-coverage.mjs`: Audits all `42` `(epoch x worldScope)` cells with leave-one-out (LOO) geodesic `k = 5` residual checks across all `N >= 2` partitions (`1,992` active anchors audited: `maxT1 = 0.2798`, `maxT2 = 0.1028`, `maxT3 = 0.0746`), verified non-preprint DOI checks on every anchor, monotonic `sigma_K` fade, and exact `0.000000` quarantined-traveler KDE delta.
 
 ## Verification
 

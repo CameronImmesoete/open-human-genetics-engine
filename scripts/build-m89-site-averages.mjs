@@ -1147,8 +1147,11 @@ export async function buildOpenPca25M89Shards({ projectionsPath, basisMetaPath, 
     if (!epoch || !ANCIENT_EPOCHS.includes(epoch)) continue;
     const ds = Number(cand.dateStart);
     const de = Number(cand.dateStop);
-    const cal14cMinCe = String(cand.dateStart ?? '').trim() && Number.isFinite(ds) ? Math.round(Math.min(ds, dateMeanCe)) : dateMeanCe - 100;
-    const cal14cMaxCe = String(cand.dateStop ?? '').trim() && Number.isFinite(de) ? Math.round(Math.max(de, dateMeanCe)) : dateMeanCe + 100;
+    if (!String(cand.dateStart ?? '').trim() || !String(cand.dateStop ?? '').trim() || !Number.isFinite(ds) || !Number.isFinite(de)) {
+      continue;
+    }
+    const cal14cMinCe = Math.round(Math.min(ds, dateMeanCe));
+    const cal14cMaxCe = Math.round(Math.max(de, dateMeanCe));
     if (epoch !== 'prehistoric' && cal14cMaxCe - cal14cMinCe > 5000) continue;
 
     const primaryDoi = allCids.map(c => aadrDoiMap.get(c)).find(Boolean) ?? AADR_DESCRIPTOR_DOI;
@@ -1299,6 +1302,17 @@ export async function buildOpenPca25M89Shards({ projectionsPath, basisMetaPath, 
       });
       if (next.length === accepted.length && verifyRec.changes.length === 0) break;
       accepted = next;
+    }
+    if (accepted.length > 0) {
+      const finalRec = reconcileWithLedger([...existingAncient, ...accepted.map(x => x.candRow)], ledger);
+      if (finalRec.changes.length !== 0) {
+        throw new Error(
+          `Fail-closed reconciliation guard: ${finalRec.changes.length} unresolved changes after pruning (${finalRec.changes
+            .slice(0, 3)
+            .map(c => `${c.reason}:${c.row.groupId}`)
+            .join(', ')})`,
+        );
+      }
     }
 
     for (const item of accepted) {

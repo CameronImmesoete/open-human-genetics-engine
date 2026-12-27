@@ -890,6 +890,115 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       }
     }
     assert.equal(maxDelta, 0, `Q-18 quarantined traveler KDE delta must be 0.000000, got ${maxDelta}`);
+
+    // Round-2 CRS domain regressions:
+    // (a) Zero cross-epoch Tier-3 EB shrinkage (early_modern singleton with 0 same-epoch T1/2 anchors must stay unassigned)
+    // (b) CamelCase Q-18 quarantine (NapoleonArmy, StJohnsHospital, EarlyRomanBogWar, NorthCoastMigrant)
+    // (c) Tier-3-to-Tier-3 > 60 km spacing (no <60 km T3 pairs or 0 km stacks)
+    const r2Inputs = [
+      // 3 Prehistoric MENA Tier-1 anchors
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`pre_mena_s${s}_b${j}`, {
+            epoch: 'prehistoric',
+            worldScope: 'mena',
+            country: 'Iran',
+            site: `PreSite_${s}`,
+            lat: 34.0 + s * 0.8,
+            lon: 47.0 + s * 0.8,
+            dateMeanCe: -6500,
+            cal14cMinCe: -6800,
+            cal14cMaxCe: -6200,
+            coords: baseVec,
+          }),
+        ),
+      ),
+      // Lone Early Modern MENA singleton -> MUST NOT borrow Prehistoric MENA reference
+      mk('em_iran_solo', {
+        epoch: 'early_modern',
+        worldScope: 'mena',
+        country: 'Iran',
+        site: 'SafavidSite',
+        lat: 34.5,
+        lon: 47.5,
+        dateMeanCe: 1561,
+        cal14cMinCe: 1500,
+        cal14cMaxCe: 1620,
+        snpCount: 500_000,
+        coords: nearVec,
+      }),
+      // CamelCase Q-18 invading-army / hospital / war-bog / migrant clusters (n=3 each -> must ALL be quarantined!)
+      ...[0, 1, 2].map(j =>
+        mk(`nap_${j}`, {
+          epoch: 'early_modern',
+          worldScope: 'europe',
+          country: 'Lithuania',
+          site: 'Vilnius',
+          groupId: `Lithuania_Vilnius_NapoleonArmy_${j}`,
+          lat: 54.68,
+          lon: 25.28,
+          dateMeanCe: 1812,
+          cal14cMinCe: 1812,
+          cal14cMaxCe: 1812,
+          coords: baseVec,
+        }),
+      ),
+      ...[0, 1, 2].map(j =>
+        mk(`hosp_${j}`, {
+          site: 'Stjohnshospital',
+          groupId: `England_StJohnsHospital_${j}`,
+          lat: 52.2,
+          lon: 0.12,
+          coords: baseVec,
+        }),
+      ),
+      ...[0, 1, 2].map(j =>
+        mk(`bog_${j}`, {
+          epoch: 'iron_age',
+          country: 'Denmark',
+          site: 'Alken Enge',
+          groupId: `Denmark_EarlyRomanBogWar_${j}`,
+          lat: 56.05,
+          lon: 9.85,
+          dateMeanCe: 50,
+          cal14cMinCe: 0,
+          cal14cMaxCe: 100,
+          coords: baseVec,
+        }),
+      ),
+      mk('camel_mig', {
+        site: 'NorthSite',
+        groupId: 'Peru_NorthCoastMigrant_1',
+        lat: 43.3,
+        lon: 5.4,
+        snpCount: 400_000,
+        coords: nearVec,
+      }),
+      // T3-to-T3 spacing test: 3 Medieval Europe T1 sites + two high-SNP singletons 15 km apart > 60 km from T1
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`sp_t1_s${s}_b${j}`, {
+            site: `SpT1_${s}`,
+            lat: 48.0 + s * 0.9,
+            lon: 2.0 + s * 0.9,
+            coords: baseVec,
+          }),
+        ),
+      ),
+      mk('t3_pair_hi', { site: 'T3GapHi', lat: 43.5, lon: 5.5, snpCount: 600_000, coords: nearVec }),
+      mk('t3_pair_lo', { site: 'T3GapLo', lat: 43.62, lon: 5.55, snpCount: 300_000, coords: nearVec }),
+    ];
+    const r2Res = pool.compileSiteStratumPools(r2Inputs);
+    const r2Map = new Map(r2Res.burials.map(b => [b.id, b]));
+    assert.equal(r2Map.get('em_iran_solo')?.excludeFromKde, true, 'Cross-epoch T3 singleton must fail closed');
+    assert.ok(r2Map.get('em_iran_solo')?.exclusionReasons.includes('tier3_no_same_epoch_reference'));
+    for (const qId of ['nap_0', 'hosp_0', 'bog_0', 'camel_mig']) {
+      assert.equal(r2Map.get(qId)?.tier, 'quarantined_traveler', `${qId} must be quarantined_traveler`);
+      assert.equal(r2Map.get(qId)?.excludeFromKde, true, `${qId} must have excludeFromKde=true`);
+    }
+    assert.equal(r2Map.get('t3_pair_hi')?.tier, 'tier3_regional_concordant_fill', 'Higher-SNP T3 fill must be admitted');
+    assert.equal(r2Map.get('t3_pair_lo')?.excludeFromKde, true, 'Second T3 within <=60 km of admitted T3 must be excluded');
+    assert.ok(r2Map.get('t3_pair_lo')?.exclusionReasons.includes('tier3_within_60km_of_admitted_tier3'));
   });
 });
 

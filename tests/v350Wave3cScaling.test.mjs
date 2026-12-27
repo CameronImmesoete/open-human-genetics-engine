@@ -135,7 +135,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     assert.equal(manifest.version, '4.0.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.totalShards, 89);
-    assert.equal(manifest.totalUniqueCohorts, 27741);
+    assert.equal(manifest.totalUniqueCohorts, 27638);
     assert.equal(manifest.totalUniqueIndividuals, 70578);
     assert.ok(manifest.totalOhgeBytes <= 2_200_000, `Payload ${manifest.totalOhgeBytes} exceeds 2,200,000 B`);
     assert.ok(

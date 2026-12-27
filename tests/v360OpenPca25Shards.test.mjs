@@ -199,17 +199,17 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     );
 
     // Epoch-by-epoch clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (zero weakened gates)
-    assert.ok(totalActiveAncientAnchors >= 2100, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 2100`);
-    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 1900, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 1900`);
-    assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1085, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1085`);
-    assert.ok((manifest.tier2SiteAnchors ?? 0) >= 455, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 455`);
-    assert.ok((manifest.tier3SiteAnchors ?? 0) >= 550, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 550`);
-    assert.ok(activeAnchorsByEpoch.medieval >= 300, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 300`);
-    assert.ok(activeAnchorsByEpoch.migration >= 335, `Migration anchors ${activeAnchorsByEpoch.migration} < 335`);
-    assert.ok(activeAnchorsByEpoch.copper_bronze >= 565, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 565`);
-    assert.ok(activeAnchorsByEpoch.iron_age >= 390, `Iron Age anchors ${activeAnchorsByEpoch.iron_age} < 390`);
-    assert.ok(activeAnchorsByEpoch.prehistoric >= 400, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 400`);
-    assert.ok(activeAnchorsByEpoch.early_modern >= 95, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 95`);
+    assert.ok(totalActiveAncientAnchors >= 2000, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 2000`);
+    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 1790, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 1790`);
+    assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1090, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1090`);
+    assert.ok((manifest.tier2SiteAnchors ?? 0) >= 460, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 460`);
+    assert.ok((manifest.tier3SiteAnchors ?? 0) >= 440, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 440`);
+    assert.ok(activeAnchorsByEpoch.medieval >= 295, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 295`);
+    assert.ok(activeAnchorsByEpoch.migration >= 320, `Migration anchors ${activeAnchorsByEpoch.migration} < 320`);
+    assert.ok(activeAnchorsByEpoch.copper_bronze >= 525, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 525`);
+    assert.ok(activeAnchorsByEpoch.iron_age >= 375, `Iron Age anchors ${activeAnchorsByEpoch.iron_age} < 375`);
+    assert.ok(activeAnchorsByEpoch.prehistoric >= 380, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 380`);
+    assert.ok(activeAnchorsByEpoch.early_modern >= 90, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 90`);
   });
 
   it('maintains deterministic OpenPCA-25 simplex QP solver & Kriging sigma_K parity with 0.000000 isolated burial delta', () => {

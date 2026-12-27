@@ -240,12 +240,12 @@ export async function runSpatialCoverageAudit() {
       const legacyAll = legacyAllRowsByCell.get(key) ?? [];
       const primaryAnchors = openAnchors.length > 0 ? openAnchors : legacyAnchors;
 
-      // LOO geodesic k=5 residual check strictly inside each pure basis
+      // LOO geodesic k=5 residual check strictly inside each pure basis (all partitions with >= 2 anchors)
       for (const [basisTag, anchors] of [
         ['openpca25', openAnchors],
         ['legacy_g25', legacyAnchors],
       ]) {
-        if (anchors.length < 4) continue;
+        if (anchors.length < 2) continue;
         for (let i = 0; i < anchors.length; i++) {
           const a = anchors[i];
           const nbs = [];
