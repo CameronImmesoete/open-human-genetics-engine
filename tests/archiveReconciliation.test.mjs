@@ -609,9 +609,14 @@ describe('shipped M89 corpus against the archives', () => {
       e => loader.decodeM89ShardBytes(e.shardPath, read(e.shardPath), dict).pooledRows,
     );
     const sitePools = allDecoded.filter(r => r.epoch !== 'modern' && r.groupId.startsWith('SitePool_'));
-    assert.ok(sitePools.length >= 1100, `expected >= 1100 compiled SitePool_ anchors, got ${sitePools.length}`);
+    assert.ok(sitePools.length >= 2100, `expected >= 2100 compiled 3-Tier SitePool_ anchors, got ${sitePools.length}`);
     for (const sp of sitePools) {
-      assert.ok(sp.n >= 3 && sp.effectiveN >= 3 && !sp.excludeFromKde, `invalid SitePool_ anchor ${sp.groupId}`);
+      const tierOk = sp.groupId.startsWith('SitePool_T1_')
+        ? sp.n >= 3 && sp.effectiveN >= 3.0
+        : sp.groupId.startsWith('SitePool_T2_')
+          ? sp.n === 2 && sp.effectiveN === 2.0
+          : sp.groupId.startsWith('SitePool_T3_') && sp.n === 1 && sp.effectiveN === 1.0;
+      assert.ok(tierOk && !sp.excludeFromKde, `invalid SitePool_ anchor ${sp.groupId}`);
     }
     const rows = allDecoded.filter(r => !(r.epoch !== 'modern' && r.groupId.startsWith('SitePool_')));
     const ledger = readLedger();

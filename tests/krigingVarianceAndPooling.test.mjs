@@ -395,10 +395,15 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     ]);
     assertDeepFrozenNoNegZero(eligRes, 'eligRes');
     assert.equal(eligRes.siteAnchors.length, 1);
+    assert.equal(eligRes.siteAnchors[0].anchorTier, 'tier1_site_pool');
     assert.equal(eligRes.siteAnchors[0].excludeFromKde, false);
     assert.equal(eligRes.siteAnchors[0].effectiveN, 3);
-    assert.ok(Math.abs(eligRes.siteAnchors[0].empiricalBayesWeight - 3 / 8) < 1e-12);
+    assert.ok(Math.abs(eligRes.siteAnchors[0].empiricalBayesWeight - 3 / 6) < 1e-12);
     const byId = new Map(eligRes.burials.map(b => [b.id, b]));
+    assert.equal(byId.get('ok_1')?.tier, 'tier1_site_pool');
+    assert.equal(byId.get('outlier_pin')?.tier, 'quarantined_traveler');
+    assert.equal(byId.get('enclave_pin')?.tier, 'quarantined_traveler');
+    assert.equal(byId.get('mass_grave_pin')?.tier, 'quarantined_traveler');
     assert.equal(byId.get('too_low_rej')?.rejected, true);
     assert.equal(byId.get('contam_rej')?.rejected, true);
     assert.equal(byId.get('archaic_rej')?.rejected, true);
@@ -761,6 +766,130 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.equal(saJumpAnchor.isOutlier, true, 'Regional cross-scope jump must be quarantined even without _o suffix');
     assert.equal(saJumpAnchor.excludeFromKde, true);
     assert.equal(saJumpAnchor.empiricalBayesWeight, 0);
+  });
+
+  it('enforces Zero-Anomaly 3-Tier Q-01..Q-18 hierarchy (Tier 1, Tier 2 concordant pair, Tier 3 >60km EB-shrunk fill, and Q-18 traveler quarantine)', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const rng = mulberry32(4002026);
+    const baseVec = makeVec25(0.08);
+    const nearVec = baseVec.map((v, k) => (k === 0 ? v + 0.015 : v));
+    const farTravelerVec = baseVec.map((v, k) => (k === 0 ? v + 0.14 : k === 1 ? v - 0.10 : v));
+
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'medieval',
+      worldScope: 'europe',
+      country: 'France',
+      site: 'BaseSite',
+      groupId: 'France_Medieval',
+      lat: 47.0,
+      lon: 2.0,
+      dateMeanCe: 1150,
+      cal14cMinCe: 1050,
+      cal14cMaxCe: 1250,
+      coords: baseVec,
+      snpCount: 300_000,
+      contaminationPct: 1.0,
+      cultureTag: 'medieval_west',
+      ...overrides,
+    });
+
+    const inputs = [];
+    const t1Coords = [
+      [48.8, 2.3],
+      [45.8, 4.8],
+      [44.8, -0.6],
+      [47.2, -1.6],
+      [49.4, 1.1],
+    ];
+    for (let s = 0; s < t1Coords.length; s++) {
+      const sv = makeVec25(baseVec, 0.004, rng);
+      for (let j = 0; j < 3; j++) {
+        inputs.push(mk(`t1_s${s}_b${j}`, {
+          site: `T1Site_${s}`,
+          lat: t1Coords[s][0],
+          lon: t1Coords[s][1],
+          coords: makeVec25(sv, 0.0005, rng),
+        }));
+      }
+    }
+
+    inputs.push(mk('t2_ok_1', { site: 'T2GoodPair', lat: 46.2, lon: 1.2, snpCount: 150_000, contaminationPct: 1.8, coords: nearVec }));
+    inputs.push(mk('t2_ok_2', { site: 'T2GoodPair', lat: 46.21, lon: 1.21, snpCount: 120_000, contaminationPct: 2.0, coords: nearVec.map((v, k) => (k === 1 ? v + 0.006 : v)) }));
+
+    inputs.push(mk('t2_mig_1', { site: 'T2MigrantPair', lat: 46.9, lon: 3.1, snpCount: 250_000, coords: farTravelerVec }));
+    inputs.push(mk('t2_mig_2', { site: 'T2MigrantPair', lat: 46.91, lon: 3.11, snpCount: 250_000, coords: farTravelerVec.map((v, k) => (k === 2 ? v + 0.004 : v)) }));
+
+    inputs.push(mk('t2_low_1', { site: 'T2LowSnp', lat: 46.5, lon: 6.0, snpCount: 75_000, coords: nearVec }));
+    inputs.push(mk('t2_low_2', { site: 'T2LowSnp', lat: 46.51, lon: 6.01, snpCount: 80_000, coords: nearVec }));
+
+    inputs.push(mk('t3_ok', { site: 'T3GapFill', lat: 43.3, lon: 5.4, snpCount: 350_000, contaminationPct: 1.2, coords: nearVec }));
+    inputs.push(mk('t3_near', { site: 'T3TooClose', lat: 48.9, lon: 2.4, snpCount: 400_000, contaminationPct: 0.5, coords: nearVec }));
+    inputs.push(mk('t3_trav', { site: 'T3Traveler', lat: 43.6, lon: 1.4, snpCount: 500_000, contaminationPct: 0.5, coords: farTravelerVec }));
+    inputs.push(mk('t3_mig_lbl', { site: 'T3MigLbl', groupId: 'France_Medieval_Migrant', lat: 43.1, lon: 3.0, snpCount: 500_000, coords: nearVec }));
+
+    const res = pool.compileSiteStratumPools(inputs);
+    assertDeepFrozenNoNegZero(res, 'threeTierRes');
+
+    assert.equal(res.stats.tier1ActiveAnchors, 5);
+    assert.equal(res.stats.tier2ActiveAnchors, 1);
+    assert.equal(res.stats.tier3ActiveAnchors, 1);
+    assert.equal(res.stats.activeSiteAnchors, 7);
+
+    const t2Good = res.siteAnchors.find(a => a.site === 'T2GoodPair');
+    assert.ok(t2Good);
+    assert.equal(t2Good.anchorTier, 'tier2_concordant_pair');
+    assert.equal(t2Good.excludeFromKde, false);
+    assert.ok(Math.abs(t2Good.empiricalBayesWeight - 2 / 7) < 1e-12);
+
+    const t2Mig = res.siteAnchors.find(a => a.site === 'T2MigrantPair');
+    assert.ok(t2Mig);
+    assert.equal(t2Mig.anchorTier, 'quarantined_traveler');
+    assert.equal(t2Mig.excludeFromKde, true);
+    assert.equal(t2Mig.empiricalBayesWeight, 0);
+
+    const t3Good = res.siteAnchors.find(a => a.site === 'T3GapFill');
+    assert.ok(t3Good);
+    assert.equal(t3Good.anchorTier, 'tier3_regional_concordant_fill');
+    assert.equal(t3Good.excludeFromKde, false);
+    assert.ok(Math.abs(t3Good.empiricalBayesWeight - 1 / 8) < 1e-12);
+    assert.equal(t3Good.ebShrinkageAlpha, 0.65);
+    assert.ok(t3Good.nearestTier12Km !== null && t3Good.nearestTier12Km > 60);
+    assert.ok(t3Good.coords[0] < nearVec[0] && t3Good.coords[0] > baseVec[0] - 0.01);
+
+    const t3Trav = res.siteAnchors.find(a => a.site === 'T3Traveler');
+    assert.ok(t3Trav);
+    assert.equal(t3Trav.anchorTier, 'quarantined_traveler');
+    assert.equal(t3Trav.excludeFromKde, true);
+    assert.equal(t3Trav.empiricalBayesWeight, 0);
+
+    const bMap = new Map(res.burials.map(b => [b.id, b]));
+    assert.equal(bMap.get('t3_near')?.excludeFromKde, true);
+    assert.ok(bMap.get('t3_near')?.exclusionReasons.includes('tier3_within_60km_of_tier12'));
+    assert.equal(bMap.get('t3_trav')?.tier, 'quarantined_traveler');
+    assert.equal(bMap.get('t3_mig_lbl')?.tier, 'quarantined_traveler');
+    assert.equal(bMap.get('t2_mig_1')?.tier, 'quarantined_traveler');
+    assert.equal(bMap.get('t2_low_1')?.excludeFromKde, true);
+
+    const cleanOnly = pool.compileSiteStratumPools(
+      inputs.filter(b => !['t2_mig_1', 't2_mig_2', 't3_trav', 't3_mig_lbl'].includes(b.id)),
+    );
+    const toPts = r =>
+      r.siteAnchors
+        .filter(a => !a.excludeFromKde)
+        .map(a => ({ lon: a.lon, lat: a.lat, value: a.coords[0], weight: a.empiricalBayesWeight }));
+    g25.clearKrigingCache();
+    const gWith = g25.solveScalarKrigingGrid(toPts(res), 'europe', { gridSize: { cols: 40, rows: 28 }, skipContours: true });
+    g25.clearKrigingCache();
+    const gWithout = g25.solveScalarKrigingGrid(toPts(cleanOnly), 'europe', { gridSize: { cols: 40, rows: 28 }, skipContours: true });
+    let maxDelta = 0;
+    for (let i = 0; i < gWith.values.length; i++) {
+      if (gWith.landMask[i]) {
+        const d = Math.abs(gWith.values[i] - gWithout.values[i]);
+        if (d > maxDelta) maxDelta = d;
+      }
+    }
+    assert.equal(maxDelta, 0, `Q-18 quarantined traveler KDE delta must be 0.000000, got ${maxDelta}`);
   });
 });
 

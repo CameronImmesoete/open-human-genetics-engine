@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 1,650,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '3.6.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '3.6.0');
+    assert.equal(pkg.version, '4.0.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.0.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,9 +62,9 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '3.6.0');
-    assert.equal(manifest.deliveryTier, 'wave3d_openpca25_ohge_v2');
-    assert.ok(manifest.totalOhgeBytes <= 1_650_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 1,650,000 B`);
+    assert.equal(manifest.version, '4.0.0');
+    assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
+    assert.ok(manifest.totalOhgeBytes <= 2_200_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,200,000 B`);
 
     const basis = manifest.openPca25Basis;
     assert.ok(basis, 'Expected manifest.openPca25Basis provenance block');
@@ -129,8 +129,10 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
           usedDois.add(d);
         }
 
+        const isSitePool = ANCIENT_EPOCHS.has(entry.epoch) && r.groupId.startsWith('SitePool_');
         if (ANCIENT_EPOCHS.has(entry.epoch)) {
-          if (r.n === 1) {
+          if (!isSitePool) {
+            assert.equal(r.n, 1, `Named burial ${r.id} must have n=1`);
             assert.equal(r.excludeFromKde, true, `Named burial ${r.id} (n=1) must have excludeFromKde=true`);
             allAncientNamed.push({ row: r, track: entry.track });
             if (entry.track === 'track_b' && r.coords !== null) {
@@ -138,12 +140,12 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
               totalProjectedAncientBurials += 1;
             }
           } else {
-            assert.equal(
-              r.groupId.startsWith('SitePool_'),
-              true,
-              `Ancient n>=3 row ${r.id} (${r.groupId}) must be a compiled SitePool_ anchor`,
-            );
-            assert.ok(r.n >= 3 && r.effectiveN >= 3.0, `Site anchor ${r.id} violates effectiveN >= 3`);
+            const tierOk = r.groupId.startsWith('SitePool_T1_')
+              ? r.n >= 3 && r.effectiveN >= 3.0
+              : r.groupId.startsWith('SitePool_T2_')
+                ? r.n === 2 && r.effectiveN === 2.0
+                : r.groupId.startsWith('SitePool_T3_') && r.n === 1 && r.effectiveN === 1.0;
+            assert.equal(tierOk, true, `Site anchor ${r.id} (${r.groupId}) violates 3-Tier effectiveN contract`);
             assert.equal(r.isOutlier, false, `Site anchor ${r.id} cannot be outlier`);
             assert.equal(r.isMinorityDiasporaEnclave, false, `Site anchor ${r.id} cannot be diaspora enclave`);
             assert.equal(r.excludeFromKde, false, `Active site anchor ${r.id} must have excludeFromKde=false`);
@@ -153,9 +155,13 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
           }
         }
 
+        const validActive =
+          !r.isOutlier &&
+          !r.isMinorityDiasporaEnclave &&
+          (isSitePool || (!ANCIENT_EPOCHS.has(entry.epoch) && r.n >= 3 && r.effectiveN >= 3.0));
         if (!r.excludeFromKde) {
           activeAllW += r.effectiveN;
-          if (r.n >= 3 && r.effectiveN >= 3.0 && !r.isOutlier && !r.isMinorityDiasporaEnclave) {
+          if (validActive) {
             activeValidW += r.effectiveN;
           }
         }
@@ -165,8 +171,8 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.ok(diskBytes <= 1_650_000, `On-disk shards/m89/ ${diskBytes} B > 1,650,000 B`);
-    assert.equal(maxWeightDelta, 0, 'Non-zero n<3/outlier KDE weight delta');
+    assert.ok(diskBytes <= 2_200_000, `On-disk shards/m89/ ${diskBytes} B > 2,200,000 B`);
+    assert.equal(maxWeightDelta, 0, 'Non-zero quarantined/unverified KDE weight delta');
     assert.equal(usedDois.size, m89Citations.M89_CITATION_COUNT, 'Orphan citation detected in m89Citations');
 
     // Strictly separate track_b OpenPCA-25 projections from segregated legacy track_a G25 & Q-12 withheld rows
@@ -182,25 +188,28 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       else if (tr === 'track_a' && pin.coords !== null) archiveMatchedLegacyTrackA += 1;
       else archiveMatchedNull += 1;
     }
-    assert.ok(archiveMatchedOpenPca25 >= 16_900, `Archive-matched OpenPCA-25 burials ${archiveMatchedOpenPca25} < 16,900`);
+    assert.ok(archiveMatchedOpenPca25 >= 17_100, `Archive-matched OpenPCA-25 burials ${archiveMatchedOpenPca25} < 17,100`);
     assert.ok(archiveMatchedLegacyTrackA <= 150, `Archive-matched legacy Track A rows ${archiveMatchedLegacyTrackA} unexpectedly high`);
     assert.ok(archiveMatchedNull <= 1_400, `Q-12 low-SNP/low-alpha withheld archive rows ${archiveMatchedNull} unexpectedly high`);
-    assert.ok(totalProjectedAncientBurials >= 16_900, `Projected ancient burials ${totalProjectedAncientBurials} < 16,900`);
+    assert.ok(totalProjectedAncientBurials >= 17_150, `Projected ancient burials ${totalProjectedAncientBurials} < 17,150`);
     assert.equal(manifest.projectedAncientBurials, totalProjectedAncientBurials);
     assert.ok(
       typeof manifest.strandedArchiveMatchedBurials === 'number' && manifest.strandedArchiveMatchedBurials <= 250,
       `Low-alpha Q-12 rejected AADR >=30k rows ${manifest.strandedArchiveMatchedBurials} out of bounds`,
     );
 
-    // Epoch-by-epoch clean active Q-01..Q-15 site-stratum anchor floors (zero weakened gates)
-    assert.ok(totalActiveAncientAnchors >= 1100, `Active site anchors ${totalActiveAncientAnchors} < 1100`);
-    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 950, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 950`);
-    assert.ok(activeAnchorsByEpoch.medieval >= 165, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 165`);
-    assert.ok(activeAnchorsByEpoch.migration >= 195, `Migration anchors ${activeAnchorsByEpoch.migration} < 195`);
-    assert.ok(activeAnchorsByEpoch.copper_bronze >= 285, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 285`);
-    assert.ok(activeAnchorsByEpoch.iron_age >= 210, `Iron Age anchors ${activeAnchorsByEpoch.iron_age} < 210`);
-    assert.ok(activeAnchorsByEpoch.prehistoric >= 185, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 185`);
-    assert.ok(activeAnchorsByEpoch.early_modern >= 55, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 55`);
+    // Epoch-by-epoch clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (zero weakened gates)
+    assert.ok(totalActiveAncientAnchors >= 2100, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 2100`);
+    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 1900, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 1900`);
+    assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1085, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1085`);
+    assert.ok((manifest.tier2SiteAnchors ?? 0) >= 455, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 455`);
+    assert.ok((manifest.tier3SiteAnchors ?? 0) >= 550, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 550`);
+    assert.ok(activeAnchorsByEpoch.medieval >= 300, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 300`);
+    assert.ok(activeAnchorsByEpoch.migration >= 335, `Migration anchors ${activeAnchorsByEpoch.migration} < 335`);
+    assert.ok(activeAnchorsByEpoch.copper_bronze >= 565, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 565`);
+    assert.ok(activeAnchorsByEpoch.iron_age >= 390, `Iron Age anchors ${activeAnchorsByEpoch.iron_age} < 390`);
+    assert.ok(activeAnchorsByEpoch.prehistoric >= 400, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 400`);
+    assert.ok(activeAnchorsByEpoch.early_modern >= 95, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 95`);
   });
 
   it('maintains deterministic OpenPCA-25 simplex QP solver & Kriging sigma_K parity with 0.000000 isolated burial delta', () => {
@@ -215,9 +224,9 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       sharedDict,
     );
 
-    const activeAnchors = medDec.pooledRows.filter(r => !r.excludeFromKde && r.n >= 3 && r.coords !== null);
-    const isolatedBurials = medDec.pooledRows.filter(r => r.excludeFromKde && r.n === 1 && r.coords !== null);
-    assert.ok(activeAnchors.length >= 80, `Expected >= 80 Medieval Europe active anchors, got ${activeAnchors.length}`);
+    const activeAnchors = medDec.pooledRows.filter(r => !r.excludeFromKde && r.groupId.startsWith('SitePool_') && r.coords !== null);
+    const isolatedBurials = medDec.pooledRows.filter(r => r.excludeFromKde && !r.groupId.startsWith('SitePool_') && r.coords !== null);
+    assert.ok(activeAnchors.length >= 130, `Expected >= 130 Medieval Europe active 3-Tier anchors, got ${activeAnchors.length}`);
     assert.ok(isolatedBurials.length >= 500, `Expected >= 500 Medieval Europe clickable burials, got ${isolatedBurials.length}`);
 
     // Deterministic 25D simplex QP solve on OpenPCA-25 anchors
