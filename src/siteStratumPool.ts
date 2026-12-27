@@ -1461,6 +1461,7 @@ export function compileSiteStratumPools(
     mahaModelByCell.set(cellKey, model);
 
     // Evaluate all Tier 1 & Tier 2 anchors symmetrically before applying quarantine mutations
+    const t1CorrobPool = t1Only.length >= 4 ? t1Only : fitPool;
     const stage5aQuarantines: { anchor: MutableAnchor; reason: string }[] = [];
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
@@ -1469,20 +1470,20 @@ export function compileSiteStratumPools(
       if (a.anchorTier === 'tier1_site_pool') {
         if (d2 <= SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisChi2Threshold) continue;
         const nbs: { km: number; d25: number }[] = [];
-        for (let j = 0; j < t1Only.length; j++) {
-          if (t1Only[j].id === a.id) continue;
+        for (let j = 0; j < t1CorrobPool.length; j++) {
+          if (t1CorrobPool[j].id === a.id) continue;
           nbs.push({
-            km: haversineDistanceKm(a.lat, a.lon, t1Only[j].lat, t1Only[j].lon),
-            d25: euclidean25(a.coords, t1Only[j].coords),
+            km: haversineDistanceKm(a.lat, a.lon, t1CorrobPool[j].lat, t1CorrobPool[j].lon),
+            d25: euclidean25(a.coords, t1CorrobPool[j].coords),
           });
         }
         nbs.sort((x, y) => (x.km !== y.km ? x.km - y.km : x.d25 - y.d25));
         const nearest3 = nbs.slice(0, Math.min(3, nbs.length));
-        const nn3MedD25 = medianOf(nearest3.map(nb => nb.d25));
+        const nn3MedD25 = nearest3.length > 0 ? medianOf(nearest3.map(nb => nb.d25)) : Number.POSITIVE_INFINITY;
         const hasNearbyCorroboration = nbs.some(
           nb => nb.km <= LOCAL_CORROBORATION_KM && nb.d25 <= LOCAL_CORROBORATION_D25,
         );
-        if (hasNearbyCorroboration || nn3MedD25 <= LOCAL_CORROBORATION_D25) continue;
+        if (hasNearbyCorroboration || (nearest3.length > 0 && nn3MedD25 <= LOCAL_CORROBORATION_D25)) continue;
         stage5aQuarantines.push({ anchor: a, reason: 'regional_mahalanobis_outlier' });
       }
     }

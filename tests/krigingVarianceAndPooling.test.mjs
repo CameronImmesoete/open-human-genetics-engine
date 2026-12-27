@@ -999,6 +999,51 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.equal(r2Map.get('t3_pair_hi')?.tier, 'tier3_regional_concordant_fill', 'Higher-SNP T3 fill must be admitted');
     assert.equal(r2Map.get('t3_pair_lo')?.excludeFromKde, true, 'Second T3 within <=60 km of admitted T3 must be excluded');
     assert.ok(r2Map.get('t3_pair_lo')?.exclusionReasons.includes('tier3_within_60km_of_admitted_tier3'));
+
+    // Round-3 CRS code regression: Stage 5A with 1 far Tier-1 outlier + 14 clean Tier-2 anchors (fitPool falls back to Tier 1+2)
+    // must NOT fail open via medianOf([]) === 0; the lone Tier-1 outlier must be quarantined.
+    const mixedInputs = [];
+    for (let s = 0; s < 14; s++) {
+      const sv = makeVec25(baseVec, 0.004, rng);
+      for (let j = 0; j < 2; j++) {
+        mixedInputs.push(mk(`mix_t2_s${s}_b${j}`, {
+          epoch: 'iron_age',
+          worldScope: 'europe',
+          country: 'France',
+          site: `MixT2_${s}`,
+          lat: 44.0 + (s % 4) * 1.2,
+          lon: -1.0 + Math.floor(s / 4) * 1.8,
+          dateMeanCe: -300,
+          cal14cMinCe: -400,
+          cal14cMaxCe: -200,
+          snpCount: 250_000,
+          coords: makeVec25(sv, 0.0005, rng),
+        }));
+      }
+    }
+    for (let j = 0; j < 3; j++) {
+      mixedInputs.push(mk(`mix_t1_out_${j}`, {
+        epoch: 'iron_age',
+        worldScope: 'europe',
+        country: 'France',
+        site: 'MixT1FarOutlier',
+        lat: 49.5,
+        lon: 4.5,
+        dateMeanCe: -300,
+        cal14cMinCe: -400,
+        cal14cMaxCe: -200,
+        snpCount: 300_000,
+        coords: makeVec25(farTravelerVec, 0.0003, rng),
+      }));
+    }
+    const mixRes = pool.compileSiteStratumPools(mixedInputs);
+    const mixOutAnchor = mixRes.siteAnchors.find(a => a.site === 'MixT1FarOutlier');
+    assert.ok(mixOutAnchor, 'Lone Tier-1 outlier anchor must be present');
+    assert.ok(mixOutAnchor.mahalanobisD2 !== null && mixOutAnchor.mahalanobisD2 > 29.59);
+    assert.equal(mixOutAnchor.anchorTier, 'quarantined_traveler', 'Stage 5A must fail closed when t1Only.length === 1 and fitPool falls back to T1+T2');
+    assert.equal(mixOutAnchor.isOutlier, true);
+    assert.equal(mixOutAnchor.excludeFromKde, true);
+    assert.equal(mixOutAnchor.empiricalBayesWeight, 0);
   });
 });
 
