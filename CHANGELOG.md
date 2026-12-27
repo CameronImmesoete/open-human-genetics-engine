@@ -2,6 +2,18 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [3.6.0] - 2026-12-26
+
+### Added
+
+- **Sovereign Apache-2.0 `OpenPCA-25` Basis Builder (`scripts/build-openpca25-basis.py`) & Archive Projector (`scripts/project-openpca25-archives.py`):** Pure Python 3.12 + NumPy/SciPy PLINK 1.9 binary (`.bed`/`.bim`/`.fam`, both `ACGT` and numeric `1234` allele codes) and EIGENSTRAT (`.geno`/`.snp`/`.ind`) pipeline requiring zero external binaries. Constructs `openpca25_1kgp_hgdp_sgdp_v1` from `2,247` KING-pruned unrelated modern diploid WGS individuals (`1000G + HGDP + SGDP`, `209` populations, `179` relatives pruned at `phi < 0.0884`) across `250,856` LD-pruned autosomal `1240K` SNPs (`MAF >= 0.01`, missingness `<= 2%`, `window=200`, `step=25`, `r^2 <= 0.2`) via exact double-precision Gram SVD (`K = 25`, `traceG = 2454.40685867`, full-trace `unit_sum_rms_normalized`, orthonormality error `1.33e-14`, empirical 50k-SNP `lsqproject` `alpha = 1.0009`, immutable `paneBasisSha256 = 13dda0ecea0a05d82edb500915962e498af0d5e9478e002c730af20edc115197`).
+- **Full Open Archive Projection & Clean `n >= 3` Site-Stratum Anchors (`scripts/build-m89-site-averages.mjs`, `shards/m89/`, `src/m89Manifest.ts`):** Projects `33,161` QC-passing records across `64` open Poseidon archives (`AADR v66.p1 1240K`, `22` Minotaur Archive packages, `41` Community Archive packages) via vectorized `lsqproject` + `shrinkmode` with male-only chrX contamination guards and statistically bounded 95%-CI contamination parsing. Upgrades **`16,951`** ancient named burials and **`429`** modern population centroids to native `OpenPCA-25` (`basisCode = 3`, `open_pane_25d`), withholding `932` low-SNP `< 30,000` + `238` low-alpha `< 0.985` + `169` non-AADR rows per `Q-12`, and compiles **`1,109`** clean active `n >= 3` named-burial-backed site-stratum anchors (`SitePool_*`, `excludeFromKde = false`, Empirical Bayes `effectiveN / (effectiveN + 5.0)`: `959` native `OpenPCA-25` + `150` strictly segregated legacy `official_g25_25d`; `prehistoric: 185`, `copper_bronze: 286`, `iron_age: 212`, `migration: 202`, `medieval: 167`, `early_modern: 57`).
+- **Verification (`tests/v360OpenPca25Shards.test.mjs`):** Locks `paneBasisSha256` immutability, `basisCode = 3` honesty, strictly bounded `Q-12` withheld archive counts (`<= 250` low-alpha AADR `>= 30k` rows), per-epoch site-anchor floors, `<= 1,650,000 B` total payload, exact `0.000000` isolated/outlier Kriging & KDE delta, zero preprint/orphan DOIs, and deterministic `OpenPCA-25` simplex QP + Kriging `sigma_K` parity.
+
+### Changed
+
+- **M89 `.ohge v2` Atlas (`shards/m89/`):** Rebuilt as `89` `.ohge v2` shards + `shared-dict.ohge` totaling **`1,231,993 B`** (`<= 1,650,000 B`, `46.28 B/row`, 25D quantization RMSE **`0.0000251 <= 0.00015`**) holding `26,621` total rows (`21,038` clickable `n = 1` named ancient burials with `excludeFromKde = true` + `1,109` active `n >= 3` `SitePool_*` map anchors with `excludeFromKde = false` + `4,474` modern reference rows) covering `70,452` unique individuals with zero double-counting, `438` zero-orphan DOIs, and `0 B` eager root FLJS.
+
 ## [3.5.0] - 2026-12-25
 
 ### Security
