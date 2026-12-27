@@ -14,6 +14,7 @@ import type { OhgeV2PaneMeta } from './ohgeV2.js';
 import type { CitationRecord } from './types.js';
 
 export type TrackBProcrustesBasisLabel = 'open_basis_procrustes_pca';
+export type TrackBProcrustesAnchorGranularity = 'site_average' | 'singleton' | 'mixed';
 
 export interface ProcrustesFitOptions {
   readonly allowScaling?: boolean;
@@ -52,6 +53,7 @@ export interface TrackBProcrustesAnchor {
   readonly worldScope: string;
   readonly openCoords: readonly number[];
   readonly targetCoords: readonly number[];
+  readonly n?: number;
 }
 
 export interface TrackBProcrustesCvOptions extends ProcrustesFitOptions {
@@ -59,6 +61,9 @@ export interface TrackBProcrustesCvOptions extends ProcrustesFitOptions {
   readonly globalRmseThreshold?: number;
   readonly regionRmseThreshold?: number;
   readonly sampleResidualThreshold?: number;
+  readonly siteAverageResidualThreshold?: number;
+  readonly singletonResidualThreshold?: number;
+  readonly anchorGranularity?: TrackBProcrustesAnchorGranularity;
   readonly leverageMultiplier?: number;
 }
 
@@ -66,6 +71,8 @@ export interface TrackBProcrustesSampleDiagnostic {
   readonly id: string;
   readonly worldScope: string;
   readonly fold: number;
+  readonly sampleN: number;
+  readonly residualThreshold: number;
   readonly euclideanResidual: number;
   readonly leverage: number;
   readonly quarantinedResidual: boolean;
@@ -75,6 +82,7 @@ export interface TrackBProcrustesSampleDiagnostic {
 export interface TrackBProcrustesCvResult {
   readonly basisCode: 3;
   readonly basisLabel: TrackBProcrustesBasisLabel;
+  readonly anchorGranularity: TrackBProcrustesAnchorGranularity;
   readonly dimensions: number;
   readonly anchorCount: number;
   readonly folds: number;
@@ -82,10 +90,14 @@ export interface TrackBProcrustesCvResult {
   readonly globalPerAxisCvRmse: number;
   readonly meanEuclideanResidual: number;
   readonly maxSampleResidual: number;
+  readonly maxSiteAverageResidual: number;
+  readonly maxSingletonResidual: number;
   readonly regionCvRmse: Readonly<Record<string, number>>;
   readonly globalRmseThreshold: number;
   readonly regionRmseThreshold: number;
   readonly sampleResidualThreshold: number;
+  readonly siteAverageResidualThreshold: number;
+  readonly singletonResidualThreshold: number;
   readonly leverageThreshold: number;
   readonly passesGlobalRmseGate: boolean;
   readonly passesRegionRmseGate: boolean;
@@ -177,11 +189,15 @@ export const TRACK_B_PROCRUSTES_CONSTANTS = deepFreeze({
   maxGlobalCvRmse: 0.0040,
   maxRegionCvRmse: 0.0055,
   maxSampleResidual: 0.0050,
+  maxSiteAverageResidual: 0.0050,
+  maxSingletonResidual: 0.0120,
+  siteAverageMinN: 9,
+  empiricalSameSkeletonFloor: 0.01192,
   leverageMultiplier: 5,
   defaultCvFolds: 10,
   defaultDimensions: 25,
   gate0Notice:
-    'm11-7 Gate 0: Open-Basis Track B Procrustes projections carry basisCode=3 (open_basis_procrustes_pca) and are never labeled official_g25_25d.',
+    'Gate 0: Open-Basis Track B Procrustes projections carry basisCode=3 (open_basis_procrustes_pca) and are never labeled official_g25_25d.',
 });
 
 function utf8Bytes(str: string): Uint8Array {
@@ -617,12 +633,20 @@ export function crossValidateTrackBProcrustes(
   const folds = options.folds ?? TRACK_B_PROCRUSTES_CONSTANTS.defaultCvFolds;
   const globalTh = options.globalRmseThreshold ?? TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse;
   const regionTh = options.regionRmseThreshold ?? TRACK_B_PROCRUSTES_CONSTANTS.maxRegionCvRmse;
-  const sampleTh = options.sampleResidualThreshold ?? TRACK_B_PROCRUSTES_CONSTANTS.maxSampleResidual;
   const levMult = options.leverageMultiplier ?? TRACK_B_PROCRUSTES_CONSTANTS.leverageMultiplier;
+  if (
+    options.anchorGranularity !== undefined &&
+    options.anchorGranularity !== 'site_average' &&
+    options.anchorGranularity !== 'singleton' &&
+    options.anchorGranularity !== 'mixed'
+  ) {
+    throw new RangeError('anchorGranularity must be site_average, singleton, or mixed');
+  }
   if (!Number.isInteger(folds) || folds < 2 || folds > 20) throw new RangeError('folds must be an integer in [2, 20]');
   if (!Array.isArray(anchors) || anchors.length < folds * 2 || anchors.length > MAX_ANCHORS) {
     throw new RangeError(`Cross-validation requires between ${folds * 2} and ${MAX_ANCHORS} anchors`);
   }
+  let hasExplicitN = false;
   for (let i = 0; i < anchors.length; i++) {
     const a = anchors[i];
     if (!a || typeof a !== 'object') throw new RangeError(`anchors[${i}] must be an object`);
@@ -632,8 +656,27 @@ export function crossValidateTrackBProcrustes(
     if (typeof a.worldScope !== 'string' || a.worldScope.trim().length === 0 || FORBIDDEN_KEYS.has(a.worldScope)) {
       throw new RangeError(`Invalid anchor worldScope at anchors[${i}]`);
     }
+    if (a.n !== undefined) {
+      if (typeof a.n !== 'number' || !Number.isInteger(a.n) || a.n < 1) {
+        throw new RangeError(`Invalid anchor n at anchors[${i}]`);
+      }
+      hasExplicitN = true;
+    }
   }
-  for (const t of [globalTh, regionTh, sampleTh, levMult]) {
+  const anchorGranularity: TrackBProcrustesAnchorGranularity =
+    options.anchorGranularity ?? (hasExplicitN ? 'mixed' : 'site_average');
+  const siteAvgTh =
+    options.siteAverageResidualThreshold ??
+    options.sampleResidualThreshold ??
+    TRACK_B_PROCRUSTES_CONSTANTS.maxSiteAverageResidual;
+  const singletonTh =
+    options.singletonResidualThreshold ??
+    options.sampleResidualThreshold ??
+    TRACK_B_PROCRUSTES_CONSTANTS.maxSingletonResidual;
+  const sampleTh =
+    options.sampleResidualThreshold ??
+    (anchorGranularity === 'singleton' ? singletonTh : siteAvgTh);
+  for (const t of [globalTh, regionTh, sampleTh, siteAvgTh, singletonTh, levMult]) {
     if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0) throw new RangeError('CV thresholds must be finite > 0');
   }
 
@@ -697,6 +740,8 @@ export function crossValidateTrackBProcrustes(
   let globalSqSum = 0;
   let globalSum = 0;
   let maxRes = 0;
+  let maxSiteAvgRes = 0;
+  let maxSingletonRes = 0;
   const regSq = Object.create(null) as Record<string, { sq: number; n: number }>;
   const diagnostics: TrackBProcrustesSampleDiagnostic[] = [];
   const quarantinedIds: string[] = [];
@@ -719,7 +764,20 @@ export function crossValidateTrackBProcrustes(
       h += (proj * proj) / xEig.values[m];
     }
     h = Math.max(0, Math.min(1, h));
-    const qRes = r > sampleTh;
+    const sampleN =
+      sorted[i].n ??
+      (anchorGranularity === 'singleton' ? 1 : TRACK_B_PROCRUSTES_CONSTANTS.siteAverageMinN);
+    const isSiteAvg =
+      anchorGranularity === 'site_average' ||
+      (anchorGranularity === 'mixed' && sampleN >= TRACK_B_PROCRUSTES_CONSTANTS.siteAverageMinN);
+    if (isSiteAvg) {
+      if (r > maxSiteAvgRes) maxSiteAvgRes = r;
+    } else if (r > maxSingletonRes) {
+      maxSingletonRes = r;
+    }
+    const perSampleTh =
+      anchorGranularity === 'mixed' ? (isSiteAvg ? siteAvgTh : singletonTh) : sampleTh;
+    const qRes = r > perSampleTh;
     const hiLev = h > levThreshold;
     if (qRes) quarantinedIds.push(sorted[i].id);
     if (hiLev) highLevIds.push(sorted[i].id);
@@ -727,6 +785,8 @@ export function crossValidateTrackBProcrustes(
       id: sorted[i].id,
       worldScope: sc,
       fold: foldOf[i],
+      sampleN,
+      residualThreshold: z0(perSampleTh),
       euclideanResidual: z0(r),
       leverage: z0(h),
       quarantinedResidual: qRes,
@@ -747,6 +807,7 @@ export function crossValidateTrackBProcrustes(
   return deepFreeze({
     basisCode: 3 as const,
     basisLabel: 'open_basis_procrustes_pca' as const,
+    anchorGranularity,
     dimensions: D,
     anchorCount: N,
     folds,
@@ -754,10 +815,14 @@ export function crossValidateTrackBProcrustes(
     globalPerAxisCvRmse: z0(globalCvRmse / Math.sqrt(D)),
     meanEuclideanResidual: z0(globalSum / N),
     maxSampleResidual: z0(maxRes),
+    maxSiteAverageResidual: z0(maxSiteAvgRes),
+    maxSingletonResidual: z0(maxSingletonRes),
     regionCvRmse: Object.freeze(regionCvRmse),
     globalRmseThreshold: z0(globalTh),
     regionRmseThreshold: z0(regionTh),
     sampleResidualThreshold: z0(sampleTh),
+    siteAverageResidualThreshold: z0(siteAvgTh),
+    singletonResidualThreshold: z0(singletonTh),
     leverageThreshold: z0(levThreshold),
     passesGlobalRmseGate: passesGlobal,
     passesRegionRmseGate: passesRegion,
@@ -818,17 +883,45 @@ export function buildTrackBProcrustesPaneMeta(
   if (options.allowFailingCvForAudit !== undefined && typeof options.allowFailingCvForAudit !== 'boolean') {
     throw new RangeError('allowFailingCvForAudit must be a boolean');
   }
+  if (
+    cvResult.anchorGranularity !== undefined &&
+    cvResult.anchorGranularity !== 'site_average' &&
+    cvResult.anchorGranularity !== 'singleton' &&
+    cvResult.anchorGranularity !== 'mixed'
+  ) {
+    throw new RangeError('cvResult.anchorGranularity must be site_average, singleton, or mixed');
+  }
   if (!options.allowFailingCvForAudit) {
+    const gran: TrackBProcrustesAnchorGranularity = cvResult.anchorGranularity ?? 'site_average';
     const hardGlobalPass =
       cvResult.passesGlobalRmseGate === true &&
       cvResult.globalCvRmse < TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse;
     const hardRegionPass =
       cvResult.passesRegionRmseGate === true &&
       regionVals.every(v => v < TRACK_B_PROCRUSTES_CONSTANTS.maxRegionCvRmse);
+    let residualCeilingPass = false;
+    if (gran === 'site_average') {
+      residualCeilingPass = cvResult.maxSampleResidual <= TRACK_B_PROCRUSTES_CONSTANTS.maxSiteAverageResidual;
+    } else if (gran === 'singleton') {
+      residualCeilingPass = cvResult.maxSampleResidual <= TRACK_B_PROCRUSTES_CONSTANTS.maxSingletonResidual;
+    } else {
+      const mSite = cvResult.maxSiteAverageResidual;
+      const mSing = cvResult.maxSingletonResidual;
+      residualCeilingPass =
+        typeof mSite === 'number' &&
+        Number.isFinite(mSite) &&
+        mSite >= 0 &&
+        mSite <= TRACK_B_PROCRUSTES_CONSTANTS.maxSiteAverageResidual &&
+        typeof mSing === 'number' &&
+        Number.isFinite(mSing) &&
+        mSing >= 0 &&
+        mSing <= TRACK_B_PROCRUSTES_CONSTANTS.maxSingletonResidual &&
+        cvResult.maxSampleResidual <= TRACK_B_PROCRUSTES_CONSTANTS.maxSingletonResidual;
+    }
     const noQuarantined =
       Array.isArray(cvResult.quarantinedSampleIds) &&
       cvResult.quarantinedSampleIds.length === 0 &&
-      cvResult.maxSampleResidual <= TRACK_B_PROCRUSTES_CONSTANTS.maxSampleResidual;
+      residualCeilingPass;
     if (cvResult.passesQ11Gate !== true || !hardGlobalPass || !hardRegionPass || !noQuarantined) {
       throw new RangeError(
         `Q-11 Procrustes CV gate failed: globalCvRmse=${cvResult.globalCvRmse.toFixed(6)} (max ${TRACK_B_PROCRUSTES_CONSTANTS.maxGlobalCvRmse}), passesQ11Gate=${String(cvResult.passesQ11Gate)}`,

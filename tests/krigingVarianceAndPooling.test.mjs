@@ -1,0 +1,891 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import * as g25 from '../dist/index.js';
+import * as openBasisPane from '../dist/openBasisPane.js';
+import * as procrustes from '../dist/trackBProcrustes.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
+const DIST_DIR = path.join(REPO_ROOT, 'dist');
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeVec25(base, spread = 0, rng = null) {
+  return Array.from({ length: 25 }, (_, k) => {
+    const b = Array.isArray(base) ? base[k] : base * Math.pow(0.85, k);
+    const j = rng && spread > 0 ? (rng() - 0.5) * 2 * spread : 0;
+    return Number((b + j).toFixed(6));
+  });
+}
+
+function smoothstep(edge0, edge1, x) {
+  if (x <= edge0) return 0;
+  if (x >= edge1) return 1;
+  const t = (x - edge0) / (edge1 - edge0);
+  return t * t * (3 - 2 * t);
+}
+
+function solvePrimalOkVariance(anchors, lon, lat, variogram, cosMidLat) {
+  const n = anchors.length;
+  const m = n + 1;
+  const A = Array.from({ length: m }, () => new Float64Array(m));
+  const rhs = new Float64Array(m);
+  const totalSill = variogram.nugget + variogram.sill;
+  const diagCov = totalSill + variogram.nugget * 0.25;
+  const covFn = (lon1, lat1, lon2, lat2) => {
+    let dLon = lon1 - lon2;
+    if (dLon > 180) dLon -= 360;
+    else if (dLon < -180) dLon += 360;
+    const h = Math.hypot(dLon * cosMidLat, lat1 - lat2);
+    if (h <= 1e-9) return totalSill;
+    if (h >= variogram.range) return 0;
+    const u = h / variogram.range;
+    return variogram.sill * (1 - 1.5 * u + 0.5 * u * u * u);
+  };
+  for (let i = 0; i < n; i++) {
+    A[i][i] = diagCov;
+    A[i][n] = 1;
+    A[n][i] = 1;
+    for (let j = i + 1; j < n; j++) {
+      const c = covFn(anchors[i].lon, anchors[i].lat, anchors[j].lon, anchors[j].lat);
+      A[i][j] = c;
+      A[j][i] = c;
+    }
+    rhs[i] = covFn(lon, lat, anchors[i].lon, anchors[i].lat);
+  }
+  rhs[n] = 1;
+  // Gaussian elimination with partial pivoting
+  const b = new Float64Array(rhs);
+  for (let col = 0; col < m; col++) {
+    let piv = col;
+    let maxAbs = Math.abs(A[col][col]);
+    for (let r = col + 1; r < m; r++) {
+      const v = Math.abs(A[r][col]);
+      if (v > maxAbs) {
+        maxAbs = v;
+        piv = r;
+      }
+    }
+    if (piv !== col) {
+      const tmp = A[col];
+      A[col] = A[piv];
+      A[piv] = tmp;
+      const tb = b[col];
+      b[col] = b[piv];
+      b[piv] = tb;
+    }
+    for (let r = col + 1; r < m; r++) {
+      const f = A[r][col] / A[col][col];
+      for (let c = col + 1; c < m; c++) A[r][c] -= f * A[col][c];
+      b[r] -= f * b[col];
+    }
+  }
+  const sol = new Float64Array(m);
+  for (let r = m - 1; r >= 0; r--) {
+    let s = b[r];
+    for (let c = r + 1; c < m; c++) s -= A[r][c] * sol[c];
+    sol[r] = s / A[r][r];
+  }
+  let cw = 0;
+  for (let i = 0; i < n; i++) cw += rhs[i] * sol[i];
+  return Math.max(0, totalSill - cw - sol[n]);
+}
+
+function assertDeepFrozenNoNegZero(val, label = 'root') {
+  if (typeof val === 'number') {
+    assert.ok(Number.isFinite(val), `${label} must be finite (got ${val})`);
+    assert.ok(!Object.is(val, -0), `${label} must not be -0`);
+    return;
+  }
+  if (!val || typeof val !== 'object') return;
+  assert.ok(Object.isFrozen(val), `${label} must be frozen`);
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) assertDeepFrozenNoNegZero(val[i], `${label}[${i}]`);
+    return;
+  }
+  for (const [k, v] of Object.entries(val)) assertDeepFrozenNoNegZero(v, `${label}.${k}`);
+}
+
+describe('Calibrated Ordinary Kriging Variance (sigma_K) & Barrier-Aware Confidence Mask', () => {
+  it('emits exact Ordinary Kriging variance, normalized uncertainty, geodesic nearestAnchorKm, and monotonic confidenceMask on solveScalarKrigingGrid', () => {
+    g25.clearKrigingCache();
+    const region = 'europe';
+    const bounds = g25.MAP_REGION_BOUNDS[region];
+    const cols = 64;
+    const rows = 44;
+    const invCols = 1 / (cols - 1);
+    const invRows = 1 / (rows - 1);
+
+    // Pick a grid-aligned land cell in Central Europe (around Germany/Poland)
+    const landMask = g25.getCachedLandMaskForEpoch(region, cols, rows, bounds, 'modern');
+    let anchorC = -1;
+    let anchorR = -1;
+    for (let r = 10; r < rows - 10 && anchorC < 0; r++) {
+      const lat = bounds.maxLat - r * invRows * (bounds.maxLat - bounds.minLat);
+      if (lat < 49 || lat > 53) continue;
+      for (let c = 15; c < cols - 15; c++) {
+        const lon = bounds.minLon + c * invCols * (bounds.maxLon - bounds.minLon);
+        if (lon >= 9 && lon <= 15 && landMask[r * cols + c]) {
+          anchorC = c;
+          anchorR = r;
+          break;
+        }
+      }
+    }
+    assert.ok(anchorC >= 0 && anchorR >= 0, 'Expected land cell in Central Europe');
+    const a0Lon = bounds.minLon + anchorC * invCols * (bounds.maxLon - bounds.minLon);
+    const a0Lat = bounds.maxLat - anchorR * invRows * (bounds.maxLat - bounds.minLat);
+
+    // 4 tight anchors clustered near (a0Lon, a0Lat) so eastern/southern Europe creates a >900 km gap
+    const scalarAnchors = [
+      { lon: a0Lon, lat: a0Lat, value: 0.02, weight: 5 },
+      { lon: a0Lon + 1.5, lat: a0Lat + 0.8, value: 0.04, weight: 5 },
+      { lon: a0Lon - 1.2, lat: a0Lat - 0.9, value: 0.05, weight: 5 },
+      { lon: a0Lon + 0.6, lat: a0Lat - 1.3, value: 0.03, weight: 5 },
+    ];
+
+    const res = g25.solveScalarKrigingGrid(scalarAnchors, region, {
+      gridSize: { cols, rows },
+      maxScale: 0.1,
+      skipContours: true,
+    });
+
+    assert.ok(res.krigingVariance instanceof Float32Array, 'krigingVariance must be Float32Array');
+    assert.ok(res.normalizedUncertainty instanceof Float32Array, 'normalizedUncertainty must be Float32Array');
+    assert.ok(res.nearestAnchorKm instanceof Float32Array, 'nearestAnchorKm must be Float32Array');
+    assert.ok(res.confidenceMask instanceof Float32Array, 'confidenceMask must be Float32Array');
+    assert.equal(res.krigingVariance.length, cols * rows);
+    assert.equal(res.normalizedUncertainty.length, cols * rows);
+    assert.equal(res.nearestAnchorKm.length, cols * rows);
+    assert.equal(res.confidenceMask.length, cols * rows);
+
+    // Exact anchor cell has sigma_K === 0, u === 0, nearestAnchorKm === 0, confidenceMask === 1
+    const a0Idx = anchorR * cols + anchorC;
+    assert.equal(res.krigingVariance[a0Idx], 0, 'sigma_K^2 must be 0 at exact anchor');
+    assert.equal(res.normalizedUncertainty[a0Idx], 0, 'normalizedUncertainty must be 0 at exact anchor');
+    assert.equal(res.nearestAnchorKm[a0Idx], 0, 'nearestAnchorKm must be 0 at exact anchor');
+    assert.equal(res.confidenceMask[a0Idx], 1, 'confidenceMask must be 1 at exact anchor');
+
+    // Ocean cells carry NaN across all 4 fields; land cells are finite and in bounds
+    let oceanChecked = 0;
+    let landChecked = 0;
+    let farLandFound = false;
+    let midLandFound = false;
+    for (let i = 0; i < cols * rows; i++) {
+      if (!res.landMask[i]) {
+        oceanChecked++;
+        assert.ok(Number.isNaN(res.krigingVariance[i]), 'ocean krigingVariance must be NaN');
+        assert.ok(Number.isNaN(res.normalizedUncertainty[i]), 'ocean normalizedUncertainty must be NaN');
+        assert.ok(Number.isNaN(res.nearestAnchorKm[i]), 'ocean nearestAnchorKm must be NaN');
+        assert.ok(Number.isNaN(res.confidenceMask[i]), 'ocean confidenceMask must be NaN');
+      } else {
+        landChecked++;
+        const v = res.krigingVariance[i];
+        const u = res.normalizedUncertainty[i];
+        const dKm = res.nearestAnchorKm[i];
+        const conf = res.confidenceMask[i];
+        assert.ok(Number.isFinite(v) && v >= 0, `land krigingVariance invalid: ${v}`);
+        assert.ok(Number.isFinite(u) && u >= 0 && u <= 1, `land normalizedUncertainty OOB: ${u}`);
+        assert.ok(Number.isFinite(dKm) && dKm >= 0, `land nearestAnchorKm invalid: ${dKm}`);
+        assert.ok(Number.isFinite(conf) && conf >= 0 && conf <= 1, `land confidenceMask OOB: ${conf}`);
+        const expectedConf = (1 - smoothstep(0.55, 0.92, u)) * (1 - smoothstep(350, 900, dKm));
+        assert.ok(Math.abs(conf - expectedConf) < 1e-5, `confidenceMask mismatch: ${conf} vs ${expectedConf}`);
+        if (dKm > 950) {
+          farLandFound = true;
+          assert.equal(conf, 0, `confidenceMask must be 0 beyond 900 km (got ${conf} at ${dKm} km)`);
+        } else if (dKm > 420 && dKm < 820) {
+          midLandFound = true;
+          assert.ok(conf < 1, `confidenceMask must fade in 350-900 km band (got ${conf} at ${dKm} km)`);
+        }
+      }
+    }
+    assert.ok(oceanChecked > 100 && landChecked > 100);
+    assert.ok(farLandFound && midLandFound, 'Expected both 350-900 km and >900 km land cells');
+
+    // Exact primal Ordinary Kriging algebraic check at an off-anchor land cell
+    const midLatRad = (((bounds.minLat + bounds.maxLat) * 0.5) * Math.PI) / 180;
+    const cosMidLat = Math.max(0.35, Math.cos(midLatRad));
+    const vals = scalarAnchors.map(a => a.value);
+    const meanV = vals.reduce((s, x) => s + x, 0) / vals.length;
+    const variance = vals.reduce((s, x) => s + (x - meanV) ** 2, 0) / (vals.length - 1);
+    const diag = Math.hypot((bounds.maxLon - bounds.minLon) * cosMidLat, bounds.maxLat - bounds.minLat);
+    const variogram = { sill: Math.max(variance, 1e-6), nugget: Math.max(variance, 1e-6) * 0.04, range: Math.max(6, diag * 0.52) };
+
+    let offChecked = 0;
+    for (let dc = 3; dc <= 15 && offChecked < 4; dc += 4) {
+      const c = anchorC + dc;
+      const idx = anchorR * cols + c;
+      if (c < cols && res.landMask[idx]) {
+        const lon = bounds.minLon + c * invCols * (bounds.maxLon - bounds.minLon);
+        const exactVar = solvePrimalOkVariance(scalarAnchors, lon, a0Lat, variogram, cosMidLat);
+        assert.ok(
+          Math.abs(res.krigingVariance[idx] - exactVar) < 1e-5,
+          `Primal OK variance mismatch at col=${c}: got ${res.krigingVariance[idx]}, expected ${exactVar}`,
+        );
+        offChecked++;
+      }
+    }
+    assert.ok(offChecked >= 2, 'Expected >= 2 off-anchor primal variance checks');
+
+    // Monotonic increase of sigma_K along an eastward ray moving away from the cluster
+    const rayVars = [];
+    for (let dc = 0; dc <= 24; dc += 4) {
+      const c = anchorC + dc;
+      const idx = anchorR * cols + c;
+      if (c < cols && res.landMask[idx]) {
+        rayVars.push({ dc, v: res.krigingVariance[idx], conf: res.confidenceMask[idx] });
+      }
+    }
+    assert.ok(rayVars.length >= 4);
+    for (let i = 1; i < rayVars.length; i++) {
+      if (rayVars[i].dc >= 4) {
+        assert.ok(
+          rayVars[i].v >= rayVars[i - 1].v - 1e-6,
+          `sigma_K^2 must increase monotonically away from anchor cluster: ${rayVars[i - 1].v} -> ${rayVars[i].v}`,
+        );
+        assert.ok(
+          rayVars[i].conf <= rayVars[i - 1].conf + 1e-6,
+          `confidenceMask must decrease monotonically away from anchor cluster: ${rayVars[i - 1].conf} -> ${rayVars[i].conf}`,
+        );
+      }
+    }
+
+    // LRU cache defensive cloning: mutating returned typed arrays must not poison cache
+    res.krigingVariance[a0Idx] = 999;
+    res.confidenceMask[a0Idx] = -1;
+    const cached = g25.solveScalarKrigingGrid(scalarAnchors, region, {
+      gridSize: { cols, rows },
+      maxScale: 0.1,
+      skipContours: true,
+    });
+    assert.equal(cached.krigingVariance[a0Idx], 0);
+    assert.equal(cached.confidenceMask[a0Idx], 1);
+  });
+
+  it('enforces biogeographic barrier isolation (Himalayas & Atlantic) and fast variance cost on solveMultiChannelKrigingGrids', () => {
+    g25.clearKrigingCache();
+    // Place 4 anchors strictly in Northern India (south of Himalayas) and 1 distant anchor in Beijing (north of Himalayas)
+    const anchors = [
+      { lon: 77.2, lat: 28.6, values: [0.9, 0.1], weight: 5 },
+      { lon: 75.8, lat: 26.9, values: [0.85, 0.15], weight: 5 },
+      { lon: 80.9, lat: 26.8, values: [0.88, 0.12], weight: 5 },
+      { lon: 74.3, lat: 31.5, values: [0.82, 0.18], weight: 5 },
+      { lon: 116.4, lat: 39.9, values: [0.05, 0.95], weight: 5 },
+    ];
+    const cols = 120;
+    const rows = 60;
+    const t0 = performance.now();
+    const res = g25.solveMultiChannelKrigingGrids(anchors, 2, 'world', {
+      gridSize: { cols, rows },
+      farFieldIdw: true,
+    });
+    const elapsed = performance.now() - t0;
+    assert.ok(elapsed < 250, `Multi-channel world grid took ${elapsed.toFixed(1)} ms`);
+    assert.ok(res.krigingVariance instanceof Float32Array);
+    assert.ok(res.normalizedUncertainty instanceof Float32Array);
+    assert.ok(res.nearestAnchorKm instanceof Float32Array);
+    assert.ok(res.confidenceMask instanceof Float32Array);
+
+    const bounds = res.bounds;
+    const sampleCell = (lon, lat) => {
+      const c = Math.round(((lon - bounds.minLon) / (bounds.maxLon - bounds.minLon)) * (cols - 1));
+      const r = Math.round(((bounds.maxLat - lat) / (bounds.maxLat - bounds.minLat)) * (rows - 1));
+      return r * cols + c;
+    };
+
+    // Delhi (~77.2E, 28.6N, south of Himalayas): close to Indian anchors -> high confidence
+    const delhiIdx = sampleCell(77.2, 28.6);
+    assert.equal(res.landMask[delhiIdx], 1);
+    assert.ok(res.nearestAnchorKm[delhiIdx] < 200, `Delhi nearestAnchorKm=${res.nearestAnchorKm[delhiIdx]}`);
+    assert.ok(res.confidenceMask[delhiIdx] > 0.7, `Delhi confidenceMask=${res.confidenceMask[delhiIdx]}`);
+
+    // Western Tibet (~82E, 33N, north of Himalayas): ~500 km across barrier from India, ~3,000 km from Beijing
+    // Must respect Himalayan barrier so nearest same-barrier anchor is Beijing (> 2,000 km) and confidenceMask === 0!
+    const tibetIdx = sampleCell(82.0, 33.0);
+    assert.equal(res.landMask[tibetIdx], 1);
+    assert.ok(
+      res.nearestAnchorKm[tibetIdx] > 2000,
+      `Tibet must ignore cross-Himalayan Indian anchors (got ${res.nearestAnchorKm[tibetIdx]} km)`,
+    );
+    assert.equal(res.confidenceMask[tibetIdx], 0, 'Tibet confidenceMask must fade to 0');
+
+    // Americas (~-100W, 40N): ZERO same-barrier anchors across Atlantic -> nearestAnchorKm > 900 & confidenceMask === 0!
+    const usIdx = sampleCell(-100.0, 40.0);
+    assert.equal(res.landMask[usIdx], 1);
+    assert.ok(res.nearestAnchorKm[usIdx] > 900, `Americas must not inherit Old World anchors across Atlantic`);
+    assert.equal(res.confidenceMask[usIdx], 0, 'Americas confidenceMask must be 0 with no Americas anchors');
+
+    // Also verify computeKrigingHeatmap propagates KrigingGridResult uncertainty fields
+    const hm = g25.computeKrigingHeatmap(
+      g25.MODERN_POPULATIONS[0].coords,
+      'europe',
+      0.1,
+      g25.MODERN_POPULATIONS,
+      { cols: 48, rows: 32 },
+    );
+    assert.ok(hm.krigingVariance instanceof Float32Array && hm.krigingVariance.length === 48 * 32);
+    assert.ok(hm.normalizedUncertainty instanceof Float32Array && hm.normalizedUncertainty.length === 48 * 32);
+    assert.ok(hm.nearestAnchorKm instanceof Float32Array && hm.nearestAnchorKm.length === 48 * 32);
+    assert.ok(hm.confidenceMask instanceof Float32Array && hm.confidenceMask.length === 48 * 32);
+  });
+});
+
+describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts)', () => {
+  it('enforces G25-free closure, Tier-1 eligibility, hard rejects, and direct-edge kin pruning vs hub-chain refusal', async () => {
+    const poolPath = path.join(DIST_DIR, 'siteStratumPool.js');
+    assert.ok(existsSync(poolPath), 'dist/siteStratumPool.js must exist');
+    const poolSrc = readFileSync(poolPath, 'utf8');
+    for (const forbidden of ['datasets.js', 'solver.js', 'kriging.js', 'citations.js', 'extendedCorpus.js']) {
+      assert.equal(poolSrc.includes(forbidden), false, `siteStratumPool.js must stay G25-free (found ${forbidden})`);
+    }
+
+    const pool = await import('../dist/siteStratumPool.js');
+    const baseVec = makeVec25(0.05);
+
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'medieval',
+      worldScope: 'europe',
+      country: 'Germany',
+      site: 'TestSite',
+      groupId: 'Germany_Medieval',
+      lat: 51.0,
+      lon: 10.0,
+      dateMeanCe: 1050,
+      cal14cMinCe: 980,
+      cal14cMaxCe: 1120,
+      coords: baseVec,
+      snpCount: 250_000,
+      contaminationPct: 1.0,
+      cultureTag: 'medieval_german',
+      ...overrides,
+    });
+
+    // Tier-1 eligibility & hard rejects
+    const eligRes = pool.compileSiteStratumPools([
+      mk('ok_1', { snpCount: 600_000 }),
+      mk('ok_2', { snpCount: 500_000 }),
+      mk('ok_3', { snpCount: 400_000 }),
+      mk('low_cov_t2', { snpCount: 38_000 }), // Tier-2 clickable pin only
+      mk('too_low_rej', { snpCount: 15_000 }), // hard reject
+      mk('contam_mid', { contaminationPct: 3.5 }), // clickable pin only
+      mk('contam_rej', { contaminationPct: 5.2 }), // hard reject
+      mk('wga_pin', { groupId: 'Germany_Medieval.WGA' }), // excludeFromKde
+      mk('outlier_pin', { groupId: 'Germany_Medieval_o1' }), // excludeFromKde
+      mk('wide_c14', { cal14cMinCe: 700, cal14cMaxCe: 1350 }), // span 650 > 500
+      mk('enclave_pin', { isMinorityDiasporaEnclave: true }), // excludeFromKde
+      mk('mass_grave_pin', { contextTags: ['mass_grave'] }), // excludeFromKde
+      mk('null_snp_no_legacy', { snpCount: null }), // fail-closed excludeFromKde
+      mk('archaic_rej', { groupId: 'Vindija_Neanderthal' }), // hard reject
+    ]);
+    assertDeepFrozenNoNegZero(eligRes, 'eligRes');
+    assert.equal(eligRes.siteAnchors.length, 1);
+    assert.equal(eligRes.siteAnchors[0].excludeFromKde, false);
+    assert.equal(eligRes.siteAnchors[0].effectiveN, 3);
+    assert.ok(Math.abs(eligRes.siteAnchors[0].empiricalBayesWeight - 3 / 8) < 1e-12);
+    const byId = new Map(eligRes.burials.map(b => [b.id, b]));
+    assert.equal(byId.get('too_low_rej')?.rejected, true);
+    assert.equal(byId.get('contam_rej')?.rejected, true);
+    assert.equal(byId.get('archaic_rej')?.rejected, true);
+    assert.equal(byId.get('low_cov_t2')?.lowCoverageFlag, true);
+    assert.equal(byId.get('low_cov_t2')?.excludeFromKde, true);
+    for (const k of ['contam_mid', 'wga_pin', 'outlier_pin', 'wide_c14', 'enclave_pin', 'mass_grave_pin', 'null_snp_no_legacy']) {
+      assert.equal(byId.get(k)?.excludeFromKde, true, `${k} must carry excludeFromKde=true`);
+    }
+
+    // Direct-edge chain A(800k) - B(500k) - C(700k) + D(400k) unrelated
+    // Greedy max-SNP on direct edges keeps A, C, D (effectiveN=3) and prunes ONLY B (never transitive DSU!)
+    const kinRes = pool.compileSiteStratumPools([
+      mk('kin_A', { snpCount: 800_000, kinshipEdges: [{ targetId: 'kin_B', degree: 1 }] }),
+      mk('kin_B', { snpCount: 500_000, kinshipEdges: [{ targetId: 'kin_A', degree: 1 }, { targetId: 'kin_C', degree: 2 }] }),
+      mk('kin_C', { snpCount: 700_000, kinshipEdges: [{ targetId: 'kin_B', degree: 2 }] }),
+      mk('kin_D', { snpCount: 400_000 }),
+    ]);
+    assert.equal(kinRes.siteAnchors.length, 1);
+    assert.equal(kinRes.siteAnchors[0].effectiveN, 3);
+    assert.deepEqual([...kinRes.siteAnchors[0].memberIds].sort(), ['kin_A', 'kin_C', 'kin_D']);
+    const kinMap = new Map(kinRes.burials.map(b => [b.id, b]));
+    assert.equal(kinMap.get('kin_B')?.kinPrunedFromAnchor, true);
+    assert.equal(kinMap.get('kin_C')?.kinPrunedFromAnchor, false);
+
+    // Hub-chain refusal: component size > 50 throws RangeError fail-closed
+    const giantChain = Array.from({ length: 52 }, (_, i) =>
+      mk(`hub_${i}`, {
+        kinshipEdges: i > 0 ? [{ targetId: `hub_${i - 1}`, degree: 2 }] : [],
+      }),
+    );
+    assert.throws(() => pool.compileSiteStratumPools(giantChain), RangeError);
+
+    // Cross-country hub-chain refusal: > 2 countries in one kin component throws RangeError fail-closed
+    const multiCountryKin = [
+      mk('mc_0', { country: 'Germany', kinshipEdges: [{ targetId: 'mc_1', degree: 1 }] }),
+      mk('mc_1', { country: 'Poland', kinshipEdges: [{ targetId: 'mc_2', degree: 1 }] }),
+      mk('mc_2', { country: 'Spain', kinshipEdges: [] }),
+    ];
+    assert.throws(() => pool.compileSiteStratumPools(multiCountryKin), RangeError);
+  });
+
+  it('splits mixed cemeteries (culture tag + d_25=0.075), applies iterative >2.5 MAD trim with 0.004 floor, enforces n<3 0.000000 KDE delta, and catches regional Mahalanobis and cross-scope jumps', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const rng = mulberry32(8914);
+    const localVec = makeVec25(0.06);
+    const migrantVec = localVec.map((v, k) => (k === 0 ? v + 0.14 : v)); // d_25 = 0.14 > 0.075
+
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'migration',
+      worldScope: 'europe',
+      country: 'Hungary',
+      site: 'Szolad',
+      groupId: 'Hungary_Szolad',
+      lat: 46.78,
+      lon: 17.84,
+      dateMeanCe: 550,
+      cal14cMinCe: 500,
+      cal14cMaxCe: 600,
+      coords: localVec,
+      snpCount: 300_000,
+      contaminationPct: 0.8,
+      cultureTag: 'lombard',
+      ...overrides,
+    });
+
+    // 1. Mixed-cemetery split: 3 Lombards + 3 Avars (different culture tag) + 3 co-buried migrants (same tag, d_25=0.14 > 0.075) + 1 lone migrant
+    const splitRes = pool.compileSiteStratumPools([
+      mk('lomb_1', { coords: makeVec25(localVec, 0.0005, rng) }),
+      mk('lomb_2', { coords: makeVec25(localVec, 0.0005, rng) }),
+      mk('lomb_3', { coords: makeVec25(localVec, 0.0005, rng) }),
+      mk('avar_1', { cultureTag: 'avar', coords: makeVec25(localVec, 0.0005, rng) }),
+      mk('avar_2', { cultureTag: 'avar', coords: makeVec25(localVec, 0.0005, rng) }),
+      mk('avar_3', { cultureTag: 'avar', coords: makeVec25(localVec, 0.0005, rng) }),
+      mk('mig_1', { coords: makeVec25(migrantVec, 0.0005, rng) }),
+      mk('mig_2', { coords: makeVec25(migrantVec, 0.0005, rng) }),
+      mk('mig_3', { coords: makeVec25(migrantVec, 0.0005, rng) }),
+      mk('lone_migrant', { coords: localVec.map((v, k) => (k === 1 ? v + 0.16 : v)) }),
+    ]);
+    const activeSplit = splitRes.siteAnchors.filter(a => !a.excludeFromKde);
+    assert.equal(activeSplit.length, 3, `Expected 3 separated active strata, got ${activeSplit.length}`);
+    // Verify Lombard and migrant strata were NEVER averaged together
+    for (const a of activeSplit) {
+      assert.ok(a.coords[0] < 0.10 || a.coords[0] > 0.17, `Blended centroid detected: pc1=${a.coords[0]}`);
+    }
+    const loneRec = splitRes.burials.find(b => b.id === 'lone_migrant');
+    assert.equal(loneRec?.excludeFromKde, true);
+
+    // 2. Iterative > 2.5 MAD local trim with 0.004 floor:
+    // Tight trio + 4th normal local at d = 0.008 (protected by 0.004 floor since 2.5 * 0.004 = 0.010 > 0.008)
+    // + 5th straggler at d = 0.045 (<= 0.075 UPGMA cut, > med + 2.5 * 0.004 -> trimmed!)
+    const trimRes = pool.compileSiteStratumPools([
+      mk('t_1', { coords: localVec }),
+      mk('t_2', { coords: localVec }),
+      mk('t_3', { coords: localVec }),
+      mk('t_4_normal', { coords: localVec.map((v, k) => (k === 0 ? v + 0.008 : v)) }),
+      mk('t_5_straggler', { coords: localVec.map((v, k) => (k === 0 ? v + 0.045 : v)) }),
+    ]);
+    assert.equal(trimRes.siteAnchors.length, 1);
+    assert.equal(trimRes.siteAnchors[0].effectiveN, 4, '4th normal local must survive via 0.004 MAD floor');
+    assert.equal(trimRes.siteAnchors[0].trimmedOutlierCount, 1, 'straggler must be trimmed');
+    assert.equal(trimRes.burials.find(b => b.id === 't_5_straggler')?.excludeFromKde, true);
+    assert.equal(trimRes.burials.find(b => b.id === 't_4_normal')?.excludeFromKde, false);
+
+    // 3. Hard effectiveN < 3 quarantine + non-tautological recompile & cache-cleared 0.000000 Kriging KDE delta
+    const cleanN3Inputs = [
+      // Site A (n = 3 -> active)
+      mk('sa_1', { site: 'SiteA', lat: 50.0, lon: 10.0 }),
+      mk('sa_2', { site: 'SiteA', lat: 50.01, lon: 10.01 }),
+      mk('sa_3', { site: 'SiteA', lat: 49.99, lon: 9.99 }),
+      // Site B (n = 3 -> active)
+      mk('sb_1', { site: 'SiteB', lat: 48.0, lon: 15.0 }),
+      mk('sb_2', { site: 'SiteB', lat: 48.01, lon: 15.01 }),
+      mk('sb_3', { site: 'SiteB', lat: 47.99, lon: 14.99 }),
+      // Site C (n = 3 -> active)
+      mk('sc_1', { site: 'SiteC', lat: 52.0, lon: 14.0 }),
+      mk('sc_2', { site: 'SiteC', lat: 52.01, lon: 14.01 }),
+      mk('sc_3', { site: 'SiteC', lat: 51.99, lon: 13.99 }),
+      // Site D (n = 3 -> active)
+      mk('sd_1', { site: 'SiteD', lat: 46.5, lon: 8.0 }),
+      mk('sd_2', { site: 'SiteD', lat: 46.51, lon: 8.01 }),
+      mk('sd_3', { site: 'SiteD', lat: 46.49, lon: 7.99 }),
+    ];
+    const isolatedInjected = [
+      // Site E (n = 2 -> quarantined, excludeFromKde = true)
+      mk('se_1', { site: 'SiteE', lat: 54.0, lon: 20.0, coords: migrantVec }),
+      mk('se_2', { site: 'SiteE', lat: 54.01, lon: 20.01, coords: migrantVec }),
+      // Isolated n = 1 burial, outlier, and enclave
+      mk('se_n1', { site: 'SiteF', lat: 55.0, lon: 18.0, coords: migrantVec }),
+      mk('se_out', { site: 'SiteG', groupId: 'Germany_Test_o1', lat: 53.0, lon: 12.0, coords: migrantVec }),
+      mk('se_enc', { site: 'SiteH', isMinorityDiasporaEnclave: true, lat: 49.0, lon: 11.0, coords: migrantVec }),
+    ];
+    const cleanOnlyCompiled = pool.compileSiteStratumPools(cleanN3Inputs);
+    const withIsolatedCompiled = pool.compileSiteStratumPools([...cleanN3Inputs, ...isolatedInjected]);
+    assert.equal(withIsolatedCompiled.siteAnchors.filter(a => !a.excludeFromKde).length, 4);
+    assert.equal(withIsolatedCompiled.burials.find(b => b.id === 'se_1')?.excludeFromKde, true);
+    const cleanPts = cleanOnlyCompiled.siteAnchors
+      .filter(a => !a.excludeFromKde)
+      .map(a => ({ lon: a.lon, lat: a.lat, value: a.coords[0], weight: a.empiricalBayesWeight }));
+    const withIsoPts = withIsolatedCompiled.siteAnchors
+      .filter(a => !a.excludeFromKde)
+      .map(a => ({ lon: a.lon, lat: a.lat, value: a.coords[0], weight: a.empiricalBayesWeight }));
+    g25.clearKrigingCache();
+    const g1 = g25.solveScalarKrigingGrid(cleanPts, 'europe', { gridSize: { cols: 40, rows: 28 }, skipContours: true });
+    g25.clearKrigingCache();
+    const g2 = g25.solveScalarKrigingGrid(withIsoPts, 'europe', { gridSize: { cols: 40, rows: 28 }, skipContours: true });
+    let maxDelta = 0;
+    for (let i = 0; i < g1.values.length; i++) {
+      if (g1.landMask[i]) {
+        const d = Math.abs(g1.values[i] - g2.values[i]);
+        if (d > maxDelta) maxDelta = d;
+      }
+    }
+    assert.equal(maxDelta, 0, `Expected exact 0.000000 KDE delta, got ${maxDelta}`);
+
+    // Regression checks for _LC scoping, minEffectiveN < 3 refusal, pruneDirectKinship guards,
+    // 9.995 km lat boundary clustering, 1e160 zero-variance no-NaN, and world n<4 chord metric alignment
+    const lcRes = pool.compileSiteStratumPools([
+      mk('lc_ign', { groupId: 'Ignore_Anatolia_LC' }),
+      mk('lc_cont', { groupId: 'Anatolia_LC_cont' }),
+      mk('lc_low', { groupId: 'Anatolia_LC_lc' }),
+      mk('lc_ok1', { groupId: 'Anatolia_LC', lat: 50.0, lon: 10.0 }),
+      mk('lc_ok2', { groupId: 'Anatolia_LC', lat: 50.08988, lon: 10.0 }), // ~9.994 km Haversine (< 10 km)
+      mk('lc_ok3', { groupId: 'Anatolia_LC', lat: 50.04, lon: 10.0 }),
+    ]);
+    const lcMap = new Map(lcRes.burials.map(b => [b.id, b]));
+    assert.equal(lcMap.get('lc_ign')?.rejected, true, 'Ignore_Anatolia_LC must be rejected');
+    assert.equal(lcMap.get('lc_cont')?.rejected, true, 'Anatolia_LC_cont must be rejected');
+    assert.equal(lcMap.get('lc_low')?.rejected, true, 'Anatolia_LC_lc must be rejected');
+    assert.equal(lcRes.siteAnchors.length, 1, 'Valid uppercase _LC burials within 9.994 km must cluster together');
+    assert.equal(lcRes.siteAnchors[0].effectiveN, 3);
+    assert.throws(() => pool.compileSiteStratumPools(cleanN3Inputs, { minEffectiveN: 2 }), RangeError);
+    assert.throws(() => pool.pruneDirectKinship(null), RangeError);
+    assert.throws(() => pool.pruneDirectKinship([mk('dup'), mk('dup')]), RangeError);
+
+    // 1e160 and 1e20 scales: krigingVariance must remain finite Float32 (never 0 * Infinity = NaN or > 3.4e38 Infinity)
+    for (const scale of [1e20, 1e160]) {
+      g25.clearKrigingCache();
+      const hugeRes = g25.solveScalarKrigingGrid(
+        [
+          { lon: 10.0, lat: 50.0, value: 1 * scale, weight: 5 },
+          { lon: 14.0, lat: 50.0, value: 2 * scale, weight: 5 },
+          { lon: 10.0, lat: 47.0, value: 3 * scale, weight: 5 },
+          { lon: 14.0, lat: 47.0, value: 4 * scale, weight: 5 },
+        ],
+        'europe',
+        { gridSize: { cols: 24, rows: 16 }, skipContours: true },
+      );
+      for (let i = 0; i < hugeRes.landMask.length; i++) {
+        if (hugeRes.landMask[i]) {
+          assert.ok(Number.isFinite(hugeRes.krigingVariance[i]), `hugeRes (scale=${scale}) krigingVariance NaN/Inf at ${i}`);
+        }
+      }
+    }
+
+    // World n < 4 farFieldIdw uses consistent 3D chord metric with finite non-negative variance
+    g25.clearKrigingCache();
+    const n3World = g25.solveMultiChannelKrigingGrids(
+      [
+        { lon: 10.0, lat: 50.0, values: [0.8, 0.2], weight: 5 },
+        { lon: 20.0, lat: 52.0, values: [0.4, 0.6], weight: 5 },
+        { lon: 15.0, lat: 46.0, values: [0.2, 0.8], weight: 5 },
+      ],
+      2,
+      'world',
+      { gridSize: { cols: 60, rows: 30 }, farFieldIdw: true },
+    );
+    for (let i = 0; i < n3World.landMask.length; i++) {
+      if (n3World.landMask[i]) {
+        assert.ok(Number.isFinite(n3World.krigingVariance[i]) && n3World.krigingVariance[i] >= 0);
+        assert.ok(Number.isFinite(n3World.confidenceMask[i]) && n3World.confidenceMask[i] >= 0 && n3World.confidenceMask[i] <= 1);
+      }
+    }
+
+    // Dot-suffixed AADR outlier tags (_o.SG, _o1.SG, _oAfrican.AG) must be quarantined even when isOutlier is omitted
+    const dotOutRes = pool.compileSiteStratumPools([
+      mk('do_1', { groupId: 'Italy_Imperial_o.SG' }),
+      mk('do_2', { groupId: 'Italy_Imperial_o1.SG' }),
+      mk('do_3', { groupId: 'Italy_Imperial_oAfrican.AG' }),
+      mk('do_ok1', { groupId: 'Italy_Imperial_Old' }),
+      mk('do_ok2', { groupId: 'Italy_Imperial_Old' }),
+      mk('do_ok3', { groupId: 'Italy_Imperial_Old' }),
+    ]);
+    assert.equal(dotOutRes.siteAnchors.length, 1);
+    assert.equal(dotOutRes.siteAnchors[0].effectiveN, 3);
+    for (const id of ['do_1', 'do_2', 'do_3']) {
+      const rec = dotOutRes.burials.find(b => b.id === id);
+      assert.equal(rec?.isOutlier, true, `${id} must be flagged isOutlier`);
+      assert.equal(rec?.excludeFromKde, true, `${id} must be excluded from KDE`);
+    }
+
+    // One-sided Atlantic barrier on solveScalarKrigingGrid: Iceland-only anchors must NOT bleed into East Greenland
+    g25.clearKrigingCache();
+    const icelandOnly = g25.solveScalarKrigingGrid(
+      [
+        { lon: -21.9, lat: 64.1, value: 0.02, weight: 5 },
+        { lon: -18.1, lat: 65.7, value: 0.03, weight: 5 },
+        { lon: -14.4, lat: 65.3, value: 0.04, weight: 5 },
+        { lon: -20.2, lat: 63.4, value: 0.05, weight: 5 },
+      ],
+      'world',
+      { gridSize: { cols: 120, rows: 60 }, skipContours: true, atlanticBarrier: true },
+    );
+    const wbIc = icelandOnly.bounds;
+    const grC = Math.round(((-38.0 - wbIc.minLon) / (wbIc.maxLon - wbIc.minLon)) * 119);
+    const grR = Math.round(((wbIc.maxLat - 66.0) / (wbIc.maxLat - wbIc.minLat)) * 59);
+    const grIdx = grR * 120 + grC;
+    if (icelandOnly.landMask[grIdx]) {
+      assert.ok(icelandOnly.nearestAnchorKm[grIdx] > 900, `East Greenland leaked Iceland anchor: ${icelandOnly.nearestAnchorKm[grIdx]} km`);
+      assert.equal(icelandOnly.confidenceMask[grIdx], 0, 'East Greenland confidenceMask must be 0 with Iceland-only anchors');
+    }
+
+    // 4. Regional Mahalanobis (N >= 15) + Cross-Scope Margin (< -0.025 to non-adjacent scope)
+    const euCenter = Array.from({ length: 25 }, (_, k) => (k === 0 ? 0.12 : k === 1 ? 0.13 : 0.01));
+    const saCenter = Array.from({ length: 25 }, (_, k) => (k === 0 ? 0.04 : k === 1 ? -0.08 : -0.02));
+    const regionalInputs = [];
+    // 16 European medieval sites (3 burials each -> 16 anchors) + 1 severe multivariate outlier in Europe
+    for (let s = 0; s < 16; s++) {
+      const siteVec = makeVec25(euCenter, 0.004, rng);
+      for (let j = 0; j < 3; j++) {
+        regionalInputs.push(mk(`eu_s${s}_b${j}`, {
+          epoch: 'medieval',
+          worldScope: 'europe',
+          country: 'Germany',
+          site: `EuSite_${s}`,
+          lat: 48 + (s % 4) * 1.5,
+          lon: 6 + Math.floor(s / 4) * 2.5,
+          dateMeanCe: 1100,
+          cal14cMinCe: 1050,
+          cal14cMaxCe: 1150,
+          coords: makeVec25(siteVec, 0.0004, rng),
+        }));
+      }
+    }
+    // Severe Mahalanobis outlier in Europe
+    const euOutVec = euCenter.map((v, k) => (k < 5 ? v + 0.08 : v));
+    for (let j = 0; j < 3; j++) {
+      regionalInputs.push(mk(`eu_maha_out_${j}`, {
+        epoch: 'medieval',
+        worldScope: 'europe',
+        country: 'Germany',
+        site: 'EuMahaOut',
+        lat: 53.5,
+        lon: 11.0,
+        dateMeanCe: 1100,
+        cal14cMinCe: 1050,
+        cal14cMaxCe: 1150,
+        coords: makeVec25(euOutVec, 0.0002, rng),
+      }));
+    }
+    // Geographically cohesive minority island sub-region (3 nearby sites ~45 km apart sharing shifted ancestry)
+    // must be preserved by spatial-neighbor corroboration even with high continental Mahalanobis D_M^2
+    const islandVec = euCenter.map((v, k) => (k < 4 ? v - 0.05 : v));
+    for (let s = 0; s < 3; s++) {
+      const sv = makeVec25(islandVec, 0.002, rng);
+      for (let j = 0; j < 3; j++) {
+        regionalInputs.push(mk(`eu_island_${s}_b${j}`, {
+          epoch: 'medieval',
+          worldScope: 'europe',
+          country: 'Greece',
+          site: `CreteSite_${s}`,
+          lat: 35.2 + s * 0.25,
+          lon: 24.5 + s * 0.4,
+          dateMeanCe: 1100,
+          cal14cMinCe: 1050,
+          cal14cMaxCe: 1150,
+          coords: makeVec25(sv, 0.0003, rng),
+        }));
+      }
+    }
+    // 4 South Asian medieval sites + 1 Roopkund_B-class cross-scope jump (NO _o suffix, Europe coords in South Asia!)
+    for (let s = 0; s < 4; s++) {
+      const siteVec = makeVec25(saCenter, 0.003, rng);
+      for (let j = 0; j < 3; j++) {
+        regionalInputs.push(mk(`sa_s${s}_b${j}`, {
+          epoch: 'medieval',
+          worldScope: 'south_asia',
+          country: 'India',
+          site: `SaSite_${s}`,
+          lat: 24 + s * 1.5,
+          lon: 77 + s * 1.2,
+          dateMeanCe: 1100,
+          cal14cMinCe: 1050,
+          cal14cMaxCe: 1150,
+          coords: makeVec25(siteVec, 0.0004, rng),
+        }));
+      }
+    }
+    for (let j = 0; j < 3; j++) {
+      regionalInputs.push(mk(`sa_jump_${j}`, {
+        epoch: 'medieval',
+        worldScope: 'south_asia',
+        country: 'India',
+        site: 'HighLakeMystery',
+        groupId: 'India_Medieval_Lake',
+        lat: 30.26,
+        lon: 79.73,
+        dateMeanCe: 1100,
+        cal14cMinCe: 1050,
+        cal14cMaxCe: 1150,
+        coords: makeVec25(euCenter, 0.0004, rng),
+      }));
+    }
+    const regionalRes = pool.compileSiteStratumPools(regionalInputs);
+    const euMahaAnchor = regionalRes.siteAnchors.find(a => a.site === 'EuMahaOut');
+    assert.ok(euMahaAnchor, 'EuMahaOut anchor must be recorded');
+    assert.equal(euMahaAnchor.isOutlier, true, 'Regional Mahalanobis outlier must be quarantined');
+    assert.equal(euMahaAnchor.excludeFromKde, true);
+    assert.equal(euMahaAnchor.empiricalBayesWeight, 0);
+
+    for (let s = 0; s < 3; s++) {
+      const creteAnchor = regionalRes.siteAnchors.find(a => a.site === `CreteSite_${s}`);
+      assert.ok(creteAnchor, `CreteSite_${s} must be recorded`);
+      assert.equal(creteAnchor.isOutlier, false, `Cohesive minority sub-region CreteSite_${s} must NOT be falsely quarantined`);
+      assert.equal(creteAnchor.excludeFromKde, false);
+    }
+
+    const saJumpAnchor = regionalRes.siteAnchors.find(a => a.site === 'HighLakeMystery');
+    assert.ok(saJumpAnchor, 'Cross-scope jump anchor must be recorded');
+    assert.equal(saJumpAnchor.isOutlier, true, 'Regional cross-scope jump must be quarantined even without _o suffix');
+    assert.equal(saJumpAnchor.excludeFromKde, true);
+    assert.equal(saJumpAnchor.empiricalBayesWeight, 0);
+  });
+});
+
+describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {
+  it('calibrates ceilings to the 0.01192 empirical same-skeleton floor while preserving fail-closed open_basis_procrustes_pca labeling', () => {
+    assert.equal(
+      procrustes.TRACK_B_PROCRUSTES_CONSTANTS.empiricalSameSkeletonFloor,
+      openBasisPane.OPEN_BASIS_PANE_CONSTANTS.officialG25SameSkeletonFloor,
+    );
+    assert.equal(procrustes.TRACK_B_PROCRUSTES_CONSTANTS.maxSiteAverageResidual, 0.0050);
+    assert.equal(procrustes.TRACK_B_PROCRUSTES_CONSTANTS.maxSingletonResidual, 0.0120);
+    assert.equal(procrustes.TRACK_B_PROCRUSTES_CONSTANTS.siteAverageMinN, 9);
+    assert.equal(procrustes.TRACK_B_PROCRUSTES_CONSTANTS.basisLabel, 'open_basis_procrustes_pca');
+    assert.notEqual(procrustes.TRACK_B_PROCRUSTES_CONSTANTS.basisLabel, 'official_g25_25d');
+
+    const rng = mulberry32(3602026);
+    const D = 25;
+    const scopes = ['europe', 'mena', 'south_asia', 'east_asia', 'americas'];
+    const baseAnchors = Array.from({ length: 100 }, (_, i) => {
+      const openCoords = Array.from({ length: D }, (_, k) => (rng() - 0.5) * (0.14 / Math.sqrt(k + 1)));
+      const targetCoords = openCoords.map(v => v + (rng() - 0.5) * 0.0002);
+      return { id: `cal_${i}`, worldScope: scopes[i % scopes.length], openCoords, targetCoords };
+    });
+    // Inject one realistic same-skeleton jitter sample (~0.0090 Euclidean residual: > 0.0050, <= 0.0120)
+    const jittered = baseAnchors.map((a, idx) =>
+      idx === 0
+        ? { ...a, targetCoords: a.targetCoords.map((v, k) => (k === 0 ? v + 0.009 : v)) }
+        : a,
+    );
+
+    // 1. Default site-average mode (<= 0.0050) quarantines the 0.009 sample
+    const siteCv = procrustes.crossValidateTrackBProcrustes(jittered, { folds: 5 });
+    assert.equal(siteCv.anchorGranularity, 'site_average');
+    assert.equal(siteCv.passesQ11Gate, false);
+    assert.ok(siteCv.quarantinedSampleIds.includes('cal_0'));
+    assert.throws(
+      () => procrustes.buildTrackBProcrustesPaneMeta(siteCv.fullModel, siteCv, {
+        paneReferencePanelId: 'openpca25_v1',
+        paneBasisSha256: 'a'.repeat(64),
+        paneSampleCount: 100,
+      }),
+      RangeError,
+    );
+
+    // 2. Singleton mode (<= 0.0120) admits the 0.009 sample and preserves basisLabel = 'open_basis_procrustes_pca'
+    const singleCv = procrustes.crossValidateTrackBProcrustes(jittered, {
+      folds: 5,
+      anchorGranularity: 'singleton',
+    });
+    assert.equal(singleCv.anchorGranularity, 'singleton');
+    assert.equal(singleCv.sampleResidualThreshold, 0.0120);
+    assert.equal(singleCv.passesQ11Gate, true);
+    assert.equal(singleCv.quarantinedSampleIds.length, 0);
+    const meta = procrustes.buildTrackBProcrustesPaneMeta(singleCv.fullModel, singleCv, {
+      paneReferencePanelId: 'openpca25_v1',
+      paneBasisSha256: 'a'.repeat(64),
+      paneSampleCount: 100,
+    });
+    assert.equal(meta.basisLabel, 'open_basis_procrustes_pca');
+
+    // 3. Singleton sample exceeding 0.0120 (0.0145) still fails fail-closed
+    const overSingleton = baseAnchors.map((a, idx) =>
+      idx === 0
+        ? { ...a, targetCoords: a.targetCoords.map((v, k) => (k === 0 ? v + 0.0145 : v)) }
+        : a,
+    );
+    const badSingleCv = procrustes.crossValidateTrackBProcrustes(overSingleton, {
+      folds: 5,
+      anchorGranularity: 'singleton',
+    });
+    assert.equal(badSingleCv.passesQ11Gate, false);
+    assert.ok(badSingleCv.quarantinedSampleIds.includes('cal_0'));
+    assert.throws(
+      () => procrustes.buildTrackBProcrustesPaneMeta(badSingleCv.fullModel, badSingleCv, {
+        paneReferencePanelId: 'openpca25_v1',
+        paneBasisSha256: 'a'.repeat(64),
+        paneSampleCount: 100,
+      }),
+      RangeError,
+    );
+
+    // 4. Mixed mode: n=1 singleton at 0.009 passes while n=12 site average at 0.009 fails!
+    const mixedPass = jittered.map((a, idx) => ({ ...a, n: idx === 0 ? 1 : 12 }));
+    const mixedPassCv = procrustes.crossValidateTrackBProcrustes(mixedPass, { folds: 5, anchorGranularity: 'mixed' });
+    assert.equal(mixedPassCv.passesQ11Gate, true);
+    assert.equal(mixedPassCv.quarantinedSampleIds.length, 0);
+
+    const mixedFail = jittered.map((a, idx) => ({ ...a, n: idx === 0 ? 12 : 1 }));
+    const mixedFailCv = procrustes.crossValidateTrackBProcrustes(mixedFail, { folds: 5, anchorGranularity: 'mixed' });
+    assert.equal(mixedFailCv.passesQ11Gate, false);
+    assert.ok(mixedFailCv.quarantinedSampleIds.includes('cal_0'));
+  });
+});
+
+describe('Site-Average Dry-Run Builder & Automated Spatial Coverage CLI Gate', () => {
+  it('runs scripts/build-m89-site-averages.mjs --dry-run --json against live shards/m89/ cleanly', () => {
+    const out = execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'scripts', 'build-m89-site-averages.mjs'), '--dry-run', '--json'],
+      { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+    );
+    const report = JSON.parse(out);
+    assert.equal(report.dryRun, true);
+    assert.equal(report.mutatedShards, false);
+    assert.equal(report.cells.length, 42, 'Expected 6 ancient epochs x 7 regions = 42 cells');
+    assert.ok(report.totals.namedAncientBurials >= 20_000);
+    assert.ok(report.totals.trackAActiveSiteAnchors >= 700, `Expected >= 700 Track A clean site anchors, got ${report.totals.trackAActiveSiteAnchors}`);
+    assert.ok(report.totals.potentialTrackABSiteAnchors >= report.totals.trackAActiveSiteAnchors);
+  });
+
+  it('runs scripts/check-spatial-coverage.mjs --json and passes all monotonic variance and 0.000000 KDE delta invariants', () => {
+    const out = execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'scripts', 'check-spatial-coverage.mjs'), '--json'],
+      { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+    );
+    const report = JSON.parse(out);
+    assert.equal(report.ok, true, `Spatial coverage gate failed: ${JSON.stringify(report.failures)}`);
+    assert.equal(report.maxIsolatedKdeDelta, 0);
+    assert.equal(report.monotonicVariancePassed, true);
+    assert.equal(report.cells.length, 42);
+    for (const cell of report.cells) {
+      assert.ok(typeof cell.activeSites === 'number' && cell.activeSites >= 0);
+      assert.ok(typeof cell.pctLandWithin350Km === 'number' && cell.pctLandWithin350Km >= 0 && cell.pctLandWithin350Km <= 100);
+      assert.ok(typeof cell.maxNearestAnchorKm === 'number' && Number.isFinite(cell.maxNearestAnchorKm));
+    }
+  });
+});

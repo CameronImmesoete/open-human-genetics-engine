@@ -166,7 +166,7 @@ describe('v2.8.0 m70-2 Studio 14 Lazy Architecture, 0 B Eager Root FLJS, 128 Sub
       'radiocarbonCurvesShard.js', 'radiocarbonReservoirBayes.js', 'trackBProcrustes.js',
       'centromereHorDynamics.js', 'xparDosageEvolution.js', 'mitonuclearDisequilibrium.js',
       'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
-      'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js',
+      'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
     ]);
     const prior59Files = readdirSync(DIST_DIR).filter(f => f.endsWith('.js') && !nonPriorSet.has(f));
     assert.equal(prior59Files.length, 59);

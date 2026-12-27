@@ -380,7 +380,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
       'radiocarbonCurvesShard.js', 'radiocarbonReservoirBayes.js', 'trackBProcrustes.js',
       'centromereHorDynamics.js', 'xparDosageEvolution.js', 'mitonuclearDisequilibrium.js',
       'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
-      'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js',
+      'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
     ]);
     const topDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = topDistJs.filter(f => !nonPriorSet.has(f));
