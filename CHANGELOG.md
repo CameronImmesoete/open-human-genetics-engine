@@ -2,6 +2,22 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.0.0] - 2026-12-27
+
+### Added
+
+- **Zero-Anomaly 3-Tier Site-Stratum Anchor Hierarchy (`src/siteStratumPool.ts`, `Q-01..Q-18`):** Replaces the single `n >= 3` cutoff with a calibrated 3-tier Empirical Bayes hierarchy preserving strict `basisCode` segregation (`basisCode = 3` `OpenPCA-25` vs `basisCode = 1` legacy G25):
+  - **Tier 1 (`tier1_site_pool`, `SitePool_T1_*`):** `n >= 3` unrelated sites (`>= 50k` SNPs, contam `<= 3.0%`, C14 span `<= 500 yr`, direct-edge kinship MIS, `d_25 = 0.075` mixed-cemetery split, `> 2.5 MAD` local trim, Ledoit-Wolf MCD `D_M^2 <= 29.59` with local corroboration + cross-scope margin `>= -0.025`), weight `w = n_eff / (n_eff + 3.0)`.
+  - **Tier 2 (`tier2_concordant_pair`, `SitePool_T2_*`):** `n = 2` concordant unrelated local pairs (`>= 100k` SNPs or curated legacy pair, contam `<= 2.5%`, C14 span `<= 400 yr`, pairwise `d_25 <= 0.045`, `D_M^2 <= 22.0` with local corroboration + `k = 5` geodesic concordance), weight `w = 2.0 / (2.0 + 5.0)`.
+  - **Tier 3 (`tier3_regional_concordant_fill`, `SitePool_T3_*`):** `n = 1` high-coverage (`>= 200k` SNPs, contam `<= 2.0%`, C14 span `<= 400 yr`, zero outlier/migrant flags) gap-fill sites strictly `> 60 km` from every active Tier 1/2 and admitted Tier 3 anchor, passing same-epoch `D_M^2 <= 18.0`, `k = 5` geodesic concordance, same-epoch Empirical Bayes shrinkage (`alpha = 0.65`) toward `mu_k5`, and Stage 5E post-admission LOO geodesic consistency (`<= 0.075`), weight `w = 1.0 / (1.0 + 7.0)`.
+  - **Quarantine Rule (`Q-18`, `quarantined_traveler`):** All flagged outliers, travelers, enclaves, CamelCase `*Migrant` tags, invading-army / hospital / war-bog deposits (`NapoleonArmy`, `StJohnsHospital`, `Alken Enge` / `BogWar`), and discordant candidates stay in the clickable named-burial layer with `excludeFromKde = true` and exact IEEE-754 `0.000000` Kriging/KDE delta.
+- **Complete 238-Archive OpenPCA-25 Projection & Net-New Ledger Ingestion (`scripts/build-m89-site-averages.mjs`):** Harvests and projects all `238` open Poseidon archive packages (`AADR v66.p1 1240K`, all `22` Minotaur packages, and all `215` Community Archive packages = `43,452` records) onto the immutable `OpenPCA-25` basis (`13dda0ec...`), upgrading **`17,186`** ancient named burials (`+126` net-new verified archive-ledger burials) and **`637`** modern population centroids (up from `429`).
+- **Permanent Multi-Epoch Geodesic Anti-Anomaly CI Gate (`scripts/check-spatial-coverage.mjs`):** Runs leave-one-out (LOO) geodesic `k = 5` residual audits and verified non-preprint DOI checks across all `42` `(epoch x worldScope)` cells (`1,992` active anchors audited across all `N >= 2` partitions: `maxT1 = 0.2798`, `maxT2 = 0.1028`, `maxT3 = 0.0746`, `0.000000` KDE delta, monotonic `sigma_K`).
+
+### Changed
+
+- **M89 `.ohge v2` Atlas (`shards/m89/`, `src/m89Manifest.ts`):** Rebuilt as `89` `.ohge v2` shards + `shared-dict.ohge` totaling **`1,304,462 B`** (`<= 2,200,000 B`, `47.20 B/row`, 25D quantization RMSE **`0.0000255 <= 0.00015`**) holding **`27,638`** total rows (`21,164` clickable named burials + **`2,000`** active 3-Tier `SitePool_T1/T2/T3` anchors [`1,094` T1 / `462` T2 / `444` T3; `1,797` OpenPCA-25 + `203` segregated Legacy G25; `prehistoric: 381`, `copper_bronze: 527`, `iron_age: 380`, `migration: 322`, `medieval: 297`, `early_modern: 93`; `europe: 1,207`, `mena: 181`, `south_asia: 9`, `east_asia: 341`, `southeast_asia: 34`, `sub_saharan_africa: 12`, `americas: 216`] + `4,474` modern rows) covering **`70,578`** unique individuals with zero double-counting, `438` zero-orphan DOIs, and `0 B` eager root FLJS.
+
 ## [3.6.0] - 2026-12-26
 
 ### Added

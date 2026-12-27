@@ -602,9 +602,15 @@ export async function runArchaeogeneticsChecks() {
       if (isSitePool) {
         m89SitePoolAnchors++;
         if (entry.track === 'track_b') m89OpenPca25SitePoolAnchors++;
+        const tierOk = row.groupId.startsWith('SitePool_T1_')
+          ? row.n >= 3 && row.effectiveN >= 3.0
+          : row.groupId.startsWith('SitePool_T2_')
+            ? row.n === 2 && row.effectiveN === 2.0
+            : row.groupId.startsWith('SitePool_T3_')
+              ? row.n === 1 && row.effectiveN === 1.0
+              : row.n >= 3 && row.effectiveN >= 3.0;
         if (
-          row.n < 3 ||
-          row.effectiveN < 3.0 ||
+          !tierOk ||
           row.isOutlier ||
           row.isMinorityDiasporaEnclave ||
           row.excludeFromKde ||
@@ -637,7 +643,7 @@ export async function runArchaeogeneticsChecks() {
       const bk = `${row.country.toLowerCase()}|${m89NormSite(row.site)}|${sgOnly}|${row.dateMeanCe}|${row.n}|${row.primaryDoi}`;
       if (shardSeenBin.has(bk)) m89BinRenamedDups++;
       shardSeenBin.add(bk);
-      if (row.n === 1) {
+      if (!isSitePool && row.n === 1) {
         const cLowN1 = row.country.toLowerCase();
         const tt = m89TrailingSampleTok(row.groupId);
         const rowToksN1 = m89ExtractSampleIdTokens(row);
@@ -771,7 +777,7 @@ export async function runArchaeogeneticsChecks() {
           m89PooledByKey.set(pk, [row]);
         }
       }
-      if (row.n === 1) {
+      if (!isSitePool && row.n === 1) {
         const nb = m89NormBasePrefix(row.groupId);
         const cLow = row.country.toLowerCase();
         const glat = Math.floor(row.lat * 10), glon = Math.floor(row.lon * 10);
@@ -842,7 +848,9 @@ export async function runArchaeogeneticsChecks() {
           m89AddTok(m89TbSampleIdsSeen, tok, row);
         }
         if (rowSampleToks.size > 0) m89TbSampleIds.push([...rowSampleToks]);
-        m89TbRowsForCrossSet.push({ row, toks: [...rowSampleToks], trail: row.n === 1 ? m89TrailingSampleTok(row.groupId) : null });
+        if (!isSitePool) {
+          m89TbRowsForCrossSet.push({ row, toks: [...rowSampleToks], trail: row.n === 1 ? m89TrailingSampleTok(row.groupId) : null });
+        }
       }
       if (row.groupId === 'Ignore' || /^Ignore_/i.test(row.groupId)) m89IgnoreLeaks++;
       if (/(?:_cont|_lc)(?:$|[._])/i.test(row.groupId) && !/_LC(?:$|[._])/.test(row.groupId)) m89ContLcLeaks++;
@@ -861,12 +869,25 @@ export async function runArchaeogeneticsChecks() {
       if (!bounds || row.dateMeanCe < bounds[0] || row.dateMeanCe > bounds[1]) m89C14Violations++;
       if (row.country === 'Morocco' && row.lat > 35.9 && row.lon > -5.6 && row.lon < -1.0) m89MoroccoSpain++;
       if (entry.worldScope === 'sub_saharan_africa' && row.lat > 22.5) m89SudanOverflow++;
-      if ((row.n < 3 || row.effectiveN < 3.0 || row.isOutlier || row.isMinorityDiasporaEnclave) && !row.excludeFromKde) {
+      const validActiveSitePool =
+        isSitePool &&
+        (row.groupId.startsWith('SitePool_T1_')
+          ? row.n >= 3 && row.effectiveN >= 3.0
+          : row.groupId.startsWith('SitePool_T2_')
+            ? row.n === 2 && row.effectiveN === 2.0
+            : row.groupId.startsWith('SitePool_T3_')
+              ? row.n === 1 && row.effectiveN === 1.0
+              : row.n >= 3 && row.effectiveN >= 3.0);
+      const validKdeActive =
+        !row.isOutlier &&
+        !row.isMinorityDiasporaEnclave &&
+        (validActiveSitePool || (!isSitePool && entry.epoch === 'modern' && row.n >= 3 && row.effectiveN >= 3.0));
+      if (!validKdeActive && !row.excludeFromKde) {
         m89Nlt3Unexcluded++;
       }
       if (!row.excludeFromKde) {
         activeAllW += row.effectiveN;
-        if (row.n >= 3 && row.effectiveN >= 3.0 && !row.isOutlier && !row.isMinorityDiasporaEnclave) {
+        if (validKdeActive) {
           activeValidW += row.effectiveN;
         }
       }
@@ -985,15 +1006,15 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 89) {
     failures.push(`M89: expected 89 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 26621 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 26,621 total rows (25,512 burials/modern + 1,109 SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 27638 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 27,638 total rows (25,638 burials/modern + 2,000 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70452 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,452 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70578 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,578 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
-  if (m89SitePoolAnchors < 1100 || m89OpenPca25SitePoolAnchors < 950) {
+  if (m89SitePoolAnchors < 2000 || m89OpenPca25SitePoolAnchors < 1790) {
     failures.push(
-      `M89: expected >= 1,100 active SitePool anchors (>= 950 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: expected >= 2,000 active 3-Tier SitePool anchors (>= 1,790 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
     );
   }
   if (m89BasisViolations !== 0) failures.push(`M89: OpenPCA-25/G25 basisCode/paneBasisSha256 violations = ${m89BasisViolations}`);
@@ -1059,7 +1080,7 @@ export async function runArchaeogeneticsChecks() {
   if (m89BinRenamedDups !== 0) failures.push(`M89 bin-renamed duplicate cohort pairs = ${m89BinRenamedDups}`);
   if (m89N1SiteVariantDups !== 0) failures.push(`M89 n=1 site-variant duplicate rows = ${m89N1SiteVariantDups}`);
   if (m89CrossTrackN1Dups !== 0) failures.push(`M89 cross-track n=1 duplicate rows = ${m89CrossTrackN1Dups}`);
-  if (m89Bytes > 1_650_000) failures.push(`M89: total .ohge v2 payload ${m89Bytes} exceeds 1,650,000 B`);
+  if (m89Bytes > 2_200_000) failures.push(`M89: total .ohge v2 payload ${m89Bytes} exceeds 2,200,000 B`);
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }

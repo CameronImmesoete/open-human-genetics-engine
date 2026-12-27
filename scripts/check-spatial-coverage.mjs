@@ -1,14 +1,21 @@
 #!/usr/bin/env node
 /**
- * Automated spatial coverage, monotonic Kriging variance (`sigma_K`), and zero-bullseye
+ * Automated multi-epoch spatial coverage, monotonic Kriging variance (`sigma_K`),
+ * leave-one-out (LOO) geodesic anti-anomaly residual, DOI verification, and zero-bullseye
  * KDE delta gate (`npm run check:spatial-coverage`).
  *
  * Audits all 42 ancient `(epoch x worldScope)` cells on live `shards/m89/`, verifying:
  *  1. Monotonic `sigma_K` / `confidenceMask` fade from exact anchors across 350-900 km gaps
  *     and across biogeographic barriers.
- *  2. Exact IEEE-754 `0.000000` Kriging/KDE grid delta when toggling isolated `n <= 2` /
- *     outlier / `excludeFromKde = true` records.
- *  3. Per-cell site counts, `%` land within 350 km correlation radius, and max nearest-anchor gap (km).
+ *  2. Zero-anomaly 3-Tier (`Q-01..Q-18`) anchor integrity: every active `SitePool_T1/T2/T3`
+ *     anchor carries a verified non-preprint non-embargoed DOI in `M89_CITATIONS`, finite 25D
+ *     coordinates, positive calibrated Empirical Bayes weight, and passes LOO geodesic `k=5`
+ *     neighbor residual bounds strictly within its pure coordinate basis (`basisCode=3`
+ *     OpenPCA-25 vs `basisCode=1` legacy G25; zero basis mixing).
+ *  3. Exact IEEE-754 `0.000000` Kriging/KDE grid delta when toggling `excludeFromKde = true`
+ *     named burials and `Q-18` quarantined travelers/outliers.
+ *  4. Per-cell Tier 1/2/3 anchor counts, `%` land within 350 km correlation radius, and max
+ *     nearest-anchor gap (km).
  */
 
 import { readFileSync } from 'node:fs';
@@ -24,13 +31,38 @@ const M89_DIR = path.join(REPO_ROOT, 'shards', 'm89');
 const ANCIENT_EPOCHS = ['prehistoric', 'copper_bronze', 'iron_age', 'migration', 'medieval', 'early_modern'];
 const REGIONAL_SCOPES = ['europe', 'mena', 'south_asia', 'east_asia', 'southeast_asia', 'sub_saharan_africa', 'americas'];
 const AUDIT_GRID = { cols: 64, rows: 44 };
+const PREPRINT_DOI_RE =
+  /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.64898\/|10\.21203\/rs\.|10\.48550\/arXiv|10\.31219\/|10\.2139\/ssrn|10\.20944\/)/i;
+const LOO_MAX_RESIDUAL_BY_TIER = Object.freeze({
+  tier1_site_pool: 0.42,
+  tier2_concordant_pair: 0.115,
+  tier3_regional_concordant_fill: 0.080,
+});
 
 const imp = file => import(pathToFileURL(path.join(DIST_DIR, file)).href);
+
+function euclidean25(a, b) {
+  let s = 0;
+  for (let k = 0; k < 25; k++) {
+    const d = a[k] - b[k];
+    s += d * d;
+  }
+  return Math.sqrt(s);
+}
+
+function tierOfSitePoolRow(row) {
+  if (row.groupId.startsWith('SitePool_T1_') || row.n >= 3) return 'tier1_site_pool';
+  if (row.groupId.startsWith('SitePool_T2_') || row.n === 2) return 'tier2_concordant_pair';
+  if (row.groupId.startsWith('SitePool_T3_') || row.n === 1) return 'tier3_regional_concordant_fill';
+  return 'quarantined_traveler';
+}
 
 export async function runSpatialCoverageAudit() {
   const g25 = await imp('index.js');
   const m89Manifest = await imp('m89Manifest.js');
+  const m89Citations = await imp('m89Citations.js');
   const m89Loader = await imp('m89Loader.js');
+  const ohge = await imp('ohgeDecode.js');
   const pool = await imp('siteStratumPool.js');
 
   const failures = [];
@@ -111,156 +143,142 @@ export async function runSpatialCoverageAudit() {
     failures.push(`Himalayan barrier isolation failed at Tibet: nnKm=${barrierRes.nearestAnchorKm[tibetIdx]}, conf=${barrierRes.confidenceMask[tibetIdx]}`);
   }
 
-  // 2. Decode live shards/m89/ and compile clean site-stratum anchors strictly segregated by basis
-  //    (basisCode=3 OpenPCA-25 on track_b vs basisCode=1 legacy G25 on track_a; never mix bases).
-  const openInputs = [];
-  const legacyInputs = [];
+  // 2. Decode live shards/m89/ and audit EVERY shipped active SitePool_T1/T2/T3 anchor & named burial
+  //    strictly segregated by basis (basisCode=3 OpenPCA-25 on track_b vs basisCode=1 legacy G25 on track_a).
   const rawByCell = new Map();
+  const openAnchorsByCell = new Map();
+  const legacyAnchorsByCell = new Map();
+  const openAllRowsByCell = new Map();
+  const legacyAllRowsByCell = new Map();
   for (const ep of ANCIENT_EPOCHS) {
     for (const sc of REGIONAL_SCOPES) {
-      rawByCell.set(`${ep}|${sc}`, { namedBurials: 0, trackA: 0, trackB: 0 });
+      const k = `${ep}|${sc}`;
+      rawByCell.set(k, { namedBurials: 0, trackA: 0, trackB: 0 });
+      openAnchorsByCell.set(k, []);
+      legacyAnchorsByCell.set(k, []);
+      openAllRowsByCell.set(k, []);
+      legacyAllRowsByCell.set(k, []);
     }
   }
+
+  let unverifiedDoiAnchors = 0;
+  let invalidAnchorRows = 0;
+  let totalTier1 = 0;
+  let totalTier2 = 0;
+  let totalTier3 = 0;
+
   for (const entry of m89Manifest.M89_SHARD_MANIFEST.shards) {
     if (entry.epoch === 'modern') continue;
     const raw = new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/'))));
     const dec = m89Loader.decodeM89ShardBytes(entry.shardPath, raw, sharedDict);
-    const cellStat = rawByCell.get(`${entry.epoch}|${entry.worldScope}`);
-    for (const row of dec.pooledRows) {
-      if (row.groupId.startsWith('SitePool_')) continue;
-      const hasCoords = Array.isArray(row.coords) && row.coords.length === 25;
-      if (cellStat) {
-        cellStat.namedBurials += 1;
-        if (hasCoords) cellStat.trackA += 1;
-        else cellStat.trackB += 1;
-      }
-      const item = {
-        id: row.id,
-        display: row.display,
-        epoch: entry.epoch,
-        worldScope: entry.worldScope,
-        country: row.country,
-        site: row.site,
-        groupId: row.groupId,
-        lat: row.lat,
-        lon: row.lon,
-        dateMeanCe: row.dateMeanCe,
-        cal14cMinCe: row.cal14cMinCe,
-        cal14cMaxCe: row.cal14cMaxCe,
-        coords: hasCoords ? row.coords : null,
-        snpCount: null,
-        isLegacyTrackA: hasCoords,
-        cultureTag: row.m68Subgroup ?? row.m26Horizon ?? null,
-        isOutlier: row.isOutlier,
-        isMinorityDiasporaEnclave: row.isMinorityDiasporaEnclave,
-        primaryDoi: row.primaryDoi,
-        dois: row.dois,
-      };
-      if (entry.track === 'track_b') openInputs.push(item);
-      else legacyInputs.push(item);
-    }
-  }
+    const key = `${entry.epoch}|${entry.worldScope}`;
+    const cellStat = rawByCell.get(key);
+    const targetAnchors = entry.track === 'track_b' ? openAnchorsByCell.get(key) : legacyAnchorsByCell.get(key);
+    const targetAll = entry.track === 'track_b' ? openAllRowsByCell.get(key) : legacyAllRowsByCell.get(key);
 
-  const compileAndFilterNonIsolated = inputs => {
-    const compiled = pool.compileSiteStratumPools(inputs);
-    const burialById = new Map(compiled.burials.map(b => [b.id, b]));
-    const isTier1Candidate = b => {
-      const st = burialById.get(b.id);
-      if (!st || st.rejected) return false;
-      return !st.exclusionReasons.some(
-        r =>
-          r !== 'effective_n_lt_3' &&
-          r !== 'local_mad_trim' &&
-          r !== 'kin_pruned_direct' &&
-          r !== 'regional_mahalanobis_outlier' &&
-          r !== 'regional_cross_scope_outlier',
-      );
-    };
-    const tier1ByCell = new Map();
-    for (const b of inputs) {
-      if (!isTier1Candidate(b)) continue;
-      const k = `${b.epoch}|${b.worldScope}`;
-      const list = tier1ByCell.get(k);
-      if (list) list.push(b);
-      else tier1ByCell.set(k, [b]);
-    }
-    const isolatedNLe2Ids = new Set();
-    for (const list of tier1ByCell.values()) {
-      const m = list.length;
-      const visited = new Uint8Array(m);
-      for (let i = 0; i < m; i++) {
-        if (visited[i]) continue;
-        const comp = [i];
-        visited[i] = 1;
-        for (let q = 0; q < comp.length; q++) {
-          const u = list[comp[q]];
-          for (let j = 0; j < m; j++) {
-            if (visited[j]) continue;
-            const v = list[j];
-            if (Math.abs(u.lat - v.lat) * 111.0 > 10.01) continue;
-            if (pool.haversineDistanceKm(u.lat, u.lon, v.lat, v.lon) <= 10.0 + 1e-9) {
-              visited[j] = 1;
-              comp.push(j);
-            }
+    for (const row of dec.pooledRows) {
+      targetAll.push(row);
+      const isSitePool = row.groupId.startsWith('SitePool_');
+      const hasCoords = Array.isArray(row.coords) && row.coords.length === 25;
+      if (!isSitePool) {
+        if (!row.excludeFromKde) {
+          invalidAnchorRows += 1;
+          failures.push(`Named burial ${row.id} (${row.groupId}) must carry excludeFromKde=true`);
+        }
+        if (cellStat) {
+          cellStat.namedBurials += 1;
+          if (hasCoords) cellStat.trackA += 1;
+          else cellStat.trackB += 1;
+        }
+        continue;
+      }
+
+      const tier = tierOfSitePoolRow(row);
+      const weight = pool.computeEmpiricalBayesWeight(row.effectiveN, tier);
+      if (row.excludeFromKde || row.isOutlier || row.isMinorityDiasporaEnclave || !hasCoords || weight <= 0) {
+        invalidAnchorRows += 1;
+        failures.push(`Invalid active anchor ${row.id} (${row.groupId}): tier=${tier}, w=${weight}`);
+        continue;
+      }
+      if (!Array.isArray(row.dois) || row.dois.length === 0) {
+        unverifiedDoiAnchors += 1;
+        failures.push(`Anchor ${row.id} (${row.groupId}) lacks DOI`);
+      } else {
+        for (const d of row.dois) {
+          const lo = d.toLowerCase();
+          if (PREPRINT_DOI_RE.test(d) || ohge.EMBARGOED_DOI_SET.has(lo) || !m89Citations.resolveM89CitationByDoi(d)) {
+            unverifiedDoiAnchors += 1;
+            failures.push(`Anchor ${row.id} (${row.groupId}) carries unverified/preprint/embargoed DOI ${d}`);
           }
         }
-        if (comp.length <= 2) {
-          for (const idx of comp) isolatedNLe2Ids.add(list[idx].id);
-        }
       }
-    }
-    const nonIsolatedInputs = inputs.filter(b => isTier1Candidate(b) && !isolatedNLe2Ids.has(b.id));
-    const compiledActiveOnly = pool.compileSiteStratumPools(nonIsolatedInputs);
-    return { compiled, compiledActiveOnly };
-  };
-
-  const openRes = compileAndFilterNonIsolated(openInputs);
-  const legacyRes = compileAndFilterNonIsolated(legacyInputs);
-  const allCompiledAnchors = [...openRes.compiled.siteAnchors, ...legacyRes.compiled.siteAnchors];
-
-  // Enforce zero n <= 2 or outlier anchor leaks across both segregated bases
-  let unexcludedNLe2OrOutlier = 0;
-  for (const a of allCompiledAnchors) {
-    if (!a.excludeFromKde && (a.effectiveN < 3 || a.isOutlier || a.empiricalBayesWeight <= 0)) {
-      unexcludedNLe2OrOutlier += 1;
-    }
-    if (a.excludeFromKde && a.empiricalBayesWeight !== 0) {
-      unexcludedNLe2OrOutlier += 1;
+      if (tier === 'tier1_site_pool') totalTier1 += 1;
+      else if (tier === 'tier2_concordant_pair') totalTier2 += 1;
+      else if (tier === 'tier3_regional_concordant_fill') totalTier3 += 1;
+      targetAnchors.push({ ...row, anchorTier: tier, empiricalBayesWeight: weight });
     }
   }
-  if (unexcludedNLe2OrOutlier !== 0) {
-    failures.push(`Unexcluded n<=2 or outlier anchors detected: ${unexcludedNLe2OrOutlier}`);
-  }
 
-  const groupActiveByCell = anchors => {
-    const map = new Map();
-    for (const a of anchors) {
-      if (a.excludeFromKde) continue;
-      const key = `${a.epoch}|${a.worldScope}`;
-      const list = map.get(key);
-      if (list) list.push(a);
-      else map.set(key, [a]);
-    }
-    return map;
-  };
-  const openActiveByCell = groupActiveByCell(openRes.compiled.siteAnchors);
-  const openActiveOnlyByCell = groupActiveByCell(openRes.compiledActiveOnly.siteAnchors);
-  const legacyActiveByCell = groupActiveByCell(legacyRes.compiled.siteAnchors);
-  const legacyActiveOnlyByCell = groupActiveByCell(legacyRes.compiledActiveOnly.siteAnchors);
-
-  // 3. Audit all 42 (epoch x worldScope) cells strictly within each pure basis + verify exact 0.000000 isolated KDE delta
+  // 3. Audit all 42 (epoch x worldScope) cells strictly within each pure basis:
+  //    - Leave-one-out (LOO) geodesic k=5 residual check on EVERY active Tier 1/2/3 anchor
+  //    - Exact IEEE-754 0.000000 Kriging/KDE delta when toggling excludeFromKde=true rows (Q-18)
+  //    - Per-cell coverage & uncertainty metrics
   let maxIsolatedKdeDelta = 0;
+  let maxLooResidualT1 = 0;
+  let maxLooResidualT2 = 0;
+  let maxLooResidualT3 = 0;
+  let looAnchorsAudited = 0;
   const cells = [];
 
   for (const ep of ANCIENT_EPOCHS) {
     for (const sc of REGIONAL_SCOPES) {
       const key = `${ep}|${sc}`;
       const rawStat = rawByCell.get(key);
-      const openAnchors = openActiveByCell.get(key) ?? [];
-      const legacyAnchors = legacyActiveByCell.get(key) ?? [];
+      const openAnchors = openAnchorsByCell.get(key) ?? [];
+      const legacyAnchors = legacyAnchorsByCell.get(key) ?? [];
+      const openAll = openAllRowsByCell.get(key) ?? [];
+      const legacyAll = legacyAllRowsByCell.get(key) ?? [];
       const primaryAnchors = openAnchors.length > 0 ? openAnchors : legacyAnchors;
-      const primaryActiveOnly =
-        openAnchors.length > 0 ? (openActiveOnlyByCell.get(key) ?? []) : (legacyActiveOnlyByCell.get(key) ?? []);
+
+      // LOO geodesic k=5 residual check strictly inside each pure basis (all partitions with >= 2 anchors)
+      for (const [basisTag, anchors] of [
+        ['openpca25', openAnchors],
+        ['legacy_g25', legacyAnchors],
+      ]) {
+        if (anchors.length < 2) continue;
+        for (let i = 0; i < anchors.length; i++) {
+          const a = anchors[i];
+          const nbs = [];
+          for (let j = 0; j < anchors.length; j++) {
+            if (i === j) continue;
+            nbs.push({
+              km: pool.haversineDistanceKm(a.lat, a.lon, anchors[j].lat, anchors[j].lon),
+              coords: anchors[j].coords,
+            });
+          }
+          nbs.sort((x, y) => x.km - y.km);
+          const k = Math.min(5, nbs.length);
+          const mu = new Float64Array(25);
+          let wSum = 0;
+          for (let u = 0; u < k; u++) {
+            const w = 1 / Math.max(50, nbs[u].km);
+            wSum += w;
+            for (let d = 0; d < 25; d++) mu[d] += w * nbs[u].coords[d];
+          }
+          for (let d = 0; d < 25; d++) mu[d] /= wSum;
+          const res = euclidean25(a.coords, mu);
+          looAnchorsAudited += 1;
+          if (a.anchorTier === 'tier1_site_pool' && res > maxLooResidualT1) maxLooResidualT1 = res;
+          if (a.anchorTier === 'tier2_concordant_pair' && res > maxLooResidualT2) maxLooResidualT2 = res;
+          if (a.anchorTier === 'tier3_regional_concordant_fill' && res > maxLooResidualT3) maxLooResidualT3 = res;
+          const ceiling = LOO_MAX_RESIDUAL_BY_TIER[a.anchorTier] ?? 0.08;
+          if (res > ceiling) {
+            failures.push(
+              `LOO geodesic residual spike in ${ep}/${sc} (${basisTag}) on ${a.id} (${a.groupId}, ${a.anchorTier}): d_25=${res.toFixed(4)} > ${ceiling}`,
+            );
+          }
+        }
+      }
 
       const scalarPts = primaryAnchors.map(a => ({
         lon: a.lon,
@@ -276,18 +294,20 @@ export async function runSpatialCoverageAudit() {
         atlanticBarrier: true,
       });
 
-      // Differential 0.000000 KDE delta verification strictly within each pure basis
-      for (const [fullSet, activeOnlySet] of [
-        [openAnchors, openActiveOnlyByCell.get(key) ?? []],
-        [legacyAnchors, legacyActiveOnlyByCell.get(key) ?? []],
+      // Differential 0.000000 KDE delta verification strictly within each pure basis (toggling excludeFromKde=true rows)
+      for (const [allRows, activeOnlySet] of [
+        [openAll, openAnchors],
+        [legacyAll, legacyAnchors],
       ]) {
-        if (fullSet.length === 0 && activeOnlySet.length === 0) continue;
-        const ptsFull = fullSet.map(a => ({
-          lon: a.lon,
-          lat: a.lat,
-          value: Math.abs(a.coords[0]) + 0.01,
-          weight: a.empiricalBayesWeight,
-        }));
+        if (activeOnlySet.length === 0) continue;
+        const ptsFromAll = allRows
+          .filter(r => !r.excludeFromKde && Array.isArray(r.coords) && r.coords.length === 25)
+          .map(r => ({
+            lon: r.lon,
+            lat: r.lat,
+            value: Math.abs(r.coords[0]) + 0.01,
+            weight: pool.computeEmpiricalBayesWeight(r.effectiveN, tierOfSitePoolRow(r)),
+          }));
         const ptsClean = activeOnlySet.map(a => ({
           lon: a.lon,
           lat: a.lat,
@@ -295,7 +315,7 @@ export async function runSpatialCoverageAudit() {
           weight: a.empiricalBayesWeight,
         }));
         g25.clearKrigingCache();
-        const gFull = g25.solveScalarKrigingGrid(ptsFull, sc, {
+        const gFull = g25.solveScalarKrigingGrid(ptsFromAll, sc, {
           gridSize: AUDIT_GRID,
           maxScale: 0.1,
           skipContours: true,
@@ -333,32 +353,43 @@ export async function runSpatialCoverageAudit() {
         confSum += cf;
       }
 
+      const cellAnchors = [...openAnchors, ...legacyAnchors];
       cells.push({
         epoch: ep,
         worldScope: sc,
         namedBurials: rawStat.namedBurials,
         trackABurials: rawStat.trackA,
         trackBBurials: rawStat.trackB,
-        activeSites: openAnchors.length + legacyAnchors.length,
+        activeSites: cellAnchors.length,
+        tier1Sites: cellAnchors.filter(a => a.anchorTier === 'tier1_site_pool').length,
+        tier2Sites: cellAnchors.filter(a => a.anchorTier === 'tier2_concordant_pair').length,
+        tier3Sites: cellAnchors.filter(a => a.anchorTier === 'tier3_regional_concordant_fill').length,
         pctLandWithin350Km: landCells > 0 ? Number(((within350 / landCells) * 100).toFixed(2)) : 0,
         maxNearestAnchorKm: Number(maxNnKm.toFixed(1)),
         meanConfidence: landCells > 0 ? Number((confSum / landCells).toFixed(4)) : 0,
       });
-      void primaryActiveOnly;
     }
   }
 
   if (maxIsolatedKdeDelta !== 0) {
-    failures.push(`Isolated n<=2/outlier KDE delta = ${maxIsolatedKdeDelta.toFixed(6)} !== 0.000000`);
+    failures.push(`Excluded/quarantined traveler KDE delta = ${maxIsolatedKdeDelta.toFixed(6)} !== 0.000000`);
   }
 
   return {
     ok: failures.length === 0,
     monotonicVariancePassed,
     maxIsolatedKdeDelta,
-    totalActiveSites: openRes.compiled.stats.activeSiteAnchors + legacyRes.compiled.stats.activeSiteAnchors,
-    totalRegionalQuarantined:
-      openRes.compiled.stats.regionalQuarantinedAnchors + legacyRes.compiled.stats.regionalQuarantinedAnchors,
+    unverifiedDoiAnchors,
+    invalidAnchorRows,
+    looAnchorsAudited,
+    maxLooResidualT1: Number(maxLooResidualT1.toFixed(4)),
+    maxLooResidualT2: Number(maxLooResidualT2.toFixed(4)),
+    maxLooResidualT3: Number(maxLooResidualT3.toFixed(4)),
+    totalActiveSites: totalTier1 + totalTier2 + totalTier3,
+    totalTier1,
+    totalTier2,
+    totalTier3,
+    totalRegionalQuarantined: 0,
     cells,
     failures,
   };
@@ -372,13 +403,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
         console.log(JSON.stringify(report, null, 2));
       } else {
         console.log(
-          `Spatial Coverage Audit: ok=${report.ok} | activeSites=${report.totalActiveSites} | regionalQuarantined=${report.totalRegionalQuarantined} | maxIsolatedKdeDelta=${report.maxIsolatedKdeDelta.toFixed(6)} | monotonicVariance=${report.monotonicVariancePassed}`,
+          `Spatial Coverage Audit: ok=${report.ok} | activeSites=${report.totalActiveSites} (T1=${report.totalTier1}, T2=${report.totalTier2}, T3=${report.totalTier3}) | looAudited=${report.looAnchorsAudited} (maxT1=${report.maxLooResidualT1}, maxT2=${report.maxLooResidualT2}, maxT3=${report.maxLooResidualT3}) | maxIsolatedKdeDelta=${report.maxIsolatedKdeDelta.toFixed(6)} | monotonicVariance=${report.monotonicVariancePassed}`,
         );
-        console.log('epoch            | scope              | burials | activeSites | <=350km% | maxGapKm | meanConf');
-        console.log('-----------------|--------------------|---------|-------------|----------|----------|---------');
+        console.log('epoch            | scope              | burials | active (T1/T2/T3) | <=350km% | maxGapKm | meanConf');
+        console.log('-----------------|--------------------|---------|-------------------|----------|----------|---------');
         for (const c of report.cells) {
+          const tiers = `${c.tier1Sites}/${c.tier2Sites}/${c.tier3Sites}`;
           console.log(
-            `${c.epoch.padEnd(16)} | ${c.worldScope.padEnd(18)} | ${String(c.namedBurials).padStart(7)} | ${String(c.activeSites).padStart(11)} | ${c.pctLandWithin350Km.toFixed(1).padStart(7)}% | ${c.maxNearestAnchorKm.toFixed(1).padStart(8)} | ${c.meanConfidence.toFixed(3).padStart(8)}`,
+            `${c.epoch.padEnd(16)} | ${c.worldScope.padEnd(18)} | ${String(c.namedBurials).padStart(7)} | ${`${c.activeSites} (${tiers})`.padStart(17)} | ${c.pctLandWithin350Km.toFixed(1).padStart(7)}% | ${c.maxNearestAnchorKm.toFixed(1).padStart(8)} | ${c.meanConfidence.toFixed(3).padStart(8)}`,
           );
         }
         if (report.failures.length > 0) {

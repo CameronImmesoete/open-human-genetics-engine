@@ -19,6 +19,12 @@ export type SiteStratumEpoch =
   | 'medieval'
   | 'early_modern';
 
+export type SiteAnchorTier =
+  | 'tier1_site_pool'
+  | 'tier2_concordant_pair'
+  | 'tier3_regional_concordant_fill'
+  | 'quarantined_traveler';
+
 export interface KinshipEdgeInput {
   readonly targetId: string;
   readonly degree: number;
@@ -70,6 +76,7 @@ export interface CompiledBurialRecord {
   readonly isOutlier: boolean;
   readonly isMinorityDiasporaEnclave: boolean;
   readonly excludeFromKde: boolean;
+  readonly tier: SiteAnchorTier | 'unassigned';
   readonly assignedAnchorId: string | null;
   readonly exclusionReasons: readonly string[];
 }
@@ -81,6 +88,7 @@ export interface CompiledSiteStratumAnchor {
   readonly country: string;
   readonly site: string;
   readonly cultureTag: string;
+  readonly anchorTier: SiteAnchorTier;
   readonly lat: number;
   readonly lon: number;
   readonly dateMeanCe: number;
@@ -92,11 +100,14 @@ export interface CompiledSiteStratumAnchor {
   readonly trimmedOutlierCount: number;
   readonly effectiveN: number;
   readonly empiricalBayesWeight: number;
+  readonly ebShrinkageAlpha: number;
   readonly isOutlier: boolean;
   readonly excludeFromKde: boolean;
   readonly quarantineReason: string | null;
   readonly mahalanobisD2: number | null;
   readonly crossScopeMargin: number | null;
+  readonly k5GeodesicResidual: number | null;
+  readonly nearestTier12Km: number | null;
   readonly memberIds: readonly string[];
   readonly coords: readonly number[];
 }
@@ -108,6 +119,9 @@ export interface SiteStratumCellSummary {
   readonly rejectedBurials: number;
   readonly tier1EligibleBurials: number;
   readonly activeSiteAnchors: number;
+  readonly tier1Anchors: number;
+  readonly tier2Anchors: number;
+  readonly tier3Anchors: number;
   readonly activeIndividuals: number;
   readonly regionalQuarantinedAnchors: number;
 }
@@ -117,6 +131,8 @@ export interface CompileSiteStratumPoolsOptions {
   readonly maxTemporalSpanYears?: number;
   readonly mixedCemeteryCut25d?: number;
   readonly minEffectiveN?: number;
+  readonly enableThreeTier?: boolean;
+  readonly tier3MinGapKm?: number;
 }
 
 export interface CompileSiteStratumPoolsResult {
@@ -132,6 +148,9 @@ export interface CompileSiteStratumPoolsResult {
     readonly candidateSiteAnchors: number;
     readonly regionalQuarantinedAnchors: number;
     readonly activeSiteAnchors: number;
+    readonly tier1ActiveAnchors: number;
+    readonly tier2ActiveAnchors: number;
+    readonly tier3ActiveAnchors: number;
     readonly activeIndividuals: number;
   };
 }
@@ -139,24 +158,42 @@ export interface CompileSiteStratumPoolsResult {
 export const SITE_STRATUM_POOL_CONSTANTS = Object.freeze({
   tier1MinSnps: 50_000,
   tier2MinSnps: 30_000,
+  tier2PairMinSnps: 100_000,
+  tier3FillMinSnps: 200_000,
   tier1MinAlphaLsq: 0.990,
   tier2MinAlphaLsq: 0.985,
   tier1MaxContaminationPct: 3.0,
+  tier2PairMaxContaminationPct: 2.5,
+  tier3FillMaxContaminationPct: 2.0,
   hardMaxContaminationPct: 5.0,
   maxNonPrehistoricC14SpanYears: 500,
+  tier23MaxNonPrehistoricC14SpanYears: 400,
   maxKinDegree: 2.5,
   maxKinComponentSize: 50,
   maxKinCountriesPerRoot: 2,
   maxSiteRadiusKm: 10.0,
   maxTemporalSpanYears: 200,
   mixedCemeteryDistanceCut25d: 0.075,
+  tier2MaxPairwiseDistance25d: 0.045,
+  tier3MinGapFromTier12Km: 60.0,
   localTrimMadMultiplier: 2.5,
   localTrimMadFloor: 0.004,
   localTrimMaxRounds: 5,
   minEffectiveNForAnchor: 3,
-  empiricalBayesPriorN: 5.0,
+  empiricalBayesPriorN: 3.0,
+  tier1EmpiricalBayesPriorN: 3.0,
+  tier2EmpiricalBayesPriorN: 5.0,
+  tier3EmpiricalBayesPriorN: 7.0,
+  tier3EbShrinkageAlpha: 0.65,
   regionalMinAnchors: 15,
   regionalMahalanobisChi2Threshold: 29.59,
+  tier2MahalanobisChi2Threshold: 22.0,
+  tier3MahalanobisChi2Threshold: 18.0,
+  tier2K5MaxResidual25d: 0.085,
+  tier2K5SpreadMultiplier: 2.5,
+  tier3K5MaxResidual25d: 0.070,
+  tier3K5SpreadMultiplier: 2.2,
+  k5NeighborCount: 5,
   regionalCrossScopeMarginThreshold: -0.025,
   dimensions: 25,
   regionalMahalanobisDimensions: 10,
@@ -202,8 +239,9 @@ const HARD_REJECT_CORE_RE =
 const LOWERCASE_LC_RE = /_lc(?:$|[._])/;
 const WGA_LABEL_RE = /\.WGA(?:$|[^A-Za-z0-9])/i;
 const OUTLIER_LABEL_RE = /(?:(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])|_outlier(?:$|[^A-Za-z])|Roopkund_?B(?:$|[^A-Za-z]))/;
+const MIGRANT_LABEL_RE = /(?:migrant|traveler|traveller)(?:$|[^a-z])/i;
 const QUARANTINE_CONTEXT_RE =
-  /(?:^|[^A-Za-z])(?:mass[_\s-]?grave|sacrifice[ds]?|battlefield|mursa|hospital|plague[_\s-]?pit|gladiator|colonial[_\s-]?diaspora|enslaved|st\.?\s*helena|st\.?\s*mary'?s\s*city)(?:$|[^A-Za-z])/i;
+  /(?:mass[_\s-]?grave|sacrifice[ds]?|battlefield|mursa|hospital|plague[_\s-]?pit|gladiator|colonial[_\s-]?diaspora|enslaved|st\.?\s*helena|st\.?\s*mary'?s\s*city|napoleon|napoleonic|grande[_\s-]?armee|army|bog[_\s-]?war|alken[_\s-]?enge|war[_\s-]?grave)/i;
 const QUARANTINE_CONTEXT_TAGS = new Set([
   'mass_grave',
   'sacrifice',
@@ -212,6 +250,8 @@ const QUARANTINE_CONTEXT_TAGS = new Set([
   'plague_pit',
   'gladiator',
   'colonial_diaspora',
+  'migrant',
+  'traveler',
 ]);
 
 const z0 = (v: number): number => (v === 0 ? 0 : v);
@@ -239,12 +279,39 @@ export function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lo
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(Math.max(0, a))));
 }
 
-/** Empirical Bayes site-stratum Kriging/KDE weight: `effectiveN / (effectiveN + 5.0)` for `effectiveN >= 3`. */
-export function computeEmpiricalBayesWeight(effectiveN: number): number {
-  if (!Number.isFinite(effectiveN) || effectiveN < SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor) {
+/**
+ * Calibrated 3-tier Empirical Bayes site-stratum Kriging/KDE weight:
+ *  - Tier 1 (`n >= 3`): `effectiveN / (effectiveN + 3.0)`
+ *  - Tier 2 (`n = 2` concordant local pair): `effectiveN / (effectiveN + 5.0)`
+ *  - Tier 3 (`n = 1` high-coverage regional-concordant fill): `effectiveN / (effectiveN + 7.0)`
+ *  - Quarantined traveler / invalid: `0`
+ */
+export function computeEmpiricalBayesWeight(effectiveN: number, tier?: SiteAnchorTier): number {
+  if (!Number.isFinite(effectiveN) || effectiveN <= 0 || tier === 'quarantined_traveler') {
     return 0;
   }
-  return z0(effectiveN / (effectiveN + SITE_STRATUM_POOL_CONSTANTS.empiricalBayesPriorN));
+  if (tier === 'tier1_site_pool') {
+    if (effectiveN < SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor) return 0;
+    return z0(effectiveN / (effectiveN + SITE_STRATUM_POOL_CONSTANTS.tier1EmpiricalBayesPriorN));
+  }
+  if (tier === 'tier2_concordant_pair') {
+    if (effectiveN < 2) return 0;
+    return z0(effectiveN / (effectiveN + SITE_STRATUM_POOL_CONSTANTS.tier2EmpiricalBayesPriorN));
+  }
+  if (tier === 'tier3_regional_concordant_fill') {
+    if (effectiveN < 1) return 0;
+    return z0(effectiveN / (effectiveN + SITE_STRATUM_POOL_CONSTANTS.tier3EmpiricalBayesPriorN));
+  }
+  if (effectiveN >= SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor) {
+    return z0(effectiveN / (effectiveN + SITE_STRATUM_POOL_CONSTANTS.tier1EmpiricalBayesPriorN));
+  }
+  if (effectiveN >= 2) {
+    return z0(effectiveN / (effectiveN + SITE_STRATUM_POOL_CONSTANTS.tier2EmpiricalBayesPriorN));
+  }
+  if (effectiveN >= 1) {
+    return z0(effectiveN / (effectiveN + SITE_STRATUM_POOL_CONSTANTS.tier3EmpiricalBayesPriorN));
+  }
+  return 0;
 }
 
 function euclidean25(a: readonly number[], b: readonly number[]): number {
@@ -747,27 +814,43 @@ function invertSpdCholesky(mat: readonly Float64Array[], p: number): Float64Arra
   return inv;
 }
 
+interface RegionalMahalanobisModel {
+  readonly mu: Float64Array;
+  readonly invSig: Float64Array[];
+}
+
+function evalRegionalMahalanobisD2(vec: readonly number[], model: RegionalMahalanobisModel): number {
+  const p = SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisDimensions;
+  let q = 0;
+  for (let a = 0; a < p; a++) {
+    const za = vec[a] - model.mu[a];
+    let acc = 0;
+    for (let b = 0; b < p; b++) acc += model.invSig[a][b] * (vec[b] - model.mu[b]);
+    q += za * acc;
+  }
+  return Number.isFinite(q) && q > 0 ? z0(q) : 0;
+}
+
 /**
- * Outlier-resistant reweighted MCD + Ledoit-Wolf shrunk covariance Mahalanobis D_M^2 on PC1..PC10
+ * Fit outlier-resistant reweighted MCD + Ledoit-Wolf shrunk covariance model on PC1..PC10
  * with Rousseeuw-Van Driessen (1999) asymptotic consistency scaling (`1 / c_{alpha,10}`),
  * unbiased `1 / (h - 1)` denominator, reweighting at `chi2_{10}(0.975) = 20.4832`, and
  * finite-sample Wishart inverse bias correction.
  */
-function computeRegionalMahalanobisD2(
+function fitRegionalMahalanobisModel(
   vecs: readonly (readonly number[])[],
   supportFraction = 0.75,
-): Float64Array {
+): RegionalMahalanobisModel | null {
   const N = vecs.length;
   const p = SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisDimensions;
-  // Exact Rousseeuw-Van Driessen asymptotic consistency factor 1 / c_{alpha, 10} = alpha / F_{chi2_12}(chi2_{10, alpha})
-  // alpha = 0.75 -> 1.2556; alpha = 0.90 -> 1.1136
+  if (N < SITE_STRATUM_POOL_CONSTANTS.regionalMinAnchors) return null;
   const mcdConsistencyFactor = supportFraction >= 0.89 ? 1.1136 : 1.2556;
   const h = Math.min(N, Math.max(p + 2, Math.ceil(supportFraction * N)));
 
   const fitShrunk = (
     indices: readonly number[],
     consistencyScale: number,
-  ): { readonly mu: Float64Array; readonly invSig: Float64Array[] | null } => {
+  ): RegionalMahalanobisModel | null => {
     const m = indices.length;
     const mu = new Float64Array(p);
     for (const idx of indices) {
@@ -819,7 +902,6 @@ function computeRegionalMahalanobisD2(
     }
     betaSq /= m * m;
     const lambda = Math.min(1, Math.max(0.05, deltaSq > 1e-18 ? betaSq / deltaSq : 1));
-    // Finite-sample Wishart inverse bias correction: vanishes as m -> infinity, protects small N=15..40 cells
     const finiteSampleScale = 1 + ((1 - lambda) * p) / Math.max(4, m - 2);
 
     const Sigma = Array.from({ length: p }, (_, a) => {
@@ -829,22 +911,8 @@ function computeRegionalMahalanobisD2(
       }
       return row;
     });
-    return { mu, invSig: invertSpdCholesky(Sigma, p) };
-  };
-
-  const evalD2 = (mu: Float64Array, invSig: Float64Array[]): Float64Array => {
-    const out = new Float64Array(N);
-    for (let i = 0; i < N; i++) {
-      let q = 0;
-      for (let a = 0; a < p; a++) {
-        const za = vecs[i][a] - mu[a];
-        let acc = 0;
-        for (let b = 0; b < p; b++) acc += invSig[a][b] * (vecs[i][b] - mu[b]);
-        q += za * acc;
-      }
-      out[i] = Number.isFinite(q) && q > 0 ? q : 0;
-    }
-    return out;
+    const invSig = invertSpdCholesky(Sigma, p);
+    return invSig ? { mu, invSig } : null;
   };
 
   // Initial outlier-resistant center: coordinate-wise median
@@ -864,13 +932,14 @@ function computeRegionalMahalanobisD2(
   }).sort((a, b) => (a.d2 !== b.d2 ? a.d2 - b.d2 : a.i - b.i));
 
   let support = initDists.slice(0, h).map(x => x.i);
-  let d2 = new Float64Array(N);
+  let lastModel: RegionalMahalanobisModel | null = null;
+  const d2 = new Float64Array(N);
 
-  // 2 C-steps of consistency-scaled MCD
   for (let cStep = 0; cStep < 3; cStep++) {
-    const { mu, invSig } = fitShrunk(support, mcdConsistencyFactor);
-    if (!invSig) return new Float64Array(N);
-    d2 = evalD2(mu, invSig);
+    const model = fitShrunk(support, mcdConsistencyFactor);
+    if (!model) return null;
+    lastModel = model;
+    for (let i = 0; i < N; i++) d2[i] = evalRegionalMahalanobisD2(vecs[i], model);
     if (cStep < 2) {
       const ranked = Array.from({ length: N }, (_, i) => ({ i, d2: d2[i] })).sort((a, b) =>
         a.d2 !== b.d2 ? a.d2 - b.d2 : a.i - b.i,
@@ -879,17 +948,58 @@ function computeRegionalMahalanobisD2(
     }
   }
 
-  // Rousseeuw-Van Driessen reweighting step at chi2_10(0.975) = 20.4832
-  // Exact asymptotic consistency factor: 0.975 / F_{chi2_12}(20.4832) = 1.0356
   const reweighted: number[] = [];
   for (let i = 0; i < N; i++) {
     if (d2[i] <= 20.4832) reweighted.push(i);
   }
   if (reweighted.length >= Math.max(h, p + 2)) {
-    const { mu, invSig } = fitShrunk(reweighted, 1.0356);
-    if (invSig) return evalD2(mu, invSig);
+    const rwModel = fitShrunk(reweighted, 1.0356);
+    if (rwModel) return rwModel;
   }
-  return d2;
+  return lastModel;
+}
+
+interface K5GeodesicResult {
+  readonly mu: number[];
+  readonly sigma: number;
+  readonly residual: number;
+  readonly nearestKm: number;
+}
+
+function computeK5GeodesicNeighborhood(
+  lat: number,
+  lon: number,
+  coords: readonly number[],
+  refs: readonly { readonly id: string; readonly lat: number; readonly lon: number; readonly coords: readonly number[] }[],
+  excludeId: string | null,
+  minSigma: number,
+): K5GeodesicResult | null {
+  const nbs: { id: string; km: number; coords: readonly number[] }[] = [];
+  for (let i = 0; i < refs.length; i++) {
+    const ref = refs[i];
+    if (excludeId !== null && ref.id === excludeId) continue;
+    nbs.push({
+      id: ref.id,
+      km: haversineDistanceKm(lat, lon, ref.lat, ref.lon),
+      coords: ref.coords,
+    });
+  }
+  if (nbs.length === 0) return null;
+  nbs.sort((a, b) => (a.km !== b.km ? a.km - b.km : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const k = Math.min(SITE_STRATUM_POOL_CONSTANTS.k5NeighborCount, nbs.length);
+  const top = nbs.slice(0, k);
+  const mu = new Array<number>(25).fill(0);
+  let wSum = 0;
+  for (let i = 0; i < k; i++) {
+    const w = 1 / Math.max(50, top[i].km);
+    wSum += w;
+    for (let d = 0; d < 25; d++) mu[d] += w * top[i].coords[d];
+  }
+  for (let d = 0; d < 25; d++) mu[d] = z0(mu[d] / wSum);
+  const nbDists = top.map(nb => euclidean25(nb.coords, mu));
+  const sigma = Math.max(medianOf(nbDists), minSigma);
+  const residual = z0(euclidean25(coords, mu));
+  return { mu, sigma, residual, nearestKm: z0(top[0].km) };
 }
 
 function circularMeanLon(lons: readonly number[]): number {
@@ -905,8 +1015,14 @@ function circularMeanLon(lons: readonly number[]): number {
 }
 
 /**
- * Compile named `n = 1` ancient burials into clean, kin-pruned, mixed-cemetery-split,
- * MAD-trimmed, regionally audited site-stratum anchors with Empirical Bayes weights.
+ * Compile named `n = 1` ancient burials into clean, zero-anomaly 3-tier (`Q-01..Q-18`)
+ * kin-pruned, mixed-cemetery-split, MAD-trimmed, regionally concordant site-stratum anchors:
+ *  - Tier 1 (`n >= 3`): full site-stratum pool (`w = n_eff / (n_eff + 3.0)`, `D_M^2 <= 29.59`)
+ *  - Tier 2 (`n = 2`): concordant unrelated `>= 100k`-SNP pair (`d_25 <= 0.045`, `w = 2 / 7`, `D_M^2 <= 22.0` + `k=5`)
+ *  - Tier 3 (`n = 1`): high-coverage `>= 200k`-SNP gap fill strictly `> 60 km` from Tier 1/2 (`D_M^2 <= 18.0`,
+ *    `k=5` geodesic concordance, Empirical Bayes shrinkage toward `mu_k5`, `w = 1 / 8`)
+ *  - `Q-18` Quarantine: all outliers, travelers, enclaves, and discordant candidates remain `excludeFromKde = true`
+ *    with `tier = 'quarantined_traveler'` and exact `0.000000` KDE/Kriging delta.
  */
 export function compileSiteStratumPools(
   burials: readonly SiteBurialInput[],
@@ -918,12 +1034,15 @@ export function compileSiteStratumPools(
   const maxTemporalSpanYears = options.maxTemporalSpanYears ?? SITE_STRATUM_POOL_CONSTANTS.maxTemporalSpanYears;
   const mixedCut = options.mixedCemeteryCut25d ?? SITE_STRATUM_POOL_CONSTANTS.mixedCemeteryDistanceCut25d;
   const minEffectiveN = options.minEffectiveN ?? SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor;
+  const enableThreeTier = options.enableThreeTier ?? true;
+  const tier3MinGapKm = options.tier3MinGapKm ?? SITE_STRATUM_POOL_CONSTANTS.tier3MinGapFromTier12Km;
   if (!Number.isFinite(maxSiteRadiusKm) || maxSiteRadiusKm <= 0) throw new RangeError('Invalid maxSiteRadiusKm');
   if (!Number.isFinite(maxTemporalSpanYears) || maxTemporalSpanYears < 0) throw new RangeError('Invalid maxTemporalSpanYears');
   if (!Number.isFinite(mixedCut) || mixedCut <= 0) throw new RangeError('Invalid mixedCemeteryCut25d');
   if (!Number.isInteger(minEffectiveN) || minEffectiveN < SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor) {
     throw new RangeError(`minEffectiveN must be an integer >= ${SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor}`);
   }
+  if (!Number.isFinite(tier3MinGapKm) || tier3MinGapKm < 0) throw new RangeError('Invalid tier3MinGapKm');
 
   const seenIds = new Set<string>();
   for (let i = 0; i < burials.length; i++) {
@@ -932,9 +1051,10 @@ export function compileSiteStratumPools(
     seenIds.add(burials[i].id);
   }
 
-  // Stage 1: Tier-1 eligibility & hard rejects
+  // Stage 1: Eligibility & hard rejects
   interface MutableBurialState {
     readonly input: SiteBurialInput;
+    readonly contamPct: number | null;
     rejected: boolean;
     lowCoverageFlag: boolean;
     kinPrunedFromAnchor: boolean;
@@ -943,6 +1063,7 @@ export function compileSiteStratumPools(
     isMinorityDiasporaEnclave: boolean;
     excludeFromKde: boolean;
     tier1Eligible: boolean;
+    tier: SiteAnchorTier | 'unassigned';
     assignedAnchorId: string | null;
     reasons: string[];
   }
@@ -963,6 +1084,7 @@ export function compileSiteStratumPools(
     let lowCov = false;
     let isOutlier = Boolean(b.isOutlier);
     const isEnclave = Boolean(b.isMinorityDiasporaEnclave);
+    let travelerFlagged = false;
 
     if (b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier2MinSnps) {
       rejected = true;
@@ -1015,12 +1137,20 @@ export function compileSiteStratumPools(
         exclude = true;
         reasons.push('wga_library');
       }
-      if (isOutlier || OUTLIER_LABEL_RE.test(b.groupId) || OUTLIER_LABEL_RE.test(b.display ?? '')) {
+      if (
+        isOutlier ||
+        OUTLIER_LABEL_RE.test(b.groupId) ||
+        OUTLIER_LABEL_RE.test(b.display ?? '') ||
+        MIGRANT_LABEL_RE.test(b.groupId) ||
+        MIGRANT_LABEL_RE.test(b.display ?? '')
+      ) {
         isOutlier = true;
+        travelerFlagged = true;
         exclude = true;
         reasons.push('outlier_label_or_flag');
       }
       if (isEnclave) {
+        travelerFlagged = true;
         exclude = true;
         reasons.push('minority_diaspora_enclave');
       }
@@ -1030,6 +1160,7 @@ export function compileSiteStratumPools(
           (t: string) => typeof t === 'string' && QUARANTINE_CONTEXT_TAGS.has(t.trim().toLowerCase()),
         ) ?? false);
       if (hasContextQuarantine) {
+        travelerFlagged = true;
         exclude = true;
         reasons.push('quarantined_context');
       }
@@ -1040,14 +1171,16 @@ export function compileSiteStratumPools(
     const tier1Eligible = !rejected && !exclude;
     states.set(b.id, {
       input: b,
+      contamPct: contam,
       rejected,
       lowCoverageFlag: lowCov,
       kinPrunedFromAnchor: false,
       localTrimOutlier: false,
       isOutlier,
       isMinorityDiasporaEnclave: isEnclave,
-      excludeFromKde: true, // stays true unless admitted into a surviving n >= 3 non-outlier anchor
+      excludeFromKde: true,
       tier1Eligible,
+      tier: travelerFlagged ? 'quarantined_traveler' : 'unassigned',
       assignedAnchorId: null,
       reasons,
     });
@@ -1061,7 +1194,7 @@ export function compileSiteStratumPools(
   // Stage 2: Global direct-edge kinship graph validation (hub-chain refusal)
   const kinAdj = buildValidatedKinshipAdjacency(nonRejected);
 
-  // Stage 3 & 4: Spatial (<=10km) -> Temporal (<=200yr) -> Culture -> 25D UPGMA (<=0.075) -> Kin MIS -> >2.5 MAD trim -> n >= 3
+  // Stage 3 & 4: Spatial (<=10km) -> Temporal (<=200yr) -> Culture -> 25D UPGMA (<=0.075) -> Kin MIS -> >2.5 MAD trim
   interface MutableAnchor {
     readonly id: string;
     readonly epoch: SiteStratumEpoch;
@@ -1069,6 +1202,7 @@ export function compileSiteStratumPools(
     readonly country: string;
     readonly site: string;
     readonly cultureTag: string;
+    anchorTier: SiteAnchorTier;
     readonly lat: number;
     readonly lon: number;
     readonly dateMeanCe: number;
@@ -1080,29 +1214,134 @@ export function compileSiteStratumPools(
     readonly trimmedOutlierCount: number;
     readonly effectiveN: number;
     empiricalBayesWeight: number;
+    ebShrinkageAlpha: number;
     isOutlier: boolean;
     excludeFromKde: boolean;
     quarantineReason: string | null;
     mahalanobisD2: number | null;
     crossScopeMargin: number | null;
+    k5GeodesicResidual: number | null;
+    nearestTier12Km: number | null;
     readonly memberIds: string[];
-    readonly coords: number[];
+    coords: number[];
   }
 
-  const candidateAnchors: MutableAnchor[] = [];
+  interface Tier3Candidate {
+    readonly burial: SiteBurialInput;
+    readonly cultureTag: string;
+    readonly rawClusterSize: number;
+    readonly kinPrunedCount: number;
+    readonly trimmedOutlierCount: number;
+  }
+
+  const tier12Candidates: MutableAnchor[] = [];
+  const tier3CandidatesByCell = new Map<string, Tier3Candidate[]>();
+  const anchorSeqByCell = new Map<string, number>();
   let kinPrunedTotal = 0;
   let localTrimTotal = 0;
   const sortedCellKeys = [...tier1ByCell.keys()].sort();
 
+  const passesTier2Burial = (b: SiteBurialInput): boolean => {
+    const st = states.get(b.id)!;
+    if (b.snpCount === undefined || b.snpCount === null) {
+      if (!b.isLegacyTrackA) return false;
+    } else if (b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier2PairMinSnps) {
+      return false;
+    }
+    if (st.contamPct !== null && st.contamPct > SITE_STRATUM_POOL_CONSTANTS.tier2PairMaxContaminationPct) return false;
+    if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > SITE_STRATUM_POOL_CONSTANTS.tier23MaxNonPrehistoricC14SpanYears) {
+      return false;
+    }
+    return true;
+  };
+
+  const passesTier3Burial = (b: SiteBurialInput): boolean => {
+    const st = states.get(b.id)!;
+    if (typeof b.snpCount !== 'number' || b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier3FillMinSnps) return false;
+    if (st.contamPct !== null && st.contamPct > SITE_STRATUM_POOL_CONSTANTS.tier3FillMaxContaminationPct) return false;
+    if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > SITE_STRATUM_POOL_CONSTANTS.tier23MaxNonPrehistoricC14SpanYears) {
+      return false;
+    }
+    return true;
+  };
+
+  const buildAnchorRecord = (
+    survivors: readonly SiteBurialInput[],
+    anchorTier: SiteAnchorTier,
+    ct: string,
+    rawClusterSize: number,
+    kinPrunedCount: number,
+    trimmedOutlierCount: number,
+    cellKey: string,
+  ): MutableAnchor => {
+    const seq = (anchorSeqByCell.get(cellKey) ?? 0) + 1;
+    anchorSeqByCell.set(cellKey, seq);
+    const effectiveN = survivors.length;
+    const anchorId = `ssa_${survivors[0].epoch}_${survivors[0].worldScope}_${String(seq).padStart(4, '0')}`;
+    const meanCoords = new Array<number>(25).fill(0);
+    let latSum = 0;
+    const lons: number[] = [];
+    let dateSum = 0;
+    let minC14 = Infinity;
+    let maxC14 = -Infinity;
+    const siteCounts = new Map<string, number>();
+    const countryCounts = new Map<string, number>();
+
+    for (const b of survivors) {
+      for (let k = 0; k < 25; k++) meanCoords[k] += b.coords![k];
+      latSum += b.lat;
+      lons.push(b.lon);
+      dateSum += b.dateMeanCe;
+      if (b.cal14cMinCe < minC14) minC14 = b.cal14cMinCe;
+      if (b.cal14cMaxCe > maxC14) maxC14 = b.cal14cMaxCe;
+      siteCounts.set(b.site, (siteCounts.get(b.site) ?? 0) + 1);
+      countryCounts.set(b.country, (countryCounts.get(b.country) ?? 0) + 1);
+    }
+    for (let k = 0; k < 25; k++) meanCoords[k] = z0(meanCoords[k] / effectiveN);
+
+    const primarySite = [...siteCounts.entries()].sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : 1))[0][0];
+    const primaryCountry = [...countryCounts.entries()].sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : 1))[0][0];
+    const memberIds = survivors.map(b => b.id).sort();
+
+    return {
+      id: anchorId,
+      epoch: survivors[0].epoch,
+      worldScope: survivors[0].worldScope,
+      country: primaryCountry,
+      site: primarySite,
+      cultureTag: ct,
+      anchorTier,
+      lat: z0(latSum / effectiveN),
+      lon: z0(circularMeanLon(lons)),
+      dateMeanCe: z0(Math.round(dateSum / effectiveN)),
+      cal14cMinCe: z0(minC14),
+      cal14cMaxCe: z0(maxC14),
+      n: effectiveN,
+      rawClusterSize,
+      kinPrunedCount,
+      trimmedOutlierCount,
+      effectiveN,
+      empiricalBayesWeight: computeEmpiricalBayesWeight(effectiveN, anchorTier),
+      ebShrinkageAlpha: 1.0,
+      isOutlier: false,
+      excludeFromKde: false,
+      quarantineReason: null,
+      mahalanobisD2: null,
+      crossScopeMargin: null,
+      k5GeodesicResidual: null,
+      nearestTier12Km: null,
+      memberIds,
+      coords: meanCoords,
+    };
+  };
+
   for (const cellKey of sortedCellKeys) {
     const cellBurials = tier1ByCell.get(cellKey)!;
     const spatialClusters = clusterSpatialCompleteLinkage(cellBurials, maxSiteRadiusKm);
-    let anchorSeq = 0;
 
     for (const spCluster of spatialClusters) {
       const tempClusters = partitionTemporalWindow(spCluster, maxTemporalSpanYears);
       for (const tmpCluster of tempClusters) {
-        // Culture-tag split
         const byCulture = new Map<string, SiteBurialInput[]>();
         for (const b of tmpCluster) {
           const ct = normalizeCultureTag(b);
@@ -1117,7 +1356,6 @@ export function compileSiteStratumPools(
           const upgmaClusters = clusterAverageLinkage25d(cultGroup, mixedCut);
 
           for (const rawCluster of upgmaClusters) {
-            // Direct-edge greedy max-SNP kinship pruning within cluster
             const { keptIds, prunedIds } = greedyDirectKinshipMis(rawCluster, kinAdj);
             for (const pid of prunedIds) {
               const st = states.get(pid);
@@ -1130,20 +1368,27 @@ export function compileSiteStratumPools(
             const keptSet = new Set(keptIds);
             const unrelated = rawCluster.filter(b => keptSet.has(b.id));
 
-            // Iterative > 2.5 MAD local trim with 0.004 floor
             const { kept: survivors, trimmedIds } = iterativeLocalMadTrim(unrelated, minEffectiveN);
             for (const tid of trimmedIds) {
               const st = states.get(tid);
               if (st) {
                 st.localTrimOutlier = true;
                 st.isOutlier = true;
+                st.tier = 'quarantined_traveler';
                 st.reasons.push('local_mad_trim');
                 localTrimTotal += 1;
               }
             }
 
             const effectiveN = survivors.length;
-            if (effectiveN < minEffectiveN) {
+            if (effectiveN >= minEffectiveN) {
+              tier12Candidates.push(
+                buildAnchorRecord(survivors, 'tier1_site_pool', ct, rawCluster.length, prunedIds.length, trimmedIds.size, cellKey),
+              );
+              continue;
+            }
+
+            if (!enableThreeTier) {
               for (const b of survivors) {
                 const st = states.get(b.id);
                 if (st) st.reasons.push('effective_n_lt_3');
@@ -1151,143 +1396,162 @@ export function compileSiteStratumPools(
               continue;
             }
 
-            anchorSeq += 1;
-            const anchorId = `ssa_${cellBurials[0].epoch}_${cellBurials[0].worldScope}_${String(anchorSeq).padStart(4, '0')}`;
-            const meanCoords = new Array<number>(25).fill(0);
-            let latSum = 0;
-            const lons: number[] = [];
-            let dateSum = 0;
-            let minC14 = Infinity;
-            let maxC14 = -Infinity;
-            const siteCounts = new Map<string, number>();
-            const countryCounts = new Map<string, number>();
-
-            for (const b of survivors) {
-              for (let k = 0; k < 25; k++) meanCoords[k] += b.coords![k];
-              latSum += b.lat;
-              lons.push(b.lon);
-              dateSum += b.dateMeanCe;
-              if (b.cal14cMinCe < minC14) minC14 = b.cal14cMinCe;
-              if (b.cal14cMaxCe > maxC14) maxC14 = b.cal14cMaxCe;
-              siteCounts.set(b.site, (siteCounts.get(b.site) ?? 0) + 1);
-              countryCounts.set(b.country, (countryCounts.get(b.country) ?? 0) + 1);
+            // Tier 2: concordant unrelated local pair (both >= 100k SNPs, contam <= 2.5%, C14 <= 400y, d_25 <= 0.045)
+            if (
+              effectiveN === 2 &&
+              passesTier2Burial(survivors[0]) &&
+              passesTier2Burial(survivors[1]) &&
+              euclidean25(survivors[0].coords!, survivors[1].coords!) <= SITE_STRATUM_POOL_CONSTANTS.tier2MaxPairwiseDistance25d
+            ) {
+              tier12Candidates.push(
+                buildAnchorRecord(survivors, 'tier2_concordant_pair', ct, rawCluster.length, prunedIds.length, trimmedIds.size, cellKey),
+              );
+              continue;
             }
-            for (let k = 0; k < 25; k++) meanCoords[k] = z0(meanCoords[k] / effectiveN);
 
-            const primarySite = [...siteCounts.entries()].sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : 1))[0][0];
-            const primaryCountry = [...countryCounts.entries()].sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : 1))[0][0];
-            const memberIds = survivors.map(b => b.id).sort();
-
-            candidateAnchors.push({
-              id: anchorId,
-              epoch: survivors[0].epoch,
-              worldScope: survivors[0].worldScope,
-              country: primaryCountry,
-              site: primarySite,
-              cultureTag: ct,
-              lat: z0(latSum / effectiveN),
-              lon: z0(circularMeanLon(lons)),
-              dateMeanCe: z0(Math.round(dateSum / effectiveN)),
-              cal14cMinCe: z0(minC14),
-              cal14cMaxCe: z0(maxC14),
-              n: effectiveN,
-              rawClusterSize: rawCluster.length,
-              kinPrunedCount: prunedIds.length,
-              trimmedOutlierCount: trimmedIds.size,
-              effectiveN,
-              empiricalBayesWeight: computeEmpiricalBayesWeight(effectiveN),
-              isOutlier: false,
-              excludeFromKde: false,
-              quarantineReason: null,
-              mahalanobisD2: null,
-              crossScopeMargin: null,
-              memberIds,
-              coords: meanCoords,
-            });
+            // Tier 3 candidate queue: pick best high-coverage (>= 200k SNP) member of a non-Tier1/2 cluster
+            const t3Eligible = survivors
+              .filter(passesTier3Burial)
+              .sort((a, b) => ((b.snpCount ?? 0) !== (a.snpCount ?? 0) ? (b.snpCount ?? 0) - (a.snpCount ?? 0) : a.id < b.id ? -1 : 1));
+            if (t3Eligible.length > 0) {
+              const chosen = t3Eligible[0];
+              let arr = tier3CandidatesByCell.get(cellKey);
+              if (!arr) { arr = []; tier3CandidatesByCell.set(cellKey, arr); }
+              arr.push({
+                burial: chosen,
+                cultureTag: ct,
+                rawClusterSize: rawCluster.length,
+                kinPrunedCount: prunedIds.length,
+                trimmedOutlierCount: trimmedIds.size,
+              });
+              for (const b of survivors) {
+                if (b.id !== chosen.id) states.get(b.id)?.reasons.push('effective_n_lt_3');
+              }
+            } else {
+              for (const b of survivors) {
+                states.get(b.id)?.reasons.push('effective_n_lt_3');
+              }
+            }
           }
         }
       }
     }
   }
 
-  // Stage 5: Regional Outlier Guard (Mahalanobis D_M^2 > 29.59 for N >= 15 + Cross-Scope Margin < -0.025)
-  const anchorsByCell = new Map<string, MutableAnchor[]>();
-  const anchorsByEpochScope = new Map<string, MutableAnchor[]>();
-  for (const a of candidateAnchors) {
+  // Stage 5A: Regional Outlier Guards on Tier 1 & Tier 2 anchors
+  const tier12ByCell = new Map<string, MutableAnchor[]>();
+  for (const a of tier12Candidates) {
     const key = `${a.epoch}|${a.worldScope}`;
-    const list = anchorsByCell.get(key);
+    const list = tier12ByCell.get(key);
     if (list) list.push(a);
-    else anchorsByCell.set(key, [a]);
-    anchorsByEpochScope.set(key, anchorsByCell.get(key)!);
+    else tier12ByCell.set(key, [a]);
   }
 
-  // 5A: Mahalanobis D_M^2 on PC1..PC10 within each (worldScope, epoch) with N >= 15,
-  // gated by local geographic-neighbor discordance so cohesive minority sub-regions
-  // (e.g., island/peninsular/oasis clusters with matching nearby neighbors) are preserved.
+  const mahaModelByCell = new Map<string, RegionalMahalanobisModel>();
   const LOCAL_CORROBORATION_KM = 600;
   const LOCAL_CORROBORATION_D25 = 0.055;
-  for (const list of anchorsByCell.values()) {
-    if (list.length < SITE_STRATUM_POOL_CONSTANTS.regionalMinAnchors) continue;
+
+  for (const [cellKey, list] of tier12ByCell.entries()) {
+    const t1Only = list.filter(a => a.anchorTier === 'tier1_site_pool');
+    const fitPool = t1Only.length >= SITE_STRATUM_POOL_CONSTANTS.regionalMinAnchors ? t1Only : list;
+    if (fitPool.length < SITE_STRATUM_POOL_CONSTANTS.regionalMinAnchors) continue;
     const supportFraction = list[0].epoch === 'prehistoric' ? 0.90 : 0.75;
-    const d2s = computeRegionalMahalanobisD2(list.map(a => a.coords), supportFraction);
+    const model = fitRegionalMahalanobisModel(fitPool.map(a => a.coords), supportFraction);
+    if (!model) continue;
+    mahaModelByCell.set(cellKey, model);
+
+    // Evaluate all Tier 1 & Tier 2 anchors symmetrically before applying quarantine mutations
+    const t1CorrobPool = t1Only.length >= 4 ? t1Only : fitPool;
+    const stage5aQuarantines: { anchor: MutableAnchor; reason: string }[] = [];
     for (let i = 0; i < list.length; i++) {
-      list[i].mahalanobisD2 = z0(d2s[i]);
-      if (d2s[i] <= SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisChi2Threshold) continue;
-      const nbs: { km: number; d25: number }[] = [];
-      for (let j = 0; j < list.length; j++) {
-        if (j === i) continue;
-        nbs.push({
-          km: haversineDistanceKm(list[i].lat, list[i].lon, list[j].lat, list[j].lon),
-          d25: euclidean25(list[i].coords, list[j].coords),
-        });
+      const a = list[i];
+      const d2 = evalRegionalMahalanobisD2(a.coords, model);
+      a.mahalanobisD2 = d2;
+      if (a.anchorTier === 'tier1_site_pool') {
+        if (d2 <= SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisChi2Threshold) continue;
+        const nbs: { km: number; d25: number }[] = [];
+        for (let j = 0; j < t1CorrobPool.length; j++) {
+          if (t1CorrobPool[j].id === a.id) continue;
+          nbs.push({
+            km: haversineDistanceKm(a.lat, a.lon, t1CorrobPool[j].lat, t1CorrobPool[j].lon),
+            d25: euclidean25(a.coords, t1CorrobPool[j].coords),
+          });
+        }
+        nbs.sort((x, y) => (x.km !== y.km ? x.km - y.km : x.d25 - y.d25));
+        const nearest3 = nbs.slice(0, Math.min(3, nbs.length));
+        const nn3MedD25 = nearest3.length > 0 ? medianOf(nearest3.map(nb => nb.d25)) : Number.POSITIVE_INFINITY;
+        const hasNearbyCorroboration = nbs.some(
+          nb => nb.km <= LOCAL_CORROBORATION_KM && nb.d25 <= LOCAL_CORROBORATION_D25,
+        );
+        if (hasNearbyCorroboration || (nearest3.length > 0 && nn3MedD25 <= LOCAL_CORROBORATION_D25)) continue;
+        stage5aQuarantines.push({ anchor: a, reason: 'regional_mahalanobis_outlier' });
       }
-      nbs.sort((a, b) => (a.km !== b.km ? a.km - b.km : a.d25 - b.d25));
-      const nearest3 = nbs.slice(0, Math.min(3, nbs.length));
-      const nn3MedD25 = medianOf(nearest3.map(nb => nb.d25));
-      const hasNearbyCorroboration = nbs.some(
-        nb => nb.km <= LOCAL_CORROBORATION_KM && nb.d25 <= LOCAL_CORROBORATION_D25,
-      );
-      if (hasNearbyCorroboration || nn3MedD25 <= LOCAL_CORROBORATION_D25) continue;
-      list[i].isOutlier = true;
-      list[i].excludeFromKde = true;
-      list[i].empiricalBayesWeight = 0;
-      list[i].quarantineReason = 'regional_mahalanobis_outlier';
+    }
+    const quarantinedT1Ids = new Set(stage5aQuarantines.map(q => q.anchor.id));
+    const cleanT1ForT2 = t1Only.filter(a => !quarantinedT1Ids.has(a.id));
+    const t2CorrobRefs = cleanT1ForT2.length >= 3 ? cleanT1ForT2 : list.filter(a => !quarantinedT1Ids.has(a.id));
+
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a.anchorTier !== 'tier2_concordant_pair') continue;
+      const d2 = a.mahalanobisD2 ?? 0;
+      if (d2 > SITE_STRATUM_POOL_CONSTANTS.tier2MahalanobisChi2Threshold) {
+        const k5Loc = computeK5GeodesicNeighborhood(a.lat, a.lon, a.coords, t2CorrobRefs, a.id, 0.028);
+        const locallyCorroborated =
+          k5Loc !== null && k5Loc.nearestKm <= LOCAL_CORROBORATION_KM && k5Loc.residual <= LOCAL_CORROBORATION_D25;
+        if (!locallyCorroborated) {
+          stage5aQuarantines.push({ anchor: a, reason: 'tier2_mahalanobis_outlier' });
+        }
+      }
+    }
+
+    for (const { anchor, reason } of stage5aQuarantines) {
+      anchor.anchorTier = 'quarantined_traveler';
+      anchor.isOutlier = true;
+      anchor.excludeFromKde = true;
+      anchor.empiricalBayesWeight = 0;
+      anchor.quarantineReason = reason;
     }
   }
 
-  // 5B: Cross-scope margin (< -0.025 to non-adjacent macro-region within same epoch)
+  // Stage 5B: Cross-scope margin (< -0.025 to non-adjacent macro-region strictly within same epoch)
   const centroidByEpochScope = new Map<string, number[]>();
-  for (const [key, list] of anchorsByEpochScope.entries()) {
+  for (const [key, list] of tier12ByCell.entries()) {
     const clean = list.filter(a => !a.isOutlier);
     const basis = clean.length >= 3 ? clean : list;
-    if (basis.length < 3) continue;
-    const medVec = new Array<number>(25);
-    const col = new Array<number>(basis.length);
-    for (let k = 0; k < 25; k++) {
-      for (let i = 0; i < basis.length; i++) col[i] = basis[i].coords[k];
-      medVec[k] = medianOf(col);
+    if (basis.length >= 3) {
+      const medVec = new Array<number>(25);
+      const col = new Array<number>(basis.length);
+      for (let k = 0; k < 25; k++) {
+        for (let i = 0; i < basis.length; i++) col[i] = basis[i].coords[k];
+        medVec[k] = medianOf(col);
+      }
+      centroidByEpochScope.set(key, medVec);
     }
-    centroidByEpochScope.set(key, medVec);
   }
 
-  for (const a of candidateAnchors) {
-    const ownKey = `${a.epoch}|${a.worldScope}`;
-    const ownCentroid = centroidByEpochScope.get(ownKey);
-    if (!ownCentroid) continue;
-    const dOwn = euclidean25(a.coords, ownCentroid);
-    const adjSet = ADJACENT_SCOPES[a.worldScope];
+  const evalCrossScopeMargin = (epoch: SiteStratumEpoch, worldScope: RegionalWorldScopeId, coords: readonly number[]): number | null => {
+    const ownCentroid = centroidByEpochScope.get(`${epoch}|${worldScope}`);
+    if (!ownCentroid) return null;
+    const dOwn = euclidean25(coords, ownCentroid);
+    const adjSet = ADJACENT_SCOPES[worldScope];
     let minOther = Infinity;
     for (const sc of VALID_SCOPES) {
       if (adjSet.has(sc)) continue;
-      const otherCentroid = centroidByEpochScope.get(`${a.epoch}|${sc}`);
+      const otherCentroid = centroidByEpochScope.get(`${epoch}|${sc}`);
       if (!otherCentroid) continue;
-      const dOther = euclidean25(a.coords, otherCentroid);
+      const dOther = euclidean25(coords, otherCentroid);
       if (dOther < minOther) minOther = dOther;
     }
-    if (Number.isFinite(minOther)) {
-      const margin = z0(minOther - dOwn);
+    return Number.isFinite(minOther) ? z0(minOther - dOwn) : null;
+  };
+
+  for (const a of tier12Candidates) {
+    const margin = evalCrossScopeMargin(a.epoch, a.worldScope, a.coords);
+    if (margin !== null) {
       a.crossScopeMargin = margin;
       if (margin < SITE_STRATUM_POOL_CONSTANTS.regionalCrossScopeMarginThreshold) {
+        a.anchorTier = 'quarantined_traveler';
         a.isOutlier = true;
         a.excludeFromKde = true;
         a.empiricalBayesWeight = 0;
@@ -1296,7 +1560,201 @@ export function compileSiteStratumPools(
     }
   }
 
-  // Finalize burial excludeFromKde flags from surviving non-quarantined anchors
+  // Stage 5C: Tier 2 k=5 geodesic neighbor concordance guard (strictly same-epoch neighbors)
+  for (const [cellKey, list] of tier12ByCell.entries()) {
+    const activeT1 = list.filter(a => !a.excludeFromKde && a.anchorTier === 'tier1_site_pool');
+    const activeT12 = list.filter(a => !a.excludeFromKde);
+    for (const a of list) {
+      if (a.excludeFromKde || a.anchorTier !== 'tier2_concordant_pair') continue;
+      const refs = activeT1.length >= 3 ? activeT1 : activeT12.filter(r => r.id !== a.id);
+      const k5 = computeK5GeodesicNeighborhood(a.lat, a.lon, a.coords, refs, a.id, 0.028);
+      if (k5) {
+        a.k5GeodesicResidual = k5.residual;
+        const limit = Math.min(
+          SITE_STRATUM_POOL_CONSTANTS.tier2K5MaxResidual25d,
+          SITE_STRATUM_POOL_CONSTANTS.tier2K5SpreadMultiplier * k5.sigma,
+        );
+        if (k5.residual > limit + 1e-12) {
+          a.anchorTier = 'quarantined_traveler';
+          a.isOutlier = true;
+          a.excludeFromKde = true;
+          a.empiricalBayesWeight = 0;
+          a.quarantineReason = 'tier2_k5_geodesic_discordant';
+        }
+      }
+    }
+    void cellKey;
+  }
+
+  // Stage 5D: Tier 3 high-coverage (>=200k SNP) regional-concordant fill strictly > 60 km from
+  // every active Tier 1/2 AND already-admitted Tier 3 anchor, using strictly same-epoch references
+  // (zero cross-epoch EB shrinkage anachronisms).
+  const candidateAnchors: MutableAnchor[] = [...tier12Candidates];
+  if (enableThreeTier) {
+    for (const cellKey of [...tier3CandidatesByCell.keys()].sort()) {
+      const cands = tier3CandidatesByCell.get(cellKey)!;
+      const [ep, sc] = cellKey.split('|') as [SiteStratumEpoch, RegionalWorldScopeId];
+      const cellActiveT12 = (tier12ByCell.get(cellKey) ?? []).filter(a => !a.excludeFromKde);
+      // Strictly same-epoch reference manifold (fail closed when cellActiveT12.length < 2)
+      const refPool = cellActiveT12.length >= 2 ? cellActiveT12 : [];
+      const cleanModel =
+        cellActiveT12.length >= SITE_STRATUM_POOL_CONSTANTS.regionalMinAnchors
+          ? (fitRegionalMahalanobisModel(cellActiveT12.map(a => a.coords), ep === 'prehistoric' ? 0.90 : 0.75) ?? mahaModelByCell.get(cellKey) ?? null)
+          : (mahaModelByCell.get(cellKey) ?? null);
+
+      const ordered = cands.slice().sort((a, b) =>
+        (b.burial.snpCount ?? 0) !== (a.burial.snpCount ?? 0)
+          ? (b.burial.snpCount ?? 0) - (a.burial.snpCount ?? 0)
+          : a.burial.id < b.burial.id ? -1 : a.burial.id > b.burial.id ? 1 : 0,
+      );
+      const admittedT3: MutableAnchor[] = [];
+
+      for (const cand of ordered) {
+        const b = cand.burial;
+        const st = states.get(b.id)!;
+
+        // Spatial gap gate: strictly > tier3MinGapKm (60 km) from every active Tier 1/2 AND admitted Tier 3 anchor
+        let minT12Km = Infinity;
+        for (const a of cellActiveT12) {
+          const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
+          if (km < minT12Km) minT12Km = km;
+        }
+        if (minT12Km <= tier3MinGapKm + 1e-9) {
+          st.reasons.push('tier3_within_60km_of_tier12');
+          continue;
+        }
+        let minT3Km = Infinity;
+        for (const a of admittedT3) {
+          const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
+          if (km < minT3Km) minT3Km = km;
+        }
+        if (minT3Km <= tier3MinGapKm + 1e-9) {
+          st.reasons.push('tier3_within_60km_of_admitted_tier3');
+          continue;
+        }
+
+        // Fail-closed: require >= 2 certified same-epoch Tier 1/2 regional reference anchors
+        if (refPool.length < 2) {
+          st.reasons.push('tier3_no_same_epoch_reference');
+          continue;
+        }
+
+        const anchor = buildAnchorRecord(
+          [b],
+          'tier3_regional_concordant_fill',
+          cand.cultureTag,
+          cand.rawClusterSize,
+          cand.kinPrunedCount,
+          cand.trimmedOutlierCount,
+          cellKey,
+        );
+        anchor.nearestTier12Km = Number.isFinite(minT12Km) ? z0(minT12Km) : null;
+
+        let qReason: string | null = null;
+        const k5 = computeK5GeodesicNeighborhood(b.lat, b.lon, b.coords!, refPool, null, 0.028);
+        if (k5) anchor.k5GeodesicResidual = k5.residual;
+
+        if (cleanModel) {
+          const d2 = evalRegionalMahalanobisD2(b.coords!, cleanModel);
+          anchor.mahalanobisD2 = d2;
+          if (d2 > SITE_STRATUM_POOL_CONSTANTS.tier3MahalanobisChi2Threshold) {
+            const tightLocalCorrob = k5 !== null && k5.nearestKm <= LOCAL_CORROBORATION_KM && k5.residual <= 0.045;
+            if (!tightLocalCorrob) {
+              qReason = 'tier3_mahalanobis_outlier';
+            }
+          }
+        }
+
+        const margin = evalCrossScopeMargin(ep, sc, b.coords!);
+        if (margin !== null) {
+          anchor.crossScopeMargin = margin;
+          if (margin < SITE_STRATUM_POOL_CONSTANTS.regionalCrossScopeMarginThreshold) {
+            qReason = qReason ?? 'regional_cross_scope_outlier';
+          }
+        }
+
+        if (!k5) {
+          qReason = qReason ?? 'tier3_no_same_epoch_reference';
+        } else {
+          const limit = Math.min(
+            SITE_STRATUM_POOL_CONSTANTS.tier3K5MaxResidual25d,
+            SITE_STRATUM_POOL_CONSTANTS.tier3K5SpreadMultiplier * k5.sigma,
+          );
+          if (k5.residual > limit + 1e-12) {
+            qReason = qReason ?? 'tier3_k5_geodesic_discordant';
+          } else if (qReason === null) {
+            // Apply Empirical Bayes shrinkage toward same-epoch k=5 regional geodesic mean
+            const alpha = SITE_STRATUM_POOL_CONSTANTS.tier3EbShrinkageAlpha;
+            const shrunk = new Array<number>(25);
+            for (let d = 0; d < 25; d++) {
+              shrunk[d] = z0(alpha * b.coords![d] + (1 - alpha) * k5.mu[d]);
+            }
+            anchor.coords = shrunk;
+            anchor.ebShrinkageAlpha = alpha;
+          }
+        }
+
+        if (qReason !== null) {
+          anchor.anchorTier = 'quarantined_traveler';
+          anchor.isOutlier = true;
+          anchor.excludeFromKde = true;
+          anchor.empiricalBayesWeight = 0;
+          anchor.quarantineReason = qReason;
+        } else {
+          admittedT3.push(anchor);
+        }
+        candidateAnchors.push(anchor);
+      }
+    }
+  }
+
+  // Stage 5E: Post-admission LOO geodesic consistency pass over ALL multi-anchor cells (N >= 2)
+  // Guarantees every surviving Tier 2 (<= 0.110) and Tier 3 (<= 0.075) anchor passes LOO k=5 residual bounds
+  // against the final active anchor set (zero anomalous spikes even in sparse cells).
+  if (enableThreeTier) {
+    const postByCell = new Map<string, MutableAnchor[]>();
+    for (const a of candidateAnchors) {
+      if (a.excludeFromKde) continue;
+      const k = `${a.epoch}|${a.worldScope}`;
+      let arr = postByCell.get(k);
+      if (!arr) { arr = []; postByCell.set(k, arr); }
+      arr.push(a);
+    }
+    for (const list of postByCell.values()) {
+      for (let round = 0; round < 3; round++) {
+        const active = list.filter(a => !a.excludeFromKde);
+        if (active.length < 2) break;
+        let demoted = 0;
+        for (const a of active) {
+          if (a.anchorTier === 'tier1_site_pool') continue;
+          const loo = computeK5GeodesicNeighborhood(a.lat, a.lon, a.coords, active, a.id, 0.025);
+          if (!loo) continue;
+          const maxLoo = a.anchorTier === 'tier3_regional_concordant_fill' ? 0.075 : 0.110;
+          if (loo.residual > maxLoo + 1e-12) {
+            a.anchorTier = 'quarantined_traveler';
+            a.isOutlier = true;
+            a.excludeFromKde = true;
+            a.empiricalBayesWeight = 0;
+            a.k5GeodesicResidual = loo.residual;
+            a.quarantineReason = 'post_admission_loo_residual';
+            demoted += 1;
+          }
+        }
+        if (demoted === 0) break;
+      }
+    }
+  }
+
+  // Rebuild complete cell index across all 3 tiers + quarantined anchors
+  const anchorsByCell = new Map<string, MutableAnchor[]>();
+  for (const a of candidateAnchors) {
+    const key = `${a.epoch}|${a.worldScope}`;
+    const list = anchorsByCell.get(key);
+    if (list) list.push(a);
+    else anchorsByCell.set(key, [a]);
+  }
+
+  // Finalize burial excludeFromKde and tier flags from surviving non-quarantined anchors
   for (const a of candidateAnchors) {
     for (const mid of a.memberIds) {
       const st = states.get(mid);
@@ -1305,9 +1763,11 @@ export function compileSiteStratumPools(
       if (a.excludeFromKde) {
         st.isOutlier = true;
         st.excludeFromKde = true;
+        st.tier = 'quarantined_traveler';
         if (a.quarantineReason) st.reasons.push(a.quarantineReason);
       } else {
         st.excludeFromKde = false;
+        st.tier = a.anchorTier;
       }
     }
   }
@@ -1331,6 +1791,7 @@ export function compileSiteStratumPools(
       isOutlier: st.isOutlier,
       isMinorityDiasporaEnclave: st.isMinorityDiasporaEnclave,
       excludeFromKde: st.excludeFromKde,
+      tier: st.tier,
       assignedAnchorId: st.assignedAnchorId,
       exclusionReasons: st.reasons,
     };
@@ -1349,12 +1810,18 @@ export function compileSiteStratumPools(
       rejectedBurials: rejByCell.get(key) ?? 0,
       tier1EligibleBurials: (tier1ByCell.get(key) ?? []).length,
       activeSiteAnchors: active.length,
+      tier1Anchors: active.filter(a => a.anchorTier === 'tier1_site_pool').length,
+      tier2Anchors: active.filter(a => a.anchorTier === 'tier2_concordant_pair').length,
+      tier3Anchors: active.filter(a => a.anchorTier === 'tier3_regional_concordant_fill').length,
       activeIndividuals: active.reduce((s, a) => s + a.effectiveN, 0),
       regionalQuarantinedAnchors: regQ,
     };
   });
 
   const activeAnchors = candidateAnchors.filter(a => !a.excludeFromKde);
+  const tier1Active = activeAnchors.filter(a => a.anchorTier === 'tier1_site_pool').length;
+  const tier2Active = activeAnchors.filter(a => a.anchorTier === 'tier2_concordant_pair').length;
+  const tier3Active = activeAnchors.filter(a => a.anchorTier === 'tier3_regional_concordant_fill').length;
   const regQCount = candidateAnchors.length - activeAnchors.length;
   const rejectedCount = outBurials.filter(b => b.rejected).length;
   const tier1Count = [...states.values()].filter(s => s.tier1Eligible).length;
@@ -1372,6 +1839,9 @@ export function compileSiteStratumPools(
       candidateSiteAnchors: candidateAnchors.length,
       regionalQuarantinedAnchors: regQCount,
       activeSiteAnchors: activeAnchors.length,
+      tier1ActiveAnchors: tier1Active,
+      tier2ActiveAnchors: tier2Active,
+      tier3ActiveAnchors: tier3Active,
       activeIndividuals: activeAnchors.reduce((s, a) => s + a.effectiveN, 0),
     },
   });

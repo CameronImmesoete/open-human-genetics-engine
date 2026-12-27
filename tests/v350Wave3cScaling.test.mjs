@@ -130,17 +130,17 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
 });
 
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
-  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 1,650,000 B payload (<= 47.5 B/row), and zero anomalies', () => {
+  it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 2,200,000 B payload (<= 55.0 B/row), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '3.6.0');
-    assert.equal(manifest.deliveryTier, 'wave3d_openpca25_ohge_v2');
+    assert.equal(manifest.version, '4.0.0');
+    assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.totalShards, 89);
-    assert.equal(manifest.totalUniqueCohorts, 26621);
-    assert.equal(manifest.totalUniqueIndividuals, 70452);
-    assert.ok(manifest.totalOhgeBytes <= 1_650_000, `Payload ${manifest.totalOhgeBytes} exceeds 1,650,000 B`);
+    assert.equal(manifest.totalUniqueCohorts, 27638);
+    assert.equal(manifest.totalUniqueIndividuals, 70578);
+    assert.ok(manifest.totalOhgeBytes <= 2_200_000, `Payload ${manifest.totalOhgeBytes} exceeds 2,200,000 B`);
     assert.ok(
-      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 47.5,
-      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} > 47.5`,
+      manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 55.0,
+      `Bytes/cohort ${(manifest.totalOhgeBytes / manifest.totalUniqueCohorts).toFixed(2)} > 55.0`,
     );
     assert.ok(manifest.vectorRmse25d <= 0.00015, `25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
 
@@ -248,7 +248,12 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           assert.equal(r.n, 1, `Ancient row ${r.id} (${r.groupId}) counts people without naming them`);
         }
         if (isSitePool) {
-          assert.ok(r.n >= 3 && r.effectiveN >= 3 && !r.excludeFromKde, `Invalid SitePool_ anchor ${r.id}`);
+          const tierOk = r.groupId.startsWith('SitePool_T1_')
+            ? r.n >= 3 && r.effectiveN >= 3.0
+            : r.groupId.startsWith('SitePool_T2_')
+              ? r.n === 2 && r.effectiveN === 2.0
+              : r.groupId.startsWith('SitePool_T3_') && r.n === 1 && r.effectiveN === 1.0;
+          assert.ok(tierOk && !r.excludeFromKde, `Invalid SitePool_ anchor ${r.id}`);
         }
         if (r.mtSubcladeShares && Object.keys(r.mtSubcladeShares).some(k => /^I(?:$|[0-9a-z'+*@_-])/.test(k))) {
           mtIRows++;
@@ -276,7 +281,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           }
           addTokenRow(sidMap, tok, r);
         }
-        if (entry.track === 'track_b') {
+        if (entry.track === 'track_b' && !isSitePool) {
           tbRowsForCrossSet.push({ r, toks, trail: r.n === 1 ? extractTrailingSampleToken(r.groupId) : null });
         }
 
@@ -326,7 +331,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           }
         }
 
-        if (r.n === 1) {
+        if (!isSitePool && r.n === 1) {
           const nb = normBasePrefix(r.groupId);
           const glat = Math.floor(r.lat * 10), glon = Math.floor(r.lon * 10);
           for (let dl = -1; dl <= 1; dl++) {
@@ -453,13 +458,17 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
           }
         }
 
-        if (r.n < 3 || r.effectiveN < 3.0 || r.isOutlier || r.isMinorityDiasporaEnclave) {
+        const validKde =
+          !r.isOutlier &&
+          !r.isMinorityDiasporaEnclave &&
+          (isSitePool || (entry.epoch === 'modern' && r.n >= 3 && r.effectiveN >= 3.0));
+        if (!validKde) {
           assert.equal(r.excludeFromKde, true, `Row ${r.id} must be excludeFromKde=true`);
         }
         if (!r.excludeFromKde) {
           kdeActiveCount++;
           activeAll += r.effectiveN;
-          if (r.n >= 3 && r.effectiveN >= 3.0 && !r.isOutlier && !r.isMinorityDiasporaEnclave) {
+          if (validKde) {
             activeValid += r.effectiveN;
           }
         }
