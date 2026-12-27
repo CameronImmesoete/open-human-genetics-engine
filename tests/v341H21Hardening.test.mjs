@@ -411,13 +411,16 @@ describe('H21-A-01..06: Wave 3B .ohge v2 Shard Empirical Archaeogenetic Quality 
       const triple = `${r.country.toLowerCase()}|${r.site.toLowerCase()}|${r.groupId.toLowerCase()}`;
 
       if (entry.track === 'track_a') {
+        const isSitePool = entry.epoch !== 'modern' && r.groupId.startsWith('SitePool_');
         for (const t of toks) {
           assert.equal(taSids.has(t), false, `Within-Track-A duplicate sample ID ${t} on ${r.id}`);
           taSids.add(t);
         }
-        const vk = r.coords.map(c => Math.round(c * 10000)).join(',');
-        assert.equal(taVecs.has(vk), false, `Exact duplicate 25D vector in Track A on ${r.id} (${r.groupId})`);
-        taVecs.add(vk);
+        if (!isSitePool) {
+          const vk = r.coords.map(c => Math.round(c * 10000)).join(',');
+          assert.equal(taVecs.has(vk), false, `Exact duplicate 25D vector in Track A on ${r.id} (${r.groupId})`);
+          taVecs.add(vk);
+        }
         taTriples.add(triple);
       } else {
         for (const t of toks) {

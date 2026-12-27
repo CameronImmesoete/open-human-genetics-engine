@@ -206,7 +206,7 @@ describe('v3.4.2 m95-5: Canonical ISOGG-to-SNP Y-DNA Normalizer', () => {
 describe('v3.4.2 m95-5 + H22-A-06: All M89 .ohge v2 Shards Y-DNA & Display Hygiene', () => {
   it('contains 0 raw ISOGG keys, 0 Other>=0.99 rows, 0 modern n>=2 single-clade spikes, and 0 doubled country prefixes', () => {
     const { dict, rows } = loadAllDecodedM89Rows();
-    assert.equal(rows.length, 27638);
+    assert.equal(rows.length, 29246);
 
     for (const sh of dict.yShares) {
       for (const k of Object.keys(sh)) {
@@ -391,7 +391,7 @@ describe('v3.4.2 m95-5: Runtime Y-DNA Map Builders & Shard Decoder Firewall', ()
       tsv: [
         '0~Anc0\t0\t0\t0\t0\t1\t43300\t-1300\t0\t0\t0\t0\tanc_t0',
         '0~Anc1\t0\t0\t0\t0\t1\t43400\t-1200\t0\t0\t0\t1\tanc_t1',
-        '0~Anc2\t0\t0\t0\t0\t1\t43500\t-1100\t0\t0\t0\t2\tanc_t2',
+        '0~Anc2\t0\t0\t0\t0\t1\t43600\t-1100\t0\t0\t0\t2\tanc_t2',
       ].join('\n'),
     });
     assert.deepEqual(decodedAnc[0].ySubcladeShares, { Other: 1 });

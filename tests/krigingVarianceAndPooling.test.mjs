@@ -1045,6 +1045,282 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.equal(mixOutAnchor.excludeFromKde, true);
     assert.equal(mixOutAnchor.empiricalBayesWeight, 0);
   });
+
+  it('enforces v4.1.0 validated options, sparse-subregion mutual corroboration, legacy Track A Tier-3 opt-in, and Stage 5E Tier-1 LOO guard', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const eastAfricaVec = makeVec25(0.05);
+    const southAfricaVec = eastAfricaVec.map((v, k) => (k === 0 ? v + 0.22 : v));
+    const extremeSpikeVec = eastAfricaVec.map((v, k) => (k === 0 ? v + 0.50 : v));
+
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'early_modern',
+      worldScope: 'sub_saharan_africa',
+      country: 'Kenya',
+      site: 'KenyaSite',
+      groupId: 'Kenya_EarlyModern',
+      lat: -1.3,
+      lon: 36.8,
+      dateMeanCe: 1650,
+      cal14cMinCe: 1550,
+      cal14cMaxCe: 1750,
+      coords: eastAfricaVec,
+      snpCount: 80_000,
+      contaminationPct: 1.0,
+      cultureTag: 'unspecified',
+      ...overrides,
+    });
+
+    // Fail-closed RangeError guards on v4.1.0 option floors
+    assert.throws(() => pool.compileSiteStratumPools([], { tier2MinSnps: 49_999 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier3MinSnps: 49_999 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier2MaxPairwiseDistance25d: 0.07 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { maxNonPrehistoricC14SpanYears: 1001 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier23MaxNonPrehistoricC14SpanYears: 1001 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier3LocalCorroborationD25: 0.07 }), RangeError);
+
+    // Sparse-subregion mutual corroboration (Pass 3):
+    // 2 Tier-1 sites in Kenya + 2 clean locally cohesive South African Tier-3 sites (~100 km apart, d_25=0.02, >=50k SNPs)
+    // + 1 lone distant traveler (d_25=0.50 -> must remain quarantined!)
+    // + 1 extreme Tier-1 LOO spike (d_25=0.50 > 0.40 -> Stage 5E must demote!)
+    const sparseInputs = [
+      ...[0, 1].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`ke_t1_s${s}_b${j}`, {
+            site: `KenyaT1_${s}`,
+            lat: -1.3 + s * 0.5,
+            lon: 36.8 + s * 0.5,
+            coords: eastAfricaVec.map((v, k) => (k === 1 ? v + s * 0.004 : v)),
+          }),
+        ),
+      ),
+      mk('za_t3_a', {
+        country: 'South Africa',
+        site: 'Newcastle',
+        groupId: 'SouthAfrica_Newcastle',
+        lat: -27.75,
+        lon: 29.93,
+        snpCount: 75_000,
+        coords: southAfricaVec,
+      }),
+      mk('za_t3_b', {
+        country: 'South Africa',
+        site: 'Mfongosi',
+        groupId: 'SouthAfrica_Mfongosi',
+        lat: -28.68,
+        lon: 30.82,
+        snpCount: 70_000,
+        coords: southAfricaVec.map((v, k) => (k === 1 ? v + 0.015 : v)),
+      }),
+      mk('za_t3_trav', {
+        country: 'South Africa',
+        site: 'LoneTraveler',
+        groupId: 'SouthAfrica_Lone',
+        lat: -33.9,
+        lon: 18.4,
+        snpCount: 300_000,
+        coords: extremeSpikeVec,
+      }),
+      ...[0, 1, 2].map(j =>
+        mk(`ke_t1_spike_${j}`, {
+          site: 'ExtremeSpikeT1',
+          lat: -2.0,
+          lon: 37.5,
+          coords: extremeSpikeVec,
+        }),
+      ),
+    ];
+
+    const v410Res = pool.compileSiteStratumPools(sparseInputs, {
+      enableThreeTier: true,
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier2MaxPairwiseDistance25d: 0.06,
+      maxNonPrehistoricC14SpanYears: 950,
+      tier23MaxNonPrehistoricC14SpanYears: 950,
+      tier3MinGapKm: 0,
+      tier3LocalCorroborationD25: 0.065,
+      allowSparseCrossEpochReference: true,
+    });
+    assertDeepFrozenNoNegZero(v410Res, 'v410Res');
+    assert.equal(v410Res.siteAnchors.find(a => a.site === 'Newcastle')?.excludeFromKde, false);
+    assert.equal(v410Res.siteAnchors.find(a => a.site === 'Mfongosi')?.excludeFromKde, false);
+    assert.equal(v410Res.siteAnchors.find(a => a.site === 'LoneTraveler')?.excludeFromKde, true);
+    const spikeAnchor = v410Res.siteAnchors.find(a => a.site === 'ExtremeSpikeT1');
+    assert.ok(spikeAnchor);
+    assert.equal(spikeAnchor.excludeFromKde, true, 'Stage 5E must demote extreme Tier-1 LOO spike (>0.40)');
+    assert.equal(spikeAnchor.quarantineReason, 'post_admission_loo_residual');
+
+    // Legacy Track A Tier-3 opt-in admits concordant published G25 singleton and rejects discordant one
+    const legInputs = [
+      ...[0, 1].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`leg_t1_s${s}_b${j}`, {
+            epoch: 'copper_bronze',
+            worldScope: 'south_asia',
+            country: 'Nepal',
+            site: `NepalT1_${s}`,
+            lat: 28.8 + s * 0.2,
+            lon: 83.7 + s * 0.2,
+            dateMeanCe: -1200,
+            cal14cMinCe: -1300,
+            cal14cMaxCe: -1100,
+            snpCount: null,
+            isLegacyTrackA: true,
+            coords: eastAfricaVec,
+          }),
+        ),
+      ),
+      mk('leg_t3_ok', {
+        epoch: 'copper_bronze',
+        worldScope: 'south_asia',
+        country: 'Nepal',
+        site: 'NepalT3Good',
+        lat: 29.3,
+        lon: 84.1,
+        dateMeanCe: -1200,
+        cal14cMinCe: -1300,
+        cal14cMaxCe: -1100,
+        snpCount: null,
+        isLegacyTrackA: true,
+        coords: eastAfricaVec.map((v, k) => (k === 0 ? v + 0.015 : v)),
+      }),
+    ];
+    const legDefault = pool.compileSiteStratumPools(legInputs, { tier3MinGapKm: 0 });
+    assert.equal(legDefault.stats.tier3ActiveAnchors, 0);
+    const legOptIn = pool.compileSiteStratumPools(legInputs, { tier3MinGapKm: 0, allowLegacyTrackATier3: true });
+    assert.equal(legOptIn.stats.tier3ActiveAnchors, 1);
+
+    // CRS Round-1 adversarial regressions:
+    // (a) Pass 3 MUST enforce tier3MinGapKm (60 km) and never admit two Tier 3 anchors 14 km apart
+    const gapInputs = [
+      ...[0, 1].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`gap_t1_s${s}_b${j}`, {
+            site: `GapT1_${s}`,
+            lat: -1.3 + s * 0.5,
+            lon: 36.8 + s * 0.5,
+            coords: eastAfricaVec,
+          }),
+        ),
+      ),
+      mk('gap_t3_a', { site: 'GapCloseA', lat: -27.75, lon: 29.93, snpCount: 150_000, coords: southAfricaVec }),
+      mk('gap_t3_b', { site: 'GapCloseB', lat: -27.88, lon: 29.93, snpCount: 140_000, coords: southAfricaVec }), // ~14.46 km < 60 km
+    ];
+    const gapRes = pool.compileSiteStratumPools(gapInputs, {
+      enableThreeTier: true,
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 60,
+      allowSparseCrossEpochReference: true,
+    });
+    assert.equal(gapRes.stats.tier3ActiveAnchors, 0, 'Pass 3 must enforce tier3MinGapKm and refuse <60 km mutual corroboration');
+
+    // (b) Dense 20-site cell (cleanModel active): 2 unlabeled d_25=0.14 travelers 13 km apart within 400 km
+    // of existing Tier 1 anchors must BOTH be quarantined (zero Mahalanobis echo-chamber bypass)
+    const rngDense = mulberry32(4102026);
+    const euBase = makeVec25(0.08);
+    const euTrav = euBase.map((v, k) => (k === 0 ? v + 0.14 : v));
+    const denseInputs = [];
+    for (let s = 0; s < 20; s++) {
+      const sv = makeVec25(euBase, 0.003, rngDense);
+      for (let j = 0; j < 3; j++) {
+        denseInputs.push(mk(`den_s${s}_b${j}`, {
+          epoch: 'medieval',
+          worldScope: 'europe',
+          country: 'Germany',
+          site: `DenSite_${s}`,
+          lat: 47.0 + (s % 5) * 1.4,
+          lon: 6.0 + Math.floor(s / 5) * 2.2,
+          dateMeanCe: 1150,
+          cal14cMinCe: 1050,
+          cal14cMaxCe: 1250,
+          snpCount: 300_000,
+          coords: makeVec25(sv, 0.0004, rngDense),
+        }));
+      }
+    }
+    denseInputs.push(mk('den_trav_a', {
+      epoch: 'medieval', worldScope: 'europe', country: 'Germany', site: 'DenTravA',
+      lat: 50.5, lon: 14.5, dateMeanCe: 1150, cal14cMinCe: 1050, cal14cMaxCe: 1250, snpCount: 250_000, coords: euTrav,
+    }));
+    denseInputs.push(mk('den_trav_b', {
+      epoch: 'medieval', worldScope: 'europe', country: 'Germany', site: 'DenTravB',
+      lat: 50.62, lon: 14.5, dateMeanCe: 1150, cal14cMinCe: 1050, cal14cMaxCe: 1250, snpCount: 240_000,
+      coords: euTrav.map((v, k) => (k === 1 ? v + 0.003 : v)),
+    }));
+    const denseRes = pool.compileSiteStratumPools(denseInputs, {
+      enableThreeTier: true,
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      tier3LocalCorroborationD25: 0.065,
+      allowSparseCrossEpochReference: true,
+    });
+    assert.equal(denseRes.siteAnchors.find(a => a.site === 'DenTravA')?.excludeFromKde, true, 'Dense-cell traveler A must stay quarantined');
+    assert.equal(denseRes.siteAnchors.find(a => a.site === 'DenTravB')?.excludeFromKde, true, 'Dense-cell traveler B must stay quarantined');
+
+    // (c) Adjacent-epoch sparse fallback uses reference strictly for concordance (zero cross-epoch EB shrinkage: alpha === 1.0)
+    // and non-adjacent epochs (|delta| > 1, prehistoric vs early_modern) are NEVER borrowed
+    const adjRawVec = eastAfricaVec.map((v, k) => (k === 0 ? v + 0.02 : v));
+    const adjInputs = [
+      ...[0, 1].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`adj_cb_s${s}_b${j}`, {
+            epoch: 'copper_bronze',
+            worldScope: 'sub_saharan_africa',
+            site: `CbRef_${s}`,
+            lat: -1.3 + s * 0.5,
+            lon: 36.8 + s * 0.5,
+            dateMeanCe: -1500,
+            cal14cMinCe: -1600,
+            cal14cMaxCe: -1400,
+            coords: eastAfricaVec,
+          }),
+        ),
+      ),
+      mk('adj_pre_t3', {
+        epoch: 'prehistoric',
+        worldScope: 'sub_saharan_africa',
+        site: 'PreAdjSite',
+        lat: -2.0,
+        lon: 37.5,
+        dateMeanCe: -4000,
+        cal14cMinCe: -4200,
+        cal14cMaxCe: -3800,
+        snpCount: 120_000,
+        coords: adjRawVec,
+      }),
+      mk('nonadj_em_t3', {
+        epoch: 'early_modern',
+        worldScope: 'sub_saharan_africa',
+        site: 'EmFarEpochSite',
+        lat: -2.5,
+        lon: 37.8,
+        dateMeanCe: 1700,
+        cal14cMinCe: 1650,
+        cal14cMaxCe: 1750,
+        snpCount: 120_000,
+        coords: adjRawVec,
+      }),
+    ];
+    const adjRes = pool.compileSiteStratumPools(adjInputs, {
+      enableThreeTier: true,
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowSparseCrossEpochReference: true,
+    });
+    const preAdj = adjRes.siteAnchors.find(a => a.site === 'PreAdjSite');
+    assert.ok(preAdj && !preAdj.excludeFromKde, 'Adjacent-epoch sparse Tier 3 should be admitted');
+    assert.equal(preAdj.ebShrinkageAlpha, 1.0, 'Cross-epoch concordance must NEVER apply EB coordinate shrinkage');
+    assert.deepEqual([...preAdj.coords], adjRawVec, 'Adjacent-epoch Tier 3 must preserve exact raw burial coordinates');
+    assert.equal(
+      adjRes.burials.find(b => b.id === 'nonadj_em_t3')?.excludeFromKde,
+      true,
+      'Non-adjacent epoch (copper_bronze -> early_modern) must NEVER serve as sparse reference',
+    );
+  });
 });
 
 describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {

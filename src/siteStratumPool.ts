@@ -133,6 +133,14 @@ export interface CompileSiteStratumPoolsOptions {
   readonly minEffectiveN?: number;
   readonly enableThreeTier?: boolean;
   readonly tier3MinGapKm?: number;
+  readonly tier2MinSnps?: number;
+  readonly tier3MinSnps?: number;
+  readonly tier2MaxPairwiseDistance25d?: number;
+  readonly maxNonPrehistoricC14SpanYears?: number;
+  readonly tier23MaxNonPrehistoricC14SpanYears?: number;
+  readonly allowLegacyTrackATier3?: boolean;
+  readonly tier3LocalCorroborationD25?: number;
+  readonly allowSparseCrossEpochReference?: boolean;
 }
 
 export interface CompileSiteStratumPoolsResult {
@@ -1036,6 +1044,15 @@ export function compileSiteStratumPools(
   const minEffectiveN = options.minEffectiveN ?? SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor;
   const enableThreeTier = options.enableThreeTier ?? true;
   const tier3MinGapKm = options.tier3MinGapKm ?? SITE_STRATUM_POOL_CONSTANTS.tier3MinGapFromTier12Km;
+  const tier2MinSnps = options.tier2MinSnps ?? SITE_STRATUM_POOL_CONSTANTS.tier2PairMinSnps;
+  const tier3MinSnps = options.tier3MinSnps ?? SITE_STRATUM_POOL_CONSTANTS.tier3FillMinSnps;
+  const tier2MaxPairDist = options.tier2MaxPairwiseDistance25d ?? SITE_STRATUM_POOL_CONSTANTS.tier2MaxPairwiseDistance25d;
+  const maxC14Span = options.maxNonPrehistoricC14SpanYears ?? SITE_STRATUM_POOL_CONSTANTS.maxNonPrehistoricC14SpanYears;
+  const tier23MaxC14Span =
+    options.tier23MaxNonPrehistoricC14SpanYears ?? SITE_STRATUM_POOL_CONSTANTS.tier23MaxNonPrehistoricC14SpanYears;
+  const allowLegacyTrackATier3 = options.allowLegacyTrackATier3 ?? false;
+  const tier3LocalCorrobD25 = options.tier3LocalCorroborationD25 ?? 0.045;
+  const allowSparseCrossEpochReference = options.allowSparseCrossEpochReference ?? false;
   if (!Number.isFinite(maxSiteRadiusKm) || maxSiteRadiusKm <= 0) throw new RangeError('Invalid maxSiteRadiusKm');
   if (!Number.isFinite(maxTemporalSpanYears) || maxTemporalSpanYears < 0) throw new RangeError('Invalid maxTemporalSpanYears');
   if (!Number.isFinite(mixedCut) || mixedCut <= 0) throw new RangeError('Invalid mixedCemeteryCut25d');
@@ -1043,6 +1060,24 @@ export function compileSiteStratumPools(
     throw new RangeError(`minEffectiveN must be an integer >= ${SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor}`);
   }
   if (!Number.isFinite(tier3MinGapKm) || tier3MinGapKm < 0) throw new RangeError('Invalid tier3MinGapKm');
+  if (!Number.isFinite(tier2MinSnps) || tier2MinSnps < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps) {
+    throw new RangeError(`tier2MinSnps must be >= ${SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps}`);
+  }
+  if (!Number.isFinite(tier3MinSnps) || tier3MinSnps < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps) {
+    throw new RangeError(`tier3MinSnps must be >= ${SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps}`);
+  }
+  if (!Number.isFinite(tier2MaxPairDist) || tier2MaxPairDist <= 0 || tier2MaxPairDist > 0.065) {
+    throw new RangeError('tier2MaxPairwiseDistance25d must be in (0, 0.065]');
+  }
+  if (!Number.isFinite(maxC14Span) || maxC14Span <= 0 || maxC14Span > 1000) {
+    throw new RangeError('maxNonPrehistoricC14SpanYears must be in (0, 1000]');
+  }
+  if (!Number.isFinite(tier23MaxC14Span) || tier23MaxC14Span <= 0 || tier23MaxC14Span > 1000) {
+    throw new RangeError('tier23MaxNonPrehistoricC14SpanYears must be in (0, 1000]');
+  }
+  if (!Number.isFinite(tier3LocalCorrobD25) || tier3LocalCorrobD25 <= 0 || tier3LocalCorrobD25 > 0.065) {
+    throw new RangeError('tier3LocalCorroborationD25 must be in (0, 0.065]');
+  }
 
   const seenIds = new Set<string>();
   for (let i = 0; i < burials.length; i++) {
@@ -1129,7 +1164,7 @@ export function compileSiteStratumPools(
         exclude = true;
         reasons.push('contamination_gt_3pct');
       }
-      if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > SITE_STRATUM_POOL_CONSTANTS.maxNonPrehistoricC14SpanYears) {
+      if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > maxC14Span) {
         exclude = true;
         reasons.push('c14_span_gt_500yr');
       }
@@ -1245,11 +1280,11 @@ export function compileSiteStratumPools(
     const st = states.get(b.id)!;
     if (b.snpCount === undefined || b.snpCount === null) {
       if (!b.isLegacyTrackA) return false;
-    } else if (b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier2PairMinSnps) {
+    } else if (b.snpCount < tier2MinSnps) {
       return false;
     }
     if (st.contamPct !== null && st.contamPct > SITE_STRATUM_POOL_CONSTANTS.tier2PairMaxContaminationPct) return false;
-    if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > SITE_STRATUM_POOL_CONSTANTS.tier23MaxNonPrehistoricC14SpanYears) {
+    if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > tier23MaxC14Span) {
       return false;
     }
     return true;
@@ -1257,9 +1292,13 @@ export function compileSiteStratumPools(
 
   const passesTier3Burial = (b: SiteBurialInput): boolean => {
     const st = states.get(b.id)!;
-    if (typeof b.snpCount !== 'number' || b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier3FillMinSnps) return false;
+    if (b.snpCount === undefined || b.snpCount === null) {
+      if (!(allowLegacyTrackATier3 && b.isLegacyTrackA)) return false;
+    } else if (b.snpCount < tier3MinSnps) {
+      return false;
+    }
     if (st.contamPct !== null && st.contamPct > SITE_STRATUM_POOL_CONSTANTS.tier3FillMaxContaminationPct) return false;
-    if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > SITE_STRATUM_POOL_CONSTANTS.tier23MaxNonPrehistoricC14SpanYears) {
+    if (b.epoch !== 'prehistoric' && b.cal14cMaxCe - b.cal14cMinCe > tier23MaxC14Span) {
       return false;
     }
     return true;
@@ -1396,12 +1435,12 @@ export function compileSiteStratumPools(
               continue;
             }
 
-            // Tier 2: concordant unrelated local pair (both >= 100k SNPs, contam <= 2.5%, C14 <= 400y, d_25 <= 0.045)
+            // Tier 2: concordant unrelated local pair (both >= tier2MinSnps, contam <= 2.5%, C14 <= tier23MaxC14Span, d_25 <= tier2MaxPairDist)
             if (
               effectiveN === 2 &&
               passesTier2Burial(survivors[0]) &&
               passesTier2Burial(survivors[1]) &&
-              euclidean25(survivors[0].coords!, survivors[1].coords!) <= SITE_STRATUM_POOL_CONSTANTS.tier2MaxPairwiseDistance25d
+              euclidean25(survivors[0].coords!, survivors[1].coords!) <= tier2MaxPairDist
             ) {
               tier12Candidates.push(
                 buildAnchorRecord(survivors, 'tier2_concordant_pair', ct, rawCluster.length, prunedIds.length, trimmedIds.size, cellKey),
@@ -1586,17 +1625,47 @@ export function compileSiteStratumPools(
     void cellKey;
   }
 
-  // Stage 5D: Tier 3 high-coverage (>=200k SNP) regional-concordant fill strictly > 60 km from
-  // every active Tier 1/2 AND already-admitted Tier 3 anchor, using strictly same-epoch references
-  // (zero cross-epoch EB shrinkage anachronisms).
+  // Stage 5D: Tier 3 high-coverage regional-concordant fill strictly > tier3MinGapKm from
+  // every active Tier 1/2 AND already-admitted Tier 3 anchor. Default uses strictly same-epoch
+  // references; opt-in `allowSparseCrossEpochReference` supplements sparse (<3 T1/2) cells with
+  // temporally adjacent same-scope Tier 1/2 references (concordance check only, zero cross-epoch
+  // EB shrinkage), a 2nd same-epoch local-corroboration pass, and Pass 3 distinct-site mutual
+  // corroboration for sparse/far-gap subregions, gated by Stage 5E same-epoch LOO verification.
+  const EPOCH_ORDER_INDEX: Readonly<Record<SiteStratumEpoch, number>> = {
+    prehistoric: 0,
+    copper_bronze: 1,
+    iron_age: 2,
+    migration: 3,
+    medieval: 4,
+    early_modern: 5,
+  };
   const candidateAnchors: MutableAnchor[] = [...tier12Candidates];
   if (enableThreeTier) {
+    const scopeActiveT12 = new Map<RegionalWorldScopeId, MutableAnchor[]>();
+    if (allowSparseCrossEpochReference) {
+      for (const a of tier12Candidates) {
+        if (a.excludeFromKde) continue;
+        const arr = scopeActiveT12.get(a.worldScope);
+        if (arr) arr.push(a);
+        else scopeActiveT12.set(a.worldScope, [a]);
+      }
+    }
+
     for (const cellKey of [...tier3CandidatesByCell.keys()].sort()) {
       const cands = tier3CandidatesByCell.get(cellKey)!;
       const [ep, sc] = cellKey.split('|') as [SiteStratumEpoch, RegionalWorldScopeId];
+      const epIdx = EPOCH_ORDER_INDEX[ep];
       const cellActiveT12 = (tier12ByCell.get(cellKey) ?? []).filter(a => !a.excludeFromKde);
-      // Strictly same-epoch reference manifold (fail closed when cellActiveT12.length < 2)
-      const refPool = cellActiveT12.length >= 2 ? cellActiveT12 : [];
+      let baseRefPool: MutableAnchor[] = cellActiveT12.length >= 2 ? cellActiveT12 : [];
+      if (allowSparseCrossEpochReference && cellActiveT12.length < 3) {
+        const adjRefs = (scopeActiveT12.get(sc) ?? []).filter(
+          a => Math.abs(EPOCH_ORDER_INDEX[a.epoch] - epIdx) <= 1,
+        );
+        if (adjRefs.length >= 2) {
+          const seenRef = new Set(cellActiveT12.map(a => a.id));
+          baseRefPool = [...cellActiveT12, ...adjRefs.filter(a => !seenRef.has(a.id))];
+        }
+      }
       const cleanModel =
         cellActiveT12.length >= SITE_STRATUM_POOL_CONSTANTS.regionalMinAnchors
           ? (fitRegionalMahalanobisModel(cellActiveT12.map(a => a.coords), ep === 'prehistoric' ? 0.90 : 0.75) ?? mahaModelByCell.get(cellKey) ?? null)
@@ -1608,20 +1677,27 @@ export function compileSiteStratumPools(
           : a.burial.id < b.burial.id ? -1 : a.burial.id > b.burial.id ? 1 : 0,
       );
       const admittedT3: MutableAnchor[] = [];
+      const pass2Retry: { cand: Tier3Candidate; anchor: MutableAnchor }[] = [];
+      const gapRejectedIds = new Set<string>();
 
-      for (const cand of ordered) {
+      const evalTier3Cand = (
+        cand: Tier3Candidate,
+        refPool: readonly MutableAnchor[],
+        existingAnchor: MutableAnchor | null,
+      ): { admitted: boolean; anchor: MutableAnchor | null; qReason: string | null } => {
         const b = cand.burial;
         const st = states.get(b.id)!;
 
-        // Spatial gap gate: strictly > tier3MinGapKm (60 km) from every active Tier 1/2 AND admitted Tier 3 anchor
+        // Spatial gap gate: strictly > tier3MinGapKm from every active Tier 1/2 AND admitted Tier 3 anchor
         let minT12Km = Infinity;
         for (const a of cellActiveT12) {
           const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
           if (km < minT12Km) minT12Km = km;
         }
         if (minT12Km <= tier3MinGapKm + 1e-9) {
-          st.reasons.push('tier3_within_60km_of_tier12');
-          continue;
+          gapRejectedIds.add(b.id);
+          if (!existingAnchor) st.reasons.push('tier3_within_60km_of_tier12');
+          return { admitted: false, anchor: null, qReason: null };
         }
         let minT3Km = Infinity;
         for (const a of admittedT3) {
@@ -1629,36 +1705,40 @@ export function compileSiteStratumPools(
           if (km < minT3Km) minT3Km = km;
         }
         if (minT3Km <= tier3MinGapKm + 1e-9) {
-          st.reasons.push('tier3_within_60km_of_admitted_tier3');
-          continue;
+          gapRejectedIds.add(b.id);
+          if (!existingAnchor) st.reasons.push('tier3_within_60km_of_admitted_tier3');
+          return { admitted: false, anchor: null, qReason: null };
         }
 
-        // Fail-closed: require >= 2 certified same-epoch Tier 1/2 regional reference anchors
         if (refPool.length < 2) {
-          st.reasons.push('tier3_no_same_epoch_reference');
-          continue;
+          if (!existingAnchor) st.reasons.push('tier3_no_same_epoch_reference');
+          return { admitted: false, anchor: null, qReason: null };
         }
 
-        const anchor = buildAnchorRecord(
-          [b],
-          'tier3_regional_concordant_fill',
-          cand.cultureTag,
-          cand.rawClusterSize,
-          cand.kinPrunedCount,
-          cand.trimmedOutlierCount,
-          cellKey,
-        );
+        const anchor =
+          existingAnchor ??
+          buildAnchorRecord(
+            [b],
+            'tier3_regional_concordant_fill',
+            cand.cultureTag,
+            cand.rawClusterSize,
+            cand.kinPrunedCount,
+            cand.trimmedOutlierCount,
+            cellKey,
+          );
         anchor.nearestTier12Km = Number.isFinite(minT12Km) ? z0(minT12Km) : null;
 
         let qReason: string | null = null;
-        const k5 = computeK5GeodesicNeighborhood(b.lat, b.lon, b.coords!, refPool, null, 0.028);
+        const k5MinSigma = allowSparseCrossEpochReference ? 0.032 : 0.028;
+        const k5 = computeK5GeodesicNeighborhood(b.lat, b.lon, b.coords!, refPool, null, k5MinSigma);
         if (k5) anchor.k5GeodesicResidual = k5.residual;
 
         if (cleanModel) {
           const d2 = evalRegionalMahalanobisD2(b.coords!, cleanModel);
           anchor.mahalanobisD2 = d2;
           if (d2 > SITE_STRATUM_POOL_CONSTANTS.tier3MahalanobisChi2Threshold) {
-            const tightLocalCorrob = k5 !== null && k5.nearestKm <= LOCAL_CORROBORATION_KM && k5.residual <= 0.045;
+            const tightLocalCorrob =
+              k5 !== null && k5.nearestKm <= LOCAL_CORROBORATION_KM && k5.residual <= tier3LocalCorrobD25;
             if (!tightLocalCorrob) {
               qReason = 'tier3_mahalanobis_outlier';
             }
@@ -1673,6 +1753,7 @@ export function compileSiteStratumPools(
           }
         }
 
+        const allRefsSameEpoch = refPool.every(r => r.epoch === ep);
         if (!k5) {
           qReason = qReason ?? 'tier3_no_same_epoch_reference';
         } else {
@@ -1683,14 +1764,20 @@ export function compileSiteStratumPools(
           if (k5.residual > limit + 1e-12) {
             qReason = qReason ?? 'tier3_k5_geodesic_discordant';
           } else if (qReason === null) {
-            // Apply Empirical Bayes shrinkage toward same-epoch k=5 regional geodesic mean
-            const alpha = SITE_STRATUM_POOL_CONSTANTS.tier3EbShrinkageAlpha;
-            const shrunk = new Array<number>(25);
-            for (let d = 0; d < 25; d++) {
-              shrunk[d] = z0(alpha * b.coords![d] + (1 - alpha) * k5.mu[d]);
+            if (allRefsSameEpoch) {
+              // Apply Empirical Bayes shrinkage strictly toward same-epoch k=5 regional geodesic mean
+              const alpha = SITE_STRATUM_POOL_CONSTANTS.tier3EbShrinkageAlpha;
+              const shrunk = new Array<number>(25);
+              for (let d = 0; d < 25; d++) {
+                shrunk[d] = z0(alpha * b.coords![d] + (1 - alpha) * k5.mu[d]);
+              }
+              anchor.coords = shrunk;
+              anchor.ebShrinkageAlpha = alpha;
+            } else {
+              // Adjacent-epoch reference used strictly for concordance verification: zero cross-epoch shrinkage
+              anchor.coords = b.coords!.map(z0);
+              anchor.ebShrinkageAlpha = 1.0;
             }
-            anchor.coords = shrunk;
-            anchor.ebShrinkageAlpha = alpha;
           }
         }
 
@@ -1700,10 +1787,130 @@ export function compileSiteStratumPools(
           anchor.excludeFromKde = true;
           anchor.empiricalBayesWeight = 0;
           anchor.quarantineReason = qReason;
-        } else {
-          admittedT3.push(anchor);
+          return { admitted: false, anchor, qReason };
         }
-        candidateAnchors.push(anchor);
+        anchor.anchorTier = 'tier3_regional_concordant_fill';
+        anchor.isOutlier = false;
+        anchor.excludeFromKde = false;
+        anchor.empiricalBayesWeight = computeEmpiricalBayesWeight(anchor.effectiveN, 'tier3_regional_concordant_fill');
+        anchor.quarantineReason = null;
+        return { admitted: true, anchor, qReason: null };
+      };
+
+      for (const cand of ordered) {
+        const res = evalTier3Cand(cand, baseRefPool, null);
+        if (!res.anchor) continue;
+        if (res.admitted) {
+          admittedT3.push(res.anchor);
+        } else if (
+          allowSparseCrossEpochReference &&
+          (res.qReason === 'tier3_k5_geodesic_discordant' || res.qReason === 'tier3_mahalanobis_outlier')
+        ) {
+          pass2Retry.push({ cand, anchor: res.anchor });
+        }
+        candidateAnchors.push(res.anchor);
+      }
+
+      if (allowSparseCrossEpochReference && pass2Retry.length > 0 && admittedT3.length > 0) {
+        const sameEpochPool = [...cellActiveT12, ...admittedT3];
+        if (sameEpochPool.length >= 2) {
+          for (const item of pass2Retry) {
+            const retryPool = [...cellActiveT12, ...admittedT3];
+            const res = evalTier3Cand(item.cand, retryPool, item.anchor);
+            if (res.admitted && res.anchor) admittedT3.push(res.anchor);
+          }
+        }
+      }
+
+      // Pass 3 (opt-in sparse-subregion mutual corroboration): admit cohesive local pairs/clusters
+      // of >= 2 distinct clean Tier 3 sites (> max(maxSiteRadiusKm, tier3MinGapKm) and <= 600 km apart,
+      // pairwise d_25 <= 0.065), enforcing tier3MinGapKm against cellActiveT12 and live admittedT3,
+      // blocking dense-cell Mahalanobis echo-chambers, and strictly gated by Stage 5E same-epoch LOO.
+      if (allowSparseCrossEpochReference) {
+        const distinctSiteMinKm = Math.max(maxSiteRadiusKm, tier3MinGapKm);
+        const stillPending = pass2Retry.filter(item => {
+          if (!item.anchor.excludeFromKde || gapRejectedIds.has(item.cand.burial.id)) return false;
+          if (
+            item.anchor.crossScopeMargin !== null &&
+            item.anchor.crossScopeMargin < SITE_STRATUM_POOL_CONSTANTS.regionalCrossScopeMarginThreshold
+          ) {
+            return false;
+          }
+          // Block dense-cell Mahalanobis bypass: when regional covariance model is active,
+          // do not rescue high-D_M^2 candidates that sit within 600 km of existing Tier 1/2 anchors
+          if (
+            cleanModel !== null &&
+            item.anchor.mahalanobisD2 !== null &&
+            item.anchor.mahalanobisD2 > SITE_STRATUM_POOL_CONSTANTS.tier3MahalanobisChi2Threshold &&
+            item.anchor.nearestTier12Km !== null &&
+            item.anchor.nearestTier12Km <= LOCAL_CORROBORATION_KM
+          ) {
+            return false;
+          }
+          return true;
+        });
+        if (stillPending.length >= 2) {
+          const mutualItems = stillPending.filter((item, idx) => {
+            const bi = item.cand.burial;
+            for (let j = 0; j < stillPending.length; j++) {
+              if (j === idx) continue;
+              const bj = stillPending[j].cand.burial;
+              const km = haversineDistanceKm(bi.lat, bi.lon, bj.lat, bj.lon);
+              if (km > distinctSiteMinKm + 1e-9 && km <= LOCAL_CORROBORATION_KM && euclidean25(bi.coords!, bj.coords!) <= 0.065) {
+                return true;
+              }
+            }
+            return false;
+          });
+          if (mutualItems.length >= 2) {
+            const mutualRefs = mutualItems.map(x => ({
+              id: x.anchor.id,
+              lat: x.cand.burial.lat,
+              lon: x.cand.burial.lon,
+              coords: x.cand.burial.coords!,
+            }));
+            for (const item of mutualItems) {
+              const b = item.cand.burial;
+              // Enforce strict tier3MinGapKm against cellActiveT12 and live admittedT3
+              let minT12 = Infinity;
+              for (const a of cellActiveT12) {
+                const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
+                if (km < minT12) minT12 = km;
+              }
+              if (minT12 <= tier3MinGapKm + 1e-9) continue;
+              let minT3 = Infinity;
+              for (const a of admittedT3) {
+                const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
+                if (km < minT3) minT3 = km;
+              }
+              if (minT3 <= tier3MinGapKm + 1e-9) continue;
+
+              const localMutualRefs = mutualRefs.filter(r => {
+                if (r.id === item.anchor.id) return false;
+                const km = haversineDistanceKm(b.lat, b.lon, r.lat, r.lon);
+                return km > distinctSiteMinKm + 1e-9 && km <= LOCAL_CORROBORATION_KM;
+              });
+              const k5m = computeK5GeodesicNeighborhood(b.lat, b.lon, b.coords!, localMutualRefs, item.anchor.id, 0.032);
+              if (k5m && k5m.residual <= SITE_STRATUM_POOL_CONSTANTS.tier3K5MaxResidual25d + 1e-12) {
+                const alpha = SITE_STRATUM_POOL_CONSTANTS.tier3EbShrinkageAlpha;
+                const shrunk = new Array<number>(25);
+                for (let d = 0; d < 25; d++) shrunk[d] = z0(alpha * b.coords![d] + (1 - alpha) * k5m.mu[d]);
+                item.anchor.coords = shrunk;
+                item.anchor.ebShrinkageAlpha = alpha;
+                item.anchor.k5GeodesicResidual = k5m.residual;
+                item.anchor.anchorTier = 'tier3_regional_concordant_fill';
+                item.anchor.isOutlier = false;
+                item.anchor.excludeFromKde = false;
+                item.anchor.empiricalBayesWeight = computeEmpiricalBayesWeight(
+                  item.anchor.effectiveN,
+                  'tier3_regional_concordant_fill',
+                );
+                item.anchor.quarantineReason = null;
+                admittedT3.push(item.anchor);
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -1721,15 +1928,19 @@ export function compileSiteStratumPools(
       arr.push(a);
     }
     for (const list of postByCell.values()) {
-      for (let round = 0; round < 3; round++) {
+      for (let round = 0; round < 8; round++) {
         const active = list.filter(a => !a.excludeFromKde);
         if (active.length < 2) break;
         let demoted = 0;
         for (const a of active) {
-          if (a.anchorTier === 'tier1_site_pool') continue;
           const loo = computeK5GeodesicNeighborhood(a.lat, a.lon, a.coords, active, a.id, 0.025);
           if (!loo) continue;
-          const maxLoo = a.anchorTier === 'tier3_regional_concordant_fill' ? 0.075 : 0.110;
+          const maxLoo =
+            a.anchorTier === 'tier1_site_pool'
+              ? 0.40
+              : a.anchorTier === 'tier3_regional_concordant_fill'
+                ? 0.075
+                : 0.110;
           if (loo.residual > maxLoo + 1e-12) {
             a.anchorTier = 'quarantined_traveler';
             a.isOutlier = true;

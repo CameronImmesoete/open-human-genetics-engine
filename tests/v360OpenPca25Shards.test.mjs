@@ -49,11 +49,11 @@ const ANCIENT_EPOCHS = new Set([
   'early_modern',
 ]);
 
-describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
-  it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 1,650,000 B total payload', () => {
+describe('v4.1.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
+  it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,200,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.0.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.0.0');
+    assert.equal(pkg.version, '4.1.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.1.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.0.0');
+    assert.equal(manifest.version, '4.1.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_200_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,200,000 B`);
 
@@ -198,18 +198,33 @@ describe('v3.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       `Low-alpha Q-12 rejected AADR >=30k rows ${manifest.strandedArchiveMatchedBurials} out of bounds`,
     );
 
-    // Epoch-by-epoch clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (zero weakened gates)
-    assert.ok(totalActiveAncientAnchors >= 2000, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 2000`);
-    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 1790, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 1790`);
-    assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1090, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1090`);
-    assert.ok((manifest.tier2SiteAnchors ?? 0) >= 460, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 460`);
-    assert.ok((manifest.tier3SiteAnchors ?? 0) >= 440, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 440`);
-    assert.ok(activeAnchorsByEpoch.medieval >= 295, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 295`);
-    assert.ok(activeAnchorsByEpoch.migration >= 320, `Migration anchors ${activeAnchorsByEpoch.migration} < 320`);
-    assert.ok(activeAnchorsByEpoch.copper_bronze >= 525, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 525`);
-    assert.ok(activeAnchorsByEpoch.iron_age >= 375, `Iron Age anchors ${activeAnchorsByEpoch.iron_age} < 375`);
-    assert.ok(activeAnchorsByEpoch.prehistoric >= 380, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 380`);
-    assert.ok(activeAnchorsByEpoch.early_modern >= 90, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 90`);
+    // Epoch-by-epoch and region-by-region clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.1.0, zero weakened gates)
+    assert.ok(totalActiveAncientAnchors >= 3600, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 3600`);
+    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 3120, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 3120`);
+    assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1260, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1260`);
+    assert.ok((manifest.tier2SiteAnchors ?? 0) >= 675, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 675`);
+    assert.ok((manifest.tier3SiteAnchors ?? 0) >= 1655, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 1655`);
+    assert.ok(activeAnchorsByEpoch.medieval >= 545, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 545`);
+    assert.ok(activeAnchorsByEpoch.migration >= 545, `Migration anchors ${activeAnchorsByEpoch.migration} < 545`);
+    assert.ok(activeAnchorsByEpoch.copper_bronze >= 955, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 955`);
+    assert.ok(activeAnchorsByEpoch.iron_age >= 720, `Iron Age anchors ${activeAnchorsByEpoch.iron_age} < 720`);
+    assert.ok(activeAnchorsByEpoch.prehistoric >= 665, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 665`);
+    assert.ok(activeAnchorsByEpoch.early_modern >= 155, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 155`);
+    const byScope = manifest.activeSiteAnchorsByScope ?? {};
+    assert.ok((byScope.europe ?? 0) >= 2225, `Europe anchors ${byScope.europe} < 2225`);
+    assert.ok((byScope.east_asia ?? 0) >= 605, `East Asia anchors ${byScope.east_asia} < 605`);
+    assert.ok((byScope.americas ?? 0) >= 375, `Americas anchors ${byScope.americas} < 375`);
+    assert.ok((byScope.mena ?? 0) >= 278, `MENA anchors ${byScope.mena} < 278`);
+    assert.ok((byScope.southeast_asia ?? 0) >= 55, `Southeast Asia anchors ${byScope.southeast_asia} < 55`);
+    assert.ok((byScope.south_asia ?? 0) >= 24, `South Asia anchors ${byScope.south_asia} < 24`);
+    assert.ok((byScope.sub_saharan_africa ?? 0) >= 28, `Africa anchors ${byScope.sub_saharan_africa} < 28`);
+
+    // Case-sensitive outlier-regex regression: capital-O place/site names must never be falsely flagged isOutlier=true
+    for (const { row } of allAncientNamed) {
+      if (/(?:_Orkney_|_Oise_|_OkuziniCave_)/.test(row.groupId)) {
+        assert.equal(row.isOutlier, false, `False-positive /i outlier flag on ${row.groupId}`);
+      }
+    }
   });
 
   it('maintains deterministic OpenPCA-25 simplex QP solver & Kriging sigma_K parity with 0.000000 isolated burial delta', () => {
