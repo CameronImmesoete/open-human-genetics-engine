@@ -1321,6 +1321,399 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       'Non-adjacent epoch (copper_bronze -> early_modern) must NEVER serve as sparse reference',
     );
   });
+
+  it('enforces v4.2.0 opt-in distinct temporal strata at multi-period sites, p=0.001 Mahalanobis, and deep-divergence scope LOO calibration while rejecting cross-scope travelers', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    assert.equal(Object.isFrozen(pool.DEEP_DIVERGENCE_LOO_CEILINGS), true);
+    assert.equal(pool.DEEP_DIVERGENCE_LOO_CEILINGS.sub_saharan_africa?.t1, 0.95);
+    assert.equal(pool.DEEP_DIVERGENCE_LOO_CEILINGS.southeast_asia?.t2, 0.38);
+    assert.equal(pool.DEEP_DIVERGENCE_LOO_CEILINGS.south_asia?.t3, 0.12);
+    assert.equal(pool.DEEP_DIVERGENCE_LOO_CEILINGS.europe, undefined);
+
+    const baseEu = makeVec25(0.08);
+    const nearEu = baseEu.map((v, k) => (k === 1 ? v + 0.015 : v));
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'medieval',
+      worldScope: 'europe',
+      country: 'Germany',
+      site: 'MultiPeriodTown',
+      groupId: `Germany_Med_${id}`,
+      lat: 51.0,
+      lon: 11.0,
+      dateMeanCe: 950,
+      cal14cMinCe: 900,
+      cal14cMaxCe: 1000,
+      coords: baseEu,
+      snpCount: 180_000,
+      contaminationPct: 1.0,
+      cultureTag: 'unspecified',
+      ...overrides,
+    });
+
+    // (a) Multi-period site: T1 at 950 CE + T3 at same (lat, lon) in 1350 CE (>200 yr later) + duplicate T3 at 980 CE (<=200 yr)
+    const mpInputs = [
+      ...[0, 1, 2].map(j => mk(`t1_early_${j}`, { dateMeanCe: 950, cal14cMinCe: 900, cal14cMaxCe: 1000 })),
+      ...[0, 1, 2].map(j => mk(`t1_ref_${j}`, { site: 'RefTown', lat: 52.0, lon: 12.0, dateMeanCe: 1100, cal14cMinCe: 1050, cal14cMaxCe: 1150, coords: nearEu })),
+      mk('t3_late_stratum', { dateMeanCe: 1350, cal14cMinCe: 1300, cal14cMaxCe: 1400, coords: nearEu }),
+      mk('t3_same_window', { dateMeanCe: 980, cal14cMinCe: 920, cal14cMaxCe: 1040, cultureTag: 'other_culture', coords: nearEu }),
+    ];
+    const mpDefault = pool.compileSiteStratumPools(mpInputs, { tier3MinGapKm: 0, tier3MinSnps: 50_000 });
+    assert.equal(mpDefault.burials.find(b => b.id === 't3_late_stratum')?.excludeFromKde, true);
+    const mpV420 = pool.compileSiteStratumPools(mpInputs, {
+      tier3MinGapKm: 0,
+      tier3MinSnps: 50_000,
+      allowDistinctTemporalStrataAtSameSite: true,
+    });
+    assert.equal(mpV420.burials.find(b => b.id === 't3_late_stratum')?.excludeFromKde, false, 'Distinct >200 yr stratum at same site must be admitted');
+    assert.equal(mpV420.burials.find(b => b.id === 't3_same_window')?.excludeFromKde, true, 'Same-window exact-coord duplicate must stay suppressed');
+
+    // (b) Deep-divergence scope calibration (sub_saharan_africa):
+    //     Authentic replicated n=3 Nubian cemetery (d_25=0.65 from Southern African T1 refs) is preserved when
+    //     calibrateDeepDivergenceScopes=true, while a non-African cross-scope traveler (closer to Europe centroid)
+    //     is STILL quarantined by crossScopeMargin < -0.025!
+    const southAf = makeVec25(-0.55);
+    const nubiaAf = southAf.map((v, k) => (k === 0 ? v + 0.65 : v));
+    const europeColonist = makeVec25(0.18);
+    const deepInputs = [
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`eu_ref_s${s}_b${j}`, {
+            epoch: 'migration',
+            worldScope: 'europe',
+            country: 'France',
+            site: `EuRef_${s}`,
+            lat: 47.0 + s * 0.8,
+            lon: 2.0 + s * 0.8,
+            dateMeanCe: 550,
+            cal14cMinCe: 500,
+            cal14cMaxCe: 600,
+            coords: europeColonist.map((v, k) => (k === 1 ? v + s * 0.003 : v)),
+          }),
+        ),
+      ),
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`af_ref_s${s}_b${j}`, {
+            epoch: 'migration',
+            worldScope: 'sub_saharan_africa',
+            country: 'Kenya',
+            site: `AfRef_${s}`,
+            lat: -2.0 - s * 1.5,
+            lon: 35.0 + s * 0.8,
+            dateMeanCe: 550,
+            cal14cMinCe: 500,
+            cal14cMaxCe: 600,
+            coords: southAf.map((v, k) => (k === 1 ? v + s * 0.005 : v)),
+          }),
+        ),
+      ),
+      ...[0, 1, 2].map(j =>
+        mk(`af_nubia_${j}`, {
+          epoch: 'migration',
+          worldScope: 'sub_saharan_africa',
+          country: 'Sudan',
+          site: 'KulubnartiTest',
+          lat: 21.0,
+          lon: 30.6,
+          dateMeanCe: 600,
+          cal14cMinCe: 550,
+          cal14cMaxCe: 650,
+          coords: nubiaAf,
+        }),
+      ),
+      ...[0, 1].map(j =>
+        mk(`af_colonist_${j}`, {
+          epoch: 'migration',
+          worldScope: 'sub_saharan_africa',
+          country: 'South Africa',
+          site: 'ColonistSite',
+          lat: -33.9,
+          lon: 18.4,
+          dateMeanCe: 600,
+          cal14cMinCe: 550,
+          cal14cMaxCe: 650,
+          coords: europeColonist,
+        }),
+      ),
+    ];
+    const deepOff = pool.compileSiteStratumPools(deepInputs, { tier2MinSnps: 50_000, tier3MinSnps: 50_000 });
+    assert.equal(deepOff.siteAnchors.find(a => a.site === 'KulubnartiTest')?.excludeFromKde, true);
+    const deepOn = pool.compileSiteStratumPools(deepInputs, {
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      useP001MahalanobisForTier23: true,
+      calibrateDeepDivergenceScopes: true,
+    });
+    assertDeepFrozenNoNegZero(deepOn, 'deepOn');
+    assert.equal(deepOn.siteAnchors.find(a => a.site === 'KulubnartiTest')?.excludeFromKde, false, 'Replicated Nubian cemetery must be preserved under deep-divergence calibration');
+    assert.equal(deepOn.siteAnchors.find(a => a.site === 'ColonistSite')?.excludeFromKde, true, 'Cross-scope non-African traveler must STILL be quarantined');
+    assert.equal(deepOn.siteAnchors.find(a => a.site === 'ColonistSite')?.quarantineReason, 'regional_cross_scope_outlier');
+
+    // (c) Real >=15 Tier-1 anchor Mahalanobis test for useP001MahalanobisForTier23 (mahalanobisD2 !== null):
+    //     18 Tier-1 sites in Central Europe + peripheral sites >600 km away (so local <=600 km corroboration cannot bypass Stage 5A/5D):
+    //     - Moderate peripheral Tier-2 pair & Tier-3 singleton with 22.0 < D_M^2 <= 29.59 and clean k=5 residual:
+    //       quarantined when useP001MahalanobisForTier23=false, admitted when useP001MahalanobisForTier23=true
+    //     - Extreme peripheral Tier-2 pair & Tier-3 singleton with D_M^2 > 29.59:
+    //       remain quarantined even when useP001MahalanobisForTier23=true
+    const rngMaha = mulberry32(4202026);
+    const mahaCenter = makeVec25(0.08);
+    const mahaInputs = [];
+    for (let s = 0; s < 18; s++) {
+      const sv = makeVec25(mahaCenter, 0.012, rngMaha);
+      for (let j = 0; j < 3; j++) {
+        mahaInputs.push(mk(`mh_t1_s${s}_b${j}`, {
+          site: `MahaRef_${s}`,
+          lat: 47.0 + (s % 3) * 1.4,
+          lon: 6.0 + Math.floor(s / 3) * 1.6,
+          dateMeanCe: 1150,
+          cal14cMinCe: 1050,
+          cal14cMaxCe: 1250,
+          snpCount: 300_000,
+          coords: makeVec25(sv, 0.0004, rngMaha),
+        }));
+      }
+    }
+    const periphMidVec = mahaCenter.map((v, k) => (k < 4 ? v + 0.0176 : v));
+    const periphFarVec = mahaCenter.map((v, k) => (k < 4 ? v + 0.036 : v));
+    for (let j = 0; j < 2; j++) {
+      mahaInputs.push(mk(`mh_t2_mid_${j}`, {
+        site: 'PeriphMidT2',
+        lat: 60.2,
+        lon: 24.9,
+        dateMeanCe: 1150,
+        cal14cMinCe: 1050,
+        cal14cMaxCe: 1250,
+        snpCount: 250_000,
+        coords: periphMidVec.map((v, k) => (k === 10 ? v + j * 0.0005 : v)),
+      }));
+      mahaInputs.push(mk(`mh_t2_far_${j}`, {
+        site: 'PeriphFarT2',
+        lat: 61.5,
+        lon: 26.2,
+        dateMeanCe: 1150,
+        cal14cMinCe: 1050,
+        cal14cMaxCe: 1250,
+        snpCount: 250_000,
+        coords: periphFarVec.map((v, k) => (k === 10 ? v + j * 0.0005 : v)),
+      }));
+    }
+    mahaInputs.push(mk('mh_t3_mid', {
+      site: 'PeriphMidT3',
+      lat: 59.4,
+      lon: 24.7,
+      dateMeanCe: 1150,
+      cal14cMinCe: 1050,
+      cal14cMaxCe: 1250,
+      snpCount: 250_000,
+      coords: periphMidVec,
+    }));
+    mahaInputs.push(mk('mh_t3_far', {
+      site: 'PeriphFarT3',
+      lat: 62.6,
+      lon: 29.7,
+      dateMeanCe: 1150,
+      cal14cMinCe: 1050,
+      cal14cMaxCe: 1250,
+      snpCount: 250_000,
+      coords: periphFarVec,
+    }));
+
+    const mahaOff = pool.compileSiteStratumPools(mahaInputs, {
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      useP001MahalanobisForTier23: false,
+    });
+    const mahaOn = pool.compileSiteStratumPools(mahaInputs, {
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      useP001MahalanobisForTier23: true,
+    });
+    const t2MidOff = mahaOff.siteAnchors.find(a => a.site === 'PeriphMidT2');
+    const t2MidOn = mahaOn.siteAnchors.find(a => a.site === 'PeriphMidT2');
+    const t3MidOff = mahaOff.siteAnchors.find(a => a.site === 'PeriphMidT3');
+    const t3MidOn = mahaOn.siteAnchors.find(a => a.site === 'PeriphMidT3');
+    const t2FarOn = mahaOn.siteAnchors.find(a => a.site === 'PeriphFarT2');
+    const t3FarOn = mahaOn.siteAnchors.find(a => a.site === 'PeriphFarT3');
+    assert.ok(t2MidOff && t2MidOff.mahalanobisD2 !== null && t2MidOff.mahalanobisD2 > 22.0 && t2MidOff.mahalanobisD2 <= 29.59, `Expected 22 < D_M^2 <= 29.59 on PeriphMidT2, got ${t2MidOff?.mahalanobisD2}`);
+    assert.equal(t2MidOff.excludeFromKde, true);
+    assert.equal(t2MidOff.quarantineReason, 'tier2_mahalanobis_outlier');
+    assert.equal(t2MidOn?.excludeFromKde, false, 'PeriphMidT2 (22 < D_M^2 <= 29.59) must be admitted when useP001MahalanobisForTier23=true');
+    assert.ok(t3MidOff && t3MidOff.mahalanobisD2 !== null && t3MidOff.mahalanobisD2 > 18.0 && t3MidOff.mahalanobisD2 <= 29.59, `Expected 18 < D_M^2 <= 29.59 on PeriphMidT3, got ${t3MidOff?.mahalanobisD2}`);
+    assert.equal(t3MidOff.excludeFromKde, true);
+    assert.equal(t3MidOff.quarantineReason, 'tier3_mahalanobis_outlier');
+    assert.equal(t3MidOn?.excludeFromKde, false, 'PeriphMidT3 (18 < D_M^2 <= 29.59) must be admitted when useP001MahalanobisForTier23=true');
+    assert.ok(t2FarOn && t2FarOn.mahalanobisD2 !== null && t2FarOn.mahalanobisD2 > 29.59);
+    assert.equal(t2FarOn.excludeFromKde, true, 'PeriphFarT2 (D_M^2 > 29.59) must stay quarantined even with useP001MahalanobisForTier23=true');
+    assert.equal(t2FarOn.quarantineReason, 'tier2_mahalanobis_outlier');
+    assert.ok(t3FarOn && t3FarOn.mahalanobisD2 !== null && t3FarOn.mahalanobisD2 > 29.59);
+    assert.equal(t3FarOn.excludeFromKde, true, 'PeriphFarT3 (D_M^2 > 29.59) must stay quarantined even with useP001MahalanobisForTier23=true');
+    assert.equal(t3FarOn.quarantineReason, 'tier3_mahalanobis_outlier');
+
+    // (d) Early Modern Roopkund_B/C hard quarantine + Stage 5B sparse-cell scope-centroid cross-scope fallback:
+    //     Even in a sparse cell (<3 Tier 1/2 anchors in early_modern/south_asia), Early Modern Roopkund
+    //     burials (1807 CE) are hard-quarantined AND an unlabeled European migrant cluster in early_modern/south_asia
+    //     is caught by Stage 5B crossScopeMargin using the scope-wide south_asia centroid!
+    const saVec = makeVec25(0.02);
+    const medEurVec = makeVec25(0.22);
+    const roopSparseInputs = [
+      // 3 Iron Age South Asia Tier-1 sites (establish scope-wide south_asia centroid; early_modern/south_asia has <3 T1/2)
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`sa_ia_s${s}_b${j}`, {
+            epoch: 'iron_age',
+            worldScope: 'south_asia',
+            country: 'Pakistan',
+            site: `SwatSite_${s}`,
+            lat: 34.7 + s * 0.4,
+            lon: 72.3 + s * 0.4,
+            dateMeanCe: -400,
+            cal14cMinCe: -500,
+            cal14cMaxCe: -300,
+            coords: saVec.map((v, k) => (k === 1 ? v + s * 0.004 : v)),
+          }),
+        ),
+      ),
+      // 3 Early Modern Europe Tier-1 sites (establish non-adjacent europe centroid)
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`eu_em_s${s}_b${j}`, {
+            epoch: 'early_modern',
+            worldScope: 'europe',
+            country: 'Greece',
+            site: `GreeceSite_${s}`,
+            lat: 38.0 + s * 0.5,
+            lon: 23.0 + s * 0.5,
+            dateMeanCe: 1750,
+            cal14cMinCe: 1700,
+            cal14cMaxCe: 1800,
+            coords: medEurVec.map((v, k) => (k === 1 ? v + s * 0.003 : v)),
+          }),
+        ),
+      ),
+      // Early Modern Roopkund cluster (without explicit _B suffix -> still hard-quarantined!)
+      ...[0, 1, 2].map(j =>
+        mk(`roop_em_${j}`, {
+          epoch: 'early_modern',
+          worldScope: 'south_asia',
+          country: 'India',
+          site: 'Roopkund (Indian Himalayas)',
+          groupId: `India_Roopkund_i335${j}`,
+          lat: 30.26,
+          lon: 79.73,
+          dateMeanCe: 1807,
+          cal14cMinCe: 1750,
+          cal14cMaxCe: 1825,
+          coords: medEurVec,
+        }),
+      ),
+      // Unlabeled European migrant cluster in sparse early_modern/south_asia (caught by Stage 5B scope-centroid fallback!)
+      ...[0, 1, 2].map(j =>
+        mk(`em_sa_unlabeled_mig_${j}`, {
+          epoch: 'early_modern',
+          worldScope: 'south_asia',
+          country: 'India',
+          site: 'ColonialOutpost',
+          groupId: `India_EarlyModern_Sample_${j}`,
+          lat: 19.07,
+          lon: 72.87,
+          dateMeanCe: 1750,
+          cal14cMinCe: 1700,
+          cal14cMaxCe: 1800,
+          coords: medEurVec,
+        }),
+      ),
+    ];
+    const roopRes = pool.compileSiteStratumPools(roopSparseInputs, {
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowSparseCrossEpochReference: true,
+      useP001MahalanobisForTier23: true,
+      calibrateDeepDivergenceScopes: true,
+    });
+    for (let j = 0; j < 3; j++) {
+      const rb = roopRes.burials.find(b => b.id === `roop_em_${j}`);
+      assert.equal(rb?.excludeFromKde, true, 'Early Modern Roopkund burial must be hard-quarantined');
+      assert.equal(rb?.tier, 'quarantined_traveler');
+    }
+    assert.equal(
+      roopRes.siteAnchors.some(a => !a.excludeFromKde && /roopkund/i.test(a.site)),
+      false,
+      'Zero active Early Modern Roopkund anchors permitted',
+    );
+    const colAnchor = roopRes.siteAnchors.find(a => a.site === 'ColonialOutpost');
+    assert.ok(colAnchor, 'Expected ColonialOutpost candidate anchor');
+    assert.equal(colAnchor.excludeFromKde, true, 'Sparse-cell Stage 5B fallback must quarantine unlabeled cross-scope migrants');
+    assert.equal(colAnchor.quarantineReason, 'regional_cross_scope_outlier');
+
+    // (e) Dense-cell Stage 5B symmetry: a dense prehistoric/europe cell (>=3 T1/2 anchors) must NOT
+    //     compare against a cross-epoch iron_age/south_asia centroid when prehistoric/south_asia has 0 anchors
+    //     (protects authentic Mesolithic/Eneolithic EHG sites like Yuzhny Oleniy Ostrov / Khvalynsk-2).
+    const eefVec = makeVec25(0.22);
+    const ehgVec = makeVec25(0.05);
+    const densePreInputs = [
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`sa_ia_only_s${s}_b${j}`, {
+            epoch: 'iron_age',
+            worldScope: 'south_asia',
+            country: 'Pakistan',
+            site: `SwatRef_${s}`,
+            lat: 34.7 + s * 0.4,
+            lon: 72.3 + s * 0.4,
+            dateMeanCe: -400,
+            cal14cMinCe: -500,
+            cal14cMaxCe: -300,
+            coords: saVec.map((v, k) => (k === 1 ? v + s * 0.004 : v)),
+          }),
+        ),
+      ),
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`eu_pre_eef_s${s}_b${j}`, {
+            epoch: 'prehistoric',
+            worldScope: 'europe',
+            country: 'Germany',
+            site: `NeolithicSite_${s}`,
+            lat: 51.0 + s * 0.5,
+            lon: 11.0 + s * 0.5,
+            dateMeanCe: -5000,
+            cal14cMinCe: -5200,
+            cal14cMaxCe: -4800,
+            coords: eefVec.map((v, k) => (k === 1 ? v + s * 0.003 : v)),
+          }),
+        ),
+      ),
+      ...[0, 1, 2].map(j =>
+        mk(`eu_pre_ehg_${j}`, {
+          epoch: 'prehistoric',
+          worldScope: 'europe',
+          country: 'Russia',
+          site: 'OleniyOstrovTest',
+          lat: 62.15,
+          lon: 35.37,
+          dateMeanCe: -6160,
+          cal14cMinCe: -6300,
+          cal14cMaxCe: -6000,
+          coords: ehgVec,
+        }),
+      ),
+    ];
+    const densePreRes = pool.compileSiteStratumPools(densePreInputs, {
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowSparseCrossEpochReference: true,
+      useP001MahalanobisForTier23: true,
+      calibrateDeepDivergenceScopes: true,
+    });
+    const ehgAnchor = densePreRes.siteAnchors.find(a => a.site === 'OleniyOstrovTest');
+    assert.ok(ehgAnchor, 'Expected OleniyOstrovTest anchor');
+    assert.equal(ehgAnchor.excludeFromKde, false, 'Dense prehistoric/europe cell must not compare against cross-epoch south_asia centroid');
+  });
 });
 
 describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {

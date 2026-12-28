@@ -622,7 +622,16 @@ export async function runArchaeogeneticsChecks() {
       } else {
         m89AllRows.push(row);
       }
-      if (!row.excludeFromKde) m89KdeActive++;
+      if (!row.excludeFromKde) {
+        m89KdeActive++;
+        const roopText = `${row.site} ${row.groupId} ${row.display}`;
+        if (
+          /roopkund[_-]?[bc](?:$|[^a-z])/i.test(roopText) ||
+          (/(?:^|[^a-z])roopkund(?:$|[^a-z])/i.test(roopText) && (entry.epoch === 'early_modern' || row.dateMeanCe >= 1500))
+        ) {
+          failures.push(`M89 Q-18 Roopkund-B/C early-modern migrant leak with excludeFromKde=false: ${row.id} (${row.groupId})`);
+        }
+      }
       if (row.mtSubcladeShares && Object.keys(row.mtSubcladeShares).some(k => /^I(?:$|[0-9a-z'+*@_-])/.test(k))) {
         m89MtIHaploRows++;
       }
@@ -1008,15 +1017,15 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 89) {
     failures.push(`M89: expected 89 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 29246 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 29,246 total rows (25,641 burials/modern + 3,605 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30007 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,007 total rows (25,661 burials/modern + 4,346 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70581 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,581 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70601 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,601 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
-  if (m89SitePoolAnchors < 3600 || m89OpenPca25SitePoolAnchors < 3120) {
+  if (m89SitePoolAnchors < 4340 || m89OpenPca25SitePoolAnchors < 3810) {
     failures.push(
-      `M89: expected >= 3,600 active 3-Tier SitePool anchors (>= 3,120 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: expected >= 4,340 active 3-Tier SitePool anchors (>= 3,810 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
     );
   }
   if (m89BasisViolations !== 0) failures.push(`M89: OpenPCA-25/G25 basisCode/paneBasisSha256 violations = ${m89BasisViolations}`);
@@ -1082,12 +1091,12 @@ export async function runArchaeogeneticsChecks() {
   if (m89BinRenamedDups !== 0) failures.push(`M89 bin-renamed duplicate cohort pairs = ${m89BinRenamedDups}`);
   if (m89N1SiteVariantDups !== 0) failures.push(`M89 n=1 site-variant duplicate rows = ${m89N1SiteVariantDups}`);
   if (m89CrossTrackN1Dups !== 0) failures.push(`M89 cross-track n=1 duplicate rows = ${m89CrossTrackN1Dups}`);
-  if (m89Bytes > 2_200_000) failures.push(`M89: total .ohge v2 payload ${m89Bytes} exceeds 2,200,000 B`);
+  if (m89Bytes > 2_600_000) failures.push(`M89: total .ohge v2 payload ${m89Bytes} exceeds 2,600,000 B`);
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 440 || m89Citations.M89_CITATION_COUNT !== 440) {
-    failures.push(`M89: expected 440 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 441 || m89Citations.M89_CITATION_COUNT !== 441) {
+    failures.push(`M89: expected 441 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   if (m89CrossTrackSampleIdDups !== 0) failures.push(`M89: Track B-in-Track A sample-ID duplicates = ${m89CrossTrackSampleIdDups}`);
   if (m89WithinTrackSampleIdDups !== 0) failures.push(`H21-A-04: M89 within-track sample-ID duplicates = ${m89WithinTrackSampleIdDups}`);

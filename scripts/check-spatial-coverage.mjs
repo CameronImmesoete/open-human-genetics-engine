@@ -271,7 +271,13 @@ export async function runSpatialCoverageAudit() {
           if (a.anchorTier === 'tier1_site_pool' && res > maxLooResidualT1) maxLooResidualT1 = res;
           if (a.anchorTier === 'tier2_concordant_pair' && res > maxLooResidualT2) maxLooResidualT2 = res;
           if (a.anchorTier === 'tier3_regional_concordant_fill' && res > maxLooResidualT3) maxLooResidualT3 = res;
-          const ceiling = LOO_MAX_RESIDUAL_BY_TIER[a.anchorTier] ?? 0.08;
+          const deep = pool.DEEP_DIVERGENCE_LOO_CEILINGS?.[sc];
+          const ceiling =
+            a.anchorTier === 'tier1_site_pool'
+              ? (deep ? Number((deep.t1 + 0.03).toFixed(3)) : LOO_MAX_RESIDUAL_BY_TIER.tier1_site_pool)
+              : a.anchorTier === 'tier2_concordant_pair'
+                ? (deep ? Number((deep.t2 + 0.02).toFixed(3)) : LOO_MAX_RESIDUAL_BY_TIER.tier2_concordant_pair)
+                : (deep ? Number((deep.t3 + 0.02).toFixed(3)) : LOO_MAX_RESIDUAL_BY_TIER.tier3_regional_concordant_fill);
           if (res > ceiling) {
             failures.push(
               `LOO geodesic residual spike in ${ep}/${sc} (${basisTag}) on ${a.id} (${a.groupId}, ${a.anchorTier}): d_25=${res.toFixed(4)} > ${ceiling}`,

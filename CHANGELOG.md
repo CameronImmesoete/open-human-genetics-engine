@@ -2,6 +2,17 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.2.0] - 2026-12-27
+
+### Added
+
+- **External Primary-Source Projection and Automatic Zero-Orphan Citations (`scripts/build-m89-site-averages.mjs`, `src/m89Citations.ts`):** Integrates the open `CC-BY-4.0` METU Archaeogenomics Dataset (November 2026 pseudohaploid EIGENSTRAT release, `10.5281/zenodo.24549841`) projected onto the frozen `OpenPCA-25` basis (`13dda0ec...`, zero basis drift, verified against AADR controls at median `d_25 = 0.0197 < 0.025`), adds Crossref HTTP-200 verified primary DOIs (including Koptekin et al. 2025 *Science* `10.1126/science.adr3326`) with automatic zero-orphan `src/m89Citations.ts` emission (`441` DOIs), adds `+20` net-new verified `OpenPCA-25` ancient named burials, and upgrades `+21` existing burials to native `OpenPCA-25` (`17,230` native `OpenPCA-25` ancient named burials, `21,187` total named ancient burials, `70,601` unique individuals with zero double-counting).
+- **Backward-Compatible `v4.2.0` Site-Stratum Calibration (`src/siteStratumPool.ts`, `scripts/check-spatial-coverage.mjs`):** Adds strictly opt-in, default-`false` `allowDistinctTemporalStrataAtSameSite`, `useP001MahalanobisForTier23` (`chi2_{10}(0.999) = 29.59`), and `calibrateDeepDivergenceScopes` backed by exported `DEEP_DIVERGENCE_LOO_CEILINGS` for `sub_saharan_africa`, `southeast_asia`, and `south_asia` (recovering authentic indigenous cemeteries such as Kulubnarti Christian Nubia and Talasiu Lapita Tonga while keeping Europe, MENA, East Asia, and Americas at exact `v4.1.0` LOO ceilings and enforcing `crossScopeMargin >= -0.025` globally), paired with `maxSiteRadiusKm = 2.5 km`.
+
+### Changed
+
+- **M89 `.ohge v2` Atlas (`shards/m89/`, `src/m89Manifest.ts`):** Rebuilt on the frozen `OpenPCA-25` basis (`13dda0ec...`, zero basis drift) as `89` `.ohge v2` shards + `shared-dict.ohge` totaling **`1,447,904 B`** (`<= 2,600,000 B`, `48.25 B/row`, 25D quantization RMSE **`0.0000258 <= 0.00015`**) holding **`30,007`** total rows (`21,187` clickable named burials + **`4,346`** active 3-Tier `SitePool_T1/T2/T3` anchors [`+20.6%` over `v4.1.0`: `1,263` T1 / `741` T2 / `2,342` T3; `3,818` native `OpenPCA-25` + `528` segregated Legacy G25; `prehistoric: 866`, `copper_bronze: 1,176`, `iron_age: 858`, `migration: 632`, `medieval: 622`, `early_modern: 192`; `europe: 2,621`, `mena: 352`, `south_asia: 34`, `east_asia: 729`, `southeast_asia: 93`, `sub_saharan_africa: 59`, `americas: 458`] + `4,474` modern rows) covering **`70,601`** unique individuals with zero double-counting, `441` zero-orphan DOIs, `4,337` LOO-audited anchors, `0.000000` KDE delta, and `0 B` eager root FLJS.
+
 ## [4.1.0] - 2026-12-27
 
 ### Added

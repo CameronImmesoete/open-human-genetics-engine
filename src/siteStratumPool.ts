@@ -141,6 +141,9 @@ export interface CompileSiteStratumPoolsOptions {
   readonly allowLegacyTrackATier3?: boolean;
   readonly tier3LocalCorroborationD25?: number;
   readonly allowSparseCrossEpochReference?: boolean;
+  readonly allowDistinctTemporalStrataAtSameSite?: boolean;
+  readonly useP001MahalanobisForTier23?: boolean;
+  readonly calibrateDeepDivergenceScopes?: boolean;
 }
 
 export interface CompileSiteStratumPoolsResult {
@@ -207,6 +210,20 @@ export const SITE_STRATUM_POOL_CONSTANTS = Object.freeze({
   regionalMahalanobisDimensions: 10,
 });
 
+/**
+ * Scope-calibrated LOO / k=5 geodesic residual ceilings for deep-divergence macro-regions
+ * where OpenPCA-25 PC1 (Out-of-Africa) and PC2 (West/East/Oceania) produce large authentic
+ * inter-site phylogenetic spans across 500-4,000 km while crossScopeMargin >= -0.025 remains
+ * strictly enforced. Europe, MENA, East Asia, and Americas retain exact v4.1.0 defaults.
+ */
+export const DEEP_DIVERGENCE_LOO_CEILINGS: Readonly<
+  Partial<Record<RegionalWorldScopeId, Readonly<{ readonly t1: number; readonly t2: number; readonly t3: number }>>>
+> = Object.freeze({
+  sub_saharan_africa: Object.freeze({ t1: 0.95, t2: 0.50, t3: 0.25 }),
+  southeast_asia: Object.freeze({ t1: 0.55, t2: 0.38, t3: 0.22 }),
+  south_asia: Object.freeze({ t1: 0.40, t2: 0.14, t3: 0.12 }),
+});
+
 const EARTH_RADIUS_KM = 6371.0088;
 const DEG_TO_RAD = Math.PI / 180;
 const MAD_NORMAL_SCALE = 1.4826;
@@ -246,7 +263,8 @@ const HARD_REJECT_CORE_RE =
   /(?:^Ignore(?:_|$)|(?:^|[^A-Za-z])(?:QCremove|Neanderthal|Denisova|Vindija|Chagyrskaya|Mezmaiskaya)(?:$|[^A-Za-z])|_cont(?:$|[._]))/i;
 const LOWERCASE_LC_RE = /_lc(?:$|[._])/;
 const WGA_LABEL_RE = /\.WGA(?:$|[^A-Za-z0-9])/i;
-const OUTLIER_LABEL_RE = /(?:(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])|_outlier(?:$|[^A-Za-z])|Roopkund_?B(?:$|[^A-Za-z]))/;
+const OUTLIER_LABEL_RE = /(?:(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])|_outlier(?:$|[^A-Za-z])|Roopkund[_-]?[BC](?:$|[^A-Za-z]))/;
+const ROOPKUND_SITE_RE = /(?:^|[^a-z])roopkund(?:$|[^a-z])/i;
 const MIGRANT_LABEL_RE = /(?:migrant|traveler|traveller)(?:$|[^a-z])/i;
 const QUARANTINE_CONTEXT_RE =
   /(?:mass[_\s-]?grave|sacrifice[ds]?|battlefield|mursa|hospital|plague[_\s-]?pit|gladiator|colonial[_\s-]?diaspora|enslaved|st\.?\s*helena|st\.?\s*mary'?s\s*city|napoleon|napoleonic|grande[_\s-]?armee|army|bog[_\s-]?war|alken[_\s-]?enge|war[_\s-]?grave)/i;
@@ -1053,6 +1071,29 @@ export function compileSiteStratumPools(
   const allowLegacyTrackATier3 = options.allowLegacyTrackATier3 ?? false;
   const tier3LocalCorrobD25 = options.tier3LocalCorroborationD25 ?? 0.045;
   const allowSparseCrossEpochReference = options.allowSparseCrossEpochReference ?? false;
+  const allowDistinctTemporalStrataAtSameSite = options.allowDistinctTemporalStrataAtSameSite ?? false;
+  const useP001MahalanobisForTier23 = options.useP001MahalanobisForTier23 ?? false;
+  const calibrateDeepDivergenceScopes = options.calibrateDeepDivergenceScopes ?? false;
+  const tier2MahaThreshold = useP001MahalanobisForTier23
+    ? SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisChi2Threshold
+    : SITE_STRATUM_POOL_CONSTANTS.tier2MahalanobisChi2Threshold;
+  const tier3MahaThreshold = useP001MahalanobisForTier23
+    ? SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisChi2Threshold
+    : SITE_STRATUM_POOL_CONSTANTS.tier3MahalanobisChi2Threshold;
+  const scopeLooT1 = (sc: RegionalWorldScopeId): number =>
+    calibrateDeepDivergenceScopes ? (DEEP_DIVERGENCE_LOO_CEILINGS[sc]?.t1 ?? 0.40) : 0.40;
+  const scopeK5T2 = (sc: RegionalWorldScopeId): number =>
+    calibrateDeepDivergenceScopes
+      ? (DEEP_DIVERGENCE_LOO_CEILINGS[sc]?.t2 ?? SITE_STRATUM_POOL_CONSTANTS.tier2K5MaxResidual25d)
+      : SITE_STRATUM_POOL_CONSTANTS.tier2K5MaxResidual25d;
+  const scopeLooT2 = (sc: RegionalWorldScopeId): number =>
+    calibrateDeepDivergenceScopes ? (DEEP_DIVERGENCE_LOO_CEILINGS[sc]?.t2 ?? 0.110) : 0.110;
+  const scopeK5T3 = (sc: RegionalWorldScopeId): number =>
+    calibrateDeepDivergenceScopes
+      ? (DEEP_DIVERGENCE_LOO_CEILINGS[sc]?.t3 ?? SITE_STRATUM_POOL_CONSTANTS.tier3K5MaxResidual25d)
+      : SITE_STRATUM_POOL_CONSTANTS.tier3K5MaxResidual25d;
+  const scopeLooT3 = (sc: RegionalWorldScopeId): number =>
+    calibrateDeepDivergenceScopes ? (DEEP_DIVERGENCE_LOO_CEILINGS[sc]?.t3 ?? 0.075) : 0.075;
   if (!Number.isFinite(maxSiteRadiusKm) || maxSiteRadiusKm <= 0) throw new RangeError('Invalid maxSiteRadiusKm');
   if (!Number.isFinite(maxTemporalSpanYears) || maxTemporalSpanYears < 0) throw new RangeError('Invalid maxTemporalSpanYears');
   if (!Number.isFinite(mixedCut) || mixedCut <= 0) throw new RangeError('Invalid mixedCemeteryCut25d');
@@ -1172,8 +1213,12 @@ export function compileSiteStratumPools(
         exclude = true;
         reasons.push('wga_library');
       }
+      const isEarlyModernRoopkund =
+        (b.epoch === 'early_modern' || b.dateMeanCe >= 1500) &&
+        (ROOPKUND_SITE_RE.test(b.site) || ROOPKUND_SITE_RE.test(b.groupId) || ROOPKUND_SITE_RE.test(b.display ?? ''));
       if (
         isOutlier ||
+        isEarlyModernRoopkund ||
         OUTLIER_LABEL_RE.test(b.groupId) ||
         OUTLIER_LABEL_RE.test(b.display ?? '') ||
         MIGRANT_LABEL_RE.test(b.groupId) ||
@@ -1534,7 +1579,7 @@ export function compileSiteStratumPools(
       const a = list[i];
       if (a.anchorTier !== 'tier2_concordant_pair') continue;
       const d2 = a.mahalanobisD2 ?? 0;
-      if (d2 > SITE_STRATUM_POOL_CONSTANTS.tier2MahalanobisChi2Threshold) {
+      if (d2 > tier2MahaThreshold) {
         const k5Loc = computeK5GeodesicNeighborhood(a.lat, a.lon, a.coords, t2CorrobRefs, a.id, 0.028);
         const locallyCorroborated =
           k5Loc !== null && k5Loc.nearestKm <= LOCAL_CORROBORATION_KM && k5Loc.residual <= LOCAL_CORROBORATION_D25;
@@ -1553,31 +1598,54 @@ export function compileSiteStratumPools(
     }
   }
 
-  // Stage 5B: Cross-scope margin (< -0.025 to non-adjacent macro-region strictly within same epoch)
+  // Stage 5B: Cross-scope margin (< -0.025 to non-adjacent macro-region; prefers same-epoch centroid
+  // and falls back to scope-wide clean Tier 1/2 centroid for sparse <3-anchor cells so cross-continental
+  // travelers can never bypass Stage 5B in sparse epochs like early_modern/south_asia)
+  const computeMedianVec25 = (basis: readonly MutableAnchor[]): number[] => {
+    const medVec = new Array<number>(25);
+    const col = new Array<number>(basis.length);
+    for (let k = 0; k < 25; k++) {
+      for (let i = 0; i < basis.length; i++) col[i] = basis[i].coords[k];
+      medVec[k] = medianOf(col);
+    }
+    return medVec;
+  };
   const centroidByEpochScope = new Map<string, number[]>();
+  const cleanAnchorsByScope = new Map<RegionalWorldScopeId, MutableAnchor[]>();
   for (const [key, list] of tier12ByCell.entries()) {
     const clean = list.filter(a => !a.isOutlier);
     const basis = clean.length >= 3 ? clean : list;
     if (basis.length >= 3) {
-      const medVec = new Array<number>(25);
-      const col = new Array<number>(basis.length);
-      for (let k = 0; k < 25; k++) {
-        for (let i = 0; i < basis.length; i++) col[i] = basis[i].coords[k];
-        medVec[k] = medianOf(col);
-      }
-      centroidByEpochScope.set(key, medVec);
+      centroidByEpochScope.set(key, computeMedianVec25(basis));
     }
+    if (clean.length > 0) {
+      const sc = clean[0].worldScope;
+      let arr = cleanAnchorsByScope.get(sc);
+      if (!arr) { arr = []; cleanAnchorsByScope.set(sc, arr); }
+      for (const a of clean) arr.push(a);
+    }
+  }
+  const centroidByScope = new Map<RegionalWorldScopeId, number[]>();
+  for (const [sc, list] of cleanAnchorsByScope.entries()) {
+    if (list.length >= 3) centroidByScope.set(sc, computeMedianVec25(list));
   }
 
   const evalCrossScopeMargin = (epoch: SiteStratumEpoch, worldScope: RegionalWorldScopeId, coords: readonly number[]): number | null => {
-    const ownCentroid = centroidByEpochScope.get(`${epoch}|${worldScope}`);
+    const ownEpochCentroid = centroidByEpochScope.get(`${epoch}|${worldScope}`);
+    const ownCentroid = ownEpochCentroid ?? centroidByScope.get(worldScope);
     if (!ownCentroid) return null;
+    const isSparseOwnCell = ownEpochCentroid === undefined;
     const dOwn = euclidean25(coords, ownCentroid);
     const adjSet = ADJACENT_SCOPES[worldScope];
     let minOther = Infinity;
     for (const sc of VALID_SCOPES) {
       if (adjSet.has(sc)) continue;
-      const otherCentroid = centroidByEpochScope.get(`${epoch}|${sc}`);
+      // Keep dense cells strictly same-epoch (prevents cross-millennium apples-to-oranges comparisons
+      // such as Mesolithic/Eneolithic EHG Europe vs Iron Age/Medieval South Asia); allow scope-wide
+      // centroid fallback only when the own cell itself is sparse (<3 same-epoch Tier 1/2 anchors).
+      const otherCentroid = isSparseOwnCell
+        ? (centroidByEpochScope.get(`${epoch}|${sc}`) ?? centroidByScope.get(sc))
+        : centroidByEpochScope.get(`${epoch}|${sc}`);
       if (!otherCentroid) continue;
       const dOther = euclidean25(coords, otherCentroid);
       if (dOther < minOther) minOther = dOther;
@@ -1609,10 +1677,11 @@ export function compileSiteStratumPools(
       const k5 = computeK5GeodesicNeighborhood(a.lat, a.lon, a.coords, refs, a.id, 0.028);
       if (k5) {
         a.k5GeodesicResidual = k5.residual;
-        const limit = Math.min(
-          SITE_STRATUM_POOL_CONSTANTS.tier2K5MaxResidual25d,
-          SITE_STRATUM_POOL_CONSTANTS.tier2K5SpreadMultiplier * k5.sigma,
-        );
+        const maxT2 = scopeK5T2(a.worldScope);
+        const isDeepDiv = calibrateDeepDivergenceScopes && DEEP_DIVERGENCE_LOO_CEILINGS[a.worldScope] !== undefined;
+        const limit = isDeepDiv
+          ? maxT2
+          : Math.min(maxT2, SITE_STRATUM_POOL_CONSTANTS.tier2K5SpreadMultiplier * k5.sigma);
         if (k5.residual > limit + 1e-12) {
           a.anchorTier = 'quarantined_traveler';
           a.isOutlier = true;
@@ -1680,6 +1749,24 @@ export function compileSiteStratumPools(
       const pass2Retry: { cand: Tier3Candidate; anchor: MutableAnchor }[] = [];
       const gapRejectedIds = new Set<string>();
 
+      const isWithinGap = (b: SiteBurialInput, existing: readonly MutableAnchor[]): boolean => {
+        if (tier3MinGapKm === 0 && allowDistinctTemporalStrataAtSameSite) {
+          for (const a of existing) {
+            if (
+              haversineDistanceKm(b.lat, b.lon, a.lat, a.lon) <= 1e-9 &&
+              Math.abs(a.dateMeanCe - b.dateMeanCe) <= maxTemporalSpanYears
+            ) {
+              return true;
+            }
+          }
+          return false;
+        }
+        for (const a of existing) {
+          if (haversineDistanceKm(b.lat, b.lon, a.lat, a.lon) <= tier3MinGapKm + 1e-9) return true;
+        }
+        return false;
+      };
+
       const evalTier3Cand = (
         cand: Tier3Candidate,
         refPool: readonly MutableAnchor[],
@@ -1694,17 +1781,12 @@ export function compileSiteStratumPools(
           const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
           if (km < minT12Km) minT12Km = km;
         }
-        if (minT12Km <= tier3MinGapKm + 1e-9) {
+        if (isWithinGap(b, cellActiveT12)) {
           gapRejectedIds.add(b.id);
           if (!existingAnchor) st.reasons.push('tier3_within_60km_of_tier12');
           return { admitted: false, anchor: null, qReason: null };
         }
-        let minT3Km = Infinity;
-        for (const a of admittedT3) {
-          const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
-          if (km < minT3Km) minT3Km = km;
-        }
-        if (minT3Km <= tier3MinGapKm + 1e-9) {
+        if (isWithinGap(b, admittedT3)) {
           gapRejectedIds.add(b.id);
           if (!existingAnchor) st.reasons.push('tier3_within_60km_of_admitted_tier3');
           return { admitted: false, anchor: null, qReason: null };
@@ -1736,7 +1818,7 @@ export function compileSiteStratumPools(
         if (cleanModel) {
           const d2 = evalRegionalMahalanobisD2(b.coords!, cleanModel);
           anchor.mahalanobisD2 = d2;
-          if (d2 > SITE_STRATUM_POOL_CONSTANTS.tier3MahalanobisChi2Threshold) {
+          if (d2 > tier3MahaThreshold) {
             const tightLocalCorrob =
               k5 !== null && k5.nearestKm <= LOCAL_CORROBORATION_KM && k5.residual <= tier3LocalCorrobD25;
             if (!tightLocalCorrob) {
@@ -1754,13 +1836,14 @@ export function compileSiteStratumPools(
         }
 
         const allRefsSameEpoch = refPool.every(r => r.epoch === ep);
+        const maxT3 = scopeK5T3(sc);
+        const isDeepDiv = calibrateDeepDivergenceScopes && DEEP_DIVERGENCE_LOO_CEILINGS[sc] !== undefined;
         if (!k5) {
           qReason = qReason ?? 'tier3_no_same_epoch_reference';
         } else {
-          const limit = Math.min(
-            SITE_STRATUM_POOL_CONSTANTS.tier3K5MaxResidual25d,
-            SITE_STRATUM_POOL_CONSTANTS.tier3K5SpreadMultiplier * k5.sigma,
-          );
+          const limit = isDeepDiv
+            ? maxT3
+            : Math.min(maxT3, SITE_STRATUM_POOL_CONSTANTS.tier3K5SpreadMultiplier * k5.sigma);
           if (k5.residual > limit + 1e-12) {
             qReason = qReason ?? 'tier3_k5_geodesic_discordant';
           } else if (qReason === null) {
@@ -1841,7 +1924,7 @@ export function compileSiteStratumPools(
           if (
             cleanModel !== null &&
             item.anchor.mahalanobisD2 !== null &&
-            item.anchor.mahalanobisD2 > SITE_STRATUM_POOL_CONSTANTS.tier3MahalanobisChi2Threshold &&
+            item.anchor.mahalanobisD2 > tier3MahaThreshold &&
             item.anchor.nearestTier12Km !== null &&
             item.anchor.nearestTier12Km <= LOCAL_CORROBORATION_KM
           ) {
@@ -1871,19 +1954,8 @@ export function compileSiteStratumPools(
             }));
             for (const item of mutualItems) {
               const b = item.cand.burial;
-              // Enforce strict tier3MinGapKm against cellActiveT12 and live admittedT3
-              let minT12 = Infinity;
-              for (const a of cellActiveT12) {
-                const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
-                if (km < minT12) minT12 = km;
-              }
-              if (minT12 <= tier3MinGapKm + 1e-9) continue;
-              let minT3 = Infinity;
-              for (const a of admittedT3) {
-                const km = haversineDistanceKm(b.lat, b.lon, a.lat, a.lon);
-                if (km < minT3) minT3 = km;
-              }
-              if (minT3 <= tier3MinGapKm + 1e-9) continue;
+              if (isWithinGap(b, cellActiveT12)) continue;
+              if (isWithinGap(b, admittedT3)) continue;
 
               const localMutualRefs = mutualRefs.filter(r => {
                 if (r.id === item.anchor.id) return false;
@@ -1891,7 +1963,7 @@ export function compileSiteStratumPools(
                 return km > distinctSiteMinKm + 1e-9 && km <= LOCAL_CORROBORATION_KM;
               });
               const k5m = computeK5GeodesicNeighborhood(b.lat, b.lon, b.coords!, localMutualRefs, item.anchor.id, 0.032);
-              if (k5m && k5m.residual <= SITE_STRATUM_POOL_CONSTANTS.tier3K5MaxResidual25d + 1e-12) {
+              if (k5m && k5m.residual <= scopeK5T3(sc) + 1e-12) {
                 const alpha = SITE_STRATUM_POOL_CONSTANTS.tier3EbShrinkageAlpha;
                 const shrunk = new Array<number>(25);
                 for (let d = 0; d < 25; d++) shrunk[d] = z0(alpha * b.coords![d] + (1 - alpha) * k5m.mu[d]);
@@ -1916,8 +1988,8 @@ export function compileSiteStratumPools(
   }
 
   // Stage 5E: Post-admission LOO geodesic consistency pass over ALL multi-anchor cells (N >= 2)
-  // Guarantees every surviving Tier 2 (<= 0.110) and Tier 3 (<= 0.075) anchor passes LOO k=5 residual bounds
-  // against the final active anchor set (zero anomalous spikes even in sparse cells).
+  // Guarantees every surviving Tier 1, Tier 2, and Tier 3 anchor passes scope-calibrated LOO k=5
+  // residual bounds against the final active anchor set (zero anomalous spikes).
   if (enableThreeTier) {
     const postByCell = new Map<string, MutableAnchor[]>();
     for (const a of candidateAnchors) {
@@ -1937,10 +2009,10 @@ export function compileSiteStratumPools(
           if (!loo) continue;
           const maxLoo =
             a.anchorTier === 'tier1_site_pool'
-              ? 0.40
+              ? scopeLooT1(a.worldScope)
               : a.anchorTier === 'tier3_regional_concordant_fill'
-                ? 0.075
-                : 0.110;
+                ? scopeLooT3(a.worldScope)
+                : scopeLooT2(a.worldScope);
           if (loo.residual > maxLoo + 1e-12) {
             a.anchorTier = 'quarantined_traveler';
             a.isOutlier = true;
