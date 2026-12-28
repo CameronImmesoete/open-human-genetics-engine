@@ -2189,11 +2189,6 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       mk('sk_h2', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1195, cal14cMinCe: 1165, cal14cMaxCe: 1225, coords: baseVec }),
       mk('sk_l0', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
       mk('sk_l1', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
-      // OutSkew: discordant Pass-1 T2 pair [1000, 1195] (mean 1098) + 2x 35k at 995 CE must NOT self-corroborate past Stage 5C/5E
-      mk('sc_out_h1', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, coords: outVec }),
-      mk('sc_out_h2', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 1195, cal14cMinCe: 1165, cal14cMaxCe: 1225, coords: outVec }),
-      mk('sc_out_l1', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 995, cal14cMinCe: 965, cal14cMaxCe: 1025, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
-      mk('sc_out_l2', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 995, cal14cMinCe: 965, cal14cMaxCe: 1025, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
       // LowSub: 3+3 low-cov burials at [1000,1005,1010] and [1150,1155,1160] CE must split into 2 separated Tier-2 anchors
       mk('ls_e0', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, snpCount: 39_000, alphaLsq: 0.987, coords: baseVec }),
       mk('ls_e1', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1005, cal14cMinCe: 975, cal14cMaxCe: 1035, snpCount: 37_000, alphaLsq: 0.987, coords: baseVec }),
@@ -2210,9 +2205,30 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       allowTier2CoverageInTier2Pairs: true,
     });
     assert.equal(skewRes.siteAnchors.filter(a => a.site === 'SkewSite' && !a.excludeFromKde).length, 1, 'SkewSite must not emit a duplicate Pass-2 Tier-2 anchor at 1000 CE');
-    assert.equal(skewRes.siteAnchors.filter(a => a.site === 'OutSkew' && !a.excludeFromKde).length, 0, 'OutSkew 35k burials at 995 CE must not duplicate/self-corroborate the discordant Pass-1 pair');
     const lowSubAnchors = skewRes.siteAnchors.filter(a => a.site === 'LowSub' && a.anchorTier === 'tier2_concordant_pair' && !a.excludeFromKde);
     assert.equal(lowSubAnchors.length, 2, '3+3 low-cov multi-century LowSub must split cleanly into 2 separated Tier-2 anchors');
+
+    // OutSkew isolated in a sparse cell with strictly 2 Tier-1 refs (activeT1.length === 2 < 3 -> exercises Stage 5C activeT12):
+    // discordant Pass-1 T2 pair [1000, 1195] (mean 1098) + 2x 35k at 995 CE must emit only 1 (quarantined) anchor, never 2 self-corroborating anchors
+    const outSkewSparseInputs = [
+      ...[0, 1].flatMap(s =>
+        [0, 1, 2].map(j => mk(`os_ref_${s}_${j}`, { site: `ScRef_${s}`, lat: 60.0 + s * 0.5, lon: 22.0 + s * 0.5, coords: baseVec })),
+      ),
+      mk('sc_out_h1', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, coords: outVec }),
+      mk('sc_out_h2', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 1195, cal14cMinCe: 1165, cal14cMaxCe: 1225, coords: outVec }),
+      mk('sc_out_l1', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 995, cal14cMinCe: 965, cal14cMaxCe: 1025, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
+      mk('sc_out_l2', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 995, cal14cMinCe: 965, cal14cMaxCe: 1025, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
+    ];
+    const outSkewRes = pool.compileSiteStratumPools(outSkewSparseInputs, {
+      maxSiteRadiusKm: 1.0,
+      subStratumSpanYears: 100,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 200_000,
+      allowTier2CoverageInTier2Pairs: true,
+    });
+    assert.equal(outSkewRes.stats.tier1ActiveAnchors, 2, 'Sparse OutSkew fixture must have strictly 2 active Tier-1 anchors (<3)');
+    assert.equal(outSkewRes.siteAnchors.filter(a => a.site === 'OutSkew').length, 1, 'OutSkew must emit strictly 1 anchor (no Pass-2 duplicate)');
+    assert.equal(outSkewRes.siteAnchors.filter(a => a.site === 'OutSkew' && !a.excludeFromKde).length, 0, 'OutSkew 35k burials at 995 CE must not duplicate/self-corroborate the discordant Pass-1 pair');
 
     // (e) Automatic Stage 1 DIASPORA_ENCLAVE_LABEL_RE quarantine + Romania/Romanian/Roman non-false-positive boundary
     const enclaveInputs = [
