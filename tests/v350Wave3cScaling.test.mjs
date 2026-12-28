@@ -132,11 +132,11 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
   it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 2,600,000 B payload (<= 55.0 B/row), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.2.0');
+    assert.equal(manifest.version, '4.3.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.totalShards, 89);
-    assert.equal(manifest.totalUniqueCohorts, 30007);
-    assert.equal(manifest.totalUniqueIndividuals, 70601);
+    assert.equal(manifest.totalUniqueCohorts, 30383);
+    assert.equal(manifest.totalUniqueIndividuals, 70717);
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `Payload ${manifest.totalOhgeBytes} exceeds 2,600,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 55.0,

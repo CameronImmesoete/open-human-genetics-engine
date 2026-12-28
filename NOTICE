@@ -10,7 +10,7 @@ linking to https://immesoete.cam.
 
 Third-party open scientific data provenance:
 - Allen Ancient DNA Resource (AADR) v66.p1 (Harvard Reich Lab, CC0-1.0, DOI 10.7910/DVN/FFIDCW)
-- Poseidon Community Archive (MPI-EVA Leipzig, CC-BY)
+- Poseidon Community Archive (MPI-EVA Leipzig, CC-BY-4.0; including open 2026 PR submissions #348/#349/#350 converted from public ENA BAMs: Blöcher et al. Nature 2026 DOI 10.1038/s41586-026-10437-3, Aydoğan et al. Cell 2026 DOI 10.1016/j.cell.2026.10.041, and Moroni et al. iScience 2026 DOI 10.1016/j.isci.2026.117783)
 - METU Archaeogenomics Dataset (November 2026 pseudohaploid EIGENSTRAT release, Middle East Technical University, CC-BY-4.0, DOI 10.5281/zenodo.24549841)
 - Natural Earth 1:50m physical vectors (Public Domain)
 - PhyloTree 17.3 rCRS mitochondrial phylogeny, weights, and HaploGrep 3 indel rules (genepi/phylotree-rcrs-17 tag 17.3, MIT License, Copyright (c) 2022 Institute of Genetic Epidemiology; van Oven & Kayser 2009 DOI 10.1002/humu.20921; van Oven 2015 DOI 10.1016/j.fsigss.2015.09.155; Schonherr et al. 2023 DOI 10.1093/nar/gkad284)
