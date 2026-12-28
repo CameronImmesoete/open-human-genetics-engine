@@ -1498,7 +1498,7 @@ export function compileSiteStratumPools(
     const hasSplitLowCov = lowCovBurials.length > 0;
     const t12ConsumedIds = new Set<string>();
     const t12KeptIds = new Set<string>();
-    const t12Pass1Anchors: MutableAnchor[] = [];
+    const t12Pass1Anchors: { readonly anchor: MutableAnchor; readonly minDateMeanCe: number; readonly maxDateMeanCe: number }[] = [];
 
     const runCellPass = (
       passBurials: readonly SiteBurialInput[],
@@ -1559,7 +1559,13 @@ export function compileSiteStratumPools(
                 cellKey,
               );
               tier12Candidates.push(rec);
-              t12Pass1Anchors.push(rec);
+              let minMemberD = Infinity;
+              let maxMemberD = -Infinity;
+              for (const b of survivors) {
+                if (b.dateMeanCe < minMemberD) minMemberD = b.dateMeanCe;
+                if (b.dateMeanCe > maxMemberD) maxMemberD = b.dateMeanCe;
+              }
+              t12Pass1Anchors.push({ anchor: rec, minDateMeanCe: minMemberD, maxDateMeanCe: maxMemberD });
               return;
             }
 
@@ -1684,8 +1690,15 @@ export function compileSiteStratumPools(
                       const { kept: spSurv } = iterativeLocalMadTrim(spUnrel, minEffectiveN);
                       if (passMode !== 'tier23_lowcov' && spSurv.length >= minEffectiveN) {
                         survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
-                      } else if (enableThreeTier && isValidTier2Pair(spSurv)) {
-                        survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
+                      } else if (enableThreeTier) {
+                        const spPair = isValidTier2Pair(spSurv)
+                          ? spSurv
+                          : passMode === 'tier23_lowcov' && allowTier2CoverageInTier2Pairs && spSurv.length > 2
+                            ? findBestTier2Pair(spSurv)
+                            : null;
+                        if (spPair) {
+                          survMeans.push(Math.round(spPair.reduce((acc, b) => acc + b.dateMeanCe, 0) / spPair.length));
+                        }
                       }
                     }
                     survMeans.sort((a, b) => a - b);
@@ -1737,15 +1750,17 @@ export function compileSiteStratumPools(
           }
           continue;
         }
-        // Suppress co-located same-stratum low-coverage duplicates over Pass-1 anchors so Pass 2
-        // never emits a duplicate co-located Tier-2 anchor or self-corroborates a discordant site.
+        // Suppress co-located same-stratum low-coverage duplicates over Pass-1 anchors (using each Pass-1
+        // anchor's exact member [minDateMeanCe, maxDateMeanCe] span) so Pass 2 never emits a duplicate
+        // co-located Tier-2 anchor or self-corroborates a discordant site.
         const bCult = normalizeCultureTag(b);
         const overlapsPass1 = t12Pass1Anchors.some(
           pa =>
-            haversineDistanceKm(b.lat, b.lon, pa.lat, pa.lon) <= maxSiteRadiusKm &&
-            Math.abs(b.dateMeanCe - pa.dateMeanCe) <= pass2TimeWindow &&
-            bCult === pa.cultureTag &&
-            euclidean25(b.coords!, pa.coords) <= mixedCut,
+            haversineDistanceKm(b.lat, b.lon, pa.anchor.lat, pa.anchor.lon) <= maxSiteRadiusKm &&
+            b.dateMeanCe >= pa.minDateMeanCe - pass2TimeWindow &&
+            b.dateMeanCe <= pa.maxDateMeanCe + pass2TimeWindow &&
+            bCult === pa.anchor.cultureTag &&
+            euclidean25(b.coords!, pa.anchor.coords) <= mixedCut,
         );
         if (overlapsPass1) {
           const st = states.get(b.id);

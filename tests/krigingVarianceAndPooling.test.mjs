@@ -2151,14 +2151,19 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       assert.equal(sub32.filter(a => a.anchorTier === 'tier2_concordant_pair').length, 1);
     }
 
-    // (d3) Cross-pass Q-06 direct-edge kinship pruning (CRS-CODE-02) & sparse-cell outlier anti-self-corroboration (CRS-CODE-01)
+    // (d3) Cross-pass Q-06 direct-edge kinship pruning (> maxSiteRadiusKm=1.0 km so overlapsPass1 cannot mask it,
+    //      degree=2.5 pruned vs degree=3.0 kept), SkewSite/OutSkew member-date-span overlapsPass1 with subStratumSpanYears=100,
+    //      and 3+3 low-cov subStratumSpanYears=100 splitting (CRS-CODE-01/02)
     const crossKinInputs = [
-      // Pass-1 Tier-1 at (60.0, 22.0) with degree=1 edge to offset 35k burial l1 at (60.008, 22.0) [0.89 km]
-      mk('ck_h1', { site: 'CemA', lat: 60.0, lon: 22.0, coords: baseVec, kinshipEdges: [{ targetId: 'ck_l1', degree: 1 }] }),
+      // Pass-1 Tier-1 at (60.0, 22.0); CemB at (60.015, 22.0) is 1.67 km > maxSiteRadiusKm=1.0 km so ONLY cross-pass kinship acts
+      mk('ck_h1', { site: 'CemA', lat: 60.0, lon: 22.0, coords: baseVec, kinshipEdges: [{ targetId: 'ck_l1', degree: 2.5 }] }),
       mk('ck_h2', { site: 'CemA', lat: 60.0, lon: 22.0, coords: baseVec }),
       mk('ck_h3', { site: 'CemA', lat: 60.0, lon: 22.0, coords: baseVec }),
-      mk('ck_l1', { site: 'CemB', lat: 60.008, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec, kinshipEdges: [{ targetId: 'ck_h1', degree: 1 }] }),
-      mk('ck_l2', { site: 'CemB', lat: 60.015, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('ck_l1', { site: 'CemB', lat: 60.015, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec, kinshipEdges: [{ targetId: 'ck_h1', degree: 2.5 }] }),
+      mk('ck_l2', { site: 'CemB', lat: 60.016, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      // CemC at (60.035, 22.0) with degree=3.0 (> 2.5) must NOT be kin-pruned and must form a Tier-2 pair
+      mk('ck_k1', { site: 'CemC', lat: 60.035, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec, kinshipEdges: [{ targetId: 'ck_h2', degree: 3.0 }] }),
+      mk('ck_k2', { site: 'CemC', lat: 60.036, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
     ];
     const crossKinRes = pool.compileSiteStratumPools(crossKinInputs, {
       maxSiteRadiusKm: 1.0,
@@ -2166,31 +2171,48 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       tier3MinSnps: 200_000,
       allowTier2CoverageInTier2Pairs: true,
     });
-    assert.equal(crossKinRes.burials.find(b => b.id === 'ck_l1')?.kinPrunedFromAnchor, true, 'Cross-pass degree=1 kin ck_l1 must be kin-pruned');
-    assert.equal(crossKinRes.stats.tier2ActiveAnchors, 0, 'Offset CemB must not form a Tier-2 pair after cross-pass kinship pruning removes ck_l1');
+    const ckL1 = crossKinRes.burials.find(b => b.id === 'ck_l1');
+    assert.equal(ckL1?.kinPrunedFromAnchor, true, 'Cross-pass degree=2.5 kin ck_l1 beyond 1 km must be kin-pruned');
+    assert.ok(ckL1?.exclusionReasons.includes('kin_pruned_direct'), 'ck_l1 must record kin_pruned_direct');
+    assert.equal(crossKinRes.stats.kinPrunedBurials, 1, 'Exactly 1 burial (ck_l1) must be kin-pruned');
+    assert.equal(crossKinRes.siteAnchors.filter(a => a.site === 'CemB' && !a.excludeFromKde).length, 0, 'CemB must not form Tier-2 after ck_l1 is pruned');
+    assert.equal(crossKinRes.siteAnchors.filter(a => a.site === 'CemC' && a.anchorTier === 'tier2_concordant_pair' && !a.excludeFromKde).length, 1, 'CemC with degree=3.0 must remain active Tier-2');
 
     const outVec = baseVec.map((v, k) => (k === 0 ? v + 0.14 : v));
-    const selfCorrobInputs = [
+    const skewAndLowSubInputs = [
       ...[0, 1].flatMap(s =>
         [0, 1, 2].map(j => mk(`sc_ref_${s}_${j}`, { site: `ScRef_${s}`, lat: 60.0 + s * 0.5, lon: 22.0 + s * 0.5, coords: baseVec })),
       ),
-      // Discordant outlier site (d_25 = 0.14): 2x 200k + 2x 35k co-located must NOT self-corroborate past Stage 5C/5E
-      mk('sc_out_h1', { site: 'OutCem', lat: 61.0, lon: 23.0, coords: outVec }),
-      mk('sc_out_h2', { site: 'OutCem', lat: 61.0, lon: 23.0, coords: outVec }),
-      mk('sc_out_l1', { site: 'OutCem', lat: 61.0, lon: 23.0, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
-      mk('sc_out_l2', { site: 'OutCem', lat: 61.0, lon: 23.0, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
+      // SkewSite: Pass-1 T1 members [1000, 1195, 1195] (mean 1130) + 2x 35k at 1000 CE must stay 1 anchor under subStratumSpanYears=100
+      mk('sk_h0', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, coords: baseVec }),
+      mk('sk_h1', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1195, cal14cMinCe: 1165, cal14cMaxCe: 1225, coords: baseVec }),
+      mk('sk_h2', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1195, cal14cMinCe: 1165, cal14cMaxCe: 1225, coords: baseVec }),
+      mk('sk_l0', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('sk_l1', { site: 'SkewSite', lat: 60.7, lon: 22.7, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      // OutSkew: discordant Pass-1 T2 pair [1000, 1195] (mean 1098) + 2x 35k at 995 CE must NOT self-corroborate past Stage 5C/5E
+      mk('sc_out_h1', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, coords: outVec }),
+      mk('sc_out_h2', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 1195, cal14cMinCe: 1165, cal14cMaxCe: 1225, coords: outVec }),
+      mk('sc_out_l1', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 995, cal14cMinCe: 965, cal14cMaxCe: 1025, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
+      mk('sc_out_l2', { site: 'OutSkew', lat: 61.0, lon: 23.0, dateMeanCe: 995, cal14cMinCe: 965, cal14cMaxCe: 1025, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
+      // LowSub: 3+3 low-cov burials at [1000,1005,1010] and [1150,1155,1160] CE must split into 2 separated Tier-2 anchors
+      mk('ls_e0', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1000, cal14cMinCe: 970, cal14cMaxCe: 1030, snpCount: 39_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('ls_e1', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1005, cal14cMinCe: 975, cal14cMaxCe: 1035, snpCount: 37_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('ls_e2', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1010, cal14cMinCe: 980, cal14cMaxCe: 1040, snpCount: 34_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('ls_l0', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1150, cal14cMinCe: 1120, cal14cMaxCe: 1180, snpCount: 38_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('ls_l1', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1155, cal14cMinCe: 1125, cal14cMaxCe: 1185, snpCount: 36_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('ls_l2', { site: 'LowSub', lat: 61.5, lon: 23.5, dateMeanCe: 1160, cal14cMinCe: 1130, cal14cMaxCe: 1190, snpCount: 34_000, alphaLsq: 0.987, coords: baseVec }),
     ];
-    const selfCorrobRes = pool.compileSiteStratumPools(selfCorrobInputs, {
+    const skewRes = pool.compileSiteStratumPools(skewAndLowSubInputs, {
       maxSiteRadiusKm: 1.0,
+      subStratumSpanYears: 100,
       tier2MinSnps: 30_000,
       tier3MinSnps: 200_000,
       allowTier2CoverageInTier2Pairs: true,
     });
-    assert.equal(
-      selfCorrobRes.siteAnchors.filter(a => a.site === 'OutCem' && !a.excludeFromKde).length,
-      0,
-      'Co-located 35k burials must NEVER duplicate a discordant Pass-1 outlier pair to bypass Stage 5C/5E',
-    );
+    assert.equal(skewRes.siteAnchors.filter(a => a.site === 'SkewSite' && !a.excludeFromKde).length, 1, 'SkewSite must not emit a duplicate Pass-2 Tier-2 anchor at 1000 CE');
+    assert.equal(skewRes.siteAnchors.filter(a => a.site === 'OutSkew' && !a.excludeFromKde).length, 0, 'OutSkew 35k burials at 995 CE must not duplicate/self-corroborate the discordant Pass-1 pair');
+    const lowSubAnchors = skewRes.siteAnchors.filter(a => a.site === 'LowSub' && a.anchorTier === 'tier2_concordant_pair' && !a.excludeFromKde);
+    assert.equal(lowSubAnchors.length, 2, '3+3 low-cov multi-century LowSub must split cleanly into 2 separated Tier-2 anchors');
 
     // (e) Automatic Stage 1 DIASPORA_ENCLAVE_LABEL_RE quarantine + Romania/Romanian/Roman non-false-positive boundary
     const enclaveInputs = [
