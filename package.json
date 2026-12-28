@@ -1,8 +1,8 @@
 {
   "name": "open-human-genetics-engine",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "license": "Apache-2.0",
-  "description": "Zero-dependency, 100% client-side pure TypeScript Open Human Genetics & Global25 (G25) population genetics and local microarray analysis engine: 7 world regions, Wave 5A+5B+5C 11,887 zero-preprint cited core-epoch cohorts (69,619 individuals) + lazy M26-2 prehistoric atlas shard + lazy v4.3.0 Sovereign Apache-2.0 OpenPCA-25 3-Tier M89 .ohge v2 columnar shards (30,383 rows / 70,717 unique individuals: 21,303 named ancient burials [17,425 native OpenPCA-25 incl. METU Nov 2026 & 2026 Poseidon PRs #348-#350], 4,606 active 3-Tier site-stratum anchors [1,327 T1 / 809 T2 / 2,470 T3], 4,474 modern rows [653 native OpenPCA-25], 441 DOIs, 1.47 MB) + calibrated Ordinary Kriging variance (sigma_K) + lazy Studio 11-14 & 21-23 G25-free modules (0 B eager root FLJS), Language Atlas, Native GenUI, local rsID Explorer, archaeogenetics/spatial/no-genomes gates + O(N) STDIO MCP server (52 tools) and 58-command CLI.",
+  "description": "Zero-dependency, 100% client-side pure TypeScript Open Human Genetics & Global25 (G25) population genetics and local microarray analysis engine: 7 world regions, Wave 5A+5B+5C 11,887 zero-preprint cited core-epoch cohorts (69,619 individuals) + lazy M26-2 prehistoric atlas shard + lazy v4.4.0 Sovereign Apache-2.0 OpenPCA-25 3-Tier M89 .ohge v2 columnar shards (30,517 rows / 70,783 unique individuals: 21,369 named ancient burials [17,521 native OpenPCA-25 incl. METU Nov 2026, 2026 Poseidon PRs #348-#350, & 7 open 2025-2026 CC0/CC-BY/MIT 1240K studies], 4,674 active 3-Tier site-stratum anchors [1,342 T1 / 842 T2 / 2,490 T3], 4,474 modern rows [684 native OpenPCA-25 incl. AADR HO Modern & Sudan PLINK], 443 DOIs, 1.47 MB) + calibrated Ordinary Kriging variance (sigma_K) + lazy Studio 11-14 & 21-23 G25-free modules (0 B eager root FLJS), Language Atlas, Native GenUI, local rsID Explorer, archaeogenetics/spatial/no-genomes gates + O(N) STDIO MCP server (52 tools) and 58-command CLI.",
   "type": "module",
   "sideEffects": [
     "./dist/mtdnaBaselines.js",

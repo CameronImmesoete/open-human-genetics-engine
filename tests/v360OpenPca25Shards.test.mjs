@@ -49,11 +49,11 @@ const ANCIENT_EPOCHS = new Set([
   'early_modern',
 ]);
 
-describe('v4.3.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
+describe('v4.4.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.3.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.3.0');
+    assert.equal(pkg.version, '4.4.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.4.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.3.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.3.0');
+    assert.equal(manifest.version, '4.4.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -194,13 +194,13 @@ describe('v4.3.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(totalProjectedAncientBurials >= 17_150, `Projected ancient burials ${totalProjectedAncientBurials} < 17,150`);
     assert.equal(manifest.projectedAncientBurials, totalProjectedAncientBurials);
     assert.ok(
-      typeof manifest.strandedArchiveMatchedBurials === 'number' && manifest.strandedArchiveMatchedBurials <= 250,
-      `Low-alpha Q-12 rejected AADR >=30k rows ${manifest.strandedArchiveMatchedBurials} out of bounds`,
+      typeof manifest.strandedArchiveMatchedBurials === 'number' && manifest.strandedArchiveMatchedBurials <= 270,
+      `Low-alpha Q-12 / cross-study lab-code rejected AADR >=30k rows ${manifest.strandedArchiveMatchedBurials} out of bounds`,
     );
 
-    // Epoch-by-epoch and region-by-region clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.3.0, zero weakened gates)
-    assert.ok(totalActiveAncientAnchors >= 4600, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4600`);
-    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4050, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4050`);
+    // Epoch-by-epoch and region-by-region clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.4.0, zero weakened gates)
+    assert.ok(totalActiveAncientAnchors >= 4665, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4665`);
+    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4140, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4140`);
     assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1320, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1320`);
     assert.ok((manifest.tier2SiteAnchors ?? 0) >= 805, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 805`);
     assert.ok((manifest.tier3SiteAnchors ?? 0) >= 2465, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 2465`);
@@ -219,11 +219,135 @@ describe('v4.3.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok((byScope.south_asia ?? 0) >= 36, `South Asia anchors ${byScope.south_asia} < 36`);
     assert.ok((byScope.sub_saharan_africa ?? 0) >= 62, `Africa anchors ${byScope.sub_saharan_africa} < 62`);
 
-    // Case-sensitive outlier-regex regression: capital-O place/site names must never be falsely flagged isOutlier=true
-    for (const { row } of allAncientNamed) {
+    // Case-sensitive outlier-regex regression + v4.4.0 CRS hardening shields:
+    // - |coord| <= 0.85 across all M89 rows
+    // - zero Track B cross-country/cross-time exact 25D vector duplicates
+    // - PRK001_ss_outlier quarantined (isOutlier=true)
+    // - Zhao et al. Narensu-aDNA rows stamped MIT (not CC-BY-4.0)
+    const tbVecMap = new Map();
+    let mitZhaoCount = 0;
+    let prk001Seen = false;
+    for (const { track, row } of allAncientNamed) {
       if (/(?:_Orkney_|_Oise_|_OkuziniCave_)/.test(row.groupId)) {
         assert.equal(row.isOutlier, false, `False-positive /i outlier flag on ${row.groupId}`);
       }
+      if (row.groupId.includes('PRK001')) {
+        prk001Seen = true;
+        assert.equal(row.isOutlier, true, `Published outlier ${row.groupId} must be quarantined`);
+        assert.equal(row.excludeFromKde, true);
+      }
+      if (row.primaryDoi === '10.1186/s13059-026-03943-0') {
+        assert.equal(row.spdx, 'MIT', `Zhao et al. Narensu-aDNA dataset row ${row.id} must be stamped MIT`);
+        mitZhaoCount++;
+      }
+      if (Array.isArray(row.coords)) {
+        for (const v of row.coords) {
+          assert.ok(Number.isFinite(v) && Math.abs(v) <= 0.85, `Coordinate out of envelope on ${row.id}: ${v}`);
+        }
+        if (track === 'track_b') {
+          const vk = row.coords.map(v => Math.round(v * 10000)).join(',');
+          const prev = tbVecMap.get(vk);
+          if (prev) {
+            assert.ok(
+              prev.country === row.country && Math.abs(prev.dateMeanCe - row.dateMeanCe) <= 500,
+              `Track B cross-wired duplicate 25D vector: ${prev.groupId} (${prev.country}, ${prev.dateMeanCe}) vs ${row.groupId} (${row.country}, ${row.dateMeanCe})`,
+            );
+          } else {
+            tbVecMap.set(vk, row);
+          }
+        }
+      }
+    }
+    assert.equal(prk001Seen, true, 'PRK001 burial must be present and quarantined');
+    assert.equal(mitZhaoCount, 6, 'All 6 Zhao et al. Narensu-aDNA named burials must carry MIT SPDX');
+
+    // P0 diaspora enclave guard: zero Erfurt/Ashkenazi/Tarrega/Jewish/ChristianOrJewish rows may appear active (excludeFromKde=false) in M89 ancient shards
+    for (const entry of manifest.shards) {
+      if (entry.epoch === 'modern') continue;
+      const dec = m89Loader.decodeM89ShardBytes(
+        entry.shardPath,
+        new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/')))),
+        sharedDict,
+      );
+      for (const r of dec.pooledRows) {
+        if (!r.excludeFromKde) {
+          assert.equal(
+            /(?:^|[^A-Za-z])(?:erfurt|tarrega|ashkenazi|sephard(?:ic|im)?|tzarfati|romaniote|italki|karaite|sabbatean|donme|jewish|christianorjewish|romani|sinti|kalderash|parsi|pogrom)(?:$|[^A-Za-z])/i.test(
+              `${r.site} ${r.groupId} ${r.display}`,
+            ),
+            false,
+            `Active M89 ancient anchor leaked minority diaspora enclave: ${entry.shardPath} ${r.id} (${r.groupId})`,
+          );
+        }
+      }
+    }
+  });
+
+  it('enforces build-m89-site-averages.mjs v4.4.0 coordinate bounds, modern-vs-ancient isolation, merged-ID dedup, and SPDX helpers', async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const builder = await import('../scripts/build-m89-site-averages.mjs');
+
+    // (a) isValidOpenPca25Coords rejects exploded vectors (e.g. PC1=+2.46) and NaN/wrong length
+    const goodVec = new Array(25).fill(0.05);
+    const badVec = [2.4644, ...new Array(24).fill(0.01)];
+    assert.equal(builder.isValidOpenPca25Coords(goodVec), true);
+    assert.equal(builder.isValidOpenPca25Coords(badVec), false);
+    assert.equal(builder.isValidOpenPca25Coords([Number.NaN, ...new Array(24).fill(0)]), false);
+    assert.equal(builder.isValidOpenPca25Coords(new Array(24).fill(0)), false);
+
+    // (b) expandMergedSampleIds handles dot and underscore merged Moon et al. IDs
+    const mergedDot = builder.expandMergedSampleIds('IMD002_003.merged');
+    assert.ok(mergedDot.has('imd002') && mergedDot.has('imd003') && mergedDot.has('imd002003merged'));
+    const mergedUnder = builder.expandMergedSampleIds('joy026_046_mer');
+    assert.ok(mergedUnder.has('joy026') && mergedUnder.has('joy046') && mergedUnder.has('joy026046merged'));
+
+    // (c) archiveSpdx maps MIT vs CC0-1.0 vs CC-BY-4.0 cleanly
+    assert.equal(builder.archiveSpdx('github-v440-mit'), 'MIT');
+    assert.equal(builder.archiveSpdx('dryad-v440-cc0'), 'CC0-1.0');
+    assert.equal(builder.archiveSpdx('zenodo-v440-cc0'), 'CC0-1.0');
+    assert.equal(builder.archiveSpdx('zenodo-v440-ccby'), 'CC-BY-4.0');
+
+    // (d) candidateCidsForBurial never emits interior collision tokens (xxx001, m179, a0101)
+    const hungaryCids = builder.candidateCidsForBurial(
+      { groupId: 'LS_P_DTI_4-5c_xxx001_a181013', display: 'Hungary DTI', site: 'DTI' },
+      null,
+    );
+    assert.equal(hungaryCids.includes('xxx001'), false, 'Interior token xxx001 must not be emitted');
+    const moonCids = builder.candidateCidsForBurial(
+      { groupId: 'SouthKorea_Gyeongsan_ThreeKingdoms_imd002_a0101_a', display: 'South Korea Gyeongsan', site: 'Gyeongsan' },
+      null,
+    );
+    assert.equal(moonCids.includes('imd002'), true, 'Stripping trailing library suffix _a0101_a must recover imd002');
+    assert.equal(moonCids.includes('a0101'), false, 'Library suffix a0101 must never be emitted as a sample ID');
+    for (const badTail of ['a0101', 'ad500', 'bc500', 'p500']) {
+      const c = builder.candidateCidsForBurial(
+        { groupId: `Korea_Gyeongsan_imd002_${badTail}`, display: 'South Korea Gyeongsan', site: 'Gyeongsan' },
+        null,
+      );
+      assert.equal(c.includes(badTail), false, `Bare trailing token ${badTail} must never be emitted as a sample ID`);
+    }
+
+    // (e) loadProjections isolates modern records out of ancient byCid, drops exploded modern coords & ^Ignore_ groups
+    const tmpDir = mkdtempSync(path.join(tmpdir(), 'ohge-v440-proj-'));
+    try {
+      const f = path.join(tmpDir, 'proj.jsonl');
+      const lines = [
+        JSON.stringify({ sampleId: 'ma112', canonicalIds: ['ma112'], dateType: 'modern', groupName: 'Mlabri', country: 'Thailand', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
+        JSON.stringify({ sampleId: 'bad_swahili', dateType: 'modern', groupName: 'Faza_Bajun', country: 'Kenya', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: badVec, archive: 'aadr-ho-modern' }),
+        JSON.stringify({ sampleId: 'ign_mod', dateType: 'modern', groupName: 'Ignore_TestPop', country: 'Kenya', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
+        JSON.stringify({ sampleId: 'IMD002_003.merged', dateType: 'C14', groupName: 'Korea_Silla', country: 'South Korea', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'dryad-v440-cc0' }),
+      ];
+      writeFileSync(f, lines.join('\n') + '\n', 'utf8');
+      const loaded = builder.loadProjections([f]);
+      assert.equal(loaded.byCid.has('ma112'), false, 'Modern records must never enter ancient byCid');
+      assert.equal(loaded.modernCentroids.has('c:kenya|faza_bajun'), false, 'Exploded modern coords must be rejected');
+      assert.equal(loaded.modernCentroids.has('c:kenya|ignore_testpop'), false, '^Ignore_ modern groups must be filtered');
+      assert.equal(loaded.modernCentroids.has('c:thailand|mlabri'), true, 'Valid modern record must populate modernCentroids');
+      assert.equal(loaded.byCid.has('imd002'), true, 'Merged ancient ID must index constituent imd002');
+      assert.equal(loaded.byCid.has('imd003'), true, 'Merged ancient ID must index constituent imd003');
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
