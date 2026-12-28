@@ -2099,21 +2099,28 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     });
     assert.equal(mixedIsolated.stats.tier1EligibleBurials, 6, 'tier1EligibleBurials must count strictly !lowCoverageFlag burials (6, not 11)');
     assert.equal(mixedIsolated.stats.tier1ActiveAnchors, 2, 'Both >=50k Tier-1 pools (SpatChain + MadSite) must survive untouched');
+    assert.equal(mixedIsolated.stats.tier2ActiveAnchors, 0, 'Co-located 35k burials at MadSite must NEVER emit a duplicate Tier-2 anchor over Pass-1 Tier-1');
+    assert.equal(
+      mixedIsolated.siteAnchors.filter(a => a.site === 'MadSite' && !a.excludeFromKde).length,
+      1,
+      'MadSite must have strictly 1 active anchor (no duplicate Pass-2 Tier-2 anchor)',
+    );
     assert.equal(
       mixedIsolated.burials.find(b => b.id === 'mad_h3')?.localTrimOutlier,
       false,
       '200k-SNP mad_h3 must NOT be falsely MAD-trimmed by co-located 35k-SNP burials',
     );
 
-    // (d2) Co-located >=100k Tier-2 pair + 35k burial survival (CRS3-CODE-01 / DOM-R3-03) AND
+    // (d2) Co-located >=100k Tier-2 pair + 2x 35k burial survival & uniqueness (CRS3-CODE-01 / CRS-CODE-01) AND
     //      3+2 high-coverage subStratumSpanYears split invariance with a distant 35k burial (CRS3-CODE-02 / DOM-R3-02)
     const pairMixedInputs = [
       // Ref Tier-1 at (60.0, 22.0)
       ...[0, 1, 2].map(j => mk(`pm_ref_${j}`, { site: 'RefT1', lat: 60.0, lon: 22.0, coords: baseVec })),
-      // NearPair (2x 200k within default 60 km gap of RefT1 + 1x 35k at -0.22 km spatial shatter test)
+      // NearPair (2x 200k within default 60 km gap of RefT1 + 2x 35k co-located burials)
       mk('pm_p1', { site: 'NearPair', lat: 60.35, lon: 22.35, coords: baseVec }),
       mk('pm_p2', { site: 'NearPair', lat: 60.358, lon: 22.35, coords: baseVec }),
       mk('pm_l1', { site: 'NearPair', lat: 60.348, lon: 22.35, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      mk('pm_l2', { site: 'NearPair', lat: 60.352, lon: 22.35, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
       // 3+2 high-coverage temporal sub-stratum site at (62.0, 24.0)
       mk('sub_e0', { site: 'Sub32', lat: 62.0, lon: 24.0, dateMeanCe: 1000, cal14cMinCe: 960, cal14cMaxCe: 1040, coords: baseVec }),
       mk('sub_e1', { site: 'Sub32', lat: 62.0, lon: 24.0, dateMeanCe: 1005, cal14cMinCe: 965, cal14cMaxCe: 1045, coords: baseVec }),
@@ -2129,15 +2136,61 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     ]) {
       const r = pool.compileSiteStratumPools(pairMixedInputs, opts);
       assert.equal(
+        r.siteAnchors.filter(a => a.site === 'NearPair' && !a.excludeFromKde).length,
+        1,
+        'NearPair must emit strictly 1 active Tier-2 anchor (no duplicate Pass-2 Tier-2 anchor from co-located 35k burials)',
+      );
+      assert.equal(
         r.siteAnchors.filter(a => a.site === 'NearPair' && a.anchorTier === 'tier2_concordant_pair' && !a.excludeFromKde).length,
         1,
-        'Co-located >=100k Tier-2 pair must survive untouched alongside a 35k burial (even within default 60 km gap)',
+        'Co-located >=100k Tier-2 pair must survive untouched alongside 2x 35k burials (even within default 60 km gap)',
       );
       const sub32 = r.siteAnchors.filter(a => a.site === 'Sub32' && !a.excludeFromKde);
       assert.equal(sub32.length, 2, '3+2 high-coverage subStratumSpanYears=100 split must stay invariant despite distant 35k burial in cell');
       assert.equal(sub32.filter(a => a.anchorTier === 'tier1_site_pool').length, 1);
       assert.equal(sub32.filter(a => a.anchorTier === 'tier2_concordant_pair').length, 1);
     }
+
+    // (d3) Cross-pass Q-06 direct-edge kinship pruning (CRS-CODE-02) & sparse-cell outlier anti-self-corroboration (CRS-CODE-01)
+    const crossKinInputs = [
+      // Pass-1 Tier-1 at (60.0, 22.0) with degree=1 edge to offset 35k burial l1 at (60.008, 22.0) [0.89 km]
+      mk('ck_h1', { site: 'CemA', lat: 60.0, lon: 22.0, coords: baseVec, kinshipEdges: [{ targetId: 'ck_l1', degree: 1 }] }),
+      mk('ck_h2', { site: 'CemA', lat: 60.0, lon: 22.0, coords: baseVec }),
+      mk('ck_h3', { site: 'CemA', lat: 60.0, lon: 22.0, coords: baseVec }),
+      mk('ck_l1', { site: 'CemB', lat: 60.008, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec, kinshipEdges: [{ targetId: 'ck_h1', degree: 1 }] }),
+      mk('ck_l2', { site: 'CemB', lat: 60.015, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+    ];
+    const crossKinRes = pool.compileSiteStratumPools(crossKinInputs, {
+      maxSiteRadiusKm: 1.0,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 200_000,
+      allowTier2CoverageInTier2Pairs: true,
+    });
+    assert.equal(crossKinRes.burials.find(b => b.id === 'ck_l1')?.kinPrunedFromAnchor, true, 'Cross-pass degree=1 kin ck_l1 must be kin-pruned');
+    assert.equal(crossKinRes.stats.tier2ActiveAnchors, 0, 'Offset CemB must not form a Tier-2 pair after cross-pass kinship pruning removes ck_l1');
+
+    const outVec = baseVec.map((v, k) => (k === 0 ? v + 0.14 : v));
+    const selfCorrobInputs = [
+      ...[0, 1].flatMap(s =>
+        [0, 1, 2].map(j => mk(`sc_ref_${s}_${j}`, { site: `ScRef_${s}`, lat: 60.0 + s * 0.5, lon: 22.0 + s * 0.5, coords: baseVec })),
+      ),
+      // Discordant outlier site (d_25 = 0.14): 2x 200k + 2x 35k co-located must NOT self-corroborate past Stage 5C/5E
+      mk('sc_out_h1', { site: 'OutCem', lat: 61.0, lon: 23.0, coords: outVec }),
+      mk('sc_out_h2', { site: 'OutCem', lat: 61.0, lon: 23.0, coords: outVec }),
+      mk('sc_out_l1', { site: 'OutCem', lat: 61.0, lon: 23.0, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
+      mk('sc_out_l2', { site: 'OutCem', lat: 61.0, lon: 23.0, snpCount: 35_000, alphaLsq: 0.987, coords: outVec }),
+    ];
+    const selfCorrobRes = pool.compileSiteStratumPools(selfCorrobInputs, {
+      maxSiteRadiusKm: 1.0,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 200_000,
+      allowTier2CoverageInTier2Pairs: true,
+    });
+    assert.equal(
+      selfCorrobRes.siteAnchors.filter(a => a.site === 'OutCem' && !a.excludeFromKde).length,
+      0,
+      'Co-located 35k burials must NEVER duplicate a discordant Pass-1 outlier pair to bypass Stage 5C/5E',
+    );
 
     // (e) Automatic Stage 1 DIASPORA_ENCLAVE_LABEL_RE quarantine + Romania/Romanian/Roman non-false-positive boundary
     const enclaveInputs = [

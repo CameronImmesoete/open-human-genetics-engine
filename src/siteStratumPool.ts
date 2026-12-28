@@ -1497,6 +1497,8 @@ export function compileSiteStratumPools(
     const lowCovBurials = tier23LowCovByCell.get(cellKey) ?? [];
     const hasSplitLowCov = lowCovBurials.length > 0;
     const t12ConsumedIds = new Set<string>();
+    const t12KeptIds = new Set<string>();
+    const t12Pass1Anchors: MutableAnchor[] = [];
 
     const runCellPass = (
       passBurials: readonly SiteBurialInput[],
@@ -1528,6 +1530,7 @@ export function compileSiteStratumPools(
               const isHighT2 = !isHighT1 && enableThreeTier && isValidTier2Pair(survivors);
               if (!isHighT1 && !isHighT2) return;
               for (const b of rawSub) t12ConsumedIds.add(b.id);
+              for (const b of survivors) t12KeptIds.add(b.id);
               for (const pid of prunedIds) {
                 const st = states.get(pid);
                 if (st) {
@@ -1546,17 +1549,17 @@ export function compileSiteStratumPools(
                   localTrimTotal += 1;
                 }
               }
-              tier12Candidates.push(
-                buildAnchorRecord(
-                  survivors,
-                  isHighT1 ? 'tier1_site_pool' : 'tier2_concordant_pair',
-                  ct,
-                  rawSub.length,
-                  prunedIds.length,
-                  trimmedIds.size,
-                  cellKey,
-                ),
+              const rec = buildAnchorRecord(
+                survivors,
+                isHighT1 ? 'tier1_site_pool' : 'tier2_concordant_pair',
+                ct,
+                rawSub.length,
+                prunedIds.length,
+                trimmedIds.size,
+                cellKey,
               );
+              tier12Candidates.push(rec);
+              t12Pass1Anchors.push(rec);
               return;
             }
 
@@ -1710,7 +1713,57 @@ export function compileSiteStratumPools(
       // Strictly resolve high-coverage Tier-1 pools and high-coverage Tier-2 pairs first so 30k-50k burials
       // never shatter spatial clusters, collapse subStratumSpanYears splits, shift MAD cutoffs, or erase pairs.
       runCellPass(highCovBurials, 'high_cov_only');
-      const remaining = [...highCovBurials.filter(b => !t12ConsumedIds.has(b.id)), ...lowCovBurials];
+      const rawRemaining = [...highCovBurials.filter(b => !t12ConsumedIds.has(b.id)), ...lowCovBurials];
+      const pass2TimeWindow = subStratumSpanYears ?? maxTemporalSpanYears;
+      const remaining: SiteBurialInput[] = [];
+      for (const b of rawRemaining) {
+        // Cross-pass Q-06 direct-edge kinship pruning against Pass-1 admitted survivors
+        const neighbors = kinAdj.get(b.id);
+        let hasPass1Kin = false;
+        if (neighbors) {
+          for (const tgt of neighbors) {
+            if (t12KeptIds.has(tgt)) {
+              hasPass1Kin = true;
+              break;
+            }
+          }
+        }
+        if (hasPass1Kin) {
+          const st = states.get(b.id);
+          if (st) {
+            st.kinPrunedFromAnchor = true;
+            st.reasons.push('kin_pruned_direct');
+            kinPrunedTotal += 1;
+          }
+          continue;
+        }
+        // Suppress co-located same-stratum low-coverage duplicates over Pass-1 anchors so Pass 2
+        // never emits a duplicate co-located Tier-2 anchor or self-corroborates a discordant site.
+        const bCult = normalizeCultureTag(b);
+        const overlapsPass1 = t12Pass1Anchors.some(
+          pa =>
+            haversineDistanceKm(b.lat, b.lon, pa.lat, pa.lon) <= maxSiteRadiusKm &&
+            Math.abs(b.dateMeanCe - pa.dateMeanCe) <= pass2TimeWindow &&
+            bCult === pa.cultureTag &&
+            euclidean25(b.coords!, pa.coords) <= mixedCut,
+        );
+        if (overlapsPass1) {
+          const st = states.get(b.id);
+          if (st) {
+            if (st.lowCoverageFlag) {
+              st.reasons.push(
+                b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
+                  ? 'tier2_low_coverage'
+                  : 'tier2_alpha_lsq',
+              );
+            } else {
+              st.reasons.push('effective_n_lt_3');
+            }
+          }
+          continue;
+        }
+        remaining.push(b);
+      }
       runCellPass(remaining, 'tier23_lowcov');
     }
   }

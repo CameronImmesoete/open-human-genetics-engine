@@ -1100,7 +1100,7 @@ export async function runArchaeogeneticsChecks() {
   }
   if (m89SitePoolAnchors < 4665 || m89OpenPca25SitePoolAnchors < 4140) {
     failures.push(
-      `M89: expected >= 4,665 active 3-Tier SitePool anchors (>= 4,145 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: expected >= 4,665 active 3-Tier SitePool anchors (>= 4,140 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
     );
   }
   // Verify Stage 5D zero same-site Tier-3 collisions (<= 1.0 km, <= 100 yr) and sliding-100yr cap <= 4
