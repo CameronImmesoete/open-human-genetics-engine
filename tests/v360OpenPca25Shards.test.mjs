@@ -261,7 +261,7 @@ describe('v4.4.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.equal(prk001Seen, true, 'PRK001 burial must be present and quarantined');
     assert.equal(mitZhaoCount, 6, 'All 6 Zhao et al. Narensu-aDNA named burials must carry MIT SPDX');
 
-    // P0 diaspora enclave guard: zero Erfurt/Ashkenazi/Tarrega/Jewish rows may appear active (excludeFromKde=false) in M89 ancient shards
+    // P0 diaspora enclave guard: zero Erfurt/Ashkenazi/Tarrega/Jewish/ChristianOrJewish rows may appear active (excludeFromKde=false) in M89 ancient shards
     for (const entry of manifest.shards) {
       if (entry.epoch === 'modern') continue;
       const dec = m89Loader.decodeM89ShardBytes(
@@ -272,7 +272,7 @@ describe('v4.4.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       for (const r of dec.pooledRows) {
         if (!r.excludeFromKde) {
           assert.equal(
-            /(?:^|[^A-Za-z])(?:erfurt|ashkenazi|tarrega|sephard(?:ic|im)?|jewish|romani|sinti|kalderash|parsi|pogrom)(?:$|[^A-Za-z])/i.test(
+            /(?:^|[^A-Za-z])(?:erfurt|tarrega|ashkenazi|sephard(?:ic|im)?|tzarfati|romaniote|italki|karaite|sabbatean|donme|jewish|christianorjewish|romani|sinti|kalderash|parsi|pogrom)(?:$|[^A-Za-z])/i.test(
               `${r.site} ${r.groupId} ${r.display}`,
             ),
             false,
@@ -320,6 +320,13 @@ describe('v4.4.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     );
     assert.equal(moonCids.includes('imd002'), true, 'Stripping trailing library suffix _a0101_a must recover imd002');
     assert.equal(moonCids.includes('a0101'), false, 'Library suffix a0101 must never be emitted as a sample ID');
+    for (const badTail of ['a0101', 'ad500', 'bc500', 'p500']) {
+      const c = builder.candidateCidsForBurial(
+        { groupId: `Korea_Gyeongsan_imd002_${badTail}`, display: 'South Korea Gyeongsan', site: 'Gyeongsan' },
+        null,
+      );
+      assert.equal(c.includes(badTail), false, `Bare trailing token ${badTail} must never be emitted as a sample ID`);
+    }
 
     // (e) loadProjections isolates modern records out of ancient byCid, drops exploded modern coords & ^Ignore_ groups
     const tmpDir = mkdtempSync(path.join(tmpdir(), 'ohge-v440-proj-'));

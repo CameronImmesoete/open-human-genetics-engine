@@ -1990,7 +1990,10 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     });
     assertDeepFrozenNoNegZero(covT2Standalone, 'covT2Standalone');
     assert.equal(covT2Standalone.stats.tier1ActiveAnchors, 2, 'Pool35k must NOT become Tier 1 without allowTier2CoverageInTier1Pools');
-    assert.equal(covT2Standalone.stats.tier2ActiveAnchors, 1, 'Pair35k must be admitted standalone via allowTier2CoverageInTier2Pairs');
+    const covT2Sites = new Set(covT2Standalone.siteAnchors.filter(a => a.anchorTier === 'tier2_concordant_pair' && !a.excludeFromKde).map(a => a.site));
+    assert.equal(covT2Sites.has('Pair35k'), true, 'Pair35k must be admitted standalone via allowTier2CoverageInTier2Pairs');
+    assert.equal(covT2Sites.has('Pool35k'), true, 'Pool35k top-2 concordant pair must be admitted as Tier 2 (never Tier 1)');
+    assert.equal(covT2Standalone.stats.tier2ActiveAnchors, 2);
     assert.equal(covT2Standalone.stats.tier3ActiveAnchors, 0, 'Solo35k must stay excluded when allowTier2CoverageInTier3GapFill is false');
 
     const covT3Standalone = pool.compileSiteStratumPools(covInputs, {
@@ -2001,7 +2004,8 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     });
     assert.equal(covT3Standalone.stats.tier1ActiveAnchors, 2, 'Pool35k must NOT become Tier 1 without allowTier2CoverageInTier1Pools');
     assert.equal(covT3Standalone.stats.tier2ActiveAnchors, 0, 'Pair35k must NOT become Tier 2 when allowTier2CoverageInTier2Pairs is false');
-    assert.ok(covT3Standalone.stats.tier3ActiveAnchors >= 1, 'Solo35k must be admitted standalone via allowTier2CoverageInTier3GapFill');
+    const covT3Sites = new Set(covT3Standalone.siteAnchors.filter(a => a.anchorTier === 'tier3_regional_concordant_fill' && !a.excludeFromKde).map(a => a.site));
+    assert.equal(covT3Sites.has('Solo35k'), true, 'Solo35k must be admitted standalone via allowTier2CoverageInTier3GapFill');
 
     // (c) Real >=15-anchor regional Mahalanobis fixture proving localCorroborationMaxKm=1200 admits a ~860 km
     //     corroborated peripheral Tier-3 anchor that default 600 km quarantines.
@@ -2100,6 +2104,40 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       false,
       '200k-SNP mad_h3 must NOT be falsely MAD-trimmed by co-located 35k-SNP burials',
     );
+
+    // (d2) Co-located >=100k Tier-2 pair + 35k burial survival (CRS3-CODE-01 / DOM-R3-03) AND
+    //      3+2 high-coverage subStratumSpanYears split invariance with a distant 35k burial (CRS3-CODE-02 / DOM-R3-02)
+    const pairMixedInputs = [
+      // Ref Tier-1 at (60.0, 22.0)
+      ...[0, 1, 2].map(j => mk(`pm_ref_${j}`, { site: 'RefT1', lat: 60.0, lon: 22.0, coords: baseVec })),
+      // NearPair (2x 200k within default 60 km gap of RefT1 + 1x 35k at -0.22 km spatial shatter test)
+      mk('pm_p1', { site: 'NearPair', lat: 60.35, lon: 22.35, coords: baseVec }),
+      mk('pm_p2', { site: 'NearPair', lat: 60.358, lon: 22.35, coords: baseVec }),
+      mk('pm_l1', { site: 'NearPair', lat: 60.348, lon: 22.35, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      // 3+2 high-coverage temporal sub-stratum site at (62.0, 24.0)
+      mk('sub_e0', { site: 'Sub32', lat: 62.0, lon: 24.0, dateMeanCe: 1000, cal14cMinCe: 960, cal14cMaxCe: 1040, coords: baseVec }),
+      mk('sub_e1', { site: 'Sub32', lat: 62.0, lon: 24.0, dateMeanCe: 1005, cal14cMinCe: 965, cal14cMaxCe: 1045, coords: baseVec }),
+      mk('sub_e2', { site: 'Sub32', lat: 62.0, lon: 24.0, dateMeanCe: 1010, cal14cMinCe: 970, cal14cMaxCe: 1050, coords: baseVec }),
+      mk('sub_l0', { site: 'Sub32', lat: 62.0, lon: 24.0, dateMeanCe: 1150, cal14cMinCe: 1110, cal14cMaxCe: 1190, coords: baseVec }),
+      mk('sub_l1', { site: 'Sub32', lat: 62.0, lon: 24.0, dateMeanCe: 1155, cal14cMinCe: 1115, cal14cMaxCe: 1195, coords: baseVec }),
+      // Unrelated distant 35k burial in Spain in same medieval|europe cell
+      mk('far_low', { site: 'FarSpain', country: 'Spain', lat: 40.0, lon: -4.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+    ];
+    for (const opts of [
+      { maxSiteRadiusKm: 1.0, subStratumSpanYears: 100, tier2MinSnps: 30_000, tier3MinSnps: 200_000, allowTier2CoverageInTier2Pairs: true },
+      { maxSiteRadiusKm: 1.0, subStratumSpanYears: 100, tier2MinSnps: 100_000, tier3MinSnps: 30_000, allowTier2CoverageInTier3GapFill: true },
+    ]) {
+      const r = pool.compileSiteStratumPools(pairMixedInputs, opts);
+      assert.equal(
+        r.siteAnchors.filter(a => a.site === 'NearPair' && a.anchorTier === 'tier2_concordant_pair' && !a.excludeFromKde).length,
+        1,
+        'Co-located >=100k Tier-2 pair must survive untouched alongside a 35k burial (even within default 60 km gap)',
+      );
+      const sub32 = r.siteAnchors.filter(a => a.site === 'Sub32' && !a.excludeFromKde);
+      assert.equal(sub32.length, 2, '3+2 high-coverage subStratumSpanYears=100 split must stay invariant despite distant 35k burial in cell');
+      assert.equal(sub32.filter(a => a.anchorTier === 'tier1_site_pool').length, 1);
+      assert.equal(sub32.filter(a => a.anchorTier === 'tier2_concordant_pair').length, 1);
+    }
 
     // (e) Automatic Stage 1 DIASPORA_ENCLAVE_LABEL_RE quarantine + Romania/Romanian/Roman non-false-positive boundary
     const enclaveInputs = [

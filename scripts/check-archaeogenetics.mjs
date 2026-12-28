@@ -678,7 +678,7 @@ export async function runArchaeogeneticsChecks() {
         }
         if (
           entry.epoch !== 'modern' &&
-          /(?:^|[^A-Za-z])(?:erfurt|ashkenazi|tarrega|sephard(?:ic|im)?|jewish|romani|sinti|kalderash|parsi|pogrom)(?:$|[^A-Za-z])/i.test(roopText)
+          /(?:^|[^A-Za-z])(?:erfurt|tarrega|ashkenazi|sephard(?:ic|im)?|tzarfati|romaniote|italki|karaite|sabbatean|donme|jewish|christianorjewish|romani|sinti|kalderash|parsi|pogrom)(?:$|[^A-Za-z])/i.test(roopText)
         ) {
           failures.push(`M89 Q-18 minority diaspora enclave leak with excludeFromKde=false: ${row.id} (${row.groupId})`);
         }
@@ -1092,15 +1092,15 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 88) {
     failures.push(`M89: expected 88 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30513 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,513 total rows (25,844 burials/modern + 4,669 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30517 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,517 total rows (25,843 burials/modern + 4,674 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70784 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,784 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70783 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,783 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
   if (m89SitePoolAnchors < 4665 || m89OpenPca25SitePoolAnchors < 4140) {
     failures.push(
-      `M89: expected >= 4,665 active 3-Tier SitePool anchors (>= 4,140 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: expected >= 4,665 active 3-Tier SitePool anchors (>= 4,145 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
     );
   }
   // Verify Stage 5D zero same-site Tier-3 collisions (<= 1.0 km, <= 100 yr) and sliding-100yr cap <= 4

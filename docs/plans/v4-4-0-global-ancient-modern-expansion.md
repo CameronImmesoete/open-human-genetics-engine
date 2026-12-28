@@ -27,7 +27,7 @@ Expand zero-anomaly 3-Tier (`Q-01..Q-18`) ancient site-stratum anchor density ac
 - Projects two open `CC0-1.0` modern reference panels (`4,558` raw modern individuals filtered through strict `snpCount >= 30,000`, `alpha_lsq >= 0.985`, and `|coord| <= 0.80` validation, zero basis drift):
   - **Harvard Reich Lab AADR `v62` Human Origins Modern (`AADR_v62_HO_Modern_not_in_1240K`, `CC0-1.0`)**: `4,316` raw modern individuals across `486` populations (`114,157` aligned basis SNPs, `alpha_lsq = 0.9993`), with out-of-envelope rows (`|coord| > 0.80`) and `^Ignore_` groups rejected before centroid aggregation.
   - **Hollfelder et al. (2017) *PLOS Genetics*** (`10.1371/journal.pgen.1006976`, `CC0-1.0`, `Zenodo 5002868`): `242` modern Northeast African individuals across `18` Sudanese, South Sudanese, and Eritrean populations (`187,426` aligned basis SNPs).
-- Adds strict modern-from-ancient `byCid` isolation, merged-ID canonical deduplication (`expandMergedSampleIds`), authoritative-vs-fallback country and temporal matching guards, `bestProj.groupName` outlier propagation (`PRK001_ss_outlier`), exact `study-count` excess-only reconciliation pruning, `^Ignore_` modern centroid filtering, and exact `CC0-1.0` / `CC-BY-4.0` / `MIT` SPDX preservation across all external archives, expanding native `OpenPCA-25` ancient named burials by `+96` (`17,425 -> 17,521`: `+70` net-new + `+26` net upgraded in-place after rejecting cross-study lab-code collisions; **`21,370`** total named ancient burials, **`70,784`** unique individuals with zero double-counting, **`443`** zero-orphan DOIs) and expanding native `OpenPCA-25` modern reference rows from `653` to **`684`** (`+31` exact verified in-place upgrades: Southeast Asia modern `24 -> 45` [`+87.5%`], Africa modern `59 -> 62`; `516` `CC0-1.0` + `168` `CC-BY-4.0`; `4,474` total modern rows).
+- Adds strict modern-from-ancient `byCid` isolation, merged-ID canonical deduplication (`expandMergedSampleIds`), authoritative-vs-fallback country and temporal matching guards, `bestProj.groupName` outlier propagation (`PRK001_ss_outlier`), exact `study-count` excess-only reconciliation pruning, `^Ignore_` modern centroid filtering, and exact `CC0-1.0` / `CC-BY-4.0` / `MIT` SPDX preservation across all external archives, expanding native `OpenPCA-25` ancient named burials by `+96` (`17,425 -> 17,521`: `+70` net-new + `+26` net upgraded in-place after rejecting cross-study lab-code collisions; **`21,369`** total named ancient burials, **`70,783`** unique individuals with zero double-counting, **`443`** zero-orphan DOIs) and expanding native `OpenPCA-25` modern reference rows from `653` to **`684`** (`+31` exact verified in-place upgrades: Southeast Asia modern `24 -> 45` [`+87.5%`], Africa modern `59 -> 62`; `83` `CC0-1.0` + `601` `CC-BY-4.0`; `4,474` total modern rows).
 
 ### 2. Backward-Compatible `v4.4.0` Site-Stratum Pool Options (`src/siteStratumPool.ts`)
 
@@ -41,19 +41,19 @@ Preserves 100% default backward compatibility, strict `<= 1000` yr non-prehistor
 
 | Dimension | `v3.6.0` (`n >= 3`) | `v4.0.0` (3-Tier) | `v4.1.0` (3-Tier) | `v4.2.0` (3-Tier) | `v4.3.0` (3-Tier) | `v4.4.0` (3-Tier) | Gain vs `v4.3.0` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **Total Active Ancient Anchors** | **1,109** | **2,000** | **3,605** | **4,346** | **4,606** | **4,669** | **+1.4% (+63)** |
-| Tier 1 (`n >= 3`) | 1,109 | 1,094 | 1,266 | 1,263 | 1,327 | 1,343 | +1.2% |
-| Tier 2 (`n = 2`) | 0 | 462 | 678 | 741 | 809 | 841 | +4.0% |
-| Tier 3 (`n = 1`) | 0 | 444 | 1,661 | 2,342 | 2,470 | 2,485 | +0.6% |
-| Native `OpenPCA-25` (`basisCode = 3`) | 959 | 1,797 | 3,130 | 3,818 | 4,054 | 4,140 | +2.1% |
+| **Total Active Ancient Anchors** | **1,109** | **2,000** | **3,605** | **4,346** | **4,606** | **4,674** | **+1.5% (+68)** |
+| Tier 1 (`n >= 3`) | 1,109 | 1,094 | 1,266 | 1,263 | 1,327 | 1,342 | +1.1% |
+| Tier 2 (`n = 2`) | 0 | 462 | 678 | 741 | 809 | 842 | +4.1% |
+| Tier 3 (`n = 1`) | 0 | 444 | 1,661 | 2,342 | 2,470 | 2,490 | +0.8% |
+| Native `OpenPCA-25` (`basisCode = 3`) | 959 | 1,797 | 3,130 | 3,818 | 4,054 | 4,145 | +2.2% |
 | Segregated Legacy G25 (`basisCode = 1`) | 150 | 203 | 475 | 528 | 552 | 529 | -4.2% (graduated) |
 | Prehistoric | 185 | 381 | 669 | 866 | 900 | 910 | +1.1% |
 | Copper / Bronze Age | 286 | 527 | 961 | 1,176 | 1,249 | 1,267 | +1.4% |
 | Iron Age | 212 | 380 | 722 | 858 | 897 | 903 | +0.7% |
 | Migration Period | 202 | 322 | 548 | 632 | 679 | 682 | +0.4% |
-| Medieval | 167 | 297 | 549 | 622 | 680 | 700 | +2.9% |
+| Medieval | 167 | 297 | 549 | 622 | 680 | 705 | +3.7% |
 | Early Modern | 57 | 93 | 156 | 192 | 201 | 207 | +3.0% |
-| Europe | 712 | 1,207 | 2,230 | 2,621 | 2,783 | 2,814 | +1.1% |
+| Europe | 712 | 1,207 | 2,230 | 2,621 | 2,783 | 2,819 | +1.3% |
 | MENA | 107 | 181 | 280 | 352 | 374 | 381 | +1.9% |
 | South Asia | 6 | 9 | 24 | 34 | 36 | 37 | +2.8% |
 | East Asia | 161 | 341 | 610 | 729 | 767 | 770 | +0.4% |
@@ -63,6 +63,6 @@ Preserves 100% default backward compatibility, strict `<= 1000` yr non-prehistor
 
 ## Payload and Verification
 
-- `shards/m89/`: `88` `.ohge v2` shards (`iron_age/mena` graduated 100% from Legacy Track A to native `OpenPCA-25` Track B) + `shared-dict.ohge` = **`1,469,773 B`** (`<= 2,600,000 B`, `48.17 B/row`), 25D quantization RMSE **`0.0000260 <= 0.00015`**, **`30,513`** total rows (`21,370` named ancient burials [`17,521` native `OpenPCA-25`] + `4,669` active 3-Tier ancient anchors + `4,474` modern rows [`684` native `OpenPCA-25`]), **`70,784`** unique individuals, `443` zero-orphan DOIs, `0` coordinate-envelope leaks (`max |coord| = 0.8000`), `0` Track B cross-wired duplicate vectors, `0` non-prehistoric C14 span `> 1,000` yr anchors, and `0 B` eager root FLJS.
-- `scripts/check-spatial-coverage.mjs`: `ok = true`, `4,660` active anchors LOO-audited across all multi-anchor (`N >= 2`) partitions (`maxT1 = 0.4988`, `maxT2 = 0.2179`, `maxT3 = 0.1753`), `maxIsolatedKdeDelta = 0.000000`, `monotonicVariance = true`.
+- `shards/m89/`: `88` `.ohge v2` shards (`iron_age/mena` graduated 100% from Legacy Track A to native `OpenPCA-25` Track B) + `shared-dict.ohge` = **`1,470,340 B`** (`<= 2,600,000 B`, `48.18 B/row`), 25D quantization RMSE **`0.0000260 <= 0.00015`**, **`30,517`** total rows (`21,369` named ancient burials [`17,521` native `OpenPCA-25`] + `4,674` active 3-Tier ancient anchors + `4,474` modern rows [`684` native `OpenPCA-25`]), **`70,783`** unique individuals, `443` zero-orphan DOIs, `0` coordinate-envelope leaks (`max |coord| = 0.8000`), `0` Track B cross-wired duplicate vectors, `0` non-prehistoric C14 span `> 1,000` yr anchors, and `0 B` eager root FLJS.
+- `scripts/check-spatial-coverage.mjs`: `ok = true`, `4,665` active anchors LOO-audited across all multi-anchor (`N >= 2`) partitions (`maxT1 = 0.4988`, `maxT2 = 0.2179`, `maxT3 = 0.1753`), `maxIsolatedKdeDelta = 0.000000`, `monotonicVariance = true`.
 - Full local gates: `npm run check:all`, `npm run check:spatial-coverage`, and `gitleaks protect --staged --no-banner`.

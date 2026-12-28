@@ -55,7 +55,7 @@ function traceTransitiveDistClosure(entryFile) {
   return [...visited].map(p => path.relative(REPO_ROOT, p).replace(/\\/g, '/')).sort();
 }
 
-describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,513 Rows / 70,784 Unique Individuals / 443 DOIs)', () => {
+describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique Individuals / 443 DOIs)', () => {
   it('enforces 0 B eager root FLJS, pure browser-ESM, package.json subpath parity, and licenseMeta registration', () => {
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'deltaZigZagCodec']) {
@@ -89,7 +89,7 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,513 Rows / 70,784 Unique In
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
     assert.equal(m89Meta.version, '4.4.0');
-    assert.ok(m89Meta.title.includes('30,513 Rows') && m89Meta.title.includes('70,784 Unique Individuals'));
+    assert.ok(m89Meta.title.includes('30,517 Rows') && m89Meta.title.includes('70,783 Unique Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -106,8 +106,8 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,513 Rows / 70,784 Unique In
     assert.equal(manifest.version, '4.4.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.shards.length, 88);
-    assert.equal(manifest.totalUniqueCohorts, 30513);
-    assert.equal(manifest.totalUniqueIndividuals, 70784);
+    assert.equal(manifest.totalUniqueCohorts, 30517);
+    assert.equal(manifest.totalUniqueIndividuals, 70783);
     assert.ok((manifest.activeSiteAnchors ?? 0) >= 4665);
     assert.ok((manifest.byScope?.south_asia ?? 0) >= 1101);
     assert.ok((manifest.byScope?.sub_saharan_africa ?? 0) >= 759);
@@ -213,8 +213,8 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,513 Rows / 70,784 Unique In
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 30513);
-    assert.equal(totalInds, 70784);
+    assert.equal(totalRows, 30517);
+    assert.equal(totalInds, 70783);
     const licMod = await import('../dist/licenseMeta.js');
     const m89Lic = licMod.DATASET_LICENSE_REGISTRY.m89Wave3aShards;
     assert.equal(m89Lic.version, '4.4.0');

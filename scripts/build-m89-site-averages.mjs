@@ -432,13 +432,14 @@ export function loadProjections(projectionsPaths) {
     for (const k of keys) {
       let entry = modernAccum.get(k);
       if (!entry) {
-        entry = { sum: new Float64Array(25), count: 0, extCounts: new Map() };
+        entry = { sum: new Float64Array(25), count: 0, extCounts: new Map(), spdxSet: new Set() };
         modernAccum.set(k, entry);
       }
       for (let d = 0; d < 25; d++) entry.sum[d] += rec.coords[d];
       entry.count += 1;
+      entry.spdxSet.add(archiveSpdx(rec.archive));
       if (V440_EXTERNAL_ARCHIVES.has(rec.archive) && rec.primaryDoi) {
-        const ek = `${String(rec.primaryDoi).trim().toLowerCase()}|${archiveSpdx(rec.archive)}`;
+        const ek = String(rec.primaryDoi).trim().toLowerCase();
         entry.extCounts.set(ek, (entry.extCounts.get(ek) ?? 0) + 1);
       }
     }
@@ -476,13 +477,13 @@ export function loadProjections(projectionsPaths) {
         k,
         Array.from(v.sum, s => Number((s / v.count).toFixed(6))),
       );
+      const unionSpdx = v.spdxSet.has('CC-BY-4.0') ? 'CC-BY-4.0' : v.spdxSet.has('MIT') ? 'MIT' : 'CC0-1.0';
+      let primaryDoi = '';
       if (v.extCounts.size > 0) {
         const top = [...v.extCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
-        if (top[1] * 2 >= v.count) {
-          const [primaryDoi, spdx] = top[0].split('|');
-          modernCentroidMeta.set(k, { primaryDoi, spdx });
-        }
+        if (top[1] * 2 >= v.count) primaryDoi = top[0];
       }
+      modernCentroidMeta.set(k, { primaryDoi, spdx: unionSpdx });
     }
   }
   const modernGeoGroups = [];
@@ -537,7 +538,7 @@ export function candidateCidsForBurial(row, ledgerPerson) {
   }
   const fallback = new Set();
   const tr = extractTrailingSampleToken(row.groupId);
-  if (tr) {
+  if (tr && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(tr)) {
     for (const c of expandMergedSampleIds(tr)) {
       if (!authoritative.has(c)) fallback.add(c);
     }
@@ -1286,7 +1287,13 @@ export async function buildOpenPca25M89Shards({
         const mDois = mMeta?.primaryDoi && knownCitations.has(mMeta.primaryDoi)
           ? [...new Set([mDoi, ...(cleanRow.dois ?? [])])].sort()
           : cleanRow.dois;
-        const mSpdx = mMeta?.spdx ?? cleanRow.spdx;
+        // Strictest-license union across averaged projection constituents and retained cleanRow provenance (CC-BY-4.0 > MIT > CC0-1.0)
+        const spdxCandidates = [cleanRow.spdx, mMeta?.spdx].filter(Boolean);
+        const mSpdx = spdxCandidates.includes('CC-BY-4.0')
+          ? 'CC-BY-4.0'
+          : spdxCandidates.includes('MIT')
+            ? 'MIT'
+            : (cleanRow.spdx ?? 'CC0-1.0');
         trackBRows.push({ ...cleanRow, primaryDoi: mDoi, dois: mDois, spdx: mSpdx, coords: mc });
       } else if (origTrack === 'track_a' && cleanRow.coords !== null) {
         trackARows.push(cleanRow);
@@ -1349,6 +1356,11 @@ export async function buildOpenPca25M89Shards({
         seenUpgradedProjIds.add(projKey);
       }
 
+      const projDoi = String(bestProj.primaryDoi ?? '').trim().toLowerCase();
+      // Published O'Sullivan et al. (2026) PMC13576218 Methods §Contamination exclusions (28.19% nuclear / unconverged contamMix)
+      const isOSullivanContamExcluded =
+        projDoi === '10.1186/s13059-026-04277-7' &&
+        /^(?:prk003_ss|eu2002_ss|hak001|kr1002)$/i.test(String(bestProj.sampleId ?? '').trim());
       matchedAncientCount += 1;
       const genuineOutlier =
         Boolean(bestProj.isOutlier) ||
@@ -1370,15 +1382,15 @@ export async function buildOpenPca25M89Shards({
           maxC14 = de;
         }
       }
-      const projDoi = String(bestProj.primaryDoi ?? '').trim().toLowerCase();
       const useProjProv = V440_EXTERNAL_ARCHIVES.has(bestProj.archive) && projDoi && knownCitations.has(projDoi);
       const upgradedPrimaryDoi = cleanRow.primaryDoi;
       const upgradedDois = useProjProv ? [...new Set([projDoi, ...(cleanRow.dois ?? [])])].sort() : cleanRow.dois;
       const upgradedSpdx = useProjProv ? archiveSpdx(bestProj.archive) : cleanRow.spdx;
-      // Harmonize non-ledger-pinned v4.4.0 external study coordinates (e.g., O'Sullivan RK2/MYI/PYL, Gill Koken)
-      // when within <= 65 km so relatives and single-cemetery strata unify cleanly under maxSiteRadiusKm = 1.0 km.
+      // Harmonize non-ledger-pinned v4.4.0 external study coordinates (e.g., O'Sullivan inland/coastal Finland, Gill Koken)
+      // up to 250 km within the same country so placeholder regional-capital rows relocate cleanly to their published sites.
       let upgradedLat = cleanRow.lat;
       let upgradedLon = cleanRow.lon;
+      let upgradedSite = cleanRow.site;
       if (useProjProv && !person && String(bestProj.lat ?? '').trim() && String(bestProj.lon ?? '').trim()) {
         const pLat = Number(bestProj.lat);
         const pLon = Number(bestProj.lon);
@@ -1386,22 +1398,27 @@ export async function buildOpenPca25M89Shards({
           Number.isFinite(pLat) &&
           Number.isFinite(pLon) &&
           !(pLat === 0 && pLon === 0) &&
-          pool.haversineDistanceKm(cleanRow.lat, cleanRow.lon, pLat, pLon) <= 65
+          pool.haversineDistanceKm(cleanRow.lat, cleanRow.lon, pLat, pLon) <= 250
         ) {
           upgradedLat = Number(pLat.toFixed(4));
           upgradedLon = Number(pLon.toFixed(4));
+          const pSite = cleanTextField(String(bestProj.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72);
+          if (pSite.length > 3 && !/^(?:unknown|na|n\/a|\.\.)$/i.test(pSite)) {
+            upgradedSite = pSite;
+          }
         }
       }
       const isDiasporaEnclave =
         Boolean(cleanRow.isMinorityDiasporaEnclave) ||
-        DIASPORA_ENCLAVE_LABEL_RE.test(`${cleanRow.groupId} ${cleanRow.display} ${cleanRow.site} ${bestProj.groupName ?? ''}`);
+        DIASPORA_ENCLAVE_LABEL_RE.test(`${cleanRow.groupId} ${cleanRow.display} ${upgradedSite} ${bestProj.groupName ?? ''}`);
       const upgraded = {
         ...cleanRow,
+        site: upgradedSite,
         lat: upgradedLat,
         lon: upgradedLon,
         cal14cMinCe: minC14,
         cal14cMaxCe: maxC14,
-        isOutlier: genuineOutlier,
+        isOutlier: genuineOutlier || isOSullivanContamExcluded,
         isMinorityDiasporaEnclave: isDiasporaEnclave,
         primaryDoi: upgradedPrimaryDoi,
         dois: upgradedDois,
@@ -1419,35 +1436,37 @@ export async function buildOpenPca25M89Shards({
           if (!cidToBurialId.has(ec)) cidToBurialId.set(ec, upgraded.id);
         }
       }
-      const effectiveSnpCount = bestProj.lowCoverageFlag
-        ? Math.min(bestProj.snpCount, 49_999)
-        : bestProj.snpCount;
-      rawOpenPca25Burials.push({
-        id: upgraded.id,
-        display: upgraded.display,
-        epoch: upgraded.epoch,
-        worldScope: upgraded.worldScope,
-        country: upgraded.country,
-        site: upgraded.site,
-        groupId: upgraded.groupId,
-        lat: upgraded.lat,
-        lon: upgraded.lon,
-        dateMeanCe: upgraded.dateMeanCe,
-        cal14cMinCe: upgraded.cal14cMinCe,
-        cal14cMaxCe: upgraded.cal14cMaxCe,
-        coords: upgraded.coords,
-        snpCount: effectiveSnpCount,
-        isLegacyTrackA: false,
-        alphaLsq: bestProj.alphaLsq,
-        mtContaminationPct: bestProj.mtContaminationPct,
-        chrXContaminationPct: bestProj.chrXContaminationPct,
-        cultureTag: upgraded.m68Subgroup ?? upgraded.m26Horizon ?? null,
-        rawKinshipEdges: bestProj.kinshipEdges ?? [],
-        isOutlier: upgraded.isOutlier,
-        isMinorityDiasporaEnclave: upgraded.isMinorityDiasporaEnclave,
-        primaryDoi: upgraded.primaryDoi,
-        dois: upgraded.dois,
-      });
+      if (!isOSullivanContamExcluded) {
+        const effectiveSnpCount = bestProj.lowCoverageFlag
+          ? Math.min(bestProj.snpCount, 49_999)
+          : bestProj.snpCount;
+        rawOpenPca25Burials.push({
+          id: upgraded.id,
+          display: upgraded.display,
+          epoch: upgraded.epoch,
+          worldScope: upgraded.worldScope,
+          country: upgraded.country,
+          site: upgraded.site,
+          groupId: upgraded.groupId,
+          lat: upgraded.lat,
+          lon: upgraded.lon,
+          dateMeanCe: upgraded.dateMeanCe,
+          cal14cMinCe: upgraded.cal14cMinCe,
+          cal14cMaxCe: upgraded.cal14cMaxCe,
+          coords: upgraded.coords,
+          snpCount: effectiveSnpCount,
+          isLegacyTrackA: false,
+          alphaLsq: bestProj.alphaLsq,
+          mtContaminationPct: bestProj.mtContaminationPct,
+          chrXContaminationPct: bestProj.chrXContaminationPct,
+          cultureTag: upgraded.m68Subgroup ?? upgraded.m26Horizon ?? null,
+          rawKinshipEdges: bestProj.kinshipEdges ?? [],
+          isOutlier: upgraded.isOutlier,
+          isMinorityDiasporaEnclave: upgraded.isMinorityDiasporaEnclave,
+          primaryDoi: upgraded.primaryDoi,
+          dois: upgraded.dois,
+        });
+      }
     } else {
       if (person) {
         let maxAadrSnps = -1;
@@ -1501,6 +1520,12 @@ export async function buildOpenPca25M89Shards({
           });
         }
       } else {
+        if (
+          cleanRow.primaryDoi === '10.1186/s13059-026-04277-7' &&
+          /(?:^|_)hak001$/i.test(cleanRow.groupId)
+        ) {
+          continue;
+        }
         const genuineOutlier = isGenuineOutlierLabel(cleanRow.groupId, cleanRow.display, cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe);
         trackBRows.push({
           ...cleanRow,
@@ -2106,7 +2131,7 @@ export async function buildOpenPca25M89Shards({
         cultureTag: null,
         rawKinshipEdges: bestProj.kinshipEdges ?? [],
         isOutlier: candRow.isOutlier,
-        isMinorityDiasporaEnclave: false,
+        isMinorityDiasporaEnclave: candRow.isMinorityDiasporaEnclave,
         primaryDoi: candRow.primaryDoi,
         dois: candRow.dois,
       });
