@@ -865,6 +865,26 @@ export async function runArchaeogeneticsChecks() {
       }
       if (row.groupId === 'Ignore' || /^Ignore_/i.test(row.groupId)) m89IgnoreLeaks++;
       if (/(?:_cont|_lc)(?:$|[._])/i.test(row.groupId) && !/_LC(?:$|[._])/.test(row.groupId)) m89ContLcLeaks++;
+      if (!row.excludeFromKde && /_cont(?:am(?:inated)?)?(?:$|[._])/i.test(row.groupId)) m89ContLcLeaks++;
+      if (entry.epoch === 'modern' && entry.track === 'track_b' && Array.isArray(row.coords) && row.coords.length === 25) {
+        const pc1 = row.coords[0];
+        if (entry.worldScope !== 'sub_saharan_africa' && entry.worldScope !== 'americas' && pc1 > 0.35) {
+          failures.push(`M89 modern cross-continental OpenPCA-25 corruption on ${row.id} (${entry.worldScope} ${row.country}:${row.groupId}, PC1=${pc1})`);
+        } else if (entry.worldScope === 'sub_saharan_africa' && pc1 < -0.15) {
+          failures.push(`M89 modern Africa cross-continental OpenPCA-25 corruption on ${row.id} (${row.country}:${row.groupId}, PC1=${pc1})`);
+        }
+      }
+      if (
+        row.dois.some(
+          d =>
+            d === '10.1038/s41586-026-10437-3' ||
+            d === '10.1016/j.cell.2026.10.041' ||
+            d === '10.1016/j.isci.2026.117783',
+        ) &&
+        row.spdx !== 'CC-BY-4.0'
+      ) {
+        failures.push(`M89 SPDX attribution mismatch on ${row.id} (${row.dois.join(',')}): expected CC-BY-4.0, got ${row.spdx}`);
+      }
       if (/^GenomeAsia_/i.test(row.groupId)) m89GenomeAsiaLeaks++;
       if (!row.excludeFromKde && entry.epoch === 'modern' && isBannedCentroid(row)) m89CentroidDumps++;
       if (row.country === 'Israel' && /Gerizim|Samaritan|Druze/i.test(`${row.site} ${row.groupId} ${row.display}`)) {
@@ -1017,16 +1037,81 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 89) {
     failures.push(`M89: expected 89 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30007 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,007 total rows (25,661 burials/modern + 4,346 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30383 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,383 total rows (25,777 burials/modern + 4,606 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70601 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,601 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70717 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,717 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
-  if (m89SitePoolAnchors < 4340 || m89OpenPca25SitePoolAnchors < 3810) {
+  if (m89SitePoolAnchors < 4600 || m89OpenPca25SitePoolAnchors < 4050) {
     failures.push(
-      `M89: expected >= 4,340 active 3-Tier SitePool anchors (>= 3,810 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: expected >= 4,600 active 3-Tier SitePool anchors (>= 4,050 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
     );
+  }
+  // Verify Stage 5D zero same-site Tier-3 collisions (<= 1.0 km, <= 100 yr) and sliding-100yr cap <= 4
+  const poolMod = await imp('siteStratumPool.js');
+  for (const entry of m89Manifest.M89_SHARD_MANIFEST.shards) {
+    if (entry.epoch === 'modern') continue;
+    const dec = m89Loader.decodeM89ShardBytes(
+      entry.shardPath,
+      new Uint8Array(readFileSync(path.join(M89_SHARDS_DIR, ...entry.shardPath.split('/')))),
+      sharedDict,
+    );
+    const sp = dec.pooledRows.filter(r => r.groupId.startsWith('SitePool_'));
+    for (let i = 0; i < sp.length; i++) {
+      const a = sp[i];
+      let win = 1;
+      for (let j = 0; j < sp.length; j++) {
+        if (i === j) continue;
+        const b = sp[j];
+        if (a.lat.toFixed(4) === b.lat.toFixed(4) && a.lon.toFixed(4) === b.lon.toFixed(4) && b.dateMeanCe >= a.dateMeanCe && b.dateMeanCe - a.dateMeanCe <= 100) {
+          win++;
+        }
+        if (j > i && (a.groupId.startsWith('SitePool_T3_') || b.groupId.startsWith('SitePool_T3_'))) {
+          if (Math.abs(a.dateMeanCe - b.dateMeanCe) <= 100 && poolMod.haversineDistanceKm(a.lat, a.lon, b.lat, b.lon) <= 1.0 + 1e-9) {
+            failures.push(`M89 Stage 5D same-site T3 collision in ${entry.shardPath}: ${a.groupId} vs ${b.groupId}`);
+          }
+        }
+      }
+      if (win > 4) {
+        failures.push(`M89 sliding-100yr co-located anchor cap exceeded (${win} > 4) in ${entry.shardPath} on ${a.groupId}`);
+      }
+    }
+  }
+  if (m89ByEpoch.modern !== 4474) {
+    failures.push(`M89: expected exactly 4,474 modern rows (zero synthetic modern double-counts), got ${m89ByEpoch.modern}`);
+  }
+  // Verify modern OpenPCA-25 _o/-o outlier cohorts never clone a same-country non-outlier majority centroid
+  // and no two KDE-active same-worldScope modern rows duplicate across country/site aliases (e.g. Israel vs Levant:Israel)
+  const m89ModOpenNonOutlierVecs = new Map();
+  const m89ModOpenOutliers = [];
+  const m89ModActiveByScopeVec = new Map();
+  for (const r of m89AllRows) {
+    if (r.epoch !== 'modern' || !Array.isArray(r.coords) || r.coords.length !== 25) continue;
+    const isOutMod = /(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])/.test(r.groupId);
+    const vecKey = r.coords.map(c => Math.round(c * 10000)).join(',');
+    const ck = `${r.country.toLowerCase()}|${vecKey}`;
+    if (isOutMod) m89ModOpenOutliers.push({ r, ck });
+    else m89ModOpenNonOutlierVecs.set(ck, r.groupId);
+    if (!r.excludeFromKde && r.n >= 3) {
+      const svk = `${r.worldScope}|${r.groupId.toLowerCase()}|${vecKey}`;
+      const prevM = m89ModActiveByScopeVec.get(svk);
+      if (
+        prevM &&
+        prevM.country.toLowerCase() !== r.country.toLowerCase() &&
+        Math.hypot(prevM.lat - r.lat, prevM.lon - r.lon) <= 0.15 &&
+        (prevM.site.toLowerCase() === r.country.toLowerCase() || r.site.toLowerCase() === prevM.country.toLowerCase())
+      ) {
+        failures.push(`M89 modern cross-alias duplicate ${r.id} (${r.country}:${r.groupId}) collides with ${prevM.id} (${prevM.country}:${prevM.groupId})`);
+      } else if (!prevM) {
+        m89ModActiveByScopeVec.set(svk, r);
+      }
+    }
+  }
+  for (const { r, ck } of m89ModOpenOutliers) {
+    if (m89ModOpenNonOutlierVecs.has(ck)) {
+      failures.push(`M89 modern outlier ${r.id} (${r.groupId}) shares identical 25D vector with non-outlier ${m89ModOpenNonOutlierVecs.get(ck)}`);
+    }
   }
   if (m89BasisViolations !== 0) failures.push(`M89: OpenPCA-25/G25 basisCode/paneBasisSha256 violations = ${m89BasisViolations}`);
   if (m89InvalidSitePoolAnchors !== 0) failures.push(`M89: invalid SitePool_ anchor rows = ${m89InvalidSitePoolAnchors}`);

@@ -1714,6 +1714,157 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.ok(ehgAnchor, 'Expected OleniyOstrovTest anchor');
     assert.equal(ehgAnchor.excludeFromKde, false, 'Dense prehistoric/europe cell must not compare against cross-epoch south_asia centroid');
   });
+
+  it('enforces v4.3.0 opt-in century-scale sub-strata with exact provenance, 30k-50k Tier-1 pool admission, _contam hard reject, maxTemporalSpanYears>=0 compatibility, and joint same-stratum deduplication', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const baseVec = makeVec25(0.08);
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'migration',
+      worldScope: 'europe',
+      country: 'Germany',
+      site: 'MainCemetery',
+      groupId: `Germany_Mig_${id}`,
+      lat: 48.6,
+      lon: 12.2,
+      dateMeanCe: 500,
+      cal14cMinCe: 450,
+      cal14cMaxCe: 550,
+      coords: baseVec,
+      snpCount: 200_000,
+      alphaLsq: 0.996,
+      contaminationPct: 0.8,
+      cultureTag: 'unspecified',
+      ...overrides,
+    });
+
+    // (a) Backward-compatibility: maxTemporalSpanYears=0 and 10 must remain valid; subStratumSpanYears validates [50, maxTemporalSpanYears]
+    assert.doesNotThrow(() => pool.compileSiteStratumPools([], { maxTemporalSpanYears: 0 }));
+    assert.doesNotThrow(() => pool.compileSiteStratumPools([], { maxTemporalSpanYears: 10 }));
+    assert.throws(() => pool.compileSiteStratumPools([], { subStratumSpanYears: 40 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { subStratumSpanYears: 250 }), RangeError);
+
+    // (b) _contam / _Contam_ / _contaminated hard-reject in Stage 1
+    const contamInputs = [
+      ...[0, 1, 2].map(j => mk(`ok_${j}`, { site: 'CleanSite', lat: 48.0, lon: 11.0 })),
+      ...[0, 1, 2].map(j => mk(`ok2_${j}`, { site: 'CleanSite2', lat: 49.0, lon: 12.0 })),
+      mk('contam_cap', { site: 'Amiternum', groupId: 'Italy_Amiternum_MA_Contam_asms58', lat: 48.5, lon: 11.5 }),
+      mk('contam_low', { site: 'Naton', groupId: 'USA_Guam_LateUnai_contam.AG_i18442', lat: 48.7, lon: 11.7 }),
+    ];
+    const contamRes = pool.compileSiteStratumPools(contamInputs, { tier3MinGapKm: 0, tier3MinSnps: 50_000 });
+    for (const cid of ['contam_cap', 'contam_low']) {
+      const b = contamRes.burials.find(x => x.id === cid);
+      assert.equal(b?.rejected, true, `${cid} must be hard-rejected`);
+      assert.equal(b?.excludeFromKde, true);
+      assert.ok(b?.exclusionReasons.includes('hard_reject_label_or_archaic'));
+    }
+
+    // (c) subStratumSpanYears=100 splits n=7 multi-century cemetery (4 at 460 CE incl. 1 kin pair + 3 at 600 CE)
+    //     into 2 Tier-1 strata with exact kinPrunedCount/rawClusterSize provenance, leaves n=3 intact,
+    //     and refuses to destroy a low-coverage n=4 Tier-1 pool whose [2,2] pairs fail passesTier2Burial
+    const subInputs = [
+      mk('early_0', { site: 'LongCemetery', dateMeanCe: 460, cal14cMinCe: 420, cal14cMaxCe: 500, snpCount: 300_000, kinshipEdges: [{ targetId: 'early_kin', degree: 1 }] }),
+      mk('early_kin', { site: 'LongCemetery', dateMeanCe: 460, cal14cMinCe: 420, cal14cMaxCe: 500, snpCount: 150_000 }),
+      mk('early_1', { site: 'LongCemetery', dateMeanCe: 470, cal14cMinCe: 430, cal14cMaxCe: 510 }),
+      mk('early_2', { site: 'LongCemetery', dateMeanCe: 480, cal14cMinCe: 440, cal14cMaxCe: 520 }),
+      ...[0, 1, 2].map(j => mk(`late_${j}`, { site: 'LongCemetery', dateMeanCe: 600, cal14cMinCe: 560, cal14cMaxCe: 640 })),
+      mk('small_0', { site: 'SmallCemetery', lat: 49.5, lon: 11.0, dateMeanCe: 440, cal14cMinCe: 400, cal14cMaxCe: 480 }),
+      mk('small_1', { site: 'SmallCemetery', lat: 49.5, lon: 11.0, dateMeanCe: 520, cal14cMinCe: 480, cal14cMaxCe: 560 }),
+      mk('small_2', { site: 'SmallCemetery', lat: 49.5, lon: 11.0, dateMeanCe: 600, cal14cMinCe: 560, cal14cMaxCe: 640 }),
+      // n=4 with 35k SNPs at 500,505,610,615 CE: must NOT split into failing [2,2] pairs -> stays 1 Tier-1 anchor!
+      mk('lc4_0', { site: 'LowCovFour', lat: 50.5, lon: 10.5, dateMeanCe: 500, cal14cMinCe: 470, cal14cMaxCe: 530, snpCount: 35_000, alphaLsq: 0.987, contaminationPct: 2.8 }),
+      mk('lc4_1', { site: 'LowCovFour', lat: 50.5, lon: 10.5, dateMeanCe: 505, cal14cMinCe: 475, cal14cMaxCe: 535, snpCount: 35_000, alphaLsq: 0.987, contaminationPct: 2.8 }),
+      mk('lc4_2', { site: 'LowCovFour', lat: 50.5, lon: 10.5, dateMeanCe: 610, cal14cMinCe: 580, cal14cMaxCe: 640, snpCount: 35_000, alphaLsq: 0.987, contaminationPct: 2.8 }),
+      mk('lc4_3', { site: 'LowCovFour', lat: 50.5, lon: 10.5, dateMeanCe: 615, cal14cMinCe: 585, cal14cMaxCe: 645, snpCount: 35_000, alphaLsq: 0.987, contaminationPct: 2.8 }),
+    ];
+    const subRes = pool.compileSiteStratumPools(subInputs, {
+      maxSiteRadiusKm: 1.0,
+      subStratumSpanYears: 100,
+      allowTier2CoverageInTier1Pools: true,
+    });
+    const longAnchors = subRes.siteAnchors.filter(a => a.site === 'LongCemetery' && a.anchorTier === 'tier1_site_pool');
+    assert.equal(longAnchors.length, 2);
+    assert.equal(longAnchors.reduce((s, a) => s + a.kinPrunedCount, 0), 1, 'Exact kinPrunedCount provenance must survive sub-stratum split');
+    assert.equal(longAnchors.reduce((s, a) => s + a.rawClusterSize, 0), 7, 'Exact rawClusterSize provenance must survive sub-stratum split');
+    assert.equal(subRes.siteAnchors.filter(a => a.site === 'SmallCemetery' && a.anchorTier === 'tier1_site_pool').length, 1);
+    assert.equal(subRes.siteAnchors.filter(a => a.site === 'LowCovFour' && a.anchorTier === 'tier1_site_pool').length, 1, 'Low-coverage n=4 pool must not collapse when [2,2] pairs fail Tier-2 checks');
+
+    // (d) allowTier2CoverageInTier1Pools admits 35k-SNP (alpha=0.987) burials STRICTLY into n>=3 Tier-1 pools,
+    //     never into Tier-2 pairs or Tier-3 singletons
+    const covInputs = [
+      ...[0, 1, 2].map(j => mk(`t1_35k_${j}`, { site: 'LowCovT1', snpCount: 35_000, alphaLsq: 0.987 })),
+      ...[0, 1].map(j => mk(`t2_35k_${j}`, { site: 'LowCovT2', lat: 49.8, lon: 12.5, snpCount: 35_000, alphaLsq: 0.987 })),
+      mk('t3_35k', { site: 'LowCovT3', lat: 51.0, lon: 13.5, snpCount: 35_000, alphaLsq: 0.987 }),
+    ];
+    const covOff = pool.compileSiteStratumPools(covInputs, { tier2MinSnps: 50_000, tier3MinSnps: 50_000, tier3MinGapKm: 0 });
+    assert.equal(covOff.stats.activeSiteAnchors, 0);
+    const covOn = pool.compileSiteStratumPools(covInputs, {
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowTier2CoverageInTier1Pools: true,
+    });
+    assert.equal(covOn.stats.tier1ActiveAnchors, 1);
+    assert.equal(covOn.stats.tier2ActiveAnchors, 0);
+    assert.equal(covOn.stats.tier3ActiveAnchors, 0);
+
+    // (e) Joint same-stratum deduplication with 50 m coordinate offset inside maxSiteRadiusKm (<= 1.0 km):
+    //     a Tier-3 singleton within maxSiteRadiusKm and <=100 yr of an active Tier-1 anchor is suppressed,
+    //     whereas a distinct >100 yr temporal stratum at the same site is admitted
+    const gapInputs = [
+      ...[0, 1, 2].map(j => mk(`g_t1_${j}`, { site: 'GapSite', lat: 48.6 + j * 0.0001, lon: 12.2, dateMeanCe: 500, cal14cMinCe: 470, cal14cMaxCe: 530 })),
+      ...[0, 1, 2].map(j => mk(`g_ref_${j}`, { site: 'GapRef', lat: 49.5, lon: 12.8, dateMeanCe: 520, cal14cMinCe: 480, cal14cMaxCe: 560 })),
+      mk('g_same_win', { site: 'GapSite', lat: 48.6005, lon: 12.2, dateMeanCe: 540, cal14cMinCe: 500, cal14cMaxCe: 580, cultureTag: 'alt_tag' }),
+      mk('g_next_cent', { site: 'GapSite', lat: 48.6005, lon: 12.2, dateMeanCe: 650, cal14cMinCe: 610, cal14cMaxCe: 690, cultureTag: 'alt_tag_2' }),
+    ];
+    const gapRes = pool.compileSiteStratumPools(gapInputs, {
+      maxSiteRadiusKm: 1.0,
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      subStratumSpanYears: 100,
+      allowDistinctTemporalStrataAtSameSite: true,
+    });
+    assert.equal(gapRes.burials.find(b => b.id === 'g_same_win')?.excludeFromKde, true, 'Same-window Tier-3 within maxSiteRadiusKm (~50 m) of Tier-1 site must be suppressed');
+    assert.equal(gapRes.burials.find(b => b.id === 'g_next_cent')?.excludeFromKde, false, 'Distinct >100 yr stratum at same site must be admitted');
+
+    // (f) enableThreeTier: false + subStratumSpanYears must NOT split a valid n=4 Tier-1 pool into rejected [2,2] pairs,
+    //     continuous cemeteries whose sub-stratum means are <=100 yr apart must stay 1 pool,
+    //     and trimmedOutlierCount provenance must survive sub-stratum splits
+    const fInputs = [
+      mk('no3_0', { site: 'NoThreeTier', dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 }),
+      mk('no3_1', { site: 'NoThreeTier', dateMeanCe: 460, cal14cMinCe: 430, cal14cMaxCe: 490 }),
+      mk('no3_2', { site: 'NoThreeTier', dateMeanCe: 600, cal14cMinCe: 570, cal14cMaxCe: 630 }),
+      mk('no3_3', { site: 'NoThreeTier', dateMeanCe: 610, cal14cMinCe: 580, cal14cMaxCe: 640 }),
+    ];
+    const no3Res = pool.compileSiteStratumPools(fInputs, { enableThreeTier: false, subStratumSpanYears: 100 });
+    assert.equal(no3Res.stats.activeSiteAnchors, 1, 'enableThreeTier=false must preserve valid n=4 Tier-1 pool');
+
+    const contCemInputs = [
+      ...[460, 480, 500].map((d, j) => mk(`cc_e${j}`, { site: 'ContCem', lat: 47.0, lon: 10.0, dateMeanCe: d, cal14cMinCe: d - 20, cal14cMaxCe: d + 20 })),
+      ...[555, 565, 575].map((d, j) => mk(`cc_l${j}`, { site: 'ContCem', lat: 47.0, lon: 10.0, dateMeanCe: d, cal14cMinCe: d - 20, cal14cMaxCe: d + 20 })),
+    ];
+    const contCemRes = pool.compileSiteStratumPools(contCemInputs, { subStratumSpanYears: 100 });
+    assert.equal(contCemRes.stats.tier1ActiveAnchors, 1, 'Continuous cemetery with sub-stratum means 85 yr apart (<=100 yr) must stay 1 pool');
+
+    const trimSplitInputs = [
+      ...[0, 1, 2].map(j => mk(`ts_e${j}`, { site: 'TrimSplit', lat: 48.0, lon: 11.0, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 })),
+      mk('ts_e_straggler', {
+        site: 'TrimSplit',
+        lat: 48.0,
+        lon: 11.0,
+        dateMeanCe: 455,
+        cal14cMinCe: 425,
+        cal14cMaxCe: 485,
+        coords: baseVec.map((v, k) => (k === 0 ? v + 0.045 : v)),
+      }),
+      ...[0, 1, 2].map(j => mk(`ts_l${j}`, { site: 'TrimSplit', lat: 48.0, lon: 11.0, dateMeanCe: 610, cal14cMinCe: 580, cal14cMaxCe: 640 })),
+    ];
+    const trimSplitRes = pool.compileSiteStratumPools(trimSplitInputs, { subStratumSpanYears: 100 });
+    const trimAnchors = trimSplitRes.siteAnchors.filter(a => a.site === 'TrimSplit' && a.anchorTier === 'tier1_site_pool');
+    assert.equal(trimAnchors.length, 2);
+    assert.equal(trimAnchors.reduce((s, a) => s + a.trimmedOutlierCount, 0), 1, 'Exact trimmedOutlierCount provenance must survive sub-stratum split');
+  });
 });
 
 describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {
