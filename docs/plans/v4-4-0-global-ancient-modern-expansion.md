@@ -41,28 +41,28 @@ Preserves 100% default backward compatibility, strict `<= 1000` yr non-prehistor
 
 | Dimension | `v3.6.0` (`n >= 3`) | `v4.0.0` (3-Tier) | `v4.1.0` (3-Tier) | `v4.2.0` (3-Tier) | `v4.3.0` (3-Tier) | `v4.4.0` (3-Tier) | Gain vs `v4.3.0` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **Total Active Ancient Anchors** | **1,109** | **2,000** | **3,605** | **4,346** | **4,606** | **4,671** | **+1.4% (+65)** |
-| Tier 1 (`n >= 3`) | 1,109 | 1,094 | 1,266 | 1,263 | 1,327 | 1,344 | +1.3% |
-| Tier 2 (`n = 2`) | 0 | 462 | 678 | 741 | 809 | 842 | +4.1% |
+| **Total Active Ancient Anchors** | **1,109** | **2,000** | **3,605** | **4,346** | **4,606** | **4,669** | **+1.4% (+63)** |
+| Tier 1 (`n >= 3`) | 1,109 | 1,094 | 1,266 | 1,263 | 1,327 | 1,343 | +1.2% |
+| Tier 2 (`n = 2`) | 0 | 462 | 678 | 741 | 809 | 841 | +4.0% |
 | Tier 3 (`n = 1`) | 0 | 444 | 1,661 | 2,342 | 2,470 | 2,485 | +0.6% |
-| Native `OpenPCA-25` (`basisCode = 3`) | 959 | 1,797 | 3,130 | 3,818 | 4,054 | 4,141 | +2.1% |
-| Segregated Legacy G25 (`basisCode = 1`) | 150 | 203 | 475 | 528 | 552 | 530 | -4.0% (graduated) |
+| Native `OpenPCA-25` (`basisCode = 3`) | 959 | 1,797 | 3,130 | 3,818 | 4,054 | 4,140 | +2.1% |
+| Segregated Legacy G25 (`basisCode = 1`) | 150 | 203 | 475 | 528 | 552 | 529 | -4.2% (graduated) |
 | Prehistoric | 185 | 381 | 669 | 866 | 900 | 910 | +1.1% |
-| Copper / Bronze Age | 286 | 527 | 961 | 1,176 | 1,249 | 1,268 | +1.5% |
+| Copper / Bronze Age | 286 | 527 | 961 | 1,176 | 1,249 | 1,267 | +1.4% |
 | Iron Age | 212 | 380 | 722 | 858 | 897 | 903 | +0.7% |
-| Migration Period | 202 | 322 | 548 | 632 | 679 | 683 | +0.6% |
+| Migration Period | 202 | 322 | 548 | 632 | 679 | 682 | +0.4% |
 | Medieval | 167 | 297 | 549 | 622 | 680 | 700 | +2.9% |
 | Early Modern | 57 | 93 | 156 | 192 | 201 | 207 | +3.0% |
 | Europe | 712 | 1,207 | 2,230 | 2,621 | 2,783 | 2,814 | +1.1% |
 | MENA | 107 | 181 | 280 | 352 | 374 | 381 | +1.9% |
 | South Asia | 6 | 9 | 24 | 34 | 36 | 37 | +2.8% |
-| East Asia | 161 | 341 | 610 | 729 | 767 | 772 | +0.7% |
+| East Asia | 161 | 341 | 610 | 729 | 767 | 770 | +0.4% |
 | Southeast Asia | 24 | 34 | 56 | 93 | 95 | 101 | +6.3% |
 | Africa (`sub_saharan_africa`) | 8 | 12 | 29 | 59 | 62 | 66 | +6.5% |
 | Americas | 91 | 216 | 376 | 458 | 489 | 500 | +2.2% |
 
 ## Payload and Verification
 
-- `shards/m89/`: `88` `.ohge v2` shards (`iron_age/mena` graduated 100% from Legacy Track A to native `OpenPCA-25` Track B) + `shared-dict.ohge` = **`1,469,857 B`** (`<= 2,600,000 B`, `48.17 B/row`), 25D quantization RMSE **`0.0000260 <= 0.00015`**, **`30,515`** total rows (`21,370` named ancient burials [`17,521` native `OpenPCA-25`] + `4,671` active 3-Tier ancient anchors + `4,474` modern rows [`684` native `OpenPCA-25`]), **`70,784`** unique individuals, `443` zero-orphan DOIs, `0` coordinate-envelope leaks (`max |coord| = 0.8000`), `0` Track B cross-wired duplicate vectors, `0` non-prehistoric C14 span `> 1,000` yr anchors, and `0 B` eager root FLJS.
-- `scripts/check-spatial-coverage.mjs`: `ok = true`, `4,662` active anchors LOO-audited across all multi-anchor (`N >= 2`) partitions (`maxT1 = 0.4988`, `maxT2 = 0.2179`, `maxT3 = 0.1753`), `maxIsolatedKdeDelta = 0.000000`, `monotonicVariance = true`.
+- `shards/m89/`: `88` `.ohge v2` shards (`iron_age/mena` graduated 100% from Legacy Track A to native `OpenPCA-25` Track B) + `shared-dict.ohge` = **`1,469,773 B`** (`<= 2,600,000 B`, `48.17 B/row`), 25D quantization RMSE **`0.0000260 <= 0.00015`**, **`30,513`** total rows (`21,370` named ancient burials [`17,521` native `OpenPCA-25`] + `4,669` active 3-Tier ancient anchors + `4,474` modern rows [`684` native `OpenPCA-25`]), **`70,784`** unique individuals, `443` zero-orphan DOIs, `0` coordinate-envelope leaks (`max |coord| = 0.8000`), `0` Track B cross-wired duplicate vectors, `0` non-prehistoric C14 span `> 1,000` yr anchors, and `0 B` eager root FLJS.
+- `scripts/check-spatial-coverage.mjs`: `ok = true`, `4,660` active anchors LOO-audited across all multi-anchor (`N >= 2`) partitions (`maxT1 = 0.4988`, `maxT2 = 0.2179`, `maxT3 = 0.1753`), `maxIsolatedKdeDelta = 0.000000`, `monotonicVariance = true`.
 - Full local gates: `npm run check:all`, `npm run check:spatial-coverage`, and `gitleaks protect --staged --no-banner`.

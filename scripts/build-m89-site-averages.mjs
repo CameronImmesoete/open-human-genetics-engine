@@ -543,7 +543,7 @@ export function candidateCidsForBurial(row, ledgerPerson) {
     }
   }
   const tail = row.groupId.split('_').at(-1);
-  if (tail && tail.length >= 3 && /\d/.test(tail) && /[A-Za-z]/.test(tail)) {
+  if (tail && tail.length >= 3 && /\d/.test(tail) && /[A-Za-z]/.test(tail) && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(tail)) {
     for (const c of expandMergedSampleIds(tail)) {
       if (!authoritative.has(c)) fallback.add(c);
     }
@@ -1343,7 +1343,7 @@ export async function buildOpenPca25M89Shards({
 
     if (bestProj) {
       // Collapse split Track A library rows (e.g., imd002 + imd003) that resolve to one merged Track B individual
-      if (/[._-]mer(?:ged)?$/i.test(String(bestProj.sampleId ?? ''))) {
+      if (expandMergedSampleIds(bestProj.sampleId).size > 1) {
         const projKey = `${bestProj.archive}|${bestProj.sampleId}`;
         if (seenUpgradedProjIds.has(projKey)) continue;
         seenUpgradedProjIds.add(projKey);
@@ -1375,11 +1375,30 @@ export async function buildOpenPca25M89Shards({
       const upgradedPrimaryDoi = cleanRow.primaryDoi;
       const upgradedDois = useProjProv ? [...new Set([projDoi, ...(cleanRow.dois ?? [])])].sort() : cleanRow.dois;
       const upgradedSpdx = useProjProv ? archiveSpdx(bestProj.archive) : cleanRow.spdx;
+      // Harmonize non-ledger-pinned v4.4.0 external study coordinates (e.g., O'Sullivan RK2/MYI/PYL, Gill Koken)
+      // when within <= 65 km so relatives and single-cemetery strata unify cleanly under maxSiteRadiusKm = 1.0 km.
+      let upgradedLat = cleanRow.lat;
+      let upgradedLon = cleanRow.lon;
+      if (useProjProv && !person && String(bestProj.lat ?? '').trim() && String(bestProj.lon ?? '').trim()) {
+        const pLat = Number(bestProj.lat);
+        const pLon = Number(bestProj.lon);
+        if (
+          Number.isFinite(pLat) &&
+          Number.isFinite(pLon) &&
+          !(pLat === 0 && pLon === 0) &&
+          pool.haversineDistanceKm(cleanRow.lat, cleanRow.lon, pLat, pLon) <= 65
+        ) {
+          upgradedLat = Number(pLat.toFixed(4));
+          upgradedLon = Number(pLon.toFixed(4));
+        }
+      }
       const isDiasporaEnclave =
         Boolean(cleanRow.isMinorityDiasporaEnclave) ||
         DIASPORA_ENCLAVE_LABEL_RE.test(`${cleanRow.groupId} ${cleanRow.display} ${cleanRow.site} ${bestProj.groupName ?? ''}`);
       const upgraded = {
         ...cleanRow,
+        lat: upgradedLat,
+        lon: upgradedLon,
         cal14cMinCe: minC14,
         cal14cMaxCe: maxC14,
         isOutlier: genuineOutlier,
@@ -1439,36 +1458,57 @@ export async function buildOpenPca25M89Shards({
         else if (maxAadrSnps >= 0) unmatchedArchiveLowSnp += 1;
         else unmatchedArchiveNonAadr += 1;
       }
+      const isDiasporaEnclave =
+        Boolean(cleanRow.isMinorityDiasporaEnclave) ||
+        DIASPORA_ENCLAVE_LABEL_RE.test(`${cleanRow.groupId} ${cleanRow.display} ${cleanRow.site}`);
       if (origTrack === 'track_a' && cleanRow.coords !== null) {
-        const genuineOutlier = isGenuineOutlierLabel(cleanRow.groupId, cleanRow.display, cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe);
-        const legacy = { ...cleanRow, isOutlier: genuineOutlier, excludeFromKde: true };
+        const isMoonIjRemove =
+          cleanRow.primaryDoi === '10.1126/sciadv.ady8614' &&
+          /(?:^|_)(?:imd039|joy011|joy012|joy018|joy073|joy076|joy078)(?:$|_)/i.test(cleanRow.groupId);
+        const genuineOutlier =
+          isMoonIjRemove ||
+          isGenuineOutlierLabel(cleanRow.groupId, cleanRow.display, cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe);
+        const legacy = {
+          ...cleanRow,
+          isOutlier: genuineOutlier,
+          isMinorityDiasporaEnclave: isDiasporaEnclave,
+          excludeFromKde: true,
+        };
         trackARows.push(legacy);
         burialById.set(legacy.id, legacy);
-        legacyTrackABurials.push({
-          id: legacy.id,
-          display: legacy.display,
-          epoch: legacy.epoch,
-          worldScope: legacy.worldScope,
-          country: legacy.country,
-          site: legacy.site,
-          groupId: legacy.groupId,
-          lat: legacy.lat,
-          lon: legacy.lon,
-          dateMeanCe: legacy.dateMeanCe,
-          cal14cMinCe: legacy.cal14cMinCe,
-          cal14cMaxCe: legacy.cal14cMaxCe,
-          coords: legacy.coords,
-          snpCount: null,
-          isLegacyTrackA: true,
-          cultureTag: legacy.m68Subgroup ?? legacy.m26Horizon ?? null,
-          isOutlier: legacy.isOutlier,
-          isMinorityDiasporaEnclave: legacy.isMinorityDiasporaEnclave,
-          primaryDoi: legacy.primaryDoi,
-          dois: legacy.dois,
-        });
+        if (!isMoonIjRemove) {
+          legacyTrackABurials.push({
+            id: legacy.id,
+            display: legacy.display,
+            epoch: legacy.epoch,
+            worldScope: legacy.worldScope,
+            country: legacy.country,
+            site: legacy.site,
+            groupId: legacy.groupId,
+            lat: legacy.lat,
+            lon: legacy.lon,
+            dateMeanCe: legacy.dateMeanCe,
+            cal14cMinCe: legacy.cal14cMinCe,
+            cal14cMaxCe: legacy.cal14cMaxCe,
+            coords: legacy.coords,
+            snpCount: null,
+            isLegacyTrackA: true,
+            cultureTag: legacy.m68Subgroup ?? legacy.m26Horizon ?? null,
+            isOutlier: legacy.isOutlier,
+            isMinorityDiasporaEnclave: legacy.isMinorityDiasporaEnclave,
+            primaryDoi: legacy.primaryDoi,
+            dois: legacy.dois,
+          });
+        }
       } else {
         const genuineOutlier = isGenuineOutlierLabel(cleanRow.groupId, cleanRow.display, cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe);
-        trackBRows.push({ ...cleanRow, isOutlier: genuineOutlier, coords: null, excludeFromKde: true });
+        trackBRows.push({
+          ...cleanRow,
+          isOutlier: genuineOutlier,
+          isMinorityDiasporaEnclave: isDiasporaEnclave,
+          coords: null,
+          excludeFromKde: true,
+        });
       }
     }
   }
@@ -1587,7 +1627,7 @@ export async function buildOpenPca25M89Shards({
       cal14cMaxCe,
       isOutlier,
       excludeFromKde: true,
-      isMinorityDiasporaEnclave: false,
+      isMinorityDiasporaEnclave: DIASPORA_ENCLAVE_LABEL_RE.test(`${groupId} ${display} ${cleanSite} ${bestProj.groupName ?? ''}`),
       primaryDoi,
       dois: [primaryDoi],
       spdx: 'CC0-1.0',
@@ -1712,7 +1752,7 @@ export async function buildOpenPca25M89Shards({
       cal14cMaxCe,
       isOutlier,
       excludeFromKde: true,
-      isMinorityDiasporaEnclave: false,
+      isMinorityDiasporaEnclave: DIASPORA_ENCLAVE_LABEL_RE.test(`${groupId} ${display} ${recSite.site} ${cand.groupName ?? ''}`),
       primaryDoi,
       dois: [primaryDoi],
       spdx: 'CC0-1.0',
@@ -1737,7 +1777,7 @@ export async function buildOpenPca25M89Shards({
   }
 
   // Also collect clean, verified, non-duplicate external primary-source projections (METU Nov 2026,
-  // Poseidon 2026 PRs, and v4.4.0 CC0/CC-BY Zenodo/Dryad/GitHub 2025-2026 1240K studies)
+  // Poseidon 2026 PRs, and v4.4.0 CC0/CC-BY/MIT Zenodo/Dryad/GitHub 2025-2026 1240K studies)
   // carrying explicit Crossref-verified primary DOIs, >= 30k SNPs, alpha >= 0.985, and valid land coordinates.
   const localities = readLocalities(ledger);
   const seenExternalSids = new Set();
@@ -1869,7 +1909,7 @@ export async function buildOpenPca25M89Shards({
       cal14cMaxCe,
       isOutlier,
       excludeFromKde: true,
-      isMinorityDiasporaEnclave: false,
+      isMinorityDiasporaEnclave: DIASPORA_ENCLAVE_LABEL_RE.test(`${groupId} ${display} ${cleanSite} ${cand.groupName ?? ''}`),
       primaryDoi,
       dois: [primaryDoi],
       spdx: archiveSpdx(cand.archive),

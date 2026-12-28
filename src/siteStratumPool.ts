@@ -1176,6 +1176,7 @@ export function compileSiteStratumPools(
   const states = new Map<string, MutableBurialState>();
   const nonRejected: SiteBurialInput[] = [];
   const tier1ByCell = new Map<string, SiteBurialInput[]>();
+  const tier23LowCovByCell = new Map<string, SiteBurialInput[]>();
   const allByCell = new Map<string, number>();
   const rejByCell = new Map<string, number>();
 
@@ -1281,7 +1282,8 @@ export function compileSiteStratumPools(
       rejByCell.set(cellKey, (rejByCell.get(cellKey) ?? 0) + 1);
     }
 
-    const tier1Eligible = !rejected && !exclude;
+    const tier1Eligible = !rejected && !exclude && (!lowCov || allowTier2CoverageInTier1Pools);
+    const tier23LowCovEligible = !rejected && !exclude && lowCov && !allowTier2CoverageInTier1Pools && admitTier2CovToPool;
     states.set(b.id, {
       input: b,
       contamPct: contam,
@@ -1301,6 +1303,10 @@ export function compileSiteStratumPools(
       const list = tier1ByCell.get(cellKey);
       if (list) list.push(b);
       else tier1ByCell.set(cellKey, [b]);
+    } else if (tier23LowCovEligible) {
+      const list = tier23LowCovByCell.get(cellKey);
+      if (list) list.push(b);
+      else tier23LowCovByCell.set(cellKey, [b]);
     }
   }
 
@@ -1352,7 +1358,7 @@ export function compileSiteStratumPools(
   const anchorSeqByCell = new Map<string, number>();
   let kinPrunedTotal = 0;
   let localTrimTotal = 0;
-  const sortedCellKeys = [...tier1ByCell.keys()].sort();
+  const sortedCellKeys = [...new Set([...tier1ByCell.keys(), ...tier23LowCovByCell.keys()])].sort();
 
   const tier2MinAlpha = allowTier2CoverageInTier2Pairs
     ? SITE_STRATUM_POOL_CONSTANTS.tier2MinAlphaLsq
@@ -1465,188 +1471,199 @@ export function compileSiteStratumPools(
     };
   };
 
+  const isValidTier2Pair = (pair: readonly SiteBurialInput[]): boolean =>
+    pair.length === 2 &&
+    passesTier2Burial(pair[0]) &&
+    passesTier2Burial(pair[1]) &&
+    euclidean25(pair[0].coords!, pair[1].coords!) <= tier2MaxPairDist;
+
   for (const cellKey of sortedCellKeys) {
-    const cellBurials = tier1ByCell.get(cellKey)!;
-    const spatialClusters = clusterSpatialCompleteLinkage(cellBurials, maxSiteRadiusKm);
+    const highCovBurials = tier1ByCell.get(cellKey) ?? [];
+    const lowCovBurials = tier23LowCovByCell.get(cellKey) ?? [];
+    const hasSplitLowCov = lowCovBurials.length > 0;
+    const t1ConsumedIds = new Set<string>();
 
-    for (const spCluster of spatialClusters) {
-      const tempClusters = partitionTemporalWindow(spCluster, maxTemporalSpanYears);
-      for (const tmpCluster of tempClusters) {
-        const byCulture = new Map<string, SiteBurialInput[]>();
-        for (const b of tmpCluster) {
-          const ct = normalizeCultureTag(b);
-          const list = byCulture.get(ct);
-          if (list) list.push(b);
-          else byCulture.set(ct, [b]);
-        }
-        const sortedCultures = [...byCulture.keys()].sort();
+    const runCellPass = (
+      passBurials: readonly SiteBurialInput[],
+      passMode: 'all' | 'tier1_only' | 'tier23_only',
+    ): void => {
+      if (passBurials.length === 0) return;
+      const spatialClusters = clusterSpatialCompleteLinkage(passBurials, maxSiteRadiusKm);
 
-        const isValidTier2Pair = (pair: readonly SiteBurialInput[]): boolean =>
-          pair.length === 2 &&
-          passesTier2Burial(pair[0]) &&
-          passesTier2Burial(pair[1]) &&
-          euclidean25(pair[0].coords!, pair[1].coords!) <= tier2MaxPairDist;
-
-        const processStratumCluster = (rawSub: readonly SiteBurialInput[], ct: string): void => {
-          const { keptIds, prunedIds } = greedyDirectKinshipMis(rawSub, kinAdj);
-          for (const pid of prunedIds) {
-            const st = states.get(pid);
-            if (st) {
-              st.kinPrunedFromAnchor = true;
-              st.reasons.push('kin_pruned_direct');
-              kinPrunedTotal += 1;
-            }
+      for (const spCluster of spatialClusters) {
+        const tempClusters = partitionTemporalWindow(spCluster, maxTemporalSpanYears);
+        for (const tmpCluster of tempClusters) {
+          const byCulture = new Map<string, SiteBurialInput[]>();
+          for (const b of tmpCluster) {
+            const ct = normalizeCultureTag(b);
+            const list = byCulture.get(ct);
+            if (list) list.push(b);
+            else byCulture.set(ct, [b]);
           }
-          const keptSet = new Set(keptIds);
-          const unrelated = rawSub.filter(b => keptSet.has(b.id));
+          const sortedCultures = [...byCulture.keys()].sort();
 
-          const { kept: survivors, trimmedIds } = iterativeLocalMadTrim(unrelated, minEffectiveN);
-          for (const tid of trimmedIds) {
-            const st = states.get(tid);
-            if (st) {
-              st.localTrimOutlier = true;
-              st.isOutlier = true;
-              st.tier = 'quarantined_traveler';
-              st.reasons.push('local_mad_trim');
-              localTrimTotal += 1;
+          const processStratumCluster = (rawSub: readonly SiteBurialInput[], ct: string): void => {
+            const { keptIds, prunedIds } = greedyDirectKinshipMis(rawSub, kinAdj);
+            const keptSet = new Set(keptIds);
+            const unrelated = rawSub.filter(b => keptSet.has(b.id));
+            const { kept: survivors, trimmedIds } = iterativeLocalMadTrim(unrelated, minEffectiveN);
+
+            if (passMode === 'tier1_only') {
+              if (survivors.length < minEffectiveN) return;
+              for (const b of rawSub) t1ConsumedIds.add(b.id);
+              for (const pid of prunedIds) {
+                const st = states.get(pid);
+                if (st) {
+                  st.kinPrunedFromAnchor = true;
+                  st.reasons.push('kin_pruned_direct');
+                  kinPrunedTotal += 1;
+                }
+              }
+              for (const tid of trimmedIds) {
+                const st = states.get(tid);
+                if (st) {
+                  st.localTrimOutlier = true;
+                  st.isOutlier = true;
+                  st.tier = 'quarantined_traveler';
+                  st.reasons.push('local_mad_trim');
+                  localTrimTotal += 1;
+                }
+              }
+              tier12Candidates.push(
+                buildAnchorRecord(survivors, 'tier1_site_pool', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
+              );
+              return;
             }
-          }
 
-          const t1Survivors = allowTier2CoverageInTier1Pools
-            ? survivors
-            : survivors.filter(b => !states.get(b.id)!.lowCoverageFlag);
-          if (t1Survivors.length >= minEffectiveN) {
-            for (const b of survivors) {
-              const st = states.get(b.id);
-              if (st && st.lowCoverageFlag && !allowTier2CoverageInTier1Pools) {
-                st.reasons.push(
-                  b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
-                    ? 'tier2_low_coverage'
-                    : 'tier2_alpha_lsq',
-                );
+            for (const pid of prunedIds) {
+              const st = states.get(pid);
+              if (st) {
+                st.kinPrunedFromAnchor = true;
+                st.reasons.push('kin_pruned_direct');
+                kinPrunedTotal += 1;
               }
             }
-            tier12Candidates.push(
-              buildAnchorRecord(t1Survivors, 'tier1_site_pool', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
-            );
-            return;
-          }
-          if (!enableThreeTier) {
-            for (const b of survivors) {
-              const st = states.get(b.id);
-              if (st) st.reasons.push('effective_n_lt_3');
+            for (const tid of trimmedIds) {
+              const st = states.get(tid);
+              if (st) {
+                st.localTrimOutlier = true;
+                st.isOutlier = true;
+                st.tier = 'quarantined_traveler';
+                st.reasons.push('local_mad_trim');
+                localTrimTotal += 1;
+              }
             }
-            return;
-          }
-          const t2Pair = isValidTier2Pair(survivors)
-            ? survivors
-            : !allowTier2CoverageInTier1Pools && isValidTier2Pair(t1Survivors)
-              ? t1Survivors
-              : null;
-          if (t2Pair) {
-            const pairIds = new Set(t2Pair.map(b => b.id));
-            for (const b of survivors) {
-              if (!pairIds.has(b.id)) {
+
+            if (passMode === 'all' && survivors.length >= minEffectiveN) {
+              tier12Candidates.push(
+                buildAnchorRecord(survivors, 'tier1_site_pool', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
+              );
+              return;
+            }
+            if (!enableThreeTier) {
+              for (const b of survivors) {
+                const st = states.get(b.id);
+                if (st) st.reasons.push('effective_n_lt_3');
+              }
+              return;
+            }
+            if (isValidTier2Pair(survivors)) {
+              tier12Candidates.push(
+                buildAnchorRecord(survivors, 'tier2_concordant_pair', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
+              );
+              return;
+            }
+            const t3Eligible = survivors
+              .filter(passesTier3Burial)
+              .sort((a, b) => ((b.snpCount ?? 0) !== (a.snpCount ?? 0) ? (b.snpCount ?? 0) - (a.snpCount ?? 0) : a.id < b.id ? -1 : 1));
+            if (t3Eligible.length > 0) {
+              const chosen = t3Eligible[0];
+              let arr = tier3CandidatesByCell.get(cellKey);
+              if (!arr) { arr = []; tier3CandidatesByCell.set(cellKey, arr); }
+              arr.push({
+                burial: chosen,
+                cultureTag: ct,
+                rawClusterSize: rawSub.length,
+                kinPrunedCount: prunedIds.length,
+                trimmedOutlierCount: trimmedIds.size,
+              });
+              for (const b of survivors) {
+                if (b.id !== chosen.id) states.get(b.id)?.reasons.push('effective_n_lt_3');
+              }
+            } else {
+              for (const b of survivors) {
                 const st = states.get(b.id);
                 if (st) {
-                  st.reasons.push(
-                    b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
-                      ? 'tier2_low_coverage'
-                      : 'tier2_alpha_lsq',
-                  );
+                  if (st.lowCoverageFlag && !allowTier2CoverageInTier1Pools) {
+                    st.reasons.push(
+                      b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
+                        ? 'tier2_low_coverage'
+                        : 'tier2_alpha_lsq',
+                    );
+                  } else {
+                    st.reasons.push('effective_n_lt_3');
+                  }
                 }
               }
             }
-            tier12Candidates.push(
-              buildAnchorRecord(t2Pair, 'tier2_concordant_pair', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
-            );
-            return;
-          }
-          const t3Eligible = survivors
-            .filter(passesTier3Burial)
-            .sort((a, b) => ((b.snpCount ?? 0) !== (a.snpCount ?? 0) ? (b.snpCount ?? 0) - (a.snpCount ?? 0) : a.id < b.id ? -1 : 1));
-          if (t3Eligible.length > 0) {
-            const chosen = t3Eligible[0];
-            let arr = tier3CandidatesByCell.get(cellKey);
-            if (!arr) { arr = []; tier3CandidatesByCell.set(cellKey, arr); }
-            arr.push({
-              burial: chosen,
-              cultureTag: ct,
-              rawClusterSize: rawSub.length,
-              kinPrunedCount: prunedIds.length,
-              trimmedOutlierCount: trimmedIds.size,
-            });
-            for (const b of survivors) {
-              if (b.id !== chosen.id) states.get(b.id)?.reasons.push('effective_n_lt_3');
-            }
-          } else {
-            for (const b of survivors) {
-              const st = states.get(b.id);
-              if (st) {
-                if (st.lowCoverageFlag && !allowTier2CoverageInTier1Pools) {
-                  st.reasons.push(
-                    b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
-                      ? 'tier2_low_coverage'
-                      : 'tier2_alpha_lsq',
-                  );
-                } else {
-                  st.reasons.push('effective_n_lt_3');
+          };
+
+          for (const ct of sortedCultures) {
+            const cultGroup = byCulture.get(ct)!;
+            const upgmaClusters = clusterAverageLinkage25d(cultGroup, mixedCut);
+
+            for (const rawCluster of upgmaClusters) {
+              if (subStratumSpanYears !== undefined && rawCluster.length >= 4) {
+                let minD = Infinity;
+                let maxD = -Infinity;
+                for (const b of rawCluster) {
+                  if (b.dateMeanCe < minD) minD = b.dateMeanCe;
+                  if (b.dateMeanCe > maxD) maxD = b.dateMeanCe;
                 }
-              }
-            }
-          }
-        };
-
-        for (const ct of sortedCultures) {
-          const cultGroup = byCulture.get(ct)!;
-          const upgmaClusters = clusterAverageLinkage25d(cultGroup, mixedCut);
-
-          for (const rawCluster of upgmaClusters) {
-            if (subStratumSpanYears !== undefined && rawCluster.length >= 4) {
-              let minD = Infinity;
-              let maxD = -Infinity;
-              for (const b of rawCluster) {
-                if (b.dateMeanCe < minD) minD = b.dateMeanCe;
-                if (b.dateMeanCe > maxD) maxD = b.dateMeanCe;
-              }
-              if (maxD - minD > subStratumSpanYears) {
-                const subParts = partitionTemporalWindow(rawCluster, subStratumSpanYears);
-                if (subParts.length >= 2) {
-                  // Pre-verify split yields >= 2 surviving Tier 1 / Tier 2 strata whose mean dates are separated
-                  // by > subStratumSpanYears (no overlapping C14 jitter splits and no Tier-3 singleton peeling)
-                  const survMeans: number[] = [];
-                  for (const sp of subParts) {
-                    const { keptIds: sk } = greedyDirectKinshipMis(sp, kinAdj);
-                    const skSet = new Set(sk);
-                    const spUnrel = sp.filter(b => skSet.has(b.id));
-                    const { kept: spSurv } = iterativeLocalMadTrim(spUnrel, minEffectiveN);
-                    const spT1 = allowTier2CoverageInTier1Pools
-                      ? spSurv
-                      : spSurv.filter(b => !states.get(b.id)!.lowCoverageFlag);
-                    if (spT1.length >= minEffectiveN) {
-                      survMeans.push(Math.round(spT1.reduce((acc, b) => acc + b.dateMeanCe, 0) / spT1.length));
-                    } else if (enableThreeTier && isValidTier2Pair(spSurv)) {
-                      survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
-                    } else if (enableThreeTier && !allowTier2CoverageInTier1Pools && isValidTier2Pair(spT1)) {
-                      survMeans.push(Math.round(spT1.reduce((acc, b) => acc + b.dateMeanCe, 0) / spT1.length));
+                if (maxD - minD > subStratumSpanYears) {
+                  const subParts = partitionTemporalWindow(rawCluster, subStratumSpanYears);
+                  if (subParts.length >= 2) {
+                    // Pre-verify split yields >= 2 surviving Tier 1 / Tier 2 strata whose mean dates are separated
+                    // by > subStratumSpanYears (no overlapping C14 jitter splits and no Tier-3 singleton peeling)
+                    const survMeans: number[] = [];
+                    for (const sp of subParts) {
+                      const { keptIds: sk } = greedyDirectKinshipMis(sp, kinAdj);
+                      const skSet = new Set(sk);
+                      const spUnrel = sp.filter(b => skSet.has(b.id));
+                      const { kept: spSurv } = iterativeLocalMadTrim(spUnrel, minEffectiveN);
+                      if (passMode !== 'tier23_only' && spSurv.length >= minEffectiveN) {
+                        survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
+                      } else if (passMode !== 'tier1_only' && enableThreeTier && isValidTier2Pair(spSurv)) {
+                        survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
+                      }
+                    }
+                    survMeans.sort((a, b) => a - b);
+                    let wellSeparated = survMeans.length >= 2;
+                    for (let mi = 1; mi < survMeans.length && wellSeparated; mi++) {
+                      if (survMeans[mi] - survMeans[mi - 1] <= subStratumSpanYears) wellSeparated = false;
+                    }
+                    if (wellSeparated) {
+                      for (const sp of subParts) processStratumCluster(sp, ct);
+                      continue;
                     }
                   }
-                  survMeans.sort((a, b) => a - b);
-                  let wellSeparated = survMeans.length >= 2;
-                  for (let mi = 1; mi < survMeans.length && wellSeparated; mi++) {
-                    if (survMeans[mi] - survMeans[mi - 1] <= subStratumSpanYears) wellSeparated = false;
-                  }
-                  if (wellSeparated) {
-                    for (const sp of subParts) processStratumCluster(sp, ct);
-                    continue;
-                  }
                 }
               }
+              processStratumCluster(rawCluster, ct);
             }
-            processStratumCluster(rawCluster, ct);
           }
         }
       }
+    };
+
+    if (!hasSplitLowCov) {
+      runCellPass(highCovBurials, 'all');
+    } else {
+      // Strictly isolate Tier-1 pooling on !lowCoverageFlag burials first so 30k-50k burials never
+      // shatter spatial clusters, split temporal windows, shift MAD thresholds, or inflate Tier-1 counts.
+      runCellPass(highCovBurials, 'tier1_only');
+      const remaining = [...highCovBurials.filter(b => !t1ConsumedIds.has(b.id)), ...lowCovBurials];
+      runCellPass(remaining, 'tier23_only');
     }
   }
 

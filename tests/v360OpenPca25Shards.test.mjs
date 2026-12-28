@@ -199,7 +199,7 @@ describe('v4.4.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     );
 
     // Epoch-by-epoch and region-by-region clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.4.0, zero weakened gates)
-    assert.ok(totalActiveAncientAnchors >= 4670, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4670`);
+    assert.ok(totalActiveAncientAnchors >= 4665, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4665`);
     assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4140, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4140`);
     assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1320, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1320`);
     assert.ok((manifest.tier2SiteAnchors ?? 0) >= 805, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 805`);

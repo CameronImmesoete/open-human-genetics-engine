@@ -392,6 +392,16 @@ describe('Calibrated Ordinary Kriging Variance (sigma_K) & Barrier-Aware Confide
       distortedCentralGermanyDist > cleanCentralGermanyDist + 0.015,
       `Excluding Erfurt enclave must remove Central Germany hotspot distortion (${cleanCentralGermanyDist} vs ${distortedCentralGermanyDist})`,
     );
+
+    // Triggering the filtered.length < 6 fallback via excludedGroups must still exclude med_jew_de_erfurt and med_jew_es_tarrega
+    const allMedievalParents = [...new Set(g25.ANCIENT_COHORTS.map(c => c.parentGroup))];
+    const fallbackGrid = g25.computeEpochKrigingHeatmap(targetPop.coords, 'medieval', 'europe', 0.14, {
+      gridSize,
+      excludedGroups: allMedievalParents,
+    });
+    const fallbackIds = new Set(fallbackGrid.anchors.map(a => a.id));
+    assert.equal(fallbackIds.has('med_jew_de_erfurt'), false, 'Kriging <6 fallback must NEVER re-admit med_jew_de_erfurt');
+    assert.equal(fallbackIds.has('med_jew_es_tarrega'), false, 'Kriging <6 fallback must NEVER re-admit med_jew_es_tarrega');
   });
 });
 
@@ -2056,6 +2066,84 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       mahaExpanded1200.siteAnchors.filter(a => a.site === 'ArcticEdge' && !a.excludeFromKde).length,
       1,
       'localCorroborationMaxKm=1200 must admit the ~856 km locally corroborated peripheral Tier-3 candidate',
+    );
+
+    // (d) Co-located mixed-coverage isolation (CRS2-CODE-01 / DOM-03):
+    //     When allowTier2CoverageInTier1Pools=false, 35k-SNP burials must NEVER shatter a >=50k Tier-1 spatial cluster,
+    //     split its temporal window, shift its MAD cutoff, or inflate stats.tier1EligibleBurials.
+    const mixedInputs = [
+      // Spatial-chain reproducer: 3x 200k at 0.0 / 0.5 / 0.9 km (maxSiteRadiusKm=1.0) + 1x 35k at -0.2 km
+      mk('sp_h1', { site: 'SpatChain', lat: 60.0, lon: 22.0, coords: baseVec }),
+      mk('sp_h2', { site: 'SpatChain', lat: 60.0045, lon: 22.0, coords: baseVec }),
+      mk('sp_h3', { site: 'SpatChain', lat: 60.0081, lon: 22.0, coords: baseVec }),
+      mk('sp_l1', { site: 'SpatChain', lat: 59.9982, lon: 22.0, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      // Temporal-window & MAD-shift reproducer: 3x 200k at [1100,1200,1290] CE with PC0=[0,0.006,0.012] + 4x 35k at 1050 CE PC0=0
+      mk('mad_h1', { site: 'MadSite', lat: 61.0, lon: 23.0, dateMeanCe: 1100, cal14cMinCe: 1050, cal14cMaxCe: 1150, coords: baseVec }),
+      mk('mad_h2', { site: 'MadSite', lat: 61.0, lon: 23.0, dateMeanCe: 1200, cal14cMinCe: 1150, cal14cMaxCe: 1250, coords: baseVec.map((v, k) => (k === 0 ? v + 0.006 : v)) }),
+      mk('mad_h3', { site: 'MadSite', lat: 61.0, lon: 23.0, dateMeanCe: 1290, cal14cMinCe: 1240, cal14cMaxCe: 1340, coords: baseVec.map((v, k) => (k === 0 ? v + 0.012 : v)) }),
+      ...[0, 1, 2, 3].map(j =>
+        mk(`mad_l${j}`, { site: 'MadSite', lat: 61.0, lon: 23.0, dateMeanCe: 1050, cal14cMinCe: 1000, cal14cMaxCe: 1100, snpCount: 35_000, alphaLsq: 0.987, coords: baseVec }),
+      ),
+    ];
+    const mixedIsolated = pool.compileSiteStratumPools(mixedInputs, {
+      maxSiteRadiusKm: 1.0,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      tier3MinGapKm: 0,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+    });
+    assert.equal(mixedIsolated.stats.tier1EligibleBurials, 6, 'tier1EligibleBurials must count strictly !lowCoverageFlag burials (6, not 11)');
+    assert.equal(mixedIsolated.stats.tier1ActiveAnchors, 2, 'Both >=50k Tier-1 pools (SpatChain + MadSite) must survive untouched');
+    assert.equal(
+      mixedIsolated.burials.find(b => b.id === 'mad_h3')?.localTrimOutlier,
+      false,
+      '200k-SNP mad_h3 must NOT be falsely MAD-trimmed by co-located 35k-SNP burials',
+    );
+
+    // (e) Automatic Stage 1 DIASPORA_ENCLAVE_LABEL_RE quarantine + Romania/Romanian/Roman non-false-positive boundary
+    const enclaveInputs = [
+      ...[0, 1, 2].map(j =>
+        mk(`erfurt_j${j}`, {
+          country: 'Germany',
+          site: 'Erfurt (Ackerhof)',
+          groupId: `Germany_Medieval_Jewish-highEastEU_i${j}`,
+          display: `Germany Erfurt Jewish ${j}`,
+          lat: 50.98,
+          lon: 11.03,
+        }),
+      ),
+      ...[0, 1, 2].map(j =>
+        mk(`romani_j${j}`, {
+          country: 'Hungary',
+          site: 'RomaniSite',
+          groupId: `Hungary_Medieval_Romani_${j}`,
+          display: `Hungary Romani ${j}`,
+          lat: 47.5,
+          lon: 19.0,
+        }),
+      ),
+      ...[0, 1, 2].map(j =>
+        mk(`romania_ok${j}`, {
+          country: 'Romania',
+          site: 'Bucharest',
+          groupId: `Romania_Medieval_Romanian_Roman_${j}`,
+          display: `Romania Romanian Roman ${j}`,
+          lat: 44.43,
+          lon: 26.1,
+        }),
+      ),
+    ];
+    const enclaveRes = pool.compileSiteStratumPools(enclaveInputs, { tier3MinGapKm: 0 });
+    assert.equal(
+      enclaveRes.siteAnchors.filter(a => a.site.includes('Erfurt') || a.site === 'RomaniSite').length,
+      0,
+      'Unlabeled Jewish and Romani enclave sites must be automatically quarantined in Stage 1',
+    );
+    assert.equal(
+      enclaveRes.siteAnchors.filter(a => a.country === 'Romania' && a.anchorTier === 'tier1_site_pool' && !a.excludeFromKde).length,
+      1,
+      'Romania/Romanian/Roman must NEVER be falsely quarantined by DIASPORA_ENCLAVE_LABEL_RE',
     );
   });
 });
