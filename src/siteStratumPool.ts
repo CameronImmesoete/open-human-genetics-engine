@@ -146,6 +146,10 @@ export interface CompileSiteStratumPoolsOptions {
   readonly calibrateDeepDivergenceScopes?: boolean;
   readonly subStratumSpanYears?: number;
   readonly allowTier2CoverageInTier1Pools?: boolean;
+  readonly allowTier2CoverageInTier2Pairs?: boolean;
+  readonly allowTier2CoverageInTier3GapFill?: boolean;
+  readonly allowSubStratumWithTier3?: boolean;
+  readonly localCorroborationMaxKm?: number;
 }
 
 export interface CompileSiteStratumPoolsResult {
@@ -1078,6 +1082,10 @@ export function compileSiteStratumPools(
   const calibrateDeepDivergenceScopes = options.calibrateDeepDivergenceScopes ?? false;
   const subStratumSpanYears = options.subStratumSpanYears;
   const allowTier2CoverageInTier1Pools = options.allowTier2CoverageInTier1Pools ?? false;
+  const allowTier2CoverageInTier2Pairs = options.allowTier2CoverageInTier2Pairs ?? false;
+  const allowTier2CoverageInTier3GapFill = options.allowTier2CoverageInTier3GapFill ?? false;
+  const allowSubStratumWithTier3 = options.allowSubStratumWithTier3 ?? false;
+  const localCorroborationMaxKm = options.localCorroborationMaxKm ?? 600;
   const tier2MahaThreshold = useP001MahalanobisForTier23
     ? SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisChi2Threshold
     : SITE_STRATUM_POOL_CONSTANTS.tier2MahalanobisChi2Threshold;
@@ -1111,23 +1119,32 @@ export function compileSiteStratumPools(
     throw new RangeError(`minEffectiveN must be an integer >= ${SITE_STRATUM_POOL_CONSTANTS.minEffectiveNForAnchor}`);
   }
   if (!Number.isFinite(tier3MinGapKm) || tier3MinGapKm < 0) throw new RangeError('Invalid tier3MinGapKm');
-  if (!Number.isFinite(tier2MinSnps) || tier2MinSnps < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps) {
-    throw new RangeError(`tier2MinSnps must be >= ${SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps}`);
+  const minAllowedT2Snps = allowTier2CoverageInTier2Pairs
+    ? SITE_STRATUM_POOL_CONSTANTS.tier2MinSnps
+    : SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps;
+  const minAllowedT3Snps = allowTier2CoverageInTier3GapFill
+    ? SITE_STRATUM_POOL_CONSTANTS.tier2MinSnps
+    : SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps;
+  if (!Number.isFinite(tier2MinSnps) || tier2MinSnps < minAllowedT2Snps) {
+    throw new RangeError(`tier2MinSnps must be >= ${minAllowedT2Snps}`);
   }
-  if (!Number.isFinite(tier3MinSnps) || tier3MinSnps < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps) {
-    throw new RangeError(`tier3MinSnps must be >= ${SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps}`);
+  if (!Number.isFinite(tier3MinSnps) || tier3MinSnps < minAllowedT3Snps) {
+    throw new RangeError(`tier3MinSnps must be >= ${minAllowedT3Snps}`);
   }
   if (!Number.isFinite(tier2MaxPairDist) || tier2MaxPairDist <= 0 || tier2MaxPairDist > 0.065) {
     throw new RangeError('tier2MaxPairwiseDistance25d must be in (0, 0.065]');
   }
-  if (!Number.isFinite(maxC14Span) || maxC14Span <= 0 || maxC14Span > 1000) {
-    throw new RangeError('maxNonPrehistoricC14SpanYears must be in (0, 1000]');
+  if (!Number.isFinite(maxC14Span) || maxC14Span <= 0 || maxC14Span > 1500) {
+    throw new RangeError('maxNonPrehistoricC14SpanYears must be in (0, 1500]');
   }
-  if (!Number.isFinite(tier23MaxC14Span) || tier23MaxC14Span <= 0 || tier23MaxC14Span > 1000) {
-    throw new RangeError('tier23MaxNonPrehistoricC14SpanYears must be in (0, 1000]');
+  if (!Number.isFinite(tier23MaxC14Span) || tier23MaxC14Span <= 0 || tier23MaxC14Span > 1500) {
+    throw new RangeError('tier23MaxNonPrehistoricC14SpanYears must be in (0, 1500]');
   }
-  if (!Number.isFinite(tier3LocalCorrobD25) || tier3LocalCorrobD25 <= 0 || tier3LocalCorrobD25 > 0.065) {
-    throw new RangeError('tier3LocalCorroborationD25 must be in (0, 0.065]');
+  if (!Number.isFinite(tier3LocalCorrobD25) || tier3LocalCorrobD25 <= 0 || tier3LocalCorrobD25 > 0.070) {
+    throw new RangeError('tier3LocalCorroborationD25 must be in (0, 0.070]');
+  }
+  if (!Number.isFinite(localCorroborationMaxKm) || localCorroborationMaxKm < 200 || localCorroborationMaxKm > 1500) {
+    throw new RangeError('localCorroborationMaxKm must be in [200, 1500]');
   }
 
   const seenIds = new Set<string>();
@@ -1335,6 +1352,13 @@ export function compileSiteStratumPools(
   let localTrimTotal = 0;
   const sortedCellKeys = [...tier1ByCell.keys()].sort();
 
+  const tier2MinAlpha = allowTier2CoverageInTier2Pairs
+    ? SITE_STRATUM_POOL_CONSTANTS.tier2MinAlphaLsq
+    : SITE_STRATUM_POOL_CONSTANTS.tier1MinAlphaLsq;
+  const tier3MinAlpha = allowTier2CoverageInTier3GapFill
+    ? SITE_STRATUM_POOL_CONSTANTS.tier2MinAlphaLsq
+    : SITE_STRATUM_POOL_CONSTANTS.tier1MinAlphaLsq;
+
   const passesTier2Burial = (b: SiteBurialInput): boolean => {
     const st = states.get(b.id)!;
     if (b.snpCount === undefined || b.snpCount === null) {
@@ -1342,7 +1366,7 @@ export function compileSiteStratumPools(
     } else if (b.snpCount < tier2MinSnps) {
       return false;
     }
-    if (b.alphaLsq !== undefined && b.alphaLsq !== null && b.alphaLsq < SITE_STRATUM_POOL_CONSTANTS.tier1MinAlphaLsq) {
+    if (b.alphaLsq !== undefined && b.alphaLsq !== null && b.alphaLsq < tier2MinAlpha) {
       return false;
     }
     if (st.contamPct !== null && st.contamPct > SITE_STRATUM_POOL_CONSTANTS.tier2PairMaxContaminationPct) return false;
@@ -1359,7 +1383,7 @@ export function compileSiteStratumPools(
     } else if (b.snpCount < tier3MinSnps) {
       return false;
     }
-    if (b.alphaLsq !== undefined && b.alphaLsq !== null && b.alphaLsq < SITE_STRATUM_POOL_CONSTANTS.tier1MinAlphaLsq) {
+    if (b.alphaLsq !== undefined && b.alphaLsq !== null && b.alphaLsq < tier3MinAlpha) {
       return false;
     }
     if (st.contamPct !== null && st.contamPct > SITE_STRATUM_POOL_CONSTANTS.tier3FillMaxContaminationPct) return false;
@@ -1546,7 +1570,8 @@ export function compileSiteStratumPools(
                 const subParts = partitionTemporalWindow(rawCluster, subStratumSpanYears);
                 if (subParts.length >= 2) {
                   // Pre-verify split retains >= 1 Tier-1 stratum OR (when 3-Tier enabled) >= 2 valid Tier-2 pairs
-                  // AND surviving sub-strata have mean dates separated by > subStratumSpanYears (no overlapping C14 jitter splits)
+                  // (never downgrading a Tier-1 pool into T2+T3) AND surviving sub-strata have mean dates separated
+                  // by > subStratumSpanYears (no overlapping C14 jitter splits)
                   let t1Parts = 0;
                   let validT2Parts = 0;
                   const survMeans: number[] = [];
@@ -1561,6 +1586,9 @@ export function compileSiteStratumPools(
                     } else if (enableThreeTier && isValidTier2Pair(spSurv)) {
                       validT2Parts += 1;
                       survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
+                    } else if (enableThreeTier && allowSubStratumWithTier3 && spSurv.some(passesTier3Burial)) {
+                      const t3b = spSurv.filter(passesTier3Burial);
+                      survMeans.push(Math.round(t3b.reduce((acc, b) => acc + b.dateMeanCe, 0) / t3b.length));
                     }
                   }
                   survMeans.sort((a, b) => a - b);
@@ -1568,7 +1596,8 @@ export function compileSiteStratumPools(
                   for (let mi = 1; mi < survMeans.length && wellSeparated; mi++) {
                     if (survMeans[mi] - survMeans[mi - 1] <= subStratumSpanYears) wellSeparated = false;
                   }
-                  if (wellSeparated && (t1Parts >= 1 || (enableThreeTier && validT2Parts >= 2))) {
+                  const hasStrongStratum = t1Parts >= 1 || (enableThreeTier && validT2Parts >= 2);
+                  if (wellSeparated && hasStrongStratum) {
                     for (const sp of subParts) processStratumCluster(sp, ct);
                     continue;
                   }
@@ -1592,7 +1621,7 @@ export function compileSiteStratumPools(
   }
 
   const mahaModelByCell = new Map<string, RegionalMahalanobisModel>();
-  const LOCAL_CORROBORATION_KM = 600;
+  const LOCAL_CORROBORATION_KM = localCorroborationMaxKm;
   const LOCAL_CORROBORATION_D25 = 0.055;
 
   for (const [cellKey, list] of tier12ByCell.entries()) {

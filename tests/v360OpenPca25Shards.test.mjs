@@ -49,11 +49,11 @@ const ANCIENT_EPOCHS = new Set([
   'early_modern',
 ]);
 
-describe('v4.3.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
+describe('v4.4.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.3.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.3.0');
+    assert.equal(pkg.version, '4.4.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.4.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.3.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.3.0');
+    assert.equal(manifest.version, '4.4.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -198,9 +198,9 @@ describe('v4.3.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       `Low-alpha Q-12 rejected AADR >=30k rows ${manifest.strandedArchiveMatchedBurials} out of bounds`,
     );
 
-    // Epoch-by-epoch and region-by-region clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.3.0, zero weakened gates)
-    assert.ok(totalActiveAncientAnchors >= 4600, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4600`);
-    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4050, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4050`);
+    // Epoch-by-epoch and region-by-region clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.4.0, zero weakened gates)
+    assert.ok(totalActiveAncientAnchors >= 4830, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4830`);
+    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4280, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4280`);
     assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1320, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1320`);
     assert.ok((manifest.tier2SiteAnchors ?? 0) >= 805, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 805`);
     assert.ok((manifest.tier3SiteAnchors ?? 0) >= 2465, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 2465`);

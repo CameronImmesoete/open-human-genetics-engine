@@ -1071,13 +1071,13 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       ...overrides,
     });
 
-    // Fail-closed RangeError guards on v4.1.0 option floors
+    // Fail-closed RangeError guards on v4.1.0 / v4.4.0 option floors
     assert.throws(() => pool.compileSiteStratumPools([], { tier2MinSnps: 49_999 }), RangeError);
     assert.throws(() => pool.compileSiteStratumPools([], { tier3MinSnps: 49_999 }), RangeError);
     assert.throws(() => pool.compileSiteStratumPools([], { tier2MaxPairwiseDistance25d: 0.07 }), RangeError);
-    assert.throws(() => pool.compileSiteStratumPools([], { maxNonPrehistoricC14SpanYears: 1001 }), RangeError);
-    assert.throws(() => pool.compileSiteStratumPools([], { tier23MaxNonPrehistoricC14SpanYears: 1001 }), RangeError);
-    assert.throws(() => pool.compileSiteStratumPools([], { tier3LocalCorroborationD25: 0.07 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { maxNonPrehistoricC14SpanYears: 1501 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier23MaxNonPrehistoricC14SpanYears: 1501 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier3LocalCorroborationD25: 0.071 }), RangeError);
 
     // Sparse-subregion mutual corroboration (Pass 3):
     // 2 Tier-1 sites in Kenya + 2 clean locally cohesive South African Tier-3 sites (~100 km apart, d_25=0.02, >=50k SNPs)
@@ -1864,6 +1864,97 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     const trimAnchors = trimSplitRes.siteAnchors.filter(a => a.site === 'TrimSplit' && a.anchorTier === 'tier1_site_pool');
     assert.equal(trimAnchors.length, 2);
     assert.equal(trimAnchors.reduce((s, a) => s + a.trimmedOutlierCount, 0), 1, 'Exact trimmedOutlierCount provenance must survive sub-stratum split');
+  });
+
+  it('enforces v4.4.0 opt-in 30k-50k Tier-2/Tier-3 coverage, sub-stratum Tier-3 retention without Tier-1 downgrade, and bounded localCorroborationMaxKm', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const baseVec = makeVec25(0.08);
+    const nearVec = baseVec.map((v, k) => (k === 1 ? v + 0.012 : v));
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'medieval',
+      worldScope: 'europe',
+      country: 'Finland',
+      site: 'TestCem',
+      groupId: `Finland_Med_${id}`,
+      lat: 60.5,
+      lon: 22.3,
+      dateMeanCe: 1050,
+      cal14cMinCe: 980,
+      cal14cMaxCe: 1120,
+      coords: baseVec,
+      snpCount: 200_000,
+      alphaLsq: 0.996,
+      contaminationPct: 0.8,
+      cultureTag: 'unspecified',
+      ...overrides,
+    });
+
+    // (a) Fail-closed RangeError bounds on localCorroborationMaxKm and 30k-50k opt-ins
+    assert.throws(() => pool.compileSiteStratumPools([], { localCorroborationMaxKm: 199 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { localCorroborationMaxKm: 1501 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier2MinSnps: 29_999, allowTier2CoverageInTier2Pairs: true }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools([], { tier3MinSnps: 29_999, allowTier2CoverageInTier3GapFill: true }), RangeError);
+
+    // (b) 35k-SNP (alpha=0.987) Tier-2 pair & Tier-3 singleton stay excluded by default, admitted with v4.4.0 opt-ins
+    const covInputs = [
+      ...[0, 1].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`ref_s${s}_b${j}`, { site: `RefSite_${s}`, lat: 60.4 + s * 0.4, lon: 22.2 + s * 0.4 }),
+        ),
+      ),
+      ...[0, 1].map(j =>
+        mk(`t2_35k_${j}`, { site: 'Pair35k', lat: 61.1, lon: 23.0, snpCount: 35_000, alphaLsq: 0.987, coords: nearVec }),
+      ),
+      mk('t3_35k', { site: 'Solo35k', lat: 61.4, lon: 23.7, snpCount: 35_000, alphaLsq: 0.987, coords: nearVec }),
+    ];
+    const covDefault = pool.compileSiteStratumPools(covInputs, {
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowTier2CoverageInTier1Pools: true,
+    });
+    assert.equal(covDefault.stats.tier2ActiveAnchors, 0);
+    assert.equal(covDefault.stats.tier3ActiveAnchors, 0);
+
+    const covV440 = pool.compileSiteStratumPools(covInputs, {
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      tier3MinGapKm: 0,
+      allowTier2CoverageInTier1Pools: true,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+      localCorroborationMaxKm: 1200,
+    });
+    assertDeepFrozenNoNegZero(covV440, 'covV440');
+    assert.equal(covV440.stats.tier2ActiveAnchors, 1, '35k concordant pair must be admitted with allowTier2CoverageInTier2Pairs');
+    assert.equal(covV440.stats.tier3ActiveAnchors, 1, '35k concordant singleton must be admitted with allowTier2CoverageInTier3GapFill');
+
+    // (c) allowSubStratumWithTier3 retains >100 yr separated T3 sub-stratum alongside a surviving T1 stratum
+    //     without ever downgrading a n=3 Tier-1 pool into T2+T3
+    const subInputs = [
+      ...[0, 1, 2].map(j => mk(`ref2_${j}`, { site: 'RefOther', lat: 61.2, lon: 24.5, dateMeanCe: 1050, cal14cMinCe: 1000, cal14cMaxCe: 1100 })),
+      ...[0, 1, 2].map(j => mk(`st_t1_${j}`, { site: 'MultiStrat', dateMeanCe: 920, cal14cMinCe: 880, cal14cMaxCe: 960 })),
+      mk('st_t3_late', { site: 'MultiStrat', dateMeanCe: 1100, cal14cMinCe: 1060, cal14cMaxCe: 1140, coords: nearVec }),
+      // n=3 site spanning 150 yr: must stay 1 Tier-1 anchor (NEVER downgrade to T2+T3)
+      mk('nodown_0', { site: 'NoDowngrade', lat: 61.5, lon: 25.0, dateMeanCe: 920, cal14cMinCe: 880, cal14cMaxCe: 960 }),
+      mk('nodown_1', { site: 'NoDowngrade', lat: 61.5, lon: 25.0, dateMeanCe: 930, cal14cMinCe: 890, cal14cMaxCe: 970 }),
+      mk('nodown_2', { site: 'NoDowngrade', lat: 61.5, lon: 25.0, dateMeanCe: 1080, cal14cMinCe: 1040, cal14cMaxCe: 1120 }),
+    ];
+    const subV440 = pool.compileSiteStratumPools(subInputs, {
+      maxSiteRadiusKm: 1.0,
+      subStratumSpanYears: 100,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      tier3MinGapKm: 0,
+      allowTier2CoverageInTier1Pools: true,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+      allowDistinctTemporalStrataAtSameSite: true,
+      allowSubStratumWithTier3: true,
+    });
+    assert.equal(subV440.siteAnchors.filter(a => a.site === 'MultiStrat' && !a.excludeFromKde).length, 2, 'T1 + >100 yr separated T3 sub-stratum must both survive');
+    assert.equal(subV440.siteAnchors.filter(a => a.site === 'NoDowngrade' && a.anchorTier === 'tier1_site_pool').length, 1, 'n=3 Tier-1 pool must never downgrade into T2+T3');
   });
 });
 
