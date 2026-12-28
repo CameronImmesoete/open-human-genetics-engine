@@ -470,6 +470,29 @@ export async function runArchaeogeneticsChecks() {
   let m89CrossTrackSampleIdDups = 0;
   let m89WithinTrackSampleIdDups = 0;
   let m89TrackAVecDups = 0;
+  let m89CoordEnvelopeLeaks = 0;
+  let m89TrackBCrossCountryTimeVecDups = 0;
+  let m89MergedCrossTrackDups = 0;
+  let m89NonPreSitePoolC14Over1000 = 0;
+  const m89TrackBVecMap = new Map();
+  const m89TaMergedToks = new Set();
+  const m89TbMergedToks = new Set();
+  const m89ExpandMerged = s => {
+    const out = [];
+    const stripped = String(s ?? '').replace(/_(?:a\d{4}(?:_[a-z])?|ss|udg|half|sg|dg|ag|wga)$/i, '');
+    const m = stripped.match(/(?:^|_)([A-Za-z]{2,4})(\d{3})[_-](\d{3})[._-]mer(?:ged)?$/i);
+    if (m) {
+      out.push(`${m[1].toLowerCase()}${m[2]}`, `${m[1].toLowerCase()}${m[3]}`);
+    } else {
+      const m2 = stripped.match(/(?:^|_)([A-Za-z]{2,4})(\d{3})(\d{3})merged$/i);
+      if (m2) out.push(`${m2[1].toLowerCase()}${m2[2]}`, `${m2[1].toLowerCase()}${m2[3]}`);
+      else {
+        const tail = stripped.split('_').at(-1);
+        if (tail && /^[A-Za-z]{2,4}\d{3}$/i.test(tail)) out.push(tail.toLowerCase());
+      }
+    }
+    return out;
+  };
   let m89DisplayNMismatches = 0;
   let m89TruncatedCountryLeaks = 0;
   let m89TruncatedDisplayLeaks = 0;
@@ -598,10 +621,16 @@ export async function runArchaeogeneticsChecks() {
     let activeValidW = 0;
     const shardSeenBin = new Set();
     for (const row of dec.pooledRows) {
+      if (Array.isArray(row.coords) && row.coords.some(v => !Number.isFinite(v) || Math.abs(v) > 0.85)) {
+        m89CoordEnvelopeLeaks++;
+      }
       const isSitePool = entry.epoch !== 'modern' && row.groupId.startsWith('SitePool_');
       if (isSitePool) {
         m89SitePoolAnchors++;
         if (entry.track === 'track_b') m89OpenPca25SitePoolAnchors++;
+        if (entry.epoch !== 'prehistoric' && row.cal14cMaxCe - row.cal14cMinCe > 1000) {
+          m89NonPreSitePoolC14Over1000++;
+        }
         const tierOk = row.groupId.startsWith('SitePool_T1_')
           ? row.n >= 3 && row.effectiveN >= 3.0
           : row.groupId.startsWith('SitePool_T2_')
@@ -621,6 +650,22 @@ export async function runArchaeogeneticsChecks() {
         }
       } else {
         m89AllRows.push(row);
+        if (entry.epoch !== 'modern') {
+          const mToks = m89ExpandMerged(row.groupId);
+          const mSet = entry.track === 'track_a' ? m89TaMergedToks : m89TbMergedToks;
+          for (const mt of mToks) mSet.add(`${row.country.toLowerCase()}|${mt}`);
+          if (entry.track === 'track_b' && Array.isArray(row.coords) && row.coords.length === 25) {
+            const vk = row.coords.map(v => Math.round(v * 10000)).join(',');
+            const prev = m89TrackBVecMap.get(vk);
+            if (prev) {
+              if (prev.country !== row.country || Math.abs(prev.dateMeanCe - row.dateMeanCe) > 500) {
+                m89TrackBCrossCountryTimeVecDups++;
+              }
+            } else {
+              m89TrackBVecMap.set(vk, row);
+            }
+          }
+        }
       }
       if (!row.excludeFromKde) {
         m89KdeActive++;
@@ -630,6 +675,12 @@ export async function runArchaeogeneticsChecks() {
           (/(?:^|[^a-z])roopkund(?:$|[^a-z])/i.test(roopText) && (entry.epoch === 'early_modern' || row.dateMeanCe >= 1500))
         ) {
           failures.push(`M89 Q-18 Roopkund-B/C early-modern migrant leak with excludeFromKde=false: ${row.id} (${row.groupId})`);
+        }
+        if (
+          entry.epoch !== 'modern' &&
+          /(?:^|[^A-Za-z])(?:erfurt|ashkenazi|tarrega|sephard(?:ic|im)?|jewish|romani|sinti|kalderash|parsi|pogrom)(?:$|[^A-Za-z])/i.test(roopText)
+        ) {
+          failures.push(`M89 Q-18 minority diaspora enclave leak with excludeFromKde=false: ${row.id} (${row.groupId})`);
         }
       }
       if (row.mtSubcladeShares && Object.keys(row.mtSubcladeShares).some(k => /^I(?:$|[0-9a-z'+*@_-])/.test(k))) {
@@ -1034,18 +1085,22 @@ export async function runArchaeogeneticsChecks() {
     if (!m89ProvenIds.has(row.id) && m89HasCrossSetCollision(m89TaSampleIds, m89SeenTrailScopedTa, row, toks, trail)) m89CrossTrackSampleIdDups++;
   }
 
+  for (const mt of m89TbMergedToks) {
+    if (m89TaMergedToks.has(mt)) m89MergedCrossTrackDups++;
+  }
+
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 88) {
     failures.push(`M89: expected 88 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30680 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,680 total rows (25,848 burials/modern + 4,832 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30515 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,515 total rows (25,844 burials/modern + 4,671 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70788 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,788 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70784 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,784 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
-  if (m89SitePoolAnchors < 4830 || m89OpenPca25SitePoolAnchors < 4280) {
+  if (m89SitePoolAnchors < 4670 || m89OpenPca25SitePoolAnchors < 4140) {
     failures.push(
-      `M89: expected >= 4,830 active 3-Tier SitePool anchors (>= 4,280 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: expected >= 4,670 active 3-Tier SitePool anchors (>= 4,140 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
     );
   }
   // Verify Stage 5D zero same-site Tier-3 collisions (<= 1.0 km, <= 100 yr) and sliding-100yr cap <= 4
@@ -1172,6 +1227,10 @@ export async function runArchaeogeneticsChecks() {
     const got = m89CellCounts[cell] ?? 0;
     if (got < minCnt) failures.push(`M89 Wave 3C floor breach on ${cell}: got ${got} < ${minCnt}`);
   }
+  if (m89CoordEnvelopeLeaks !== 0) failures.push(`v4.4.0: M89 decoded 25D coordinate envelope |v| > 0.85 leaks = ${m89CoordEnvelopeLeaks}`);
+  if (m89TrackBCrossCountryTimeVecDups !== 0) failures.push(`v4.4.0: M89 Track B cross-country/cross-time exact 25D vector duplicates = ${m89TrackBCrossCountryTimeVecDups}`);
+  if (m89MergedCrossTrackDups !== 0) failures.push(`v4.4.0: M89 merged-ID cross-track duplicates = ${m89MergedCrossTrackDups}`);
+  if (m89NonPreSitePoolC14Over1000 !== 0) failures.push(`v4.4.0: M89 non-prehistoric SitePool C14 span > 1000 yr leaks = ${m89NonPreSitePoolC14Over1000}`);
   if (m89BadMtKeys !== 0) failures.push(`M89 invalid/numeric mtSubcladeShares keys = ${m89BadMtKeys}`);
   if (m89BinRenamedDups !== 0) failures.push(`M89 bin-renamed duplicate cohort pairs = ${m89BinRenamedDups}`);
   if (m89N1SiteVariantDups !== 0) failures.push(`M89 n=1 site-variant duplicate rows = ${m89N1SiteVariantDups}`);

@@ -89,7 +89,7 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (25,512 Cohorts / 70,45
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
     assert.equal(m89Meta.version, '4.4.0');
-    assert.ok(m89Meta.title.includes('30,680 Rows') && m89Meta.title.includes('70,788 Unique Individuals'));
+    assert.ok(m89Meta.title.includes('30,515 Rows') && m89Meta.title.includes('70,784 Unique Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -106,9 +106,9 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (25,512 Cohorts / 70,45
     assert.equal(manifest.version, '4.4.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.shards.length, 88);
-    assert.equal(manifest.totalUniqueCohorts, 30680);
-    assert.equal(manifest.totalUniqueIndividuals, 70788);
-    assert.ok((manifest.activeSiteAnchors ?? 0) >= 4830);
+    assert.equal(manifest.totalUniqueCohorts, 30515);
+    assert.equal(manifest.totalUniqueIndividuals, 70784);
+    assert.ok((manifest.activeSiteAnchors ?? 0) >= 4670);
     assert.ok((manifest.byScope?.south_asia ?? 0) >= 1101);
     assert.ok((manifest.byScope?.sub_saharan_africa ?? 0) >= 759);
     assert.ok((manifest.byScope?.americas ?? 0) >= 1669);
@@ -213,8 +213,23 @@ describe('v3.5.0 M89 Wave 3C Multi-Epoch .ohge v2 Shards (25,512 Cohorts / 70,45
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 30680);
-    assert.equal(totalInds, 70788);
+    assert.equal(totalRows, 30515);
+    assert.equal(totalInds, 70784);
+    const licMod = await import('../dist/licenseMeta.js');
+    const m89Lic = licMod.DATASET_LICENSE_REGISTRY.m89Wave3aShards;
+    assert.equal(m89Lic.version, '4.4.0');
+    for (const v440Doi of [
+      '10.1186/s13059-026-03968-5',
+      '10.1186/s13059-026-04277-7',
+      '10.1186/s13059-026-04145-4',
+      '10.1126/sciadv.ady8614',
+      '10.1038/s41467-025-63789-1',
+      '10.1126/sciadv.adw8219',
+      '10.1186/s13059-026-03943-0',
+      '10.1371/journal.pgen.1006976',
+    ]) {
+      assert.ok(m89Lic.primaryDois.includes(v440Doi), `m89Wave3aShards.primaryDois missing v4.4.0 DOI ${v440Doi}`);
+    }
     assert.deepEqual(byScope, manifest.byScope);
     assert.deepEqual(byEpoch, manifest.byEpoch);
     assert.ok(byScope.south_asia >= 1101);

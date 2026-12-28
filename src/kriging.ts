@@ -34,7 +34,7 @@ import {
   wrapLonDelta,
   type SettlementEpochId,
 } from './worldGeo.js';
-import { filterIndigenousModernPopulations } from './worldScopes.js';
+import { filterIndigenousModernPopulations, isMinorityDiasporaEnclave } from './worldScopes.js';
 
 /** Maximum declustered anchor count solved by the (N+1)x(N+1) Kriging linear system. */
 export const MAX_KRIGING_ANCHORS = 180 as const;
@@ -4140,6 +4140,7 @@ export function computeEpochKrigingHeatmap(
     readonly granularity?: GranularityMode;
     readonly excludedGroups?: ReadonlySet<string> | readonly string[];
     readonly includePrehistoric?: boolean;
+    readonly includeDiasporaEnclaves?: boolean;
     readonly populations?: readonly ModernPopulation[];
     readonly cohorts?: readonly AncientCohort[];
     readonly extraModern?: readonly ModernPopulation[];
@@ -4183,8 +4184,9 @@ export function computeEpochKrigingHeatmap(
       ? [...baseCohorts, ...options.extraAncient]
       : baseCohorts;
   const includePrehistoric = Boolean(options.includePrehistoric);
-  const baseEpochCohorts = sourceCohorts.filter(c =>
-    cohortMatchesEpoch(c, epoch, includePrehistoric),
+  const includeDiasporaEnclaves = Boolean(options.includeDiasporaEnclaves);
+  const baseEpochCohorts = sourceCohorts.filter(
+    c => cohortMatchesEpoch(c, epoch, includePrehistoric) && (includeDiasporaEnclaves || !isMinorityDiasporaEnclave(c)),
   );
   const filtered = baseEpochCohorts.filter(c => {
     const grp = granularity === 'parent' ? c.parentGroup : c.subgroup;

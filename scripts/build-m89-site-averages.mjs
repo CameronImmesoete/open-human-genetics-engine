@@ -49,18 +49,60 @@ const ARCHIVE_PRIORITY = Object.freeze({
   'poseidon-2026-pr': 2,
   'zenodo-v440-ccby': 2,
   'github-v440-ccby': 2,
+  'github-v440-mit': 2,
   'dryad-v440-cc0': 2,
   'zenodo-v440-cc0': 2,
   'aadr-archive': 1,
   'aadr-ho-modern': 1,
   'metu-zenodo-2026': 1,
 });
+const V440_EXTERNAL_ARCHIVES = new Set([
+  'zenodo-v440-ccby',
+  'github-v440-ccby',
+  'github-v440-mit',
+  'dryad-v440-cc0',
+  'zenodo-v440-cc0',
+]);
+export function archiveSpdx(archive) {
+  if (archive === 'github-v440-mit') return 'MIT';
+  if (
+    archive === 'dryad-v440-cc0' ||
+    archive === 'zenodo-v440-cc0' ||
+    archive === 'aadr-archive' ||
+    archive === 'aadr-ho-modern'
+  ) {
+    return 'CC0-1.0';
+  }
+  return 'CC-BY-4.0';
+}
+export function isValidOpenPca25Coords(coords) {
+  return Array.isArray(coords) && coords.length === 25 && coords.every(v => Number.isFinite(v) && Math.abs(v) <= 0.80);
+}
+export function expandMergedSampleIds(rawId) {
+  const out = new Set();
+  const s = String(rawId ?? '').trim();
+  if (!s) return out;
+  const base = canonicalId(s);
+  if (base) out.add(base);
+  const cleaned = s.replace(/\.(?:AG|SG|DG|TW|HO|AA|EC|SDG|WGA|CP|UDG|half)\b.*$/i, '');
+  const m = cleaned.match(/^([A-Za-z]{2,4})(\d{3})[_-](\d{3})[._-]mer(?:ged)?$/i);
+  if (m) {
+    const [, pfx, a, b] = m;
+    for (const v of [`${pfx}${a}`, `${pfx}${b}`, `${pfx}${a}_${b}_mer`, `${pfx}${a}_${b}_merged`, `${pfx}${a}${b}merged`]) {
+      const c = canonicalId(v);
+      if (c) out.add(c);
+    }
+  }
+  return out;
+}
 const MAX_TOTAL_BYTES_V440 = 2_600_000;
 const MAX_RMSE_V440 = 0.00015;
 const GENUINE_OUTLIER_LABEL_RE =
   /(?:(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])|_outlier(?:$|[^A-Za-z])|Roopkund[_-]?[BC](?:$|[^A-Za-z]))/;
 const ROOPKUND_SITE_RE = /(?:^|[^a-z])roopkund(?:$|[^a-z])/i;
 const GENUINE_MIGRANT_LABEL_RE = /(?:migrant|traveler|traveller)(?:$|[^a-z])/i;
+const DIASPORA_ENCLAVE_LABEL_RE =
+  /(?:^|[^A-Za-z])(?:ashkenazi|sephard(?:ic|im)?|tzarfati|romaniote|italki|karaite|sabbatean|donme|jewish|romani|sinti|kalderash|parsi|christianorjewish|pogrom)(?:$|[^A-Za-z])/i;
 const isGenuineOutlierLabel = (groupId, display, site = '', epoch = '', dateMeanCe = 0) =>
   GENUINE_OUTLIER_LABEL_RE.test(groupId) ||
   GENUINE_OUTLIER_LABEL_RE.test(display) ||
@@ -77,11 +119,11 @@ const V440_POOL_OPTIONS = Object.freeze({
   tier2MinSnps: 30_000,
   tier3MinSnps: 30_000,
   tier2MaxPairwiseDistance25d: 0.065,
-  maxNonPrehistoricC14SpanYears: 1500,
-  tier23MaxNonPrehistoricC14SpanYears: 1500,
+  maxNonPrehistoricC14SpanYears: 1000,
+  tier23MaxNonPrehistoricC14SpanYears: 1000,
   allowLegacyTrackATier3: true,
   tier3MinGapKm: 0,
-  tier3LocalCorroborationD25: 0.070,
+  tier3LocalCorroborationD25: 0.065,
   allowSparseCrossEpochReference: true,
   allowDistinctTemporalStrataAtSameSite: true,
   useP001MahalanobisForTier23: true,
@@ -89,7 +131,6 @@ const V440_POOL_OPTIONS = Object.freeze({
   allowTier2CoverageInTier1Pools: true,
   allowTier2CoverageInTier2Pairs: true,
   allowTier2CoverageInTier3GapFill: true,
-  allowSubStratumWithTier3: true,
   localCorroborationMaxKm: 1200,
 });
 
@@ -97,11 +138,11 @@ const V440_POOL_OPTIONS = Object.freeze({
 const EXTRA_VERIFIED_CITATIONS = Object.freeze([
   ['10.1186/s13059-026-03968-5', 'Psonis et al.', 2026, 'Genetic affinities between the ancient Greek colony of Amvrakia and its metropolis', 'Genome Biology'],
   ['10.1186/s13059-026-04277-7', "O'Sullivan et al.", 2026, 'Population genomics, demography, and circum-Baltic connectivity of Early Medieval southwestern Finland', 'Genome Biology'],
-  ['10.1186/s13059-026-04145-4', 'Williams et al.', 2026, 'Mesopotamian ancient DNA reveals Iron Age integration of heterogeneous Bronze Age populations at Bakr Awa', 'Genome Biology'],
-  ['10.1126/sciadv.ady8614', 'Moon et al.', 2026, 'Ancient genomes reveal an extensive kinship network and endogamy in a Three-Kingdoms period Korean society', 'Science Advances'],
+  ['10.1186/s13059-026-04145-4', 'Williams et al.', 2026, 'Mesopotamian ancient DNA reveals Iron Age integration of heterogeneous Bronze Age genetic ancestries following resettlement', 'Genome Biology'],
+  ['10.1126/sciadv.ady8614', 'Moon et al.', 2026, 'Ancient genomes reveal an extensive kinship network and endogamy in a Three-Kingdoms period society in Korea', 'Science Advances'],
   ['10.1038/s41467-025-63789-1', 'Lee et al.', 2025, 'Slab Grave expansion disrupted long co-existence of distinct Bronze Age herders in central Mongolia', 'Nature Communications'],
-  ['10.1126/sciadv.adw8219', 'Gill et al.', 2025, 'Ancient genomes from eastern Kazakhstan reveal dynamic genetic legacy of Inner Eurasian steppe pastoralists', 'Science Advances'],
-  ['10.1186/s13059-026-03943-0', 'Zhao et al.', 2026, 'Tracing bronze to iron age population dynamics in Northwest Xinjiang using ancient time-series genomes', 'Genome Biology'],
+  ['10.1126/sciadv.adw8219', 'Gill et al.', 2025, 'Ancient genomes from eastern Kazakhstan reveal dynamic genetic legacy of Inner Eurasian hunter-gatherers', 'Science Advances'],
+  ['10.1186/s13059-026-03943-0', 'Zhao et al.', 2026, 'Tracing bronze to iron age population dynamics in Northwest Xinjiang using ancient time-series genomic data', 'Genome Biology'],
   ['10.1371/journal.pgen.1006976', 'Hollfelder et al.', 2017, 'Northeast African genomic variation shaped by the continuity of indigenous groups and Eurasian migrations', 'PLOS Genetics'],
   ['10.1038/s41586-026-10437-3', 'Blöcher et al.', 2026, 'Demography and life histories across the Roman frontier in Germany 400-700 CE', 'Nature'],
   ['10.1016/j.cell.2026.10.041', 'Aydoğan et al.', 2026, 'Paleogenomics illuminates mobility and changing lifeways in Chalcolithic Anatolia', 'Cell'],
@@ -274,7 +315,7 @@ function aggregateShareMaps(members, field, yNorm, opts) {
   return out;
 }
 
-function loadProjections(projectionsPaths) {
+export function loadProjections(projectionsPaths) {
   const pathList = Array.isArray(projectionsPaths) ? projectionsPaths.filter(Boolean) : [projectionsPaths].filter(Boolean);
   const byCid = new Map();
   const bestModernByCid = new Map();
@@ -303,19 +344,26 @@ function loadProjections(projectionsPaths) {
     if (dt === 'modern') {
       modernRecords += 1;
       const assess = String(rec.assessment ?? '').trim().toLowerCase();
-      if (VALID_AADR_ASSESS.has(assess) && Array.isArray(rec.coords) && rec.coords.length === 25) {
+      if (
+        VALID_AADR_ASSESS.has(assess) &&
+        Number.isFinite(rec.snpCount) &&
+        rec.snpCount >= 30_000 &&
+        Number.isFinite(rec.alphaLsq) &&
+        rec.alphaLsq >= 0.985 &&
+        isValidOpenPca25Coords(rec.coords)
+      ) {
         const mcId = canonicalId(rec.sampleId);
         if (mcId && isBetter(rec, bestModernByCid.get(mcId))) {
           bestModernByCid.set(mcId, rec);
         }
       }
-    } else {
-      ancientRecords += 1;
+      continue;
     }
 
+    ancientRecords += 1;
+    if (!isValidOpenPca25Coords(rec.coords)) continue;
     const cids = new Set(rec.canonicalIds ?? []);
-    const sc = canonicalId(rec.sampleId);
-    if (sc) cids.add(sc);
+    for (const c of expandMergedSampleIds(rec.sampleId)) cids.add(c);
     for (const cid of cids) {
       const prev = byCid.get(cid);
       if (isBetter(rec, prev)) {
@@ -384,11 +432,15 @@ function loadProjections(projectionsPaths) {
     for (const k of keys) {
       let entry = modernAccum.get(k);
       if (!entry) {
-        entry = { sum: new Float64Array(25), count: 0 };
+        entry = { sum: new Float64Array(25), count: 0, extCounts: new Map() };
         modernAccum.set(k, entry);
       }
       for (let d = 0; d < 25; d++) entry.sum[d] += rec.coords[d];
       entry.count += 1;
+      if (V440_EXTERNAL_ARCHIVES.has(rec.archive) && rec.primaryDoi) {
+        const ek = `${String(rec.primaryDoi).trim().toLowerCase()}|${archiveSpdx(rec.archive)}`;
+        entry.extCounts.set(ek, (entry.extCounts.get(ek) ?? 0) + 1);
+      }
     }
     if (gk && ck && hasGeo) {
       const mk = `${ck}|${gk}`;
@@ -417,12 +469,20 @@ function loadProjections(projectionsPaths) {
   }
 
   const modernCentroids = new Map();
+  const modernCentroidMeta = new Map();
   for (const [k, v] of modernAccum.entries()) {
     if (v.count > 0) {
       modernCentroids.set(
         k,
         Array.from(v.sum, s => Number((s / v.count).toFixed(6))),
       );
+      if (v.extCounts.size > 0) {
+        const top = [...v.extCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+        if (top[1] * 2 >= v.count) {
+          const [primaryDoi, spdx] = top[0].split('|');
+          modernCentroidMeta.set(k, { primaryDoi, spdx });
+        }
+      }
     }
   }
   const modernGeoGroups = [];
@@ -443,47 +503,89 @@ function loadProjections(projectionsPaths) {
       });
     }
   }
-  return { byCid, modernCentroids, modernGeoGroups, totalRecords, ancientRecords, modernRecords };
+  return { byCid, modernCentroids, modernCentroidMeta, modernGeoGroups, totalRecords, ancientRecords, modernRecords };
 }
 
-function candidateCidsForBurial(row, ledgerPerson) {
-  const cids = new Set();
+const COUNTRY_COMPAT_GROUPS = [
+  new Set(['levant', 'israel', 'palestine', 'jordan', 'lebanon', 'syria']),
+  new Set(['usa', 'united states', 'united states of america', 'guam', 'northern mariana islands', 'puerto rico']),
+  new Set(['united kingdom', 'uk', 'united kingdom of great britain and northern ireland', 'isle of man', 'england', 'scotland', 'wales', 'channel islands']),
+  new Set(['north macedonia', 'macedonia']),
+  new Set(['czechia', 'czech republic']),
+  new Set(['turkey', 'türkiye']),
+  new Set(['russia', 'russian federation']),
+  new Set(['south korea', 'korea']),
+];
+function countriesCompatible(a, b) {
+  if (!a || !b || a === b) return true;
+  for (const g of COUNTRY_COMPAT_GROUPS) {
+    if (g.has(a) && g.has(b)) return true;
+  }
+  return false;
+}
+
+export function candidateCidsForBurial(row, ledgerPerson) {
+  const authoritative = new Set();
   if (ledgerPerson?.ids) {
     for (const id of ledgerPerson.ids) {
-      const c = canonicalId(id);
-      if (c) cids.add(c);
+      for (const c of expandMergedSampleIds(id)) authoritative.add(c);
     }
   }
   for (const tok of extractSampleIdTokens(row)) {
     const bare = tok.includes(':') ? tok.slice(tok.indexOf(':') + 1) : tok;
-    const c = canonicalId(bare);
-    if (c) cids.add(c);
+    for (const c of expandMergedSampleIds(bare)) authoritative.add(c);
   }
+  const fallback = new Set();
   const tr = extractTrailingSampleToken(row.groupId);
   if (tr) {
-    const c = canonicalId(tr);
-    if (c) cids.add(c);
+    for (const c of expandMergedSampleIds(tr)) {
+      if (!authoritative.has(c)) fallback.add(c);
+    }
   }
   const tail = row.groupId.split('_').at(-1);
   if (tail && tail.length >= 3 && /\d/.test(tail) && /[A-Za-z]/.test(tail)) {
-    const c = canonicalId(tail);
-    if (c) cids.add(c);
+    for (const c of expandMergedSampleIds(tail)) {
+      if (!authoritative.has(c)) fallback.add(c);
+    }
   }
-  for (const part of row.groupId.split('_')) {
-    if (/^[A-Za-z]{1,4}\d{3,6}$/.test(part)) {
-      const c = canonicalId(part);
-      if (c) cids.add(c);
+  const strippedLib = row.groupId.replace(/_(?:a\d{4}(?:_[a-z])?|ss|udg|half|sg|dg|ag|wga)$/i, '');
+  const mergedTail = strippedLib.match(/(?:^|_)([A-Za-z]{2,4}\d{3}[_-]\d{3}[._-]mer(?:ged)?)$/i);
+  if (mergedTail) {
+    for (const c of expandMergedSampleIds(mergedTail[1])) {
+      if (!authoritative.has(c)) fallback.add(c);
+    }
+  }
+  const libTail = strippedLib.split('_').at(-1);
+  if (libTail && libTail.length >= 4 && /\d/.test(libTail) && /[A-Za-z]/.test(libTail) && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(libTail)) {
+    for (const c of expandMergedSampleIds(libTail)) {
+      if (!authoritative.has(c)) fallback.add(c);
     }
   }
   if (ledgerPerson) {
     const strippedDate = row.groupId.replace(/_(?:bc|ad|bce|ce)_\d+(?:_[a-z])?$/i, '');
     const stTail = strippedDate.split('_').at(-1);
     if (stTail && stTail.length >= 3 && /\d/.test(stTail) && /[A-Za-z]/.test(stTail)) {
-      const c = canonicalId(stTail);
-      if (c) cids.add(c);
+      for (const c of expandMergedSampleIds(stTail)) {
+        if (!authoritative.has(c)) fallback.add(c);
+      }
     }
   }
-  return [...cids];
+  return [...authoritative, ...fallback];
+}
+
+function candidateCidTiersForBurial(row, ledgerPerson) {
+  const authoritative = new Set();
+  if (ledgerPerson?.ids) {
+    for (const id of ledgerPerson.ids) {
+      for (const c of expandMergedSampleIds(id)) authoritative.add(c);
+    }
+  }
+  for (const tok of extractSampleIdTokens(row)) {
+    const bare = tok.includes(':') ? tok.slice(tok.indexOf(':') + 1) : tok;
+    for (const c of expandMergedSampleIds(bare)) authoritative.add(c);
+  }
+  const all = candidateCidsForBurial(row, ledgerPerson);
+  return { authoritative: [...authoritative], fallback: all.filter(c => !authoritative.has(c)) };
 }
 
 /**
@@ -1087,10 +1189,11 @@ export async function buildOpenPca25M89Shards({
   };
 
   const allProjPaths = [projectionsPath, ...extraProjectionPaths].filter(Boolean);
-  console.log(`[v4.3.0] Loading OpenPCA-25 projections from ${allProjPaths.join(', ')} ...`);
-  const { byCid, modernCentroids, modernGeoGroups, totalRecords, ancientRecords, modernRecords } = loadProjections(allProjPaths);
+  console.log(`[v4.4.0] Loading OpenPCA-25 projections from ${allProjPaths.join(', ')} ...`);
+  const { byCid, modernCentroids, modernCentroidMeta, modernGeoGroups, totalRecords, ancientRecords, modernRecords } =
+    loadProjections(allProjPaths);
   console.log(
-    `[v4.3.0] Loaded ${totalRecords} projections (${ancientRecords} ancient, ${modernRecords} modern, ${byCid.size} canonical IDs, ${modernCentroids.size} modern pop centroids, ${modernGeoGroups.length} geocoded n>=3 modern groups)`,
+    `[v4.4.0] Loaded ${totalRecords} projections (${ancientRecords} ancient, ${modernRecords} modern, ${byCid.size} canonical IDs, ${modernCentroids.size} modern pop centroids, ${modernGeoGroups.length} geocoded n>=3 modern groups)`,
   );
 
   // Decode existing M89 rows (filtering out any previous SitePool_ rows so rebuilds are idempotent)
@@ -1145,6 +1248,7 @@ export async function buildOpenPca25M89Shards({
   };
 
   const seenExistingModern = new Set();
+  const seenUpgradedProjIds = new Set();
   for (const row of existingRows) {
     const { origTrack, ...cleanRow } = row;
     if (cleanRow.epoch === 'modern') {
@@ -1156,16 +1260,34 @@ export async function buildOpenPca25M89Shards({
       const siteBase = normPopKey(String(cleanRow.site ?? '').split('(')[0]);
       // Strict country- or same-worldScope exact groupId matching (never strips _o/-o outliers, never uses bare kSite)
       const isOutlierModern = /(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])/.test(cleanRow.groupId);
-      const mc =
-        (ck && k1 ? modernCentroids.get(`c:${ck}|${k1}`) : undefined) ??
-        (!isOutlierModern && ck && k1 && siteBase && siteBase !== ck && !k1.endsWith(`_${siteBase}`)
-          ? modernCentroids.get(`c:${ck}|${k1}_${siteBase}`)
-          : undefined) ??
-        (k1 ? modernCentroids.get(`s:${cleanRow.worldScope}|${k1}`) : undefined) ??
-        (!isOutlierModern && origTrack === 'track_b' && cleanRow.coords !== null ? cleanRow.coords : null);
+      const candidateModernKeys = [];
+      if (ck && k1) candidateModernKeys.push(`c:${ck}|${k1}`);
+      if (!isOutlierModern && ck && k1 && siteBase && siteBase !== ck && !k1.endsWith(`_${siteBase}`)) {
+        candidateModernKeys.push(`c:${ck}|${k1}_${siteBase}`);
+      }
+      if (k1) candidateModernKeys.push(`s:${cleanRow.worldScope}|${k1}`);
+      let matchedModernKey = '';
+      let mc = null;
+      for (const mk of candidateModernKeys) {
+        const hit = modernCentroids.get(mk);
+        if (hit) {
+          matchedModernKey = mk;
+          mc = hit;
+          break;
+        }
+      }
+      if (!mc && !isOutlierModern && origTrack === 'track_b' && cleanRow.coords !== null) {
+        mc = cleanRow.coords;
+      }
       if (mc) {
         matchedModernCount += 1;
-        trackBRows.push({ ...cleanRow, coords: mc });
+        const mMeta = matchedModernKey ? modernCentroidMeta.get(matchedModernKey) : undefined;
+        const mDoi = mMeta?.primaryDoi && knownCitations.has(mMeta.primaryDoi) ? mMeta.primaryDoi : cleanRow.primaryDoi;
+        const mDois = mMeta?.primaryDoi && knownCitations.has(mMeta.primaryDoi)
+          ? [...new Set([mDoi, ...(cleanRow.dois ?? [])])].sort()
+          : cleanRow.dois;
+        const mSpdx = mMeta?.spdx ?? cleanRow.spdx;
+        trackBRows.push({ ...cleanRow, primaryDoi: mDoi, dois: mDois, spdx: mSpdx, coords: mc });
       } else if (origTrack === 'track_a' && cleanRow.coords !== null) {
         trackARows.push(cleanRow);
       } else {
@@ -1178,25 +1300,60 @@ export async function buildOpenPca25M89Shards({
     // Ancient named burial (n === 1)
     const person = reconciled.personByPin.get(row) ?? null;
     if (person) archiveMatchedCount += 1;
-    const cids = candidateCidsForBurial(cleanRow, person);
+    const { authoritative: authCids, fallback: fbCids } = candidateCidTiersForBurial(cleanRow, person);
+    const cids = [...authCids, ...fbCids];
     const rowCountryLow = normalizeCountryName(cleanRow.country).toLowerCase();
+    const maxDateDiff = cleanRow.epoch === 'prehistoric' ? 3000 : 1000;
+    const getCandYr = cand => {
+      const candDm = String(cand.dateMedian ?? '').trim();
+      const candDs = String(cand.dateStart ?? '').trim();
+      const candDe = String(cand.dateStop ?? '').trim();
+      return candDm && Number.isFinite(Number(candDm))
+        ? Number(candDm)
+        : candDs && candDe && Number.isFinite(Number(candDs)) && Number.isFinite(Number(candDe))
+          ? 0.5 * (Number(candDs) + Number(candDe))
+          : Number.NaN;
+    };
     let bestProj = null;
-    for (const cid of cids) {
+    for (const cid of authCids) {
       const cand = byCid.get(cid);
       if (!cand) continue;
-      // Guard non-ledger suffix matches by country agreement so short codes never cross-wire
-      if (!person) {
-        const candC = normalizeCountryName(cand.country).toLowerCase();
-        if (candC && candC !== rowCountryLow) continue;
-      }
+      const candC = normalizeCountryName(cand.country).toLowerCase();
+      if (!countriesCompatible(candC, rowCountryLow)) continue;
+      const candYr = getCandYr(cand);
+      if (Number.isFinite(candYr) && Math.abs(candYr - cleanRow.dateMeanCe) > 2000) continue;
       if (!bestProj || cand.snpCount > bestProj.snpCount) {
         bestProj = cand;
       }
     }
+    if (!bestProj) {
+      for (const cid of fbCids) {
+        const cand = byCid.get(cid);
+        if (!cand) continue;
+        // Enforce strict country + temporal agreement on fallback suffix matches so short IDs never cross-wire
+        const candC = normalizeCountryName(cand.country).toLowerCase();
+        if (!countriesCompatible(candC, rowCountryLow)) continue;
+        const candYr = getCandYr(cand);
+        if (Number.isFinite(candYr) && Math.abs(candYr - cleanRow.dateMeanCe) > maxDateDiff) continue;
+        if (!bestProj || cand.snpCount > bestProj.snpCount) {
+          bestProj = cand;
+        }
+      }
+    }
 
     if (bestProj) {
+      // Collapse split Track A library rows (e.g., imd002 + imd003) that resolve to one merged Track B individual
+      if (/[._-]mer(?:ged)?$/i.test(String(bestProj.sampleId ?? ''))) {
+        const projKey = `${bestProj.archive}|${bestProj.sampleId}`;
+        if (seenUpgradedProjIds.has(projKey)) continue;
+        seenUpgradedProjIds.add(projKey);
+      }
+
       matchedAncientCount += 1;
-      const genuineOutlier = isGenuineOutlierLabel(cleanRow.groupId, cleanRow.display, cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe);
+      const genuineOutlier =
+        Boolean(bestProj.isOutlier) ||
+        isGenuineOutlierLabel(cleanRow.groupId, cleanRow.display, cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe) ||
+        isGenuineOutlierLabel(String(bestProj.groupName ?? ''), '', cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe);
       let minC14 = cleanRow.cal14cMinCe;
       let maxC14 = cleanRow.cal14cMaxCe;
       if (String(bestProj.dateStart ?? '').trim() && String(bestProj.dateStop ?? '').trim()) {
@@ -1213,21 +1370,35 @@ export async function buildOpenPca25M89Shards({
           maxC14 = de;
         }
       }
+      const projDoi = String(bestProj.primaryDoi ?? '').trim().toLowerCase();
+      const useProjProv = V440_EXTERNAL_ARCHIVES.has(bestProj.archive) && projDoi && knownCitations.has(projDoi);
+      const upgradedPrimaryDoi = cleanRow.primaryDoi;
+      const upgradedDois = useProjProv ? [...new Set([projDoi, ...(cleanRow.dois ?? [])])].sort() : cleanRow.dois;
+      const upgradedSpdx = useProjProv ? archiveSpdx(bestProj.archive) : cleanRow.spdx;
+      const isDiasporaEnclave =
+        Boolean(cleanRow.isMinorityDiasporaEnclave) ||
+        DIASPORA_ENCLAVE_LABEL_RE.test(`${cleanRow.groupId} ${cleanRow.display} ${cleanRow.site} ${bestProj.groupName ?? ''}`);
       const upgraded = {
         ...cleanRow,
         cal14cMinCe: minC14,
         cal14cMaxCe: maxC14,
         isOutlier: genuineOutlier,
+        isMinorityDiasporaEnclave: isDiasporaEnclave,
+        primaryDoi: upgradedPrimaryDoi,
+        dois: upgradedDois,
+        spdx: upgradedSpdx,
         coords: bestProj.coords,
         excludeFromKde: true,
       };
       trackBRows.push(upgraded);
       burialById.set(upgraded.id, upgraded);
-      for (const cid of cids) {
+      for (const cid of expandMergedSampleIds(bestProj.sampleId)) {
         if (!cidToBurialId.has(cid)) cidToBurialId.set(cid, upgraded.id);
       }
       for (const cid of bestProj.canonicalIds ?? []) {
-        if (!cidToBurialId.has(cid)) cidToBurialId.set(cid, upgraded.id);
+        for (const ec of expandMergedSampleIds(cid)) {
+          if (!cidToBurialId.has(ec)) cidToBurialId.set(ec, upgraded.id);
+        }
       }
       const effectiveSnpCount = bestProj.lowCoverageFlag
         ? Math.min(bestProj.snpCount, 49_999)
@@ -1593,14 +1764,15 @@ export async function buildOpenPca25M89Shards({
       continue;
     }
     if (!VALID_AADR_ASSESS.has(String(cand.assessment ?? '').trim().toLowerCase())) continue;
-    if (
-      !Array.isArray(cand.coords) ||
-      cand.coords.length !== 25 ||
-      !cand.coords.every(v => typeof v === 'number' && Number.isFinite(v))
-    ) {
+    if (!isValidOpenPca25Coords(cand.coords)) {
       continue;
     }
-    const allCids = [canonicalId(cand.sampleId), ...(cand.canonicalIds ?? [])].filter(Boolean);
+    const allCids = [
+      ...new Set([
+        ...expandMergedSampleIds(cand.sampleId),
+        ...(cand.canonicalIds ?? []).flatMap(c => [...expandMergedSampleIds(c)]),
+      ]),
+    ];
     if (allCids.some(c => cidToBurialId.has(c))) continue;
     if (netNewCandidates.some(x => x.allCids.some(c => allCids.includes(c)))) continue;
     if (/^(?:Ignore(?:_|$)|GenomeAsia_)|(?:_cont(?:am(?:inated)?)?|_lc)(?:$|[._])|Neanderthal|Denisova|Vindija/i.test(cand.groupName ?? '')) continue;
@@ -1655,7 +1827,10 @@ export async function buildOpenPca25M89Shards({
       : `${baseGroup}_${sampleCode.toLowerCase()}`;
     const rawDisp = cleanSite === country ? `${country} ${groupId}` : `${country} ${cleanSite} ${groupId}`;
     const display = yNorm.dedupeLeadingCountryPrefix(rawDisp, country);
-    const isOutlier = isGenuineOutlierLabel(groupId, display, cleanSite, epoch, dateMeanCe);
+    const isOutlier =
+      Boolean(cand.isOutlier) ||
+      isGenuineOutlierLabel(groupId, display, cleanSite, epoch, dateMeanCe) ||
+      isGenuineOutlierLabel(String(cand.groupName ?? ''), '', cleanSite, epoch, dateMeanCe);
 
     let ySubcladeShares;
     if (
@@ -1697,7 +1872,7 @@ export async function buildOpenPca25M89Shards({
       isMinorityDiasporaEnclave: false,
       primaryDoi,
       dois: [primaryDoi],
-      spdx: cand.archive === 'dryad-v440-cc0' || cand.archive === 'zenodo-v440-cc0' ? 'CC0-1.0' : 'CC-BY-4.0',
+      spdx: archiveSpdx(cand.archive),
       ...(ySubcladeShares ? { ySubcladeShares } : {}),
       ...(mtSubcladeShares ? { mtSubcladeShares } : {}),
       m26Horizon: null,
@@ -1900,7 +2075,7 @@ export async function buildOpenPca25M89Shards({
 
   const unmatchedArchiveMatched = unmatchedArchiveLowSnp + unmatchedArchiveNonAadr + strandedAadrEligibleCount;
   console.log(
-    `[v4.3.0] Ancient matching: ${matchedAncientCount} projected into OpenPCA-25 ` +
+    `[v4.4.0] Ancient matching: ${matchedAncientCount} projected into OpenPCA-25 ` +
       `(archiveMatched=${archiveMatchedCount}, netNewIngested=${ingestedNetNewBurials}, recoveredGeo=${recoveredGeocodedBurials}, ` +
       `strandedAadrGe30k=${strandedAadrEligibleCount}, aadrLowSnpLt30k=${unmatchedArchiveLowSnp}, ` +
       `nonAadrUnmatched=${unmatchedArchiveNonAadr}, legacyTrackABurials=${legacyTrackABurials.length}, modernMatched=${matchedModernCount})`,
@@ -1953,7 +2128,11 @@ export async function buildOpenPca25M89Shards({
       }
       const primaryDoi = [...doiCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
       const dois = [...allDois].sort();
-      const spdx = members.some(m => m.spdx === 'CC-BY-4.0') ? 'CC-BY-4.0' : members[0].spdx;
+      const spdx = members.some(m => m.spdx === 'CC-BY-4.0')
+        ? 'CC-BY-4.0'
+        : members.some(m => m.spdx === 'MIT')
+          ? 'MIT'
+          : members[0].spdx;
 
       const ySubcladeShares = aggregateShareMaps(members, 'ySubcladeShares', yNorm, {
         worldScope: anchor.worldScope,
@@ -2021,7 +2200,7 @@ export async function buildOpenPca25M89Shards({
   const strandedArchiveMatched = aadrSnpMap.size > 0 ? strandedAadrEligibleCount : unmatchedArchiveMatched;
 
   console.log(
-    `[v4.3.0] Compiled ${activeSiteAnchorCount} active 3-Tier site-stratum anchors ` +
+    `[v4.4.0] Compiled ${activeSiteAnchorCount} active 3-Tier site-stratum anchors ` +
       `(T1=${tier1SiteAnchorCount}, T2=${tier2SiteAnchorCount}, T3=${tier3SiteAnchorCount}; ` +
       `OpenPCA-25=${openPca25SiteAnchorCount}, segregated Legacy G25=${legacyG25SiteAnchorCount})\n` +
       `  byEpoch: ${JSON.stringify(activeSiteAnchorsByEpoch)}\n` +

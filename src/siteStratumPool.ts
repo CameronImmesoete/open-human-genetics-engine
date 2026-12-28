@@ -148,7 +148,6 @@ export interface CompileSiteStratumPoolsOptions {
   readonly allowTier2CoverageInTier1Pools?: boolean;
   readonly allowTier2CoverageInTier2Pairs?: boolean;
   readonly allowTier2CoverageInTier3GapFill?: boolean;
-  readonly allowSubStratumWithTier3?: boolean;
   readonly localCorroborationMaxKm?: number;
 }
 
@@ -272,6 +271,8 @@ const WGA_LABEL_RE = /\.WGA(?:$|[^A-Za-z0-9])/i;
 const OUTLIER_LABEL_RE = /(?:(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])|_outlier(?:$|[^A-Za-z])|Roopkund[_-]?[BC](?:$|[^A-Za-z]))/;
 const ROOPKUND_SITE_RE = /(?:^|[^a-z])roopkund(?:$|[^a-z])/i;
 const MIGRANT_LABEL_RE = /(?:migrant|traveler|traveller)(?:$|[^a-z])/i;
+const DIASPORA_ENCLAVE_LABEL_RE =
+  /(?:^|[^A-Za-z])(?:ashkenazi|sephard(?:ic|im)?|tzarfati|romaniote|italki|karaite|sabbatean|donme|jewish|romani|sinti|kalderash|parsi|christianorjewish|pogrom)(?:$|[^A-Za-z])/i;
 const QUARANTINE_CONTEXT_RE =
   /(?:mass[_\s-]?grave|sacrifice[ds]?|battlefield|mursa|hospital|plague[_\s-]?pit|gladiator|colonial[_\s-]?diaspora|enslaved|st\.?\s*helena|st\.?\s*mary'?s\s*city|napoleon|napoleonic|grande[_\s-]?armee|army|bog[_\s-]?war|alken[_\s-]?enge|war[_\s-]?grave)/i;
 const QUARANTINE_CONTEXT_TAGS = new Set([
@@ -1084,8 +1085,9 @@ export function compileSiteStratumPools(
   const allowTier2CoverageInTier1Pools = options.allowTier2CoverageInTier1Pools ?? false;
   const allowTier2CoverageInTier2Pairs = options.allowTier2CoverageInTier2Pairs ?? false;
   const allowTier2CoverageInTier3GapFill = options.allowTier2CoverageInTier3GapFill ?? false;
-  const allowSubStratumWithTier3 = options.allowSubStratumWithTier3 ?? false;
   const localCorroborationMaxKm = options.localCorroborationMaxKm ?? 600;
+  const admitTier2CovToPool =
+    allowTier2CoverageInTier1Pools || (enableThreeTier && (allowTier2CoverageInTier2Pairs || allowTier2CoverageInTier3GapFill));
   const tier2MahaThreshold = useP001MahalanobisForTier23
     ? SITE_STRATUM_POOL_CONSTANTS.regionalMahalanobisChi2Threshold
     : SITE_STRATUM_POOL_CONSTANTS.tier2MahalanobisChi2Threshold;
@@ -1134,14 +1136,14 @@ export function compileSiteStratumPools(
   if (!Number.isFinite(tier2MaxPairDist) || tier2MaxPairDist <= 0 || tier2MaxPairDist > 0.065) {
     throw new RangeError('tier2MaxPairwiseDistance25d must be in (0, 0.065]');
   }
-  if (!Number.isFinite(maxC14Span) || maxC14Span <= 0 || maxC14Span > 1500) {
-    throw new RangeError('maxNonPrehistoricC14SpanYears must be in (0, 1500]');
+  if (!Number.isFinite(maxC14Span) || maxC14Span <= 0 || maxC14Span > 1000) {
+    throw new RangeError('maxNonPrehistoricC14SpanYears must be in (0, 1000]');
   }
-  if (!Number.isFinite(tier23MaxC14Span) || tier23MaxC14Span <= 0 || tier23MaxC14Span > 1500) {
-    throw new RangeError('tier23MaxNonPrehistoricC14SpanYears must be in (0, 1500]');
+  if (!Number.isFinite(tier23MaxC14Span) || tier23MaxC14Span <= 0 || tier23MaxC14Span > 1000) {
+    throw new RangeError('tier23MaxNonPrehistoricC14SpanYears must be in (0, 1000]');
   }
-  if (!Number.isFinite(tier3LocalCorrobD25) || tier3LocalCorrobD25 <= 0 || tier3LocalCorrobD25 > 0.070) {
-    throw new RangeError('tier3LocalCorroborationD25 must be in (0, 0.070]');
+  if (!Number.isFinite(tier3LocalCorrobD25) || tier3LocalCorrobD25 <= 0 || tier3LocalCorrobD25 > 0.065) {
+    throw new RangeError('tier3LocalCorroborationD25 must be in (0, 0.065]');
   }
   if (!Number.isFinite(localCorroborationMaxKm) || localCorroborationMaxKm < 200 || localCorroborationMaxKm > 1500) {
     throw new RangeError('localCorroborationMaxKm must be in [200, 1500]');
@@ -1186,7 +1188,7 @@ export function compileSiteStratumPools(
     let rejected = false;
     let lowCov = false;
     let isOutlier = Boolean(b.isOutlier);
-    const isEnclave = Boolean(b.isMinorityDiasporaEnclave);
+    const isEnclave = Boolean(b.isMinorityDiasporaEnclave) || DIASPORA_ENCLAVE_LABEL_RE.test(labelText);
     let travelerFlagged = false;
 
     if (b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier2MinSnps) {
@@ -1220,14 +1222,14 @@ export function compileSiteStratumPools(
         }
       } else if (b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps) {
         lowCov = true;
-        if (!allowTier2CoverageInTier1Pools) {
+        if (!admitTier2CovToPool) {
           exclude = true;
           reasons.push('tier2_low_coverage');
         }
       }
       if (b.alphaLsq !== undefined && b.alphaLsq !== null && b.alphaLsq < SITE_STRATUM_POOL_CONSTANTS.tier1MinAlphaLsq) {
         lowCov = true;
-        if (!allowTier2CoverageInTier1Pools) {
+        if (!admitTier2CovToPool) {
           exclude = true;
           reasons.push('tier2_alpha_lsq');
         }
@@ -1510,10 +1512,22 @@ export function compileSiteStratumPools(
             }
           }
 
-          const effectiveN = survivors.length;
-          if (effectiveN >= minEffectiveN) {
+          const t1Survivors = allowTier2CoverageInTier1Pools
+            ? survivors
+            : survivors.filter(b => !states.get(b.id)!.lowCoverageFlag);
+          if (t1Survivors.length >= minEffectiveN) {
+            for (const b of survivors) {
+              const st = states.get(b.id);
+              if (st && st.lowCoverageFlag && !allowTier2CoverageInTier1Pools) {
+                st.reasons.push(
+                  b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
+                    ? 'tier2_low_coverage'
+                    : 'tier2_alpha_lsq',
+                );
+              }
+            }
             tier12Candidates.push(
-              buildAnchorRecord(survivors, 'tier1_site_pool', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
+              buildAnchorRecord(t1Survivors, 'tier1_site_pool', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
             );
             return;
           }
@@ -1524,9 +1538,27 @@ export function compileSiteStratumPools(
             }
             return;
           }
-          if (isValidTier2Pair(survivors)) {
+          const t2Pair = isValidTier2Pair(survivors)
+            ? survivors
+            : !allowTier2CoverageInTier1Pools && isValidTier2Pair(t1Survivors)
+              ? t1Survivors
+              : null;
+          if (t2Pair) {
+            const pairIds = new Set(t2Pair.map(b => b.id));
+            for (const b of survivors) {
+              if (!pairIds.has(b.id)) {
+                const st = states.get(b.id);
+                if (st) {
+                  st.reasons.push(
+                    b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
+                      ? 'tier2_low_coverage'
+                      : 'tier2_alpha_lsq',
+                  );
+                }
+              }
+            }
             tier12Candidates.push(
-              buildAnchorRecord(survivors, 'tier2_concordant_pair', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
+              buildAnchorRecord(t2Pair, 'tier2_concordant_pair', ct, rawSub.length, prunedIds.length, trimmedIds.size, cellKey),
             );
             return;
           }
@@ -1549,7 +1581,18 @@ export function compileSiteStratumPools(
             }
           } else {
             for (const b of survivors) {
-              states.get(b.id)?.reasons.push('effective_n_lt_3');
+              const st = states.get(b.id);
+              if (st) {
+                if (st.lowCoverageFlag && !allowTier2CoverageInTier1Pools) {
+                  st.reasons.push(
+                    b.snpCount !== undefined && b.snpCount !== null && b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps
+                      ? 'tier2_low_coverage'
+                      : 'tier2_alpha_lsq',
+                  );
+                } else {
+                  st.reasons.push('effective_n_lt_3');
+                }
+              }
             }
           }
         };
@@ -1569,26 +1612,23 @@ export function compileSiteStratumPools(
               if (maxD - minD > subStratumSpanYears) {
                 const subParts = partitionTemporalWindow(rawCluster, subStratumSpanYears);
                 if (subParts.length >= 2) {
-                  // Pre-verify split retains >= 1 Tier-1 stratum OR (when 3-Tier enabled) >= 2 valid Tier-2 pairs
-                  // (never downgrading a Tier-1 pool into T2+T3) AND surviving sub-strata have mean dates separated
-                  // by > subStratumSpanYears (no overlapping C14 jitter splits)
-                  let t1Parts = 0;
-                  let validT2Parts = 0;
+                  // Pre-verify split yields >= 2 surviving Tier 1 / Tier 2 strata whose mean dates are separated
+                  // by > subStratumSpanYears (no overlapping C14 jitter splits and no Tier-3 singleton peeling)
                   const survMeans: number[] = [];
                   for (const sp of subParts) {
                     const { keptIds: sk } = greedyDirectKinshipMis(sp, kinAdj);
                     const skSet = new Set(sk);
                     const spUnrel = sp.filter(b => skSet.has(b.id));
                     const { kept: spSurv } = iterativeLocalMadTrim(spUnrel, minEffectiveN);
-                    if (spSurv.length >= minEffectiveN) {
-                      t1Parts += 1;
-                      survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
+                    const spT1 = allowTier2CoverageInTier1Pools
+                      ? spSurv
+                      : spSurv.filter(b => !states.get(b.id)!.lowCoverageFlag);
+                    if (spT1.length >= minEffectiveN) {
+                      survMeans.push(Math.round(spT1.reduce((acc, b) => acc + b.dateMeanCe, 0) / spT1.length));
                     } else if (enableThreeTier && isValidTier2Pair(spSurv)) {
-                      validT2Parts += 1;
                       survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
-                    } else if (enableThreeTier && allowSubStratumWithTier3 && spSurv.some(passesTier3Burial)) {
-                      const t3b = spSurv.filter(passesTier3Burial);
-                      survMeans.push(Math.round(t3b.reduce((acc, b) => acc + b.dateMeanCe, 0) / t3b.length));
+                    } else if (enableThreeTier && !allowTier2CoverageInTier1Pools && isValidTier2Pair(spT1)) {
+                      survMeans.push(Math.round(spT1.reduce((acc, b) => acc + b.dateMeanCe, 0) / spT1.length));
                     }
                   }
                   survMeans.sort((a, b) => a - b);
@@ -1596,8 +1636,7 @@ export function compileSiteStratumPools(
                   for (let mi = 1; mi < survMeans.length && wellSeparated; mi++) {
                     if (survMeans[mi] - survMeans[mi - 1] <= subStratumSpanYears) wellSeparated = false;
                   }
-                  const hasStrongStratum = t1Parts >= 1 || (enableThreeTier && validT2Parts >= 2);
-                  if (wellSeparated && hasStrongStratum) {
+                  if (wellSeparated) {
                     for (const sp of subParts) processStratumCluster(sp, ct);
                     continue;
                   }
