@@ -53,6 +53,13 @@ export const MAX_KRIGING_ANCHORS = 180 as const;
 /** Default heatmap grid resolution (216 x 136 cells). */
 export const DEFAULT_KRIGING_GRID_SIZE = { cols: 216, rows: 136 } as const;
 
+/** Default global (`region === 'world'`) heatmap grid resolution (480 x 240 cells, ~0.75 deg/cell). */
+export const DEFAULT_GLOBAL_KRIGING_GRID_SIZE = { cols: 480, rows: 240 } as const;
+
+function defaultKrigingGridSize(region: MapRegionId): { readonly cols: number; readonly rows: number } {
+  return region === 'world' ? DEFAULT_GLOBAL_KRIGING_GRID_SIZE : DEFAULT_KRIGING_GRID_SIZE;
+}
+
 const DECLUSTER_POINT_THRESHOLD = 24;
 const HUBER_TUNING_K = 1.345;
 const HUBER_MAD_SCALE = 1.4826;
@@ -1080,7 +1087,7 @@ export function solveScalarKrigingGrid(
 } {
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const { cols, rows } = options.gridSize ?? DEFAULT_KRIGING_GRID_SIZE;
+  const { cols, rows } = options.gridSize ?? defaultKrigingGridSize(safeRegion);
   const maxScale = options.maxScale ?? 0.1;
   const clampMax = options.clampMax ?? Number.POSITIVE_INFINITY;
   const skipContours = Boolean(options.skipContours);
@@ -2238,7 +2245,7 @@ export function solveMultiChannelKrigingGrids(
 ): MultiChannelKrigingGridResult {
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const { cols, rows } = options.gridSize ?? DEFAULT_KRIGING_GRID_SIZE;
+  const { cols, rows } = options.gridSize ?? defaultKrigingGridSize(safeRegion);
   const kCount = Math.max(0, Math.floor(channelCount));
   const clampMin =
     typeof options.clampMin === 'number' &&
@@ -4119,10 +4126,12 @@ export function computeKrigingHeatmap(
   region: MapRegionId,
   maxDistanceScale = 0.1,
   populations: readonly ModernPopulation[] = MODERN_POPULATIONS,
-  gridSize: { readonly cols: number; readonly rows: number } = DEFAULT_KRIGING_GRID_SIZE,
+  gridSize?: { readonly cols: number; readonly rows: number },
   worldScope?: WorldScopeId,
   granularity: GranularityMode = 'parent',
 ): KrigingGridResult {
+  const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
+  const resolvedGridSize = gridSize ?? defaultKrigingGridSize(safeRegion);
   const settlementEpoch = resolveSettlementEpoch('modern', populations);
   const eraPopulations = filterIndigenousModernPopulations(populations);
   const allAnchors: KrigingAnchor[] = eraPopulations.map(p => ({
@@ -4144,7 +4153,7 @@ export function computeKrigingHeatmap(
     region,
     'modern',
     maxDistanceScale,
-    gridSize,
+    resolvedGridSize,
     worldScope,
     settlementEpoch,
   );
@@ -4174,7 +4183,8 @@ export function computeEpochKrigingHeatmap(
     readonly worldScope?: WorldScopeId;
   } = {},
 ): KrigingGridResult {
-  const gridSize = options.gridSize ?? DEFAULT_KRIGING_GRID_SIZE;
+  const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
+  const gridSize = options.gridSize ?? defaultKrigingGridSize(safeRegion);
   const granularity = options.granularity ?? 'parent';
   const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const excludedSet =

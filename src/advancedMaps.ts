@@ -47,14 +47,11 @@ import {
 } from './solver.js';
 import { CANONICAL_GROUP_SWATCHES } from './territories.js';
 import {
-  applyPreSettlementIslandMask,
   crossesBiogeographicBarrier,
-  indexPolygons,
+  getCachedLandMaskForEpoch,
   isEuropeanLandOutsideMena,
   isNonEuropeanMedShore,
-  isPointOnLand,
   MAP_REGION_BOUNDS,
-  polygonsForRegion,
   resolveSettlementEpoch,
   type SettlementEpochId,
 } from './worldGeo.js';
@@ -91,8 +88,9 @@ export const CHRONOLOGICAL_EPOCHS: readonly MapEpoch[] = [
 ];
 
 const DEFAULT_MAP_GRID = { cols: 144, rows: 92 } as const;
-const DEFAULT_GLOBAL_MAP_GRID = { cols: 200, rows: 120 } as const;
+const DEFAULT_GLOBAL_MAP_GRID = { cols: 440, rows: 220 } as const;
 const DEFAULT_ATLAS_GRID = { cols: 120, rows: 76 } as const;
+const DEFAULT_GLOBAL_ATLAS_GRID = { cols: 320, rows: 160 } as const;
 const DEFAULT_CLUSTER_RADIUS_DEG = 0.55;
 const MAX_INBOUNDS_NNLS_SITES = 720;
 
@@ -514,8 +512,6 @@ export interface MultiEpochMigrationAtlasResult {
   readonly elapsedMs: number;
 }
 
-const ADVANCED_LAND_MASK_CACHE = new Map<string, Uint8Array>();
-
 function getCachedAdvancedLandMask(
   region: MapRegionId,
   cols: number,
@@ -523,39 +519,7 @@ function getCachedAdvancedLandMask(
   bounds: GeoBounds,
   epoch: SettlementEpochId = 'modern',
 ): Uint8Array {
-  const key = `${region}:${epoch}:${cols}x${rows}`;
-  const hit = ADVANCED_LAND_MASK_CACHE.get(key);
-  if (hit) return hit;
-
-  const baseKey = `${region}:__base__:${cols}x${rows}`;
-  let baseMask = ADVANCED_LAND_MASK_CACHE.get(baseKey);
-  if (!baseMask) {
-    const indexed = indexPolygons(polygonsForRegion(region));
-    baseMask = new Uint8Array(cols * rows);
-    for (let r = 0; r < rows; r++) {
-      const latFrac = rows > 1 ? r / (rows - 1) : 0;
-      const lat = bounds.maxLat - latFrac * (bounds.maxLat - bounds.minLat);
-      for (let c = 0; c < cols; c++) {
-        const lonFrac = cols > 1 ? c / (cols - 1) : 0;
-        const lon = bounds.minLon + lonFrac * (bounds.maxLon - bounds.minLon);
-        baseMask[r * cols + c] = isPointOnLand(lon, lat, indexed) ? 1 : 0;
-      }
-    }
-    if (ADVANCED_LAND_MASK_CACHE.size >= 48) {
-      const oldest = ADVANCED_LAND_MASK_CACHE.keys().next().value;
-      if (oldest !== undefined) ADVANCED_LAND_MASK_CACHE.delete(oldest);
-    }
-    ADVANCED_LAND_MASK_CACHE.set(baseKey, baseMask);
-  }
-
-  const mask = baseMask.slice();
-  applyPreSettlementIslandMask(mask, cols, rows, bounds, epoch);
-  if (ADVANCED_LAND_MASK_CACHE.size >= 48) {
-    const oldest = ADVANCED_LAND_MASK_CACHE.keys().next().value;
-    if (oldest !== undefined) ADVANCED_LAND_MASK_CACHE.delete(oldest);
-  }
-  ADVANCED_LAND_MASK_CACHE.set(key, mask);
-  return mask;
+  return getCachedLandMaskForEpoch(region, cols, rows, bounds, epoch);
 }
 
 function resolveSafeRegion(region: MapRegionId): MapRegionId {
@@ -2164,6 +2128,8 @@ export function computeHybridTerritoryMap(
     const siteCount = pies.length;
     const siteLats = new Float64Array(siteCount);
     const siteLons = new Float64Array(siteCount);
+    const rowSiteLats = new Float64Array(siteCount);
+    const rowSiteLons = new Float64Array(siteCount);
     for (let s = 0; s < siteCount; s++) {
       siteLats[s] = pies[s].lat;
       siteLons[s] = pies[s].lon;
@@ -2172,9 +2138,23 @@ export function computeHybridTerritoryMap(
     for (let c = 0; c < cols; c++) {
       colLons[c] = bounds.minLon + c * invColsM1 * lonSpan;
     }
+    const DEG_RAD = Math.PI / 180;
     for (let r = 0; r < rows; r++) {
       const lat = bounds.maxLat - r * invRowsM1 * latSpan;
       const rowOff = r * cols;
+      let rowSites = 0;
+      let rowMaxLonDeg = 180;
+      if (applyAncientSupportMask) {
+        const minCosLat = Math.cos(Math.min(89.5, Math.abs(lat) + maxLatDeg) * DEG_RAD);
+        rowMaxLonDeg = minCosLat > 1e-4 ? Math.min(180, supportRadiusKm / (110.5 * minCosLat) + 0.5) : 180;
+        for (let s = 0; s < siteCount; s++) {
+          if (Math.abs(lat - siteLats[s]) <= maxLatDeg) {
+            rowSiteLats[rowSites] = siteLats[s];
+            rowSiteLons[rowSites] = siteLons[s];
+            rowSites++;
+          }
+        }
+      }
       for (let c = 0; c < cols; c++) {
         const cellIdx = rowOff + c;
         if (!landMask[cellIdx]) continue;
@@ -2189,15 +2169,16 @@ export function computeHybridTerritoryMap(
         }
         if (applyAncientSupportMask) {
           let supported = false;
-          for (let s = 0; s < siteCount; s++) {
-            if (Math.abs(lat - siteLats[s]) > maxLatDeg) continue;
-            if (crossesBiogeographicBarrier(lon, lat, siteLons[s], siteLats[s], safeRegion)) {
-              continue;
-            }
-            if (haversineKm(lat, lon, siteLats[s], siteLons[s]) <= supportRadiusKm) {
-              supported = true;
-              break;
-            }
+          for (let s = 0; s < rowSites; s++) {
+            const sLon = rowSiteLons[s];
+            let dLon = Math.abs(lon - sLon);
+            if (dLon > 180) dLon = 360 - dLon;
+            if (dLon > rowMaxLonDeg) continue;
+            const sLat = rowSiteLats[s];
+            if (haversineKm(lat, lon, sLat, sLon) > supportRadiusKm) continue;
+            if (crossesBiogeographicBarrier(lon, lat, sLon, sLat, safeRegion)) continue;
+            supported = true;
+            break;
           }
           if (!supported) {
             landMask[cellIdx] = 0;
@@ -2230,7 +2211,7 @@ export function computeHybridTerritoryMap(
   const shareSums = new Float64Array(gCount);
   const shareCellCounts = new Int32Array(gCount);
   const hybridZoneAcc = new Map<
-    string,
+    number,
     {
       aIdx: number;
       bIdx: number;
@@ -2355,7 +2336,7 @@ export function computeHybridTerritoryMap(
 
       const aIdx = top1Idx < top2Idx ? top1Idx : top2Idx;
       const bIdx = top1Idx < top2Idx ? top2Idx : top1Idx;
-      const pairKey = `${aIdx}:${bIdx}`;
+      const pairKey = aIdx * gCount + bIdx;
       let rec = hybridZoneAcc.get(pairKey);
       if (!rec) {
         rec = { aIdx, bIdx, cellCount: 0, countLeadA: 0, countLeadB: 0, sumA: 0, sumB: 0 };
@@ -3204,7 +3185,8 @@ export function computeMultiEpochMigrationAtlas(
   const stepMode: MigrationAtlasStepMode = options.stepMode ?? 'full_chain';
   const includePeriphery = Boolean(options.includePeriphery ?? (safeRegion === 'mediterranean'));
   const adcPenalty: AdcPenalty = options.adcPenalty ?? 0;
-  const gridSize = options.gridSize ?? DEFAULT_ATLAS_GRID;
+  const gridSize =
+    options.gridSize ?? (safeRegion === 'world' ? DEFAULT_GLOBAL_ATLAS_GRID : DEFAULT_ATLAS_GRID);
   const clusterRadiusDeg = Math.max(0, finiteOr(options.clusterRadiusDeg, DEFAULT_CLUSTER_RADIUS_DEG));
   const maxArrows = Math.max(4, Math.min(60, Math.floor(finiteOr(options.maxArrows, 28))));
   const minDeltaGain = clamp01(finiteOr(options.minDeltaGain, 0.06));

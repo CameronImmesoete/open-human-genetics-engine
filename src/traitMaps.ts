@@ -1305,7 +1305,7 @@ export function computeTraitMapSurface(
   const solved = solveScalarKrigingGrid(envelopeAnchors, safeRegion, {
     maxScale: scaleCeil,
     clampMax: 1,
-    gridSize: options.gridSize ?? { cols: 168, rows: 108 },
+    gridSize: options.gridSize ?? (safeRegion === 'world' ? { cols: 400, rows: 200 } : { cols: 168, rows: 108 }),
     contourStepOverride: scaleCeil <= 0.4 ? 0.05 : 0.1,
     worldScope: options.worldScope,
     epoch: settlementEpoch,

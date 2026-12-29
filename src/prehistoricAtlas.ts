@@ -924,7 +924,7 @@ function defaultSupportParams(regionName: PrehistoricAtlasRegionId | 'custom'): 
   readonly sigmaKm: number;
   readonly declusterDeg: number;
 } {
-  if (regionName === 'world') return { cols: 144, rows: 72, sigmaKm: 480, declusterDeg: 1.2 };
+  if (regionName === 'world') return { cols: 360, rows: 180, sigmaKm: 420, declusterDeg: 0.9 };
   if (regionName === 'eurasia') return { cols: 120, rows: 72, sigmaKm: 340, declusterDeg: 0.9 };
   return { cols: 96, rows: 64, sigmaKm: 260, declusterDeg: 0.5 };
 }

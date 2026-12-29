@@ -2485,6 +2485,122 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       'pass1SplitTier3Ids must preserve Pass-1 split Tier-3 boundary site (580 CE <= 500 + 100) identically in two-pass mode',
     );
   });
+
+  it('v4.6.0 allowPooledLowCoverageTier1 rescues clean n>=3 same-site same-century 15k-30k pools (>=60k sum, MAD<=0.012) with zero single-burial noise', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const baseVec = Array.from({ length: 25 }, (_, d) => (d === 0 ? 0.02 : d === 1 ? -0.01 : 0));
+    const nearVec = (delta0, delta1 = 0) => baseVec.map((v, d) => (d === 0 ? v + delta0 : d === 1 ? v + delta1 : v));
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'medieval',
+      worldScope: 'south_asia',
+      country: 'India',
+      site: 'CleanLowCovSite',
+      groupId: `India_Med_${id}`,
+      lat: 26.8,
+      lon: 75.8,
+      dateMeanCe: 1120,
+      cal14cMinCe: 1080,
+      cal14cMaxCe: 1160,
+      snpCount: 22_000,
+      alphaLsq: 0.965,
+      coords: baseVec,
+      ...overrides,
+    });
+
+    const refs = [
+      mk('ref_a0', { site: 'RefA', lat: 25.2, lon: 74.0, snpCount: 180_000, alphaLsq: 0.996 }),
+      mk('ref_a1', { site: 'RefA', lat: 25.2, lon: 74.0, snpCount: 190_000, alphaLsq: 0.997, coords: nearVec(0.002) }),
+      mk('ref_a2', { site: 'RefA', lat: 25.2, lon: 74.0, snpCount: 170_000, alphaLsq: 0.996, coords: nearVec(-0.002) }),
+      mk('ref_b0', { site: 'RefB', lat: 28.0, lon: 77.2, snpCount: 180_000, alphaLsq: 0.996, coords: nearVec(0.003) }),
+      mk('ref_b1', { site: 'RefB', lat: 28.0, lon: 77.2, snpCount: 175_000, alphaLsq: 0.996, coords: nearVec(0.001) }),
+      mk('ref_b2', { site: 'RefB', lat: 28.0, lon: 77.2, snpCount: 185_000, alphaLsq: 0.997, coords: nearVec(0.004) }),
+    ];
+
+    const inputs = [
+      ...refs,
+      mk('ok_0', { coords: nearVec(0.001) }),
+      mk('ok_1', { dateMeanCe: 1150, cal14cMinCe: 1110, cal14cMaxCe: 1190, coords: nearVec(-0.001) }),
+      mk('ok_2', { dateMeanCe: 1195, cal14cMinCe: 1155, cal14cMaxCe: 1235, coords: nearVec(0.002) }),
+      mk('pair_0', { site: 'PairOnlySite', lat: 24.0, lon: 76.5, snpCount: 25_000 }),
+      mk('pair_1', { site: 'PairOnlySite', lat: 24.0, lon: 76.5, snpCount: 25_000, coords: nearVec(0.001) }),
+      mk('lowsum_0', { site: 'LowSumSite', lat: 23.0, lon: 78.0, snpCount: 18_000 }),
+      mk('lowsum_1', { site: 'LowSumSite', lat: 23.0, lon: 78.0, snpCount: 18_000, coords: nearVec(0.001) }),
+      mk('lowsum_2', { site: 'LowSumSite', lat: 23.0, lon: 78.0, snpCount: 18_000, coords: nearVec(-0.001) }),
+      mk('mad_0', { site: 'HighMadSite', lat: 22.0, lon: 79.0, snpCount: 25_000, coords: nearVec(0.0) }),
+      mk('mad_1', { site: 'HighMadSite', lat: 22.0, lon: 79.0, snpCount: 25_000, coords: nearVec(0.05) }),
+      mk('mad_2', { site: 'HighMadSite', lat: 22.0, lon: 79.0, snpCount: 25_000, coords: nearVec(-0.05) }),
+      mk('asym_0', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(0.0) }),
+      mk('asym_1', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(0.002) }),
+      mk('asym_2', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(0.026) }),
+      mk('asym_3', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(-0.026) }),
+      mk('span_0', { site: 'WideSpanSite', lat: 21.0, lon: 80.0, dateMeanCe: 1050, cal14cMinCe: 1010, cal14cMaxCe: 1090, snpCount: 25_000 }),
+      mk('span_1', { site: 'WideSpanSite', lat: 21.0, lon: 80.0, dateMeanCe: 1170, cal14cMinCe: 1130, cal14cMaxCe: 1210, snpCount: 25_000 }),
+      mk('span_2', { site: 'WideSpanSite', lat: 21.0, lon: 80.0, dateMeanCe: 1290, cal14cMinCe: 1250, cal14cMaxCe: 1330, snpCount: 25_000 }),
+      mk('kin_0', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 25_000, kinshipEdges: [{ targetId: 'kin_1', degree: 1.0 }] }),
+      mk('kin_1', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 24_000, kinshipEdges: [{ targetId: 'kin_0', degree: 1.0 }] }),
+      mk('kin_2', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 23_000 }),
+      mk('mix_hi', { site: 'MixedPromoteSite', lat: 27.5, lon: 73.0, snpCount: 35_000, alphaLsq: 0.990 }),
+      mk('mix_lo0', { site: 'MixedPromoteSite', lat: 27.5, lon: 73.0, snpCount: 22_000, coords: nearVec(0.001) }),
+      mk('mix_lo1', { site: 'MixedPromoteSite', lat: 27.5, lon: 73.0, snpCount: 22_000, coords: nearVec(-0.001) }),
+      mk('t2p_hi0', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 65_000, alphaLsq: 0.994 }),
+      mk('t2p_hi1', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 62_000, alphaLsq: 0.994, coords: nearVec(0.002) }),
+      mk('t2p_lo0', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 22_000, coords: nearVec(-0.001) }),
+      mk('ok_traveler', { snpCount: 25_000, isOutlier: true, coords: nearVec(0.25) }),
+    ];
+
+    const defRes = pool.compileSiteStratumPools(inputs, {
+      enableThreeTier: true,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+      tier3MinGapKm: 0,
+    });
+    assert.equal(defRes.burials.find(b => b.id === 'ok_0')?.rejected, true);
+    assert.equal(defRes.siteAnchors.some(a => a.site === 'CleanLowCovSite' && !a.excludeFromKde), false);
+
+    const res = pool.compileSiteStratumPools(inputs, {
+      enableThreeTier: true,
+      maxSiteRadiusKm: 1.0,
+      maxTemporalSpanYears: 200,
+      subStratumSpanYears: 100,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      allowTier2CoverageInTier1Pools: true,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+      allowDistinctTemporalStrataAtSameSite: true,
+      allowTier3SubStratumSplit: true,
+      tier3MinGapKm: 0,
+      calibrateDeepDivergenceScopes: true,
+      allowPooledLowCoverageTier1: true,
+    });
+    const activeBySite = s => res.siteAnchors.filter(a => a.site === s && !a.excludeFromKde);
+    assert.equal(activeBySite('CleanLowCovSite').length, 1);
+    assert.equal(activeBySite('CleanLowCovSite')[0].anchorTier, 'tier1_site_pool');
+    assert.equal(activeBySite('CleanLowCovSite')[0].n, 3);
+    assert.equal(activeBySite('MixedPromoteSite').length, 1);
+    assert.equal(activeBySite('MixedPromoteSite')[0].anchorTier, 'tier1_site_pool');
+    assert.equal(activeBySite('MixedPromoteSite')[0].n, 3);
+    assert.equal(activeBySite('Tier2PromoteSite').length, 1);
+    assert.equal(activeBySite('Tier2PromoteSite')[0].anchorTier, 'tier1_site_pool');
+    assert.equal(activeBySite('Tier2PromoteSite')[0].n, 3);
+    assert.equal(activeBySite('PairOnlySite').length, 0);
+    assert.equal(activeBySite('LowSumSite').length, 0);
+    assert.equal(activeBySite('HighMadSite').length, 0);
+    assert.equal(activeBySite('HighAsymMadSite').length, 0);
+    assert.equal(activeBySite('WideSpanSite').length, 0);
+    assert.equal(activeBySite('KinDropSite').length, 0);
+    assert.equal(res.burials.find(b => b.id === 'ok_traveler')?.excludeFromKde, true);
+    assert.equal(res.burials.find(b => b.id === 'pair_0')?.exclusionReasons.includes('pooled_low_coverage_unqualified'), true);
+
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinBurialSnps: 5_000 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinSumSnps: 30_000 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMaxMad25d: 0.05 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMaxMedDist25d: 0.09 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinAlphaLsq: 0.85 }), RangeError);
+  });
 });
 
 describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {

@@ -49,11 +49,11 @@ const ANCIENT_EPOCHS = new Set([
   'early_modern',
 ]);
 
-describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
+describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.5.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.5.0');
+    assert.equal(pkg.version, '4.6.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.6.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.5.0');
+    assert.equal(manifest.version, '4.6.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -199,8 +199,8 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     );
 
     // Epoch-by-epoch and region-by-region clean active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.5.0, zero weakened gates)
-    assert.ok(totalActiveAncientAnchors >= 4780, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4780`);
-    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4240, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4240`);
+    assert.ok(totalActiveAncientAnchors >= 4790, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4790`);
+    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4250, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4250`);
     assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1350, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1350`);
     assert.ok((manifest.tier2SiteAnchors ?? 0) >= 810, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 810`);
     assert.ok((manifest.tier3SiteAnchors ?? 0) >= 2600, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 2600`);
@@ -341,7 +341,7 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.equal(builder.resolveVerifiedSiteRecovery('toString', 'Newcastle', 'Newcastle'), null, 'Object.prototype key must not throw');
     const { placeProblems, readBorders } = await import('../scripts/m89-place-check.mjs');
     const borders = readBorders();
-    assert.equal(builder.RECOVERED_VERIFIED_SITES.length, 74);
+    assert.equal(builder.RECOVERED_VERIFIED_SITES.length, 108);
     for (const [, spec] of builder.RECOVERED_VERIFIED_SITES) {
       const probs = placeProblems({ country: spec.country, site: spec.site, groupId: spec.site, lat: spec.lat, lon: spec.lon }, borders);
       assert.deepEqual(probs, [], `RECOVERED_VERIFIED_SITES entry ${spec.country} / ${spec.site} failed placeProblems: ${probs.join('; ')}`);

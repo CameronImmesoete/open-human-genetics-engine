@@ -46,8 +46,8 @@ describe('Contract & schema invariants (manifest, corpus, citations, exports)', 
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.name, 'open-human-genetics-engine');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.5.0');
-    assert.equal(pkg.version, '4.5.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.6.0');
+    assert.equal(pkg.version, '4.6.0');
     assert.equal(g25.ALTERNATIVE_MODERN_ERAS_MAX_INFLATED_BYTES, 81_920);
     assert.throws(() => g25.buildAlternativeModernPopulations('invalid_era', g25.MODERN_POPULATIONS), RangeError);
     assert.equal(pkg.license, 'Apache-2.0');
@@ -1358,7 +1358,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     const cliVer = await runCli(['--version', '--json']);
     assert.equal(cliVer.exitCode, 0);
     assert.equal(cliVer.data.name, 'open-human-genetics-engine');
-    assert.equal(cliVer.data.version, '4.5.0');
+    assert.equal(cliVer.data.version, '4.6.0');
 
     for (const v2Argv of [
       ['ydna', '--granularity', 'ancestral', '--region', 'europe', '--json'],
@@ -1412,7 +1412,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     // MCP JSON-RPC 2.0 protocol + all 21 tools
     const initResp = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     assert.equal(initResp.result.serverInfo.name, 'open-human-genetics-engine');
-    assert.equal(initResp.result.serverInfo.version, '4.5.0');
+    assert.equal(initResp.result.serverInfo.version, '4.6.0');
     assert.equal(await handleMcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
     assert.deepEqual((await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'ping' })).result, {});
 
@@ -1866,12 +1866,16 @@ describe('v1.5.0 Extended Corpus Scale-Up, Progressive Kriging Coarsening, Extra
     assert.ok(extModEu.contours.length > 50);
     assert.ok(Number.isFinite(extModEu.minDist) && Number.isFinite(extModEu.maxDist));
 
+    const underCoverage =
+      Boolean(process.env.NODE_V8_COVERAGE) ||
+      process.execArgv.some(arg => arg.includes('coverage'));
+    const worldKrigCeil = underCoverage ? 3500 : 500;
     const tWorld0 = performance.now();
     const extModWorld = g25.computeEpochKrigingHeatmap(target, 'modern', 'world', 0.2, {
       extraModern: extCorpus.EXTENDED_MODERN_POPULATIONS,
     });
     const modWorldMs = performance.now() - tWorld0;
-    assert.ok(modWorldMs < 500, `Extended Modern World Kriging took ${modWorldMs.toFixed(1)} ms (ceiling 500 ms)`);
+    assert.ok(modWorldMs < worldKrigCeil, `Extended Modern World Kriging took ${modWorldMs.toFixed(1)} ms (ceiling ${worldKrigCeil} ms)`);
     assert.ok(extModWorld.anchors.length >= 2000, `expected >= 2,000 world modern anchors, got ${extModWorld.anchors.length}`);
 
     for (const ep of ['copper_bronze', 'iron_age', 'migration', 'medieval']) {
@@ -1880,7 +1884,7 @@ describe('v1.5.0 Extended Corpus Scale-Up, Progressive Kriging Coarsening, Extra
         extraAncient: extCorpus.EXTENDED_ANCIENT_COHORTS,
       });
       const epMs = performance.now() - tEp0;
-      assert.ok(epMs < 500, `Extended ${ep} World Kriging took ${epMs.toFixed(1)} ms (ceiling 500 ms)`);
+      assert.ok(epMs < worldKrigCeil, `Extended ${ep} World Kriging took ${epMs.toFixed(1)} ms (ceiling ${worldKrigCeil} ms)`);
       assert.ok(epGrid.anchors.length >= 300, `expected >= 300 ${ep} anchors, got ${epGrid.anchors.length}`);
       assert.ok(Number.isFinite(epGrid.minDist) && Number.isFinite(epGrid.maxDist));
     }
@@ -2538,7 +2542,7 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     assert.ok(totalGzipBytes <= 1_310_720, `Combined gzipped dist/shard*.js is ${totalGzipBytes} bytes (ceiling 1,310,720 / 1.25 MiB)`);
 
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.5.0');
+    assert.equal(manifest.version, '4.6.0');
     assert.equal(manifest.totalCoreCount, 701);
     assert.equal(manifest.totalShardCount, 11_186);
     assert.equal(manifest.totalCombinedCount, extCorpus.EXTENDED_CORPUS_STATS.totalCombinedCount);
@@ -2712,7 +2716,7 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     // Scope-targeted shard loading in CLI and MCP
     const cliStats = await runCli(['catalog', '--kind', 'stats', '--json']);
     assert.equal(cliStats.exitCode, 0);
-    assert.equal(cliStats.data.manifest.version, '4.5.0');
+    assert.equal(cliStats.data.manifest.version, '4.6.0');
     assert.equal(cliStats.data.stats.totalCombinedCount, 11_887);
 
     const cliScopesExt = await runCli(['catalog', '--kind', 'scopes', '--extended', '--json']);
@@ -3399,7 +3403,7 @@ describe('v1.8.0 180 Traits, 15 Trait Maps, Migration & Iron Age Refinements, Ne
 
   it('verifies v2.9.0 Wave 5A+5B+5C & m35-2 folded corpus across all 35 cells with zero orphans and < 900 KiB combined RFC 1951 deflate ceiling', () => {
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.5.0');
+    assert.equal(manifest.version, '4.6.0');
     assert.equal(manifest.totalCombinedCount, 11_887, `expected 11,912 combined folded cohorts, got ${manifest.totalCombinedCount}`);
     assert.equal(manifest.totalIndividuals, 69_619, `expected 69,619 individuals, got ${manifest.totalIndividuals}`);
     assert.ok(manifest.regions.europe.totalByEpoch.copper_bronze >= 1_600);
@@ -7279,18 +7283,18 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       }
     }
 
-    // Fix 4: Global Hybrid Territory Map defaults to 200x120 and exports normalized continuous channelGrids
+    // Fix 4 (v4.6.0 m109-33): Global Hybrid Territory Map defaults to 440x220 and exports normalized continuous channelGrids
     const globIa = g25.computeHybridTerritoryMap('modern', 'iron_age', 'world', {
       granularity: 'subgroup',
       worldScope: 'global',
       knownGroupPinning: true,
     });
-    assert.equal(globIa.cols, 200);
-    assert.equal(globIa.rows, 120);
+    assert.equal(globIa.cols, 440);
+    assert.equal(globIa.rows, 220);
     assert.equal(globIa.groupKeys.includes('Medieval West Slavic'), false);
     assert.equal(globIa.groupKeys.includes('Indus Periphery (IVC)'), false);
     assert.equal(globIa.channelGrids.length, globIa.groupKeys.length);
-    assert.equal(globIa.channelGrids[0].length, 200 * 120);
+    assert.equal(globIa.channelGrids[0].length, 440 * 220);
     for (let i = 0; i < globIa.landMask.length; i += 37) {
       let sum = 0;
       for (let k = 0; k < globIa.channelGrids.length; k++) {
@@ -7305,16 +7309,54 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       }
     }
 
-    // Predominant Y-DNA & People Group Territories also expose continuous channelGrids at 200x120 for Global
+    // Predominant Y-DNA & People Group Territories also expose continuous channelGrids at 440x220 for Global
     const globY = g25.computePredominantYdnaMap('modern', 'world', { worldScope: 'global' });
-    assert.equal(globY.cols, 200);
-    assert.equal(globY.rows, 120);
+    assert.equal(globY.cols, 440);
+    assert.equal(globY.rows, 220);
     assert.equal(globY.channelGrids.length, globY.clades.length);
 
     const globTerr = g25.computePeopleGroupTerritories('iron_age', 'parent', 'world', { worldScope: 'global' });
-    assert.equal(globTerr.cols, 200);
-    assert.equal(globTerr.rows, 120);
+    assert.equal(globTerr.cols, 440);
+    assert.equal(globTerr.rows, 220);
     assert.equal(globTerr.channelGrids.length, globTerr.groups.length);
+
+    // m109-33: Verify DEFAULT_GLOBAL_KRIGING_GRID_SIZE export, all 8 world defaults, regional preservation, and explicit gridSize overrides
+    assert.deepEqual(g25.DEFAULT_KRIGING_GRID_SIZE, { cols: 216, rows: 136 });
+    assert.deepEqual(g25.DEFAULT_GLOBAL_KRIGING_GRID_SIZE, { cols: 480, rows: 240 });
+    const sampleVec = g25.MODERN_POPULATIONS[0].coords;
+    const worldKrig = g25.computeKrigingHeatmap(sampleVec, 'world');
+    assert.equal(worldKrig.cols, 480);
+    assert.equal(worldKrig.rows, 240);
+    const euKrig = g25.computeKrigingHeatmap(sampleVec, 'europe');
+    assert.equal(euKrig.cols, 216);
+    assert.equal(euKrig.rows, 136);
+    const customKrig = g25.computeEpochKrigingHeatmap(sampleVec, 'medieval', 'world', 0.1, { gridSize: { cols: 64, rows: 32 } });
+    assert.equal(customKrig.cols, 64);
+    assert.equal(customKrig.rows, 32);
+    const worldRgb = g25.computeRgbBlendMap('medieval', 'medieval', 'world', ['Germanic', 'Slavic'], { worldScope: 'global' });
+    assert.equal(worldRgb.cols, 440);
+    assert.equal(worldRgb.rows, 220);
+    const worldHap = g25.computeMultiHaplogroupKriging(['R1b'], 'medieval', 'macro', 'world', { worldScope: 'global' });
+    assert.equal(worldHap.cols, 400);
+    assert.equal(worldHap.rows, 200);
+    const euHap = g25.computeMultiHaplogroupKriging(['R1b'], 'medieval', 'macro', 'europe');
+    assert.equal(euHap.cols, 168);
+    assert.equal(euHap.rows, 108);
+    const worldTrait = g25.computeTraitMapSurface('lactase_mcm6', 'medieval', 'world', { worldScope: 'global' });
+    assert.equal(worldTrait.cols, 400);
+    assert.equal(worldTrait.rows, 200);
+    const worldMig = g25.computeMigrationFlow('migration', 'medieval', { kind: 'ydna', cladeIds: ['R1a'], granularity: 'macro' }, 'world', { worldScope: 'global' });
+    assert.equal(worldMig.cols, 360);
+    assert.equal(worldMig.rows, 180);
+    const euMig = g25.computeMigrationFlow('migration', 'medieval', { kind: 'ydna', cladeIds: ['R1a'], granularity: 'macro' }, 'europe');
+    assert.equal(euMig.cols, 140);
+    assert.equal(euMig.rows, 90);
+    const worldMt = g25.computeMultiMtDnaKriging(['H'], 'medieval', 'macro', 'world', { worldScope: 'global' });
+    assert.equal(worldMt.cols, 320);
+    assert.equal(worldMt.rows, 160);
+    const worldSex = g25.computeSexBiasedContrastMap('iron_age', 'medieval', { yCladeIds: ['R1b'], mtCladeIds: ['H'], granularity: 'macro' }, 'world', { worldScope: 'global' });
+    assert.equal(worldSex.cols, 320);
+    assert.equal(worldSex.rows, 160);
   });
 });
 

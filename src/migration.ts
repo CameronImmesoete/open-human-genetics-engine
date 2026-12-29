@@ -279,7 +279,8 @@ export function computeMigrationFlow(
   const t0 = nowMs();
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const resolvedScope = inferScopeForMigration(safeRegion, options.worldScope);
-  const gridSize = options.gridSize ?? { cols: 140, rows: 90 };
+  const gridSize =
+    options.gridSize ?? (safeRegion === 'world' ? { cols: 360, rows: 180 } : { cols: 140, rows: 90 });
   const maxVectors = Math.max(3, Math.min(24, options.maxVectors ?? 12));
   const resolvedYClades =
     target.kind === 'ydna' ? resolveHaplogroupCladeIds(target.cladeIds, target.granularity) : [];

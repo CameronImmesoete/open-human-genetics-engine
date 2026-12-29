@@ -1032,7 +1032,7 @@ export function computeMultiMtDnaKriging(
       ? resolveSettlementEpoch(epoch, options.extraModern)
       : baseSettlement;
   const gridSize =
-    options.gridSize ?? (safeRegion === 'world' ? { cols: 120, rows: 72 } : { cols: 64, rows: 44 });
+    options.gridSize ?? (safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 64, rows: 44 });
 
   if (activeClades.length === 0) {
     const bounds = MAP_REGION_BOUNDS[safeRegion];
@@ -1336,7 +1336,7 @@ export function computeMtDnaDiversityMap(
   );
 
   const gridSize =
-    options.gridSize ?? (safeRegion === 'world' ? { cols: 120, rows: 72 } : { cols: 64, rows: 44 });
+    options.gridSize ?? (safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 64, rows: 44 });
   const baseSettlement = resolveSettlementEpoch(epoch, options.populations ?? MODERN_POPULATIONS);
   const settlementEpoch =
     baseSettlement === 'modern' && options.extraModern && options.extraModern.length > 0
@@ -1445,7 +1445,7 @@ export function computeSexBiasedContrastMap(
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const granularity: HaplogroupGranularity = target.granularity ?? 'macro';
   const gridSize =
-    options.gridSize ?? (safeRegion === 'world' ? { cols: 100, rows: 60 } : { cols: 56, rows: 38 });
+    options.gridSize ?? (safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 56, rows: 38 });
 
   const resolvedY = resolveHaplogroupCladeIds(target.yCladeIds, granularity);
   const resolvedMt = resolveMtDnaCladeIdsForGranularity(target.mtCladeIds, granularity);

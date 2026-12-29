@@ -889,8 +889,8 @@ describe('M26-2 (v1.15.0): m35-2 Prehistoric Anomaly Audit and Source Writing Hy
     // H3-A-12: Antimeridian circular mean + wrapped decluster + live S5 cremation dip + micro-island snapping
     const dummyVec = new Array(25).fill(0.05);
     const antiCohorts = [
-      { id: 'anti_e', rawKey: 'Bering_E', display: 'Bering E', slice: 'S3_early_bronze', worldScope: 'east_asia', horizonId: 'bering_s3', horizonLabel: 'Beringia', horizonColor: '#1d4ed8', country: 'Russia', citationId: 'allentoft2015', n: 10, lat: 65, lon: 179.5, yearMean: -2400, yearP25: -2500, yearP75: -2300, dateRange: '2500 to 2300 BCE', yCalled: 0, mtCalled: 0, coords: dummyVec },
-      { id: 'anti_w', rawKey: 'Bering_W', display: 'Bering W', slice: 'S3_early_bronze', worldScope: 'americas', horizonId: 'bering_s3', horizonLabel: 'Beringia', horizonColor: '#1d4ed8', country: 'United States', citationId: 'allentoft2015', n: 10, lat: 65, lon: -179.5, yearMean: -2400, yearP25: -2500, yearP75: -2300, dateRange: '2500 to 2300 BCE', yCalled: 0, mtCalled: 0, coords: dummyVec },
+      { id: 'anti_e', rawKey: 'Bering_E', display: 'Bering E', slice: 'S3_early_bronze', worldScope: 'east_asia', horizonId: 'bering_s3', horizonLabel: 'Beringia', horizonColor: '#1d4ed8', country: 'Russia', citationId: 'allentoft2015', n: 10, lat: 65, lon: 179.7, yearMean: -2400, yearP25: -2500, yearP75: -2300, dateRange: '2500 to 2300 BCE', yCalled: 0, mtCalled: 0, coords: dummyVec },
+      { id: 'anti_w', rawKey: 'Bering_W', display: 'Bering W', slice: 'S3_early_bronze', worldScope: 'americas', horizonId: 'bering_s3', horizonLabel: 'Beringia', horizonColor: '#1d4ed8', country: 'United States', citationId: 'allentoft2015', n: 10, lat: 65, lon: -179.7, yearMean: -2400, yearP25: -2500, yearP75: -2300, dateRange: '2500 to 2300 BCE', yCalled: 0, mtCalled: 0, coords: dummyVec },
     ];
     const antiTbl = atlas.computePrehistoricHorizonTable(antiCohorts, 'S3_early_bronze', { region: 'world' });
     assert.ok(Math.abs(antiTbl.rows[0].centroidLon) >= 179.5);
@@ -909,7 +909,9 @@ describe('M26-2 (v1.15.0): m35-2 Prehistoric Anomaly Audit and Source Writing Hy
       'world',
       'S3_early_bronze',
     );
-    assert.ok(worldMask.uninhabitedIslandCells >= 30, `Expected snapped micro-islands on world 144x72, got ${worldMask.uninhabitedIslandCells}`);
+    assert.equal(worldMask.cols, 360);
+    assert.equal(worldMask.rows, 180);
+    assert.ok(worldMask.uninhabitedIslandCells >= 30, `Expected snapped micro-islands on world 360x180, got ${worldMask.uninhabitedIslandCells}`);
 
     // H3-A-13 & H3-A-14: Unified interpolator equivalence across europe/eurasia + fused kernel latency
     const samplePrimary = (grid, lon, lat) => {
