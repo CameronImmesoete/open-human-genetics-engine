@@ -149,6 +149,7 @@ export interface CompileSiteStratumPoolsOptions {
   readonly allowTier2CoverageInTier2Pairs?: boolean;
   readonly allowTier2CoverageInTier3GapFill?: boolean;
   readonly localCorroborationMaxKm?: number;
+  readonly allowTier3SubStratumSplit?: boolean;
 }
 
 export interface CompileSiteStratumPoolsResult {
@@ -1086,6 +1087,7 @@ export function compileSiteStratumPools(
   const allowTier2CoverageInTier2Pairs = options.allowTier2CoverageInTier2Pairs ?? false;
   const allowTier2CoverageInTier3GapFill = options.allowTier2CoverageInTier3GapFill ?? false;
   const localCorroborationMaxKm = options.localCorroborationMaxKm ?? 600;
+  const allowTier3SubStratumSplit = options.allowTier3SubStratumSplit ?? false;
   const admitTier2CovToPool =
     allowTier2CoverageInTier1Pools || (enableThreeTier && (allowTier2CoverageInTier2Pairs || allowTier2CoverageInTier3GapFill));
   const tier2MahaThreshold = useP001MahalanobisForTier23
@@ -1498,6 +1500,7 @@ export function compileSiteStratumPools(
     const hasSplitLowCov = lowCovBurials.length > 0;
     const t12ConsumedIds = new Set<string>();
     const t12KeptIds = new Set<string>();
+    const pass1SplitTier3Ids = new Set<string>();
     const t12Pass1Anchors: { readonly anchor: MutableAnchor; readonly minDateMeanCe: number; readonly maxDateMeanCe: number }[] = [];
 
     const runCellPass = (
@@ -1664,12 +1667,19 @@ export function compileSiteStratumPools(
             }
           };
 
+          const canSplitTier3SubStrata =
+            allowTier3SubStratumSplit &&
+            enableThreeTier &&
+            tier3MinGapKm === 0 &&
+            allowDistinctTemporalStrataAtSameSite;
+
           for (const ct of sortedCultures) {
             const cultGroup = byCulture.get(ct)!;
             const upgmaClusters = clusterAverageLinkage25d(cultGroup, mixedCut);
 
             for (const rawCluster of upgmaClusters) {
-              if (subStratumSpanYears !== undefined && rawCluster.length >= 4) {
+              const minSplitClusterLen = canSplitTier3SubStrata ? 3 : 4;
+              if (subStratumSpanYears !== undefined && rawCluster.length >= minSplitClusterLen) {
                 let minD = Infinity;
                 let maxD = -Infinity;
                 for (const b of rawCluster) {
@@ -1679,16 +1689,37 @@ export function compileSiteStratumPools(
                 if (maxD - minD > subStratumSpanYears) {
                   const subParts = partitionTemporalWindow(rawCluster, subStratumSpanYears);
                   if (subParts.length >= 2) {
-                    // Pre-verify split yields >= 2 surviving Tier 1 / Tier 2 strata whose mean dates are separated
-                    // by > subStratumSpanYears (evaluated identically in high_cov_only and all so distant low-cov
-                    // burials never alter high-coverage sub-stratum splitting).
+                    // Pre-verify split yields >= 2 surviving strata whose mean dates are separated by
+                    // > subStratumSpanYears while strictly preserving any unsplit Tier-1 or Tier-2 stratum.
+                    let unsplitFormsT1 = false;
+                    let unsplitFormsT2 = false;
+                    if (canSplitTier3SubStrata) {
+                      const { keptIds: uk } = greedyDirectKinshipMis(rawCluster, kinAdj);
+                      const ukSet = new Set(uk);
+                      const { kept: uSurv } = iterativeLocalMadTrim(rawCluster.filter(b => ukSet.has(b.id)), minEffectiveN);
+                      unsplitFormsT1 = passMode !== 'tier23_lowcov' && uSurv.length >= minEffectiveN;
+                      unsplitFormsT2 =
+                        !unsplitFormsT1 &&
+                        enableThreeTier &&
+                        Boolean(
+                          isValidTier2Pair(uSurv)
+                            ? uSurv
+                            : passMode === 'tier23_lowcov' && allowTier2CoverageInTier2Pairs && uSurv.length > 2
+                              ? findBestTier2Pair(uSurv)
+                              : null,
+                        );
+                    }
                     const survMeans: number[] = [];
+                    const pendingSplitT3Ids: string[] = [];
+                    let subT1Count = 0;
+                    let subT2Count = 0;
                     for (const sp of subParts) {
                       const { keptIds: sk } = greedyDirectKinshipMis(sp, kinAdj);
                       const skSet = new Set(sk);
                       const spUnrel = sp.filter(b => skSet.has(b.id));
                       const { kept: spSurv } = iterativeLocalMadTrim(spUnrel, minEffectiveN);
                       if (passMode !== 'tier23_lowcov' && spSurv.length >= minEffectiveN) {
+                        subT1Count += 1;
                         survMeans.push(Math.round(spSurv.reduce((acc, b) => acc + b.dateMeanCe, 0) / spSurv.length));
                       } else if (enableThreeTier) {
                         const spPair = isValidTier2Pair(spSurv)
@@ -1697,16 +1728,41 @@ export function compileSiteStratumPools(
                             ? findBestTier2Pair(spSurv)
                             : null;
                         if (spPair) {
+                          subT2Count += 1;
                           survMeans.push(Math.round(spPair.reduce((acc, b) => acc + b.dateMeanCe, 0) / spPair.length));
+                        } else if (canSplitTier3SubStrata) {
+                          const t3Sp = spSurv
+                            .filter(passesTier3Burial)
+                            .sort((a, b) =>
+                              (b.snpCount ?? 0) !== (a.snpCount ?? 0)
+                                ? (b.snpCount ?? 0) - (a.snpCount ?? 0)
+                                : a.id < b.id
+                                  ? -1
+                                  : a.id > b.id
+                                    ? 1
+                                    : 0,
+                            );
+                          if (t3Sp.length > 0) {
+                            survMeans.push(Math.round(t3Sp[0].dateMeanCe));
+                            if (passMode === 'high_cov_only') {
+                              pendingSplitT3Ids.push(t3Sp[0].id);
+                            }
+                          }
                         }
                       }
                     }
                     survMeans.sort((a, b) => a - b);
-                    let wellSeparated = survMeans.length >= 2;
+                    let wellSeparated =
+                      survMeans.length >= 2 &&
+                      (!unsplitFormsT1 || subT1Count >= 1) &&
+                      (!unsplitFormsT2 || subT1Count + subT2Count >= 1);
                     for (let mi = 1; mi < survMeans.length && wellSeparated; mi++) {
                       if (survMeans[mi] - survMeans[mi - 1] <= subStratumSpanYears) wellSeparated = false;
                     }
                     if (wellSeparated) {
+                      if (passMode === 'high_cov_only') {
+                        for (const id of pendingSplitT3Ids) pass1SplitTier3Ids.add(id);
+                      }
                       for (const sp of subParts) processStratumCluster(sp, ct);
                       continue;
                     }
@@ -1752,16 +1808,19 @@ export function compileSiteStratumPools(
         }
         // Suppress co-located same-stratum low-coverage duplicates over Pass-1 anchors (using each Pass-1
         // anchor's exact member [minDateMeanCe, maxDateMeanCe] span) so Pass 2 never emits a duplicate
-        // co-located Tier-2 anchor or self-corroborates a discordant site.
+        // co-located Tier-2 anchor or self-corroborates a discordant site. High-coverage Tier-3 sub-strata
+        // already verified > subStratumSpanYears apart in Pass 1 are forwarded intact to Pass 2 + Stage 5D/5E.
         const bCult = normalizeCultureTag(b);
-        const overlapsPass1 = t12Pass1Anchors.some(
-          pa =>
-            haversineDistanceKm(b.lat, b.lon, pa.anchor.lat, pa.anchor.lon) <= maxSiteRadiusKm &&
-            b.dateMeanCe >= pa.minDateMeanCe - pass2TimeWindow &&
-            b.dateMeanCe <= pa.maxDateMeanCe + pass2TimeWindow &&
-            bCult === pa.anchor.cultureTag &&
-            euclidean25(b.coords!, pa.anchor.coords) <= mixedCut,
-        );
+        const overlapsPass1 =
+          !pass1SplitTier3Ids.has(b.id) &&
+          t12Pass1Anchors.some(
+            pa =>
+              haversineDistanceKm(b.lat, b.lon, pa.anchor.lat, pa.anchor.lon) <= maxSiteRadiusKm &&
+              b.dateMeanCe >= pa.minDateMeanCe - pass2TimeWindow &&
+              b.dateMeanCe <= pa.maxDateMeanCe + pass2TimeWindow &&
+              bCult === pa.anchor.cultureTag &&
+              euclidean25(b.coords!, pa.anchor.coords) <= mixedCut,
+          );
         if (overlapsPass1) {
           const st = states.get(b.id);
           if (st) {

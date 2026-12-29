@@ -2275,6 +2275,216 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       'Romania/Romanian/Roman must NEVER be falsely quarantined by DIASPORA_ENCLAVE_LABEL_RE',
     );
   });
+
+  it('enforces v4.5.0 opt-in allowTier3SubStratumSplit with mutation-resistant Tier-1/Tier-2, two-pass isolation, SNP-sort, and Stage 5D/5E zero-anomaly guards', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const baseVec = makeVec25(0.08);
+    const nearVec = baseVec.map((v, k) => (k === 1 ? v + 0.012 : v));
+    const pairFailVec = baseVec.map((v, k) => (k === 2 ? v + 0.070 : v));
+    const upgmaInDiscordantVec = baseVec.map((v, k) => (k === 0 ? v + 0.072 : v));
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'migration',
+      worldScope: 'europe',
+      country: 'Germany',
+      site: 'MultiCenturyCem',
+      groupId: `Germany_Mig_${id}`,
+      lat: 48.6,
+      lon: 12.2,
+      dateMeanCe: 460,
+      cal14cMinCe: 420,
+      cal14cMaxCe: 500,
+      coords: baseVec,
+      snpCount: 220_000,
+      alphaLsq: 0.996,
+      contaminationPct: 0.8,
+      cultureTag: 'unspecified',
+      ...overrides,
+    });
+
+    const inputs = [
+      // Regional reference Tier-1 site so Tier-3 concordance passes
+      ...[0, 1, 2].map(j =>
+        mk(`ref_${j}`, { site: 'RefSite', lat: 49.5, lon: 12.8, dateMeanCe: 540, cal14cMinCe: 500, cal14cMaxCe: 580, coords: nearVec }),
+      ),
+      // Multi-century 3+1 site: 3 burials at 460-470 CE + 1 concordant burial at 620 CE (>100 yr apart)
+      ...[0, 1, 2].map(j => mk(`mc_e_${j}`, { dateMeanCe: 460 + j * 5, cal14cMinCe: 420, cal14cMaxCe: 500 })),
+      mk('mc_l_ok', { dateMeanCe: 620, cal14cMinCe: 580, cal14cMaxCe: 660, coords: nearVec }),
+      // 3-burial Tier-1 pool spanning 150 yr ([450, 455, 600] -> subParts [[450,455],[600]], gap 147 > 100; only unsplitFormsT1 keeps it intact!)
+      mk('keep_t1_0', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 }),
+      mk('keep_t1_1', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 455, cal14cMinCe: 425, cal14cMaxCe: 485 }),
+      mk('keep_t1_2', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 600, cal14cMinCe: 570, cal14cMaxCe: 630 }),
+      // 2-burial Tier-2 pair spanning 150 yr ([450, 600] -> guards minSplitClusterLen >= 3)
+      mk('keep_t2_0', { site: 'KeepT2', lat: 47.4, lon: 10.6, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 }),
+      mk('keep_t2_1', { site: 'KeepT2', lat: 47.4, lon: 10.6, dateMeanCe: 600, cal14cMinCe: 570, cal14cMaxCe: 630 }),
+      // 3-burial kinship-reduced Tier-2 site ([450, 455(kin->450), 600] -> unsplit MIS forms T2 [450,600], split would yield two T3s; only unsplitFormsT2 keeps T2!)
+      mk('keep_t2kin_0', { site: 'KeepT2Kin', lat: 47.1, lon: 11.4, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480, snpCount: 220_000 }),
+      mk('keep_t2kin_1', {
+        site: 'KeepT2Kin',
+        lat: 47.1,
+        lon: 11.4,
+        dateMeanCe: 455,
+        cal14cMinCe: 425,
+        cal14cMaxCe: 485,
+        snpCount: 180_000,
+        kinshipEdges: [{ targetId: 'keep_t2kin_0', degree: 1 }],
+      }),
+      mk('keep_t2kin_2', { site: 'KeepT2Kin', lat: 47.1, lon: 11.4, dateMeanCe: 600, cal14cMinCe: 570, cal14cMaxCe: 630, snpCount: 200_000 }),
+      // 3-burial 2+1 split site (2 baseVec @ 460-465 + 1 nearVec @ 620 -> proves minSplitClusterLen === 3!)
+      mk('split3_0', { site: 'Split3', lat: 49.0, lon: 11.2, dateMeanCe: 460, cal14cMinCe: 430, cal14cMaxCe: 490 }),
+      mk('split3_1', { site: 'Split3', lat: 49.0, lon: 11.2, dateMeanCe: 465, cal14cMinCe: 435, cal14cMaxCe: 495 }),
+      mk('split3_2', { site: 'Split3', lat: 49.0, lon: 11.2, dateMeanCe: 620, cal14cMinCe: 590, cal14cMaxCe: 650, coords: nearVec }),
+      // Multi-century 3+1 site with UPGMA-internal (d_25=0.072 <= 0.075) discordant traveler released by split -> Stage 5D quarantines it!
+      ...[0, 1, 2].map(j =>
+        mk(`trav_e_${j}`, { site: 'TravCem', lat: 47.8, lon: 12.9, dateMeanCe: 460 + j * 5, cal14cMinCe: 420, cal14cMaxCe: 500 }),
+      ),
+      mk('trav_l_bad', { site: 'TravCem', lat: 47.8, lon: 12.9, dateMeanCe: 620, cal14cMinCe: 580, cal14cMaxCe: 660, coords: upgmaInDiscordantVec }),
+      // SNP-descending sort parity site: [430@100k, 490@300k] (cost 60^2+10^2=3700 < 70^2=4900; d_25=0.070 > 0.065 pair max) + [550,555,560] -> highest-SNP is 490 (555-490=65 <= 100 -> must NOT split, keeping n=4 intact!)
+      mk('snpsort_lo', { site: 'SnpSortCem', lat: 50.1, lon: 10.2, dateMeanCe: 430, cal14cMinCe: 400, cal14cMaxCe: 460, snpCount: 100_000, coords: baseVec }),
+      mk('snpsort_hi', { site: 'SnpSortCem', lat: 50.1, lon: 10.2, dateMeanCe: 490, cal14cMinCe: 460, cal14cMaxCe: 520, snpCount: 300_000, coords: pairFailVec }),
+      ...[0, 1, 2].map(j =>
+        mk(`snpsort_t1_${j}`, { site: 'SnpSortCem', lat: 50.1, lon: 10.2, dateMeanCe: 550 + j * 5, cal14cMinCe: 520, cal14cMaxCe: 580, coords: baseVec }),
+      ),
+    ];
+
+    const baseOpts = {
+      enableThreeTier: true,
+      maxSiteRadiusKm: 1.0,
+      maxTemporalSpanYears: 200,
+      subStratumSpanYears: 100,
+      mixedCemeteryCut25d: 0.075,
+      tier2MaxPairwiseDistance25d: 0.065,
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowDistinctTemporalStrataAtSameSite: true,
+    };
+    const offRes = pool.compileSiteStratumPools(inputs, baseOpts);
+    const onRes = pool.compileSiteStratumPools(inputs, { ...baseOpts, allowTier3SubStratumSplit: true });
+    assertDeepFrozenNoNegZero(onRes, 'v450SubStratumSplit');
+
+    assert.equal(offRes.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde).length, 1, 'Default off keeps 3+1 unsplit');
+    const mcOn = onRes.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde);
+    assert.equal(mcOn.length, 2, 'allowTier3SubStratumSplit=true resolves intact Tier-1 (465 CE) + century-distinct Tier-3 (620 CE)');
+    assert.equal(mcOn.filter(a => a.anchorTier === 'tier1_site_pool').length, 1);
+    assert.equal(mcOn.filter(a => a.anchorTier === 'tier3_regional_concordant_fill').length, 1);
+
+    const kt1 = onRes.siteAnchors.filter(a => a.site === 'KeepT1' && !a.excludeFromKde);
+    assert.equal(kt1.length, 1, 'KeepT1 must emit exactly 1 active anchor (never split into T2 + T3)');
+    assert.equal(kt1[0].anchorTier, 'tier1_site_pool');
+
+    const kt2 = onRes.siteAnchors.filter(a => a.site === 'KeepT2' && !a.excludeFromKde);
+    assert.equal(kt2.length, 1, 'KeepT2 (n=2) must emit exactly 1 active Tier-2 anchor');
+    assert.equal(kt2[0].anchorTier, 'tier2_concordant_pair');
+
+    const kt2Kin = onRes.siteAnchors.filter(a => a.site === 'KeepT2Kin' && !a.excludeFromKde);
+    assert.equal(kt2Kin.length, 1, 'KeepT2Kin (n=3 kinship-reduced Tier-2) must stay intact as 1 Tier-2 anchor');
+    assert.equal(kt2Kin[0].anchorTier, 'tier2_concordant_pair');
+
+    const sp3 = onRes.siteAnchors.filter(a => a.site === 'Split3' && !a.excludeFromKde);
+    assert.equal(sp3.length, 2, 'Split3 (n=3 2+1) must resolve 1 Tier-2 + 1 Tier-3 anchor');
+    assert.equal(sp3.filter(a => a.anchorTier === 'tier2_concordant_pair').length, 1);
+    assert.equal(sp3.filter(a => a.anchorTier === 'tier3_regional_concordant_fill').length, 1);
+
+    const travActive = onRes.siteAnchors.filter(a => a.site === 'TravCem' && !a.excludeFromKde);
+    assert.equal(travActive.length, 1, 'TravCem must retain its intact early Tier-1 anchor');
+    assert.equal(travActive[0].anchorTier, 'tier1_site_pool');
+    const travBadBurial = onRes.burials.find(b => b.id === 'trav_l_bad');
+    assert.equal(travBadBurial?.excludeFromKde, true, 'Discordant second-century traveler must remain quarantined');
+    assert.equal(travBadBurial?.localTrimOutlier, false, 'Released UPGMA-internal traveler must be quarantined by Stage 5D, not local MAD trim');
+    const travBadAnchor = onRes.siteAnchors.find(a => a.site === 'TravCem' && a.memberIds.includes('trav_l_bad'));
+    assert.equal(travBadAnchor?.quarantineReason, 'tier3_k5_geodesic_discordant');
+
+    const snpSortActive = onRes.siteAnchors.filter(a => a.site === 'SnpSortCem' && !a.excludeFromKde);
+    assert.equal(snpSortActive.length, 1, 'SnpSortCem must sort t3Sp by snpCount descending (490 CE vs 555 CE = 65 <= 100 yr -> no false split)');
+    assert.equal(snpSortActive[0].n, 4, 'Unsplit SnpSortCem must retain snpsort_lo inside the 4-burial Tier-1 pool (shrinking to n=3 proves a false split)');
+
+    // Stage 5D compatibility guards: tier3MinGapKm > 0 OR allowDistinctTemporalStrataAtSameSite=false must disable
+    // Tier-3 sub-stratum splitting before Stage 4 so mc_l_ok & split3_2 remain localTrimOutlier=true (never falsely split).
+    const gap60Res = pool.compileSiteStratumPools(inputs, { ...baseOpts, tier3MinGapKm: 60, allowTier3SubStratumSplit: true });
+    assert.equal(
+      gap60Res.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde).length,
+      1,
+      'allowTier3SubStratumSplit must stay inactive when tier3MinGapKm > 0',
+    );
+    assert.equal(
+      gap60Res.burials.find(b => b.id === 'mc_l_ok')?.localTrimOutlier,
+      true,
+      'Under tier3MinGapKm=60, MultiCenturyCem must remain unsplit so mc_l_ok is MAD-trimmed rather than Stage-5D-dropped',
+    );
+    assert.equal(
+      gap60Res.burials.find(b => b.id === 'split3_2')?.localTrimOutlier,
+      true,
+      'Under tier3MinGapKm=60, Split3 must remain unsplit so split3_2 is MAD-trimmed',
+    );
+    const noSameSiteRes = pool.compileSiteStratumPools(inputs, {
+      ...baseOpts,
+      allowDistinctTemporalStrataAtSameSite: false,
+      allowTier3SubStratumSplit: true,
+    });
+    assert.equal(
+      noSameSiteRes.burials.find(b => b.id === 'mc_l_ok')?.localTrimOutlier,
+      true,
+      'Under allowDistinctTemporalStrataAtSameSite=false, MultiCenturyCem must remain unsplit',
+    );
+
+    // Two-pass isolation parity: adding an unrelated distant 35k-SNP burial in the same (migration, europe) cell
+    // must produce identical anchors under V450 two-pass options — including a boundary site whose Pass-1 split
+    // Tier-3 burial (580 CE) is > 100 yr from the Tier-1 mean (444 CE) yet <= pa.maxDateMeanCe + 100 (500 + 100 = 600 CE),
+    // exercising !pass1SplitTier3Ids.has(b.id).
+    const boundaryPass1 = [
+      mk('bp1_0', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 420, cal14cMinCe: 390, cal14cMaxCe: 450 }),
+      mk('bp1_1', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 425, cal14cMinCe: 395, cal14cMaxCe: 455 }),
+      mk('bp1_2', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 430, cal14cMinCe: 400, cal14cMaxCe: 460 }),
+      mk('bp1_3', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 500, cal14cMinCe: 470, cal14cMaxCe: 530 }),
+      mk('bp1_t3', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 580, cal14cMinCe: 550, cal14cMaxCe: 610, coords: nearVec }),
+    ];
+    const twoPassInputs = [...inputs, ...boundaryPass1];
+    const twoPassOpts = {
+      ...baseOpts,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      allowTier2CoverageInTier1Pools: false,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+      allowTier3SubStratumSplit: true,
+    };
+    const withoutLowCov = pool.compileSiteStratumPools(twoPassInputs, twoPassOpts);
+    const distant35k = mk('dist_35k', {
+      site: 'DistantLowCov',
+      lat: 52.5,
+      lon: 13.4,
+      dateMeanCe: 520,
+      cal14cMinCe: 480,
+      cal14cMaxCe: 560,
+      snpCount: 35_000,
+      alphaLsq: 0.990,
+      coords: nearVec,
+    });
+    const withLowCov = pool.compileSiteStratumPools([...twoPassInputs, distant35k], twoPassOpts);
+    const mcNoLow = withoutLowCov.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde);
+    const mcWithLow = withLowCov.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde);
+    assert.equal(mcNoLow.length, 2, 'Two-pass without 35k burial resolves MultiCenturyCem into T1 + T3');
+    assert.equal(mcWithLow.length, 2, 'Adding a distant 35k-SNP burial must preserve MultiCenturyCem T1 + T3 identically');
+    assert.deepEqual(
+      mcWithLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+      mcNoLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+    );
+    const bpNoLow = withoutLowCov.siteAnchors.filter(a => a.site === 'BoundaryPass1Cem' && !a.excludeFromKde);
+    const bpWithLow = withLowCov.siteAnchors.filter(a => a.site === 'BoundaryPass1Cem' && !a.excludeFromKde);
+    assert.deepEqual(
+      bpNoLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+      [
+        ['tier1_site_pool', 4, 444],
+        ['tier3_regional_concordant_fill', 1, 580],
+      ],
+    );
+    assert.deepEqual(
+      bpWithLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+      bpNoLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+      'pass1SplitTier3Ids must preserve Pass-1 split Tier-3 boundary site (580 CE <= 500 + 100) identically in two-pass mode',
+    );
+  });
 });
 
 describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {
