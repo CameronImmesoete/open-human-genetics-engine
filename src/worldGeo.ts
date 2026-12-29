@@ -610,6 +610,27 @@ const SHARED_BASE_LAND_MASK_CACHE = new Map<string, Uint8Array>();
 const SHARED_EPOCH_LAND_MASK_CACHE = new Map<string, Uint8Array>();
 const MAX_SHARED_LAND_MASK_ENTRIES = 64;
 
+export const MAX_MAP_GRID_DIM = 1024 as const;
+export const MAX_MAP_GRID_CELLS = 524_288 as const;
+
+export function resolveValidatedGridSize(
+  gridSize: { readonly cols: number; readonly rows: number } | undefined,
+  fallback: { readonly cols: number; readonly rows: number },
+  minDim = 1,
+): { readonly cols: number; readonly rows: number } {
+  const g = gridSize === undefined ? fallback : gridSize;
+  const cols = g && typeof g === 'object' ? g.cols : Number.NaN;
+  const rows = g && typeof g === 'object' ? g.rows : Number.NaN;
+  if (
+    !Number.isSafeInteger(cols) || !Number.isSafeInteger(rows) ||
+    cols < minDim || rows < minDim || cols > MAX_MAP_GRID_DIM || rows > MAX_MAP_GRID_DIM ||
+    cols * rows > MAX_MAP_GRID_CELLS
+  ) {
+    throw new RangeError(`Invalid gridSize ${cols}x${rows}`);
+  }
+  return { cols, rows };
+}
+
 /** Clear the shared Natural Earth land-mask cache across Kriging, Territories, and Epoch Density. */
 export function clearSharedLandMaskCache(): void {
   SHARED_BASE_LAND_MASK_CACHE.clear();
@@ -627,6 +648,7 @@ export function getCachedBaseLandMask(
   rows: number,
   bounds: GeoBounds,
 ): Uint8Array {
+  resolveValidatedGridSize({ cols, rows }, { cols, rows });
   const baseKey = `${region}:${cols}x${rows}:${bounds.minLon},${bounds.maxLon},${bounds.minLat},${bounds.maxLat}`;
   const hit = SHARED_BASE_LAND_MASK_CACHE.get(baseKey);
   if (hit) return hit.slice();
@@ -664,6 +686,7 @@ export function getCachedLandMaskForEpoch(
   bounds: GeoBounds,
   epoch: SettlementEpochId = 'modern',
 ): Uint8Array {
+  resolveValidatedGridSize({ cols, rows }, { cols, rows });
   const key = `${region}:${epoch}:${cols}x${rows}:${bounds.minLon},${bounds.maxLon},${bounds.minLat},${bounds.maxLat}`;
   const cached = SHARED_EPOCH_LAND_MASK_CACHE.get(key);
   if (cached) return cached.slice();

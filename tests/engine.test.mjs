@@ -7336,15 +7336,31 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     const worldRgb = g25.computeRgbBlendMap('medieval', 'medieval', 'world', ['Germanic', 'Slavic'], { worldScope: 'global' });
     assert.equal(worldRgb.cols, 440);
     assert.equal(worldRgb.rows, 220);
+    const euRgb = g25.computeRgbBlendMap('medieval', 'medieval', 'europe', ['Germanic', 'Slavic']);
+    assert.equal(euRgb.cols, 144);
+    assert.equal(euRgb.rows, 92);
+    const euTerr = g25.computePeopleGroupTerritories('iron_age', 'parent', 'europe');
+    assert.equal(euTerr.cols, 168);
+    assert.equal(euTerr.rows, 108);
+    const worldAtlas = g25.computeMultiEpochMigrationAtlas('ydna', ['R1b'], 'world', { worldScope: 'global' });
+    assert.equal(worldAtlas.backgroundSurface.cols, 320);
+    assert.equal(worldAtlas.backgroundSurface.rows, 160);
+    const euAtlas = g25.computeMultiEpochMigrationAtlas('ydna', ['R1b'], 'europe');
+    assert.equal(euAtlas.backgroundSurface.cols, 120);
+    assert.equal(euAtlas.backgroundSurface.rows, 76);
     const worldHap = g25.computeMultiHaplogroupKriging(['R1b'], 'medieval', 'macro', 'world', { worldScope: 'global' });
     assert.equal(worldHap.cols, 400);
     assert.equal(worldHap.rows, 200);
     const euHap = g25.computeMultiHaplogroupKriging(['R1b'], 'medieval', 'macro', 'europe');
     assert.equal(euHap.cols, 168);
     assert.equal(euHap.rows, 108);
-    const worldTrait = g25.computeTraitMapSurface('lactase_mcm6', 'medieval', 'world', { worldScope: 'global' });
+    const worldTrait = g25.computeTraitMapSurface('lct_lactase_persistence', 'medieval', 'world', { worldScope: 'global' });
+    assert.equal(worldTrait.traitId, 'lct_lactase_persistence');
     assert.equal(worldTrait.cols, 400);
     assert.equal(worldTrait.rows, 200);
+    const euTrait = g25.computeTraitMapSurface('lct_lactase_persistence', 'medieval', 'europe');
+    assert.equal(euTrait.cols, 168);
+    assert.equal(euTrait.rows, 108);
     const worldMig = g25.computeMigrationFlow('migration', 'medieval', { kind: 'ydna', cladeIds: ['R1a'], granularity: 'macro' }, 'world', { worldScope: 'global' });
     assert.equal(worldMig.cols, 360);
     assert.equal(worldMig.rows, 180);
@@ -7354,9 +7370,63 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     const worldMt = g25.computeMultiMtDnaKriging(['H'], 'medieval', 'macro', 'world', { worldScope: 'global' });
     assert.equal(worldMt.cols, 320);
     assert.equal(worldMt.rows, 160);
+    const euMt = g25.computeMultiMtDnaKriging(['H'], 'medieval', 'macro', 'europe');
+    assert.equal(euMt.cols, 64);
+    assert.equal(euMt.rows, 44);
+    const worldMtDiv = g25.computeMtDnaDiversityMap('medieval', 'world', { worldScope: 'global' });
+    assert.equal(worldMtDiv.cols, 320);
+    assert.equal(worldMtDiv.rows, 160);
+    const euMtDiv = g25.computeMtDnaDiversityMap('medieval', 'europe');
+    assert.equal(euMtDiv.cols, 64);
+    assert.equal(euMtDiv.rows, 44);
     const worldSex = g25.computeSexBiasedContrastMap('iron_age', 'medieval', { yCladeIds: ['R1b'], mtCladeIds: ['H'], granularity: 'macro' }, 'world', { worldScope: 'global' });
     assert.equal(worldSex.cols, 320);
     assert.equal(worldSex.rows, 160);
+    const euSex = g25.computeSexBiasedContrastMap('iron_age', 'medieval', { yCladeIds: ['R1b'], mtCladeIds: ['H'], granularity: 'macro' }, 'europe');
+    assert.equal(euSex.cols, 56);
+    assert.equal(euSex.rows, 38);
+
+    // Explicit world gridSize override across secondary solvers
+    const customTerr = g25.computePeopleGroupTerritories('modern', 'parent', 'world', { gridSize: { cols: 48, rows: 24 } });
+    assert.equal(customTerr.cols, 48);
+    assert.equal(customTerr.rows, 24);
+    const customMtDiv = g25.computeMtDnaDiversityMap('medieval', 'world', { gridSize: { cols: 48, rows: 24 } });
+    assert.equal(customMtDiv.cols, 48);
+    assert.equal(customMtDiv.rows, 24);
+
+    // DOM-02 / CODE-01 / SEC-03: TERRITORY_BARRIER_SIG_CACHE must be epoch-invariant (running copper_bronze before modern must yield bit-exact Iceland & late-settled island cells)
+    g25.clearKrigingCache();
+    const modCold = g25.computePeopleGroupTerritories('modern', 'parent', 'world', { gridSize: { cols: 220, rows: 110 } });
+    g25.clearKrigingCache();
+    g25.computePeopleGroupTerritories('copper_bronze', 'parent', 'world', { gridSize: { cols: 220, rows: 110 } });
+    const modAfterCb = g25.computePeopleGroupTerritories('modern', 'parent', 'world', { gridSize: { cols: 220, rows: 110 } });
+    assert.deepEqual(modAfterCb.groupIndexGrid, modCold.groupIndexGrid, 'modern territories must be bit-exact regardless of prior ancient epoch call order');
+
+    // DOM-03: Single-hemisphere world territories must enforce the Atlantic/Bering barrier (no Iceland->Greenland bleed)
+    const euOnlyWorld = g25.computePeopleGroupTerritories('modern', 'parent', 'world', {
+      worldScope: 'europe',
+      gridSize: { cols: 180, rows: 90 },
+    });
+    const glCol = Math.round(((-34 - euOnlyWorld.bounds.minLon) / (euOnlyWorld.bounds.maxLon - euOnlyWorld.bounds.minLon)) * (euOnlyWorld.cols - 1));
+    const glRow = Math.round(((euOnlyWorld.bounds.maxLat - 66) / (euOnlyWorld.bounds.maxLat - euOnlyWorld.bounds.minLat)) * (euOnlyWorld.rows - 1));
+    assert.equal(euOnlyWorld.groupIndexGrid[glRow * euOnlyWorld.cols + glCol], -1, 'Eastern-Hemisphere-only world run must not bleed across Denmark Strait into East Greenland');
+
+    // SEC-02: Fail-closed RangeError validation on malformed or oversized options.gridSize across all map solvers
+    for (const badGrid of [
+      { cols: Number.NaN, rows: 10 },
+      { cols: 0, rows: 10 },
+      { cols: 10.5, rows: 10 },
+      { cols: -4, rows: -4 },
+      { cols: 2048, rows: 2048 },
+    ]) {
+      assert.throws(() => g25.computeKrigingHeatmap(sampleVec, 'world', 0.1, g25.MODERN_POPULATIONS, badGrid), RangeError);
+      assert.throws(() => g25.computePeopleGroupTerritories('modern', 'parent', 'world', { gridSize: badGrid }), RangeError);
+      assert.throws(() => g25.computeHybridTerritoryMap('modern', 'iron_age', 'world', { gridSize: badGrid }), RangeError);
+      assert.throws(() => g25.computeMultiHaplogroupKriging(['R1b'], 'medieval', 'macro', 'world', { gridSize: badGrid }), RangeError);
+      assert.throws(() => g25.computeTraitMapSurface('lct_lactase_persistence', 'medieval', 'world', { gridSize: badGrid }), RangeError);
+      assert.throws(() => g25.computeMigrationFlow('migration', 'medieval', { kind: 'ydna', cladeIds: ['R1a'], granularity: 'macro' }, 'world', { gridSize: badGrid }), RangeError);
+      assert.throws(() => g25.computeMtDnaDiversityMap('medieval', 'world', { gridSize: badGrid }), RangeError);
+    }
   });
 });
 

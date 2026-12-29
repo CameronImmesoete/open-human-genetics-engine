@@ -53,6 +53,7 @@ import {
   isNonEuropeanMedShore,
   MAP_REGION_BOUNDS,
   resolveSettlementEpoch,
+  resolveValidatedGridSize,
   type SettlementEpochId,
 } from './worldGeo.js';
 import {
@@ -1334,9 +1335,10 @@ export function computeRgbBlendMap(
   const granularity: GranularityMode = options.granularity ?? 'parent';
   const includePeriphery = Boolean(options.includePeriphery ?? (safeRegion === 'mediterranean'));
   const adcPenalty: AdcPenalty = options.adcPenalty ?? 0;
-  const gridSize =
-    options.gridSize ??
-    (safeRegion === 'world' || resolvedScope === 'global' ? DEFAULT_GLOBAL_MAP_GRID : DEFAULT_MAP_GRID);
+  const gridSize = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' || resolvedScope === 'global' ? DEFAULT_GLOBAL_MAP_GRID : DEFAULT_MAP_GRID,
+  );
   const clusterRadiusDeg = Math.max(0, finiteOr(options.clusterRadiusDeg, DEFAULT_CLUSTER_RADIUS_DEG));
 
   const baseCohorts = options.cohorts ?? ANCIENT_COHORTS;
@@ -1830,9 +1832,10 @@ export function computeHybridTerritoryMap(
   const granularity: GranularityMode = options.granularity ?? 'parent';
   const includePeriphery = Boolean(options.includePeriphery ?? (safeRegion === 'mediterranean'));
   const adcPenalty: AdcPenalty = options.adcPenalty ?? 0;
-  const gridSize =
-    options.gridSize ??
-    (safeRegion === 'world' || resolvedScope === 'global' ? DEFAULT_GLOBAL_MAP_GRID : DEFAULT_MAP_GRID);
+  const gridSize = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' || resolvedScope === 'global' ? DEFAULT_GLOBAL_MAP_GRID : DEFAULT_MAP_GRID,
+  );
   const baseCohorts = options.cohorts ?? ANCIENT_COHORTS;
   const baseModern = options.populations ?? MODERN_POPULATIONS;
   const allCohorts = combineUniqueById(baseCohorts, options.extraAncient);
@@ -2484,9 +2487,10 @@ function computePredominantUniparentalMap(
   const maskEuropeanOutsideMena = resolvedScope === 'mena' && !includePeriphery;
   const includeViewportPeriphery =
     includePeriphery || (safeRegion !== 'world' && !maskEuropeanOutsideMena);
-  const gridSize =
-    options.gridSize ??
-    (safeRegion === 'world' || resolvedScope === 'global' ? DEFAULT_GLOBAL_MAP_GRID : DEFAULT_MAP_GRID);
+  const gridSize = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' || resolvedScope === 'global' ? DEFAULT_GLOBAL_MAP_GRID : DEFAULT_MAP_GRID,
+  );
   const clusterRadiusDeg = Math.max(0, finiteOr(options.clusterRadiusDeg, DEFAULT_CLUSTER_RADIUS_DEG));
   const minSecondaryShare = clamp01(finiteOr(options.transitionMinSecondary, 0.20));
   const maxLeadGap = clamp01(finiteOr(options.transitionMaxLeadGap, 0.15));
@@ -3185,8 +3189,10 @@ export function computeMultiEpochMigrationAtlas(
   const stepMode: MigrationAtlasStepMode = options.stepMode ?? 'full_chain';
   const includePeriphery = Boolean(options.includePeriphery ?? (safeRegion === 'mediterranean'));
   const adcPenalty: AdcPenalty = options.adcPenalty ?? 0;
-  const gridSize =
-    options.gridSize ?? (safeRegion === 'world' ? DEFAULT_GLOBAL_ATLAS_GRID : DEFAULT_ATLAS_GRID);
+  const gridSize = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' ? DEFAULT_GLOBAL_ATLAS_GRID : DEFAULT_ATLAS_GRID,
+  );
   const clusterRadiusDeg = Math.max(0, finiteOr(options.clusterRadiusDeg, DEFAULT_CLUSTER_RADIUS_DEG));
   const maxArrows = Math.max(4, Math.min(60, Math.floor(finiteOr(options.maxArrows, 28))));
   const minDeltaGain = clamp01(finiteOr(options.minDeltaGain, 0.06));

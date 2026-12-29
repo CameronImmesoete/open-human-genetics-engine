@@ -31,6 +31,7 @@ import {
   mediterraneanBarrierSide,
   redSeaBarrierSide,
   resolveSettlementEpoch,
+  resolveValidatedGridSize,
   sahulBarrierSide,
   southAmericaNorthAmericaBarrierSide,
   wrapLonDelta,
@@ -1087,7 +1088,7 @@ export function solveScalarKrigingGrid(
 } {
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const { cols, rows } = options.gridSize ?? defaultKrigingGridSize(safeRegion);
+  const { cols, rows } = resolveValidatedGridSize(options.gridSize, defaultKrigingGridSize(safeRegion));
   const maxScale = options.maxScale ?? 0.1;
   const clampMax = options.clampMax ?? Number.POSITIVE_INFINITY;
   const skipContours = Boolean(options.skipContours);
@@ -2245,7 +2246,7 @@ export function solveMultiChannelKrigingGrids(
 ): MultiChannelKrigingGridResult {
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const { cols, rows } = options.gridSize ?? defaultKrigingGridSize(safeRegion);
+  const { cols, rows } = resolveValidatedGridSize(options.gridSize, defaultKrigingGridSize(safeRegion));
   const kCount = Math.max(0, Math.floor(channelCount));
   const clampMin =
     typeof options.clampMin === 'number' &&
@@ -4131,7 +4132,7 @@ export function computeKrigingHeatmap(
   granularity: GranularityMode = 'parent',
 ): KrigingGridResult {
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
-  const resolvedGridSize = gridSize ?? defaultKrigingGridSize(safeRegion);
+  const resolvedGridSize = resolveValidatedGridSize(gridSize, defaultKrigingGridSize(safeRegion));
   const settlementEpoch = resolveSettlementEpoch('modern', populations);
   const eraPopulations = filterIndigenousModernPopulations(populations);
   const allAnchors: KrigingAnchor[] = eraPopulations.map(p => ({
@@ -4184,7 +4185,7 @@ export function computeEpochKrigingHeatmap(
   } = {},
 ): KrigingGridResult {
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
-  const gridSize = options.gridSize ?? defaultKrigingGridSize(safeRegion);
+  const gridSize = resolveValidatedGridSize(options.gridSize, defaultKrigingGridSize(safeRegion));
   const granularity = options.granularity ?? 'parent';
   const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const excludedSet =

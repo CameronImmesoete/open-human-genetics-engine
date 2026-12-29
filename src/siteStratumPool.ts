@@ -1967,7 +1967,7 @@ export function compileSiteStratumPools(
           a =>
             haversineDistanceKm(b.lat, b.lon, a.lat, a.lon) <= pooledSiteRadiusKm &&
             Math.abs(b.dateMeanCe - a.dateMeanCe) <= pooledTempSpan &&
-            bCult === a.cultureTag &&
+            (bCult === a.cultureTag || bCult === 'unspecified' || a.cultureTag === 'unspecified') &&
             euclidean25(b.coords!, a.coords) <= mixedCut,
         );
         if (overlapsT1) continue;

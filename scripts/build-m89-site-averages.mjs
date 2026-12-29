@@ -1229,6 +1229,19 @@ export async function runM89SiteAveragesDryRun() {
   };
 }
 
+const CONTAM_TAG_RE = /_cont(?:am(?:inated)?)?(?:$|[._\s])/i;
+const LOWERCASE_LC_TAG_RE = /_lc(?:$|[._\s])/;
+const NON_MODERN_HUMAN_OR_IGNORE_RE = /^(?:Ignore(?:_|$)|GenomeAsia_)|Neanderthal|Denisova|Vindija/i;
+
+export function hasContamOrLowCovTag(...fields) {
+  for (const raw of fields) {
+    const s = String(raw ?? '');
+    if (!s) continue;
+    if (CONTAM_TAG_RE.test(s) || LOWERCASE_LC_TAG_RE.test(s)) return true;
+  }
+  return false;
+}
+
 function loadAadrDoiMap(aadrJannoPath, knownCitations, embargoedDois) {
   const doiMap = new Map();
   const blockedCids = new Set();
@@ -1294,12 +1307,16 @@ function loadAadrDoiMap(aadrJannoPath, knownCitations, embargoedDois) {
     }
   }
   // Pass 2: always block exact embargoed/preprint AADR library sampleIds (zero embargoed AADR
-  // genotypes ever enter byCid, while independent 2014-2025 Poseidon archive libraries stay intact).
+  // genotypes ever enter byCid, while independent 2014-2025 Poseidon archive libraries stay intact),
+  // and block canonical IDs that exist ONLY on embargoed/preprint rows (not publishedCleanCids).
   for (const { cols, doi, isBlockedRow } of parsedRows) {
     if (isBlockedRow) {
       for (const idx of [iPid, iGen]) {
         const raw = idx >= 0 ? String(cols[idx] ?? '').trim().toLowerCase() : '';
         if (raw && raw !== 'n/a' && raw !== '..') blockedSampleIds.add(raw);
+      }
+      for (const cid of extractPrimaryCids(cols)) {
+        if (!publishedCleanCids.has(cid)) blockedCids.add(cid);
       }
       continue;
     }
@@ -1449,10 +1466,7 @@ export async function buildOpenPca25M89Shards({
     const dec = m89Loader.decodeM89ShardBytes(entry.shardPath, raw, prevDict);
     for (const row of dec.pooledRows) {
       if (entry.epoch !== 'modern' && row.groupId.startsWith('SitePool_')) continue;
-      if (
-        entry.epoch !== 'modern' &&
-        /(?:_cont(?:am(?:inated)?)?|_lc)(?:$|[._])/i.test(`${row.groupId} ${row.display}`)
-      ) {
+      if (entry.epoch !== 'modern' && hasContamOrLowCovTag(row.groupId, row.display)) {
         continue;
       }
       existingRows.push({ ...row, origTrack: entry.track });
@@ -1834,7 +1848,12 @@ export async function buildOpenPca25M89Shards({
     if (bestProj.snpCount < 15_000 || bestProj.alphaLsq < 0.94) continue;
     if (!VALID_AADR_ASSESS.has(String(bestProj.assessment ?? '').trim().toLowerCase())) continue;
     if (!Array.isArray(bestProj.coords) || bestProj.coords.length !== 25) continue;
-    if (/^(?:Ignore(?:_|$)|GenomeAsia_)|(?:_cont(?:am(?:inated)?)?|_lc)(?:$|[._])|Neanderthal|Denisova|Vindija/i.test(bestProj.groupName ?? '')) continue;
+    if (
+      NON_MODERN_HUMAN_OR_IGNORE_RE.test(bestProj.groupName ?? '') ||
+      hasContamOrLowCovTag(bestProj.groupName)
+    ) {
+      continue;
+    }
 
     // Resolve verified DOI present in M89_CITATIONS + EXTRA_VERIFIED_CITATIONS (zero unverified/preprint/orphan DOIs)
     const primaryDoi = person.dois.find(d => d !== '10.1038/s41597-024-03031-7' && knownCitations.has(d) && !embargoedDois.has(d) && !PREPRINT_DOI_RE.test(d))
@@ -1980,6 +1999,12 @@ export async function buildOpenPca25M89Shards({
     }
     const allCids = [canonicalId(cand.sampleId), ...(cand.canonicalIds ?? [])].filter(Boolean);
     if (allCids.some(c => cidToBurialId.has(c) || blockedCids.has(c))) continue;
+    if (
+      NON_MODERN_HUMAN_OR_IGNORE_RE.test(cand.groupName ?? '') ||
+      hasContamOrLowCovTag(cand.groupName)
+    ) {
+      continue;
+    }
 
     const recSite = resolveVerifiedSiteRecovery(cand.country, cand.site, cand.groupName);
     if (!recSite) continue;
@@ -2118,7 +2143,12 @@ export async function buildOpenPca25M89Shards({
     ];
     if (allCids.some(c => cidToBurialId.has(c) || blockedCids.has(c))) continue;
     if (netNewCandidates.some(x => x.allCids.some(c => allCids.includes(c)))) continue;
-    if (/^(?:Ignore(?:_|$)|GenomeAsia_)|(?:_cont(?:am(?:inated)?)?|_lc)(?:$|[._])|Neanderthal|Denisova|Vindija/i.test(cand.groupName ?? '')) continue;
+    if (
+      NON_MODERN_HUMAN_OR_IGNORE_RE.test(cand.groupName ?? '') ||
+      hasContamOrLowCovTag(cand.groupName)
+    ) {
+      continue;
+    }
 
     let rawDoi = String(cand.primaryDoi ?? '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
     if (!rawDoi) rawDoi = allCids.map(c => aadrDoiMap.get(c)).find(Boolean) ?? PACKAGE_VERIFIED_DOI.get(cand.package) ?? '';
@@ -2305,7 +2335,7 @@ export async function buildOpenPca25M89Shards({
 
     const dedupedCands = netNewCandidates.filter(
       item =>
-        !/(?:_cont(?:am(?:inated)?)?|_lc)(?:$|[._])/i.test(`${item.candRow.groupId} ${item.candRow.display}`) &&
+        !hasContamOrLowCovTag(item.candRow.groupId, item.candRow.display) &&
         !collidesWithExisting(item.candRow),
     );
     let accepted = dedupedCands.slice();

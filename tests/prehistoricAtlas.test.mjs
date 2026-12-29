@@ -911,7 +911,20 @@ describe('M26-2 (v1.15.0): m35-2 Prehistoric Anomaly Audit and Source Writing Hy
     );
     assert.equal(worldMask.cols, 360);
     assert.equal(worldMask.rows, 180);
+    assert.equal(worldMask.sigmaKm, 420);
     assert.ok(worldMask.uninhabitedIslandCells >= 30, `Expected snapped micro-islands on world 360x180, got ${worldMask.uninhabitedIslandCells}`);
+
+    // Isolate world declusterDeg=0.9 (vs prior 1.2): lon 9.3 vs 10.1 stay distinct under 0.9 (bins 10 vs 11) but merge under 1.2 (both bin 8)
+    const declusterPair = [
+      { ...antiCohorts[0], id: 'dc_a', lat: 48.0, lon: 9.3 },
+      { ...antiCohorts[1], id: 'dc_b', lat: 48.0, lon: 10.1 },
+    ];
+    assert.equal(atlas.computeEmpiricalSupportMask(declusterPair, 'world', 'S3_early_bronze').declusteredAnchorCount, 2);
+    assert.equal(atlas.computeEmpiricalSupportMask(declusterPair, 'world', 'S3_early_bronze', { declusterDeg: 1.2 }).declusteredAnchorCount, 1);
+    const customPreMask = atlas.computeEmpiricalSupportMask(declusterPair, 'world', 'S3_early_bronze', { cols: 48, rows: 24 });
+    assert.equal(customPreMask.cols, 48);
+    assert.equal(customPreMask.rows, 24);
+    assert.throws(() => atlas.computeEmpiricalSupportMask(declusterPair, 'world', 'S3_early_bronze', { cols: 2048, rows: 2048 }), RangeError);
 
     // H3-A-13 & H3-A-14: Unified interpolator equivalence across europe/eurasia + fused kernel latency
     const samplePrimary = (grid, lon, lat) => {
@@ -921,9 +934,13 @@ describe('M26-2 (v1.15.0): m35-2 Prehistoric Anomaly Audit and Source Writing Hy
       return p >= 0 ? grid.horizons[p].horizonId : 'VOID';
     };
     const euS3 = atlas.computePrehistoricContactGrid(cohorts, 'S3_early_bronze', 'europe');
+    assert.equal(euS3.cols, 96);
+    assert.equal(euS3.rows, 64);
     const t0 = performance.now();
     const eaS3 = atlas.computePrehistoricContactGrid(cohorts, 'S3_early_bronze', 'eurasia');
     const elapsedMs = performance.now() - t0;
+    assert.equal(eaS3.cols, 120);
+    assert.equal(eaS3.rows, 72);
     for (const [city, lon, lat] of [['Krakow', 19.94, 50.06], ['Munich', 11.58, 48.14], ['Milan', 9.19, 45.47]]) {
       assert.equal(samplePrimary(euS3, lon, lat), samplePrimary(eaS3, lon, lat), `${city} S3 horizon flipped across europe/eurasia`);
     }

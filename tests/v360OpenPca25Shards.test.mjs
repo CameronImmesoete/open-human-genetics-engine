@@ -380,23 +380,33 @@ describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
         JSON.stringify({ sampleId: 'PRE001', dateType: 'C14', groupName: 'Preprint_Sample', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive', primaryDoi: '10.1101/2025.01.01.999999' }),
         JSON.stringify({ sampleId: 'BLK001', canonicalIds: ['blk001', 'blk_alias'], dateType: 'C14', groupName: 'Blocked_Alias_Anc', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
         JSON.stringify({ sampleId: 'BLKMOD001', canonicalIds: ['blkmod001', 'blk_alias'], dateType: 'modern', groupName: 'Blocked_Alias_Mod', country: 'Germany', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
+        JSON.stringify({ sampleId: 'EMBSID001.AG', canonicalIds: ['embsid_aadr'], dateType: 'C14', groupName: 'Embargoed_Aadr_Lib', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
+        JSON.stringify({ sampleId: 'EMBSID001.AG', canonicalIds: ['embsid_pub'], dateType: 'C14', groupName: 'Published_Poseidon_Lib', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive' }),
       ];
       writeFileSync(f, lines.join('\n') + '\n', 'utf8');
       const ohgeDec = await import('../dist/ohgeDecode.js');
       assert.throws(() => builder.loadProjections([f]), TypeError, 'loadProjections must fail closed when embargoedDois is omitted');
       assert.throws(() => builder.loadProjections([f], new Set()), TypeError, 'loadProjections must fail closed when embargoedDois is empty');
-      const loaded = builder.loadProjections([f], ohgeDec.EMBARGOED_DOI_SET, new Set(['blk_alias']));
+      const loaded = builder.loadProjections([f], ohgeDec.EMBARGOED_DOI_SET, new Set(['blk_alias']), new Set(['embsid001.ag']));
       assert.equal(loaded.byCid.has('ma112'), false, 'Modern records must never enter ancient byCid');
       assert.equal(loaded.byCid.has('emb001'), false, 'Embargoed DOI projections must be rejected fail-closed');
       assert.equal(loaded.byCid.has('pre001'), false, 'Preprint DOI projections must be rejected fail-closed');
       assert.equal(loaded.byCid.has('blk001'), false, 'Ancient records matching blockedCids alias must be rejected fail-closed');
       assert.equal(loaded.byCid.has('blk_alias'), false, 'Blocked alias key must never enter ancient byCid');
+      assert.equal(loaded.byCid.has('embsid_aadr'), false, 'aadr-archive record matching blockedSampleIds must be rejected fail-closed');
+      assert.equal(loaded.byCid.has('embsid_pub'), true, 'Independent non-AADR Poseidon archive library must not be collaterally blocked by aadr-archive blockedSampleIds');
       assert.equal(loaded.modernCentroids.has('c:germany|blocked_alias_mod'), false, 'Modern records matching blockedCids alias must be rejected fail-closed');
       assert.equal(loaded.modernCentroids.has('c:kenya|faza_bajun'), false, 'Exploded modern coords must be rejected');
       assert.equal(loaded.modernCentroids.has('c:kenya|ignore_testpop'), false, '^Ignore_ modern groups must be filtered');
       assert.equal(loaded.modernCentroids.has('c:thailand|mlabri'), true, 'Valid modern record must populate modernCentroids');
       assert.equal(loaded.byCid.has('imd002'), true, 'Merged ancient ID must index constituent imd002');
       assert.equal(loaded.byCid.has('imd003'), true, 'Merged ancient ID must index constituent imd003');
+      // DOM-01: preserve uppercase _LC (Late Chalcolithic) while rejecting _cont/_contam and lowercase _lc per field
+      assert.equal(builder.hasContamOrLowCovTag('Anatolia_LC', 'Turkey Barcin LC (3800 BCE)'), false);
+      assert.equal(builder.hasContamOrLowCovTag('Turkey_Barcin_LC_i1584', 'Barcin_LC'), false);
+      assert.equal(builder.hasContamOrLowCovTag('Italy_IA_cont', 'Italy Rome (300 BCE)'), true);
+      assert.equal(builder.hasContamOrLowCovTag('Italy_IA_contam.SG', 'Italy Rome'), true);
+      assert.equal(builder.hasContamOrLowCovTag('Spain_Med_lc', 'Spain Toledo (1100 CE)'), true);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

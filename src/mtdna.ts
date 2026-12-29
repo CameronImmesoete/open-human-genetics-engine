@@ -47,6 +47,7 @@ import {
   isEuropeanLandOutsideMena,
   MAP_REGION_BOUNDS,
   resolveSettlementEpoch,
+  resolveValidatedGridSize,
 } from './worldGeo.js';
 import {
   filterIndigenousModernPopulations,
@@ -1031,8 +1032,10 @@ export function computeMultiMtDnaKriging(
     baseSettlement === 'modern' && options.extraModern && options.extraModern.length > 0
       ? resolveSettlementEpoch(epoch, options.extraModern)
       : baseSettlement;
-  const gridSize =
-    options.gridSize ?? (safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 64, rows: 44 });
+  const gridSize = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 64, rows: 44 },
+  );
 
   if (activeClades.length === 0) {
     const bounds = MAP_REGION_BOUNDS[safeRegion];
@@ -1335,8 +1338,10 @@ export function computeMtDnaDiversityMap(
     safeRegion === 'world' ? 1.0 : 0.5,
   );
 
-  const gridSize =
-    options.gridSize ?? (safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 64, rows: 44 });
+  const gridSize = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 64, rows: 44 },
+  );
   const baseSettlement = resolveSettlementEpoch(epoch, options.populations ?? MODERN_POPULATIONS);
   const settlementEpoch =
     baseSettlement === 'modern' && options.extraModern && options.extraModern.length > 0
@@ -1444,8 +1449,10 @@ export function computeSexBiasedContrastMap(
   const t0 = nowMs();
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const granularity: HaplogroupGranularity = target.granularity ?? 'macro';
-  const gridSize =
-    options.gridSize ?? (safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 56, rows: 38 });
+  const gridSize = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' ? { cols: 320, rows: 160 } : { cols: 56, rows: 38 },
+  );
 
   const resolvedY = resolveHaplogroupCladeIds(target.yCladeIds, granularity);
   const resolvedMt = resolveMtDnaCladeIdsForGranularity(target.mtCladeIds, granularity);

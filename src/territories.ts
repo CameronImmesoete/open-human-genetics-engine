@@ -27,6 +27,7 @@ import {
   caribbeanNorthAmericaBarrierSide,
   caribbeanSouthAmericaBarrierSide,
   caspianSeaBarrierSide,
+  getCachedBaseLandMask,
   getCachedLandMaskForEpoch,
   himalayanBarrierSide,
   isEuropeanLandOutsideMena,
@@ -36,6 +37,7 @@ import {
   mediterraneanBarrierSide,
   redSeaBarrierSide,
   resolveSettlementEpoch,
+  resolveValidatedGridSize,
   sahulBarrierSide,
   southAmericaNorthAmericaBarrierSide,
   wrapLonDelta,
@@ -220,9 +222,10 @@ export function computePeopleGroupTerritories(
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const { cols, rows } =
-    options.gridSize ??
-    (safeRegion === 'world' ? { cols: 440, rows: 220 } : { cols: 168, rows: 108 });
+  const { cols, rows } = resolveValidatedGridSize(
+    options.gridSize,
+    safeRegion === 'world' ? { cols: 440, rows: 220 } : { cols: 168, rows: 108 },
+  );
   const baseCohorts = options.cohorts ?? ANCIENT_COHORTS;
   const combinedCohorts =
     options.extraAncient && options.extraAncient.length > 0
@@ -518,45 +521,28 @@ export function computePeopleGroupTerritories(
   const ptShareMean = new Float64Array(ptCount);
   const ptCellWeight = new Float64Array(ptCount);
   const ptBarrierSig = new Uint32Array(ptCount);
-  let hasAtlPos = false;
-  let hasAtlNeg = false;
-  const checkAtlBarrier = safeRegion === 'world' || safeRegion === 'americas';
-  const useHimBarrier =
-    safeRegion === 'south_asia' || safeRegion === 'east_asia' || safeRegion === 'world';
-  const useSahulBarrier = safeRegion === 'southeast_asia' || safeRegion === 'world';
-  const useMedBarrier =
-    safeRegion === 'europe' ||
-    safeRegion === 'mediterranean' ||
-    safeRegion === 'mena' ||
-    safeRegion === 'world';
-  const useArabBarrier =
-    safeRegion === 'south_asia' || safeRegion === 'mena' || safeRegion === 'world';
-  const useRedSeaBarrier =
-    safeRegion === 'mena' || safeRegion === 'sub_saharan_africa' || safeRegion === 'world';
-  const useBlackSeaBarrier =
-    safeRegion === 'europe' ||
-    safeRegion === 'mediterranean' ||
-    safeRegion === 'mena' ||
-    safeRegion === 'world';
-  const useCaribBarrier = safeRegion === 'americas' || safeRegion === 'world';
-  const useCaribSaBarrier = safeRegion === 'americas' || safeRegion === 'world';
-  const useSaNaBarrier = safeRegion === 'americas' || safeRegion === 'world';
-  const useJapBarrier = safeRegion === 'east_asia' || safeRegion === 'world';
-  const useCaspBarrier = safeRegion === 'europe' || safeRegion === 'mena' || safeRegion === 'world';
-  const packTerrBarrier = (lo: number, la: number, atlOn: boolean): number =>
-    ((((useBlackSeaBarrier ? blackSeaBarrierSide(lo, la) : 0) + 1) << 22) |
-      (((useRedSeaBarrier ? redSeaBarrierSide(lo, la) : 0) + 1) << 20) |
-      (((useCaribSaBarrier ? caribbeanSouthAmericaBarrierSide(lo, la) : 0) + 1) << 18) |
-      (((useCaspBarrier ? caspianSeaBarrierSide(lo, la) : 0) + 1) << 16) |
-      (((useHimBarrier ? himalayanBarrierSide(lo, la) : 0) + 1) << 14) |
-      (((useSahulBarrier ? sahulBarrierSide(lo, la) : 0) + 1) << 12) |
-      (((atlOn ? atlanticAmericasBarrierSide(lo, la) : 0) + 1) << 10) |
-      (((useMedBarrier ? mediterraneanBarrierSide(lo, la) : 0) + 1) << 8) |
-      (((useArabBarrier ? arabianSeaBarrierSide(lo, la) : 0) + 1) << 6) |
-      (((useCaribBarrier ? caribbeanNorthAmericaBarrierSide(lo, la) : 0) + 1) << 4) |
-      (((useSaNaBarrier ? southAmericaNorthAmericaBarrierSide(lo, la) : 0) + 1) << 2) |
-      ((useJapBarrier ? japanArchipelagoBarrierSide(lo, la) : 0) + 1)) >>>
-    0;
+  const isW = safeRegion === 'world', isMena = safeRegion === 'mena';
+  const useAtl = isW || safeRegion === 'americas';
+  const useHim = isW || safeRegion === 'south_asia' || safeRegion === 'east_asia';
+  const useSah = isW || safeRegion === 'southeast_asia';
+  const useMed = isW || isMena || safeRegion === 'europe' || safeRegion === 'mediterranean';
+  const useArb = isW || isMena || safeRegion === 'south_asia';
+  const useRed = isW || isMena || safeRegion === 'sub_saharan_africa';
+  const useJap = isW || safeRegion === 'east_asia';
+  const useCsp = isW || isMena || safeRegion === 'europe';
+  const packTerrBarrier = (lo: number, la: number): number =>
+    ((((useMed ? blackSeaBarrierSide(lo, la) : 0) + 1) << 22) |
+      (((useRed ? redSeaBarrierSide(lo, la) : 0) + 1) << 20) |
+      (((useAtl ? caribbeanSouthAmericaBarrierSide(lo, la) : 0) + 1) << 18) |
+      (((useCsp ? caspianSeaBarrierSide(lo, la) : 0) + 1) << 16) |
+      (((useHim ? himalayanBarrierSide(lo, la) : 0) + 1) << 14) |
+      (((useSah ? sahulBarrierSide(lo, la) : 0) + 1) << 12) |
+      (((useAtl ? atlanticAmericasBarrierSide(lo, la) : 0) + 1) << 10) |
+      (((useMed ? mediterraneanBarrierSide(lo, la) : 0) + 1) << 8) |
+      (((useArb ? arabianSeaBarrierSide(lo, la) : 0) + 1) << 6) |
+      (((useAtl ? caribbeanNorthAmericaBarrierSide(lo, la) : 0) + 1) << 4) |
+      (((useAtl ? southAmericaNorthAmericaBarrierSide(lo, la) : 0) + 1) << 2) |
+      ((useJap ? japanArchipelagoBarrierSide(lo, la) : 0) + 1)) >>> 0;
   for (let i = 0; i < ptCount; i++) {
     const b = declustered[i];
     ptLon[i] = b.lonSum / b.nSum;
@@ -574,15 +560,9 @@ export function computePeopleGroupTerritories(
       ptCellWeight[i] = Math.min(1.45, 1 + Math.log1p(b.nSum) * 0.08);
       ptWeight[i] = ptCellWeight[i];
     }
-    if (checkAtlBarrier) {
-      const side = atlanticAmericasBarrierSide(ptLon[i], ptLat[i]);
-      if (side === 1) hasAtlPos = true;
-      else if (side === -1) hasAtlNeg = true;
-    }
   }
-  const useAtlBarrier = checkAtlBarrier && hasAtlPos && hasAtlNeg;
   for (let i = 0; i < ptCount; i++) {
-    ptBarrierSig[i] = packTerrBarrier(ptLon[i], ptLat[i], useAtlBarrier);
+    ptBarrierSig[i] = packTerrBarrier(ptLon[i], ptLat[i]);
   }
 
   const sigmaDeg = hasModern2026
@@ -659,17 +639,22 @@ export function computePeopleGroupTerritories(
     colBx[c] = lonToBucket(lo);
   }
   const touched = new Int32Array(gCount);
-  const cellSigKey = `${safeRegion}:${cols}x${rows}:${useAtlBarrier ? 1 : 0}`;
+  const rowPts = new Int32Array(ptCount);
+  const rowDySq = new Float64Array(ptCount);
+  const rowColStart = new Int32Array(nLonBuckets);
+  const rowColEnd = new Int32Array(nLonBuckets);
+  const cellSigKey = `${safeRegion}:${cols}x${rows}`;
   let cellSigs = TERRITORY_BARRIER_SIG_CACHE.get(cellSigKey);
   if (!cellSigs) {
-    cellSigs = new Uint32Array(totalCells);
+    const baseLandMask = getCachedBaseLandMask(safeRegion, cols, rows, bounds);
+    cellSigs = new Uint32Array(totalCells).fill(0x555555);
     for (let r = 0; r < rows; r++) {
       const lat = bounds.maxLat - r * invRowsM1 * latSpan;
       const rowOff = r * cols;
       for (let c = 0; c < cols; c++) {
         const idx = rowOff + c;
-        if (!landMask[idx]) continue;
-        cellSigs[idx] = packTerrBarrier(colLons[c], lat, useAtlBarrier);
+        if (!baseLandMask[idx]) continue;
+        cellSigs[idx] = packTerrBarrier(colLons[c], lat);
       }
     }
     if (TERRITORY_BARRIER_SIG_CACHE.size >= 32) {
@@ -684,6 +669,23 @@ export function computePeopleGroupTerritories(
     const byCenter = latToBucket(lat);
     const byMin = Math.max(0, byCenter - 1);
     const byMax = Math.min(nLatBuckets - 1, byCenter + 1);
+    let rLen = 0;
+    for (let bx = 0; bx < nLonBuckets; bx++) {
+      rowColStart[bx] = rLen;
+      for (let by = byMin; by <= byMax; by++) {
+        const bucket = bucketGrid[by * nLonBuckets + bx];
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const i = bucket[bi];
+          const dy = lat - ptLat[i];
+          if (dy > maxReachDeg || dy < -maxReachDeg) continue;
+          rowPts[rLen] = i;
+          rowDySq[rLen] = dy * dy;
+          rLen += 1;
+        }
+      }
+      rowColEnd[bx] = rLen;
+    }
     const rowOff = r * cols;
     for (let c = 0; c < cols; c++) {
       const cellIdx = rowOff + c;
@@ -697,6 +699,7 @@ export function computePeopleGroupTerritories(
         outLandMask[cellIdx] = 0;
         continue;
       }
+      if (rLen === 0) continue;
       const cellSig = cellSigs[cellIdx];
 
       let touchedLen = 0;
@@ -707,42 +710,37 @@ export function computePeopleGroupTerritories(
       let minDistSq = Infinity;
       const bxCenter = colBx[c];
 
-      for (let by = byMin; by <= byMax; by++) {
-        const byOff = by * nLonBuckets;
-        for (let oi = 0; oi < lonOffsets.length; oi++) {
-          let bx = bxCenter + lonOffsets[oi];
+      for (let oi = 0; oi < lonOffsets.length; oi++) {
+        let bx = bxCenter + lonOffsets[oi];
+        if (wrapAntimeridian) {
+          if (bx < 0) bx += nLonBuckets;
+          else if (bx >= nLonBuckets) bx -= nLonBuckets;
+        } else if (bx < 0 || bx >= nLonBuckets) {
+          continue;
+        }
+        for (let ri = rowColStart[bx], re = rowColEnd[bx]; ri < re; ri++) {
+          const i = rowPts[ri];
+          const ps = ptBarrierSig[i];
+          if (((cellSig ^ ps) & ~((cellSig | ps) << 1) & 0xaaaaaa) !== 0) continue;
+          let dLon = lon - ptLon[i];
           if (wrapAntimeridian) {
-            if (bx < 0) bx += nLonBuckets;
-            else if (bx >= nLonBuckets) bx -= nLonBuckets;
-          } else if (bx < 0 || bx >= nLonBuckets) {
-            continue;
+            if (dLon > 180) dLon -= 360;
+            else if (dLon < -180) dLon += 360;
           }
-          const bucket = bucketGrid[byOff + bx];
-          if (!bucket) continue;
-          for (let bi = 0; bi < bucket.length; bi++) {
-            const i = bucket[bi];
-            const ps = ptBarrierSig[i];
-            if (((cellSig ^ ps) & ~((cellSig | ps) << 1) & 0xaaaaaa) !== 0) {
-              continue;
-            }
-            let dLon = lon - ptLon[i];
-            if (wrapAntimeridian && (dLon > 180 || dLon < -180)) dLon = wrapLonDelta(dLon);
-            const dx = dLon * cosMidLat;
-            const dy = lat - ptLat[i];
-            const dSq = dx * dx + dy * dy;
-            if (dSq < minDistSq) minDistSq = dSq;
-            if (dSq > maxReachSq) continue;
-            if (hasModern2026) {
-              candIndices.push(i);
-              candDistSq.push(dSq);
-            } else {
-              const gIdx = ptGroupIdx[i];
-              const kVal = ptWeight[i] * Math.exp(-dSq * invTwoSigmaSq);
-              if (groupLocalCount[gIdx] === 0) touched[touchedLen++] = gIdx;
-              if (kVal > groupMax[gIdx]) groupMax[gIdx] = kVal;
-              groupSum[gIdx] += kVal;
-              groupLocalCount[gIdx] += 1;
-            }
+          const dx = dLon * cosMidLat;
+          const dSq = dx * dx + rowDySq[ri];
+          if (dSq > maxReachSq) continue;
+          if (dSq < minDistSq) minDistSq = dSq;
+          if (hasModern2026) {
+            candIndices.push(i);
+            candDistSq.push(dSq);
+          } else {
+            const gIdx = ptGroupIdx[i];
+            const kVal = ptWeight[i] * Math.exp(-dSq * invTwoSigmaSq);
+            if (groupLocalCount[gIdx] === 0) touched[touchedLen++] = gIdx;
+            if (kVal > groupMax[gIdx]) groupMax[gIdx] = kVal;
+            groupSum[gIdx] += kVal;
+            groupLocalCount[gIdx] += 1;
           }
         }
       }

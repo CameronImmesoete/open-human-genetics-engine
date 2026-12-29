@@ -15,7 +15,12 @@ import { G25_CITATIONS } from './citations.js';
 import { ANCIENT_COHORTS, MODERN_POPULATIONS } from './datasets.js';
 import { collapseCoLocatedAnchors, filterModernSurfaceAnchors, solveScalarKrigingGrid } from './kriging.js';
 import { cohortMatchesEpoch } from './solver.js';
-import { isEuropeanLandOutsideMena, MAP_REGION_BOUNDS, resolveSettlementEpoch } from './worldGeo.js';
+import {
+  isEuropeanLandOutsideMena,
+  MAP_REGION_BOUNDS,
+  resolveSettlementEpoch,
+  resolveValidatedGridSize,
+} from './worldGeo.js';
 import {
   CANONICAL_Y_SUBCLADE_IDS,
   dedupeLeadingCountryPrefix,
@@ -1959,7 +1964,10 @@ export function computeMultiHaplogroupKriging(
   const solved = solveScalarKrigingGrid(scalarAnchors, safeRegion, {
     maxScale: scaleCeil,
     clampMax: 1,
-    gridSize: options.gridSize ?? (safeRegion === 'world' ? { cols: 400, rows: 200 } : { cols: 168, rows: 108 }),
+    gridSize: resolveValidatedGridSize(
+      options.gridSize,
+      safeRegion === 'world' ? { cols: 400, rows: 200 } : { cols: 168, rows: 108 },
+    ),
     contourStepOverride: scaleCeil <= 0.4 ? 0.05 : 0.1,
     worldScope: options.worldScope,
     epoch: settlementEpoch,
