@@ -2568,15 +2568,19 @@ function computePredominantUniparentalMap(
           )
         : filterAncientByScope(combinedCohorts, resolvedScope, includeViewportPeriphery);
 
+  const includePost1492 = populationLayer === 'trans-atlantic-diaspora';
+  const mtWorldScope = populationLayer !== 'regional' ? 'global' : resolvedScope;
   const scopedPoints = isMt
     ? computeMtDnaMapPoints(epoch, granularity, 'world', {
-        worldScope: resolvedScope,
+        worldScope: mtWorldScope,
         includePeriphery: includeViewportPeriphery,
+        includePost1492,
         populations: scopedModern,
         cohorts: scopedCohorts,
       })
     : computeHaplogroupMapPoints(epoch, granularity, 'world', {
         includePrehistoric: options.includePrehistoric,
+        includePost1492,
         populations: scopedModern,
         cohorts: scopedCohorts,
       });

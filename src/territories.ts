@@ -42,6 +42,7 @@ import {
 } from './worldGeo.js';
 import {
   buildSparseTerritoryResult,
+  isInPopulationLayerRegionBounds,
   resolveSafePopulationLayer,
 } from './populationLayers.js';
 import {
@@ -368,14 +369,17 @@ export function computePeopleGroupTerritories(
             p.lat >= bounds.minLat - padLat &&
             p.lat <= bounds.maxLat + padLat,
         );
-  const activePts = maskNonEuropeanMed
-    ? (() => {
-        const euOnly = boundedPts.filter(p => !isNonEuropeanMedShore(p.lon, p.lat));
-        return euOnly.length > 0 ? euOnly : boundedPts;
-      })()
-    : maskEuropeanOutsideMena
-      ? boundedPts.filter(p => !isEuropeanLandOutsideMena(p.lon, p.lat))
-      : boundedPts;
+  const activePts =
+    populationLayer !== 'regional'
+      ? allPts.filter(p => isInPopulationLayerRegionBounds(p.lon, p.lat, safeRegion))
+      : maskNonEuropeanMed
+        ? (() => {
+            const euOnly = boundedPts.filter(p => !isNonEuropeanMedShore(p.lon, p.lat));
+            return euOnly.length > 0 ? euOnly : boundedPts;
+          })()
+        : maskEuropeanOutsideMena
+          ? boundedPts.filter(p => !isEuropeanLandOutsideMena(p.lon, p.lat))
+          : boundedPts;
 
   const groupKeys: string[] = [];
   const groupIndexByKey = new Map<string, number>();

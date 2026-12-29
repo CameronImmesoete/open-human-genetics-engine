@@ -1044,14 +1044,20 @@ export function solveHierarchicalParsimoniousFit(
   const distancePriorLambda =
     options.distancePriorLambda ??
     (isSubgroupMode ? 0 : DEFAULT_DISTANCE_PRIOR_LAMBDA);
+  const defaultRegretEps = isSubgroupMode
+    ? DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS
+    : DEFAULT_PARSIMONY_REGRET_EPS;
   const rawRegretEps =
-    options.regretEps ??
-    (isSubgroupMode ? DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS : DEFAULT_PARSIMONY_REGRET_EPS);
-  const maxSources = Math.max(
-    1,
-    options.maxSources ??
-      (isSubgroupMode ? DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES : DEFAULT_PARSIMONY_MAX_SOURCES),
-  );
+    options.regretEps !== undefined && Number.isFinite(options.regretEps) && options.regretEps >= 0
+      ? options.regretEps
+      : defaultRegretEps;
+  const defaultMaxSources = isSubgroupMode
+    ? DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES
+    : DEFAULT_PARSIMONY_MAX_SOURCES;
+  const maxSources =
+    options.maxSources !== undefined && Number.isFinite(options.maxSources) && options.maxSources >= 1
+      ? Math.floor(options.maxSources)
+      : defaultMaxSources;
   const excludedMask = options.excludedMask;
 
   let subLowerBounds: Readonly<Record<string, number>> | Float64Array | undefined;
@@ -1190,11 +1196,17 @@ export function solveHierarchicalParsimoniousFit(
       return sol;
     }
 
-    if (regretEps <= 0 && activeCount <= maxSources) return sol;
-
-    const activeGroups = new Set<string>();
+    const aggByGroup = new Map<string, number>();
     for (let i = 0; i < k; i++) {
-      if (sol.weights[i] >= 0.005) activeGroups.add(groupBySourceIndex[i]);
+      const wi = sol.weights[i];
+      if (wi > 0) {
+        const g = groupBySourceIndex[i];
+        aggByGroup.set(g, (aggByGroup.get(g) ?? 0) + wi);
+      }
+    }
+    const activeGroups = new Set<string>();
+    for (const [g, sumW] of aggByGroup.entries()) {
+      if (sumW >= 0.005) activeGroups.add(g);
     }
     for (const pg of protectedGroups) activeGroups.add(pg);
     if (activeGroups.size === 0) {
@@ -1204,6 +1216,7 @@ export function solveHierarchicalParsimoniousFit(
       }
       activeGroups.add(groupBySourceIndex[bestI]);
     }
+    if (regretEps <= 0 && activeGroups.size <= maxSources) return sol;
 
     const trialAllowed = prepared.workspace.trialAllowed;
     while (activeGroups.size > 1) {
@@ -1373,11 +1386,12 @@ export function solveHierarchicalParsimoniousFit(
           excludedMask: nextFarMask,
           reuseTargetPrecomp,
         });
+        const farPars = applyParsimony(rawFarTrial, nextFarMask);
         if (
-          rawFarTrial.distance - cur.distance <= 0.0045 &&
-          rawFarTrial.distance - postParsimonyDist <= 0.006
+          farPars.distance - cur.distance <= 0.0045 &&
+          farPars.distance - postParsimonyDist <= 0.006
         ) {
-          cur = applyParsimony(rawFarTrial, nextFarMask);
+          cur = farPars;
           farMask.set(nextFarMask);
         } else {
           break;
@@ -1598,7 +1612,10 @@ export function acceptPrunedPincerSolution(
     const wNew = prunedWeights[fullIndexAligned ? orig : s];
     const wOld = origWeights[orig];
     meanDistAfter += wNew * cand.dists[orig];
-    const isPinned = lowerBounds !== undefined && (lowerBounds[groups[orig]] ?? 0) > 0;
+    const isPinned =
+      lowerBounds !== undefined &&
+      Object.prototype.hasOwnProperty.call(lowerBounds, groups[orig]) &&
+      (lowerBounds[groups[orig]] ?? 0) > 0;
     if (!isPinned && cand.dists[orig] >= spikeDistFloor && wNew - wOld > 0.08) {
       return false;
     }

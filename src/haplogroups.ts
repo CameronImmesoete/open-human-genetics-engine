@@ -1689,6 +1689,7 @@ export function computeHaplogroupMapPoints(
   region: MapRegionId,
   options: {
     readonly includePrehistoric?: boolean;
+    readonly includePost1492?: boolean;
     readonly worldScope?: WorldScopeId;
     readonly includePeriphery?: boolean;
     readonly populations?: readonly ModernPopulation[];
@@ -1712,7 +1713,7 @@ export function computeHaplogroupMapPoints(
       options.extraModern && options.extraModern.length > 0
         ? [...basePops, ...options.extraModern]
         : basePops;
-    const indigenousPops = filterIndigenousModernPopulations(rawPops);
+    const indigenousPops = options.includePost1492 ? rawPops : filterIndigenousModernPopulations(rawPops);
     const scopedPops =
       worldScope && worldScope !== 'global'
         ? filterModernByScope(indigenousPops, worldScope, includePeriphery)
