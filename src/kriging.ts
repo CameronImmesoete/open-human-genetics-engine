@@ -11,6 +11,8 @@ import type {
   MapEpoch,
   MapRegionId,
   ModernPopulation,
+  PopulationLayerId,
+  PopulationLayerRenderMode,
   WorldScopeId,
 } from './types.js';
 import { ANCIENT_COHORTS, MODERN_POPULATIONS } from './datasets.js';
@@ -34,7 +36,16 @@ import {
   wrapLonDelta,
   type SettlementEpochId,
 } from './worldGeo.js';
-import { filterIndigenousModernPopulations, isMinorityDiasporaEnclave } from './worldScopes.js';
+import {
+  buildSparseKrigingResult,
+  resolveSafePopulationLayer,
+  selectKrigingAnchorsForLayer,
+} from './populationLayers.js';
+import {
+  classifyPopulationLayer,
+  filterIndigenousModernPopulations,
+  isMinorityDiasporaEnclave,
+} from './worldScopes.js';
 
 /** Maximum declustered anchor count solved by the (N+1)x(N+1) Kriging linear system. */
 export const MAX_KRIGING_ANCHORS = 180 as const;
@@ -4005,26 +4016,36 @@ function runDistanceKrigingFromAnchors(
   gridSize: { readonly cols: number; readonly rows: number },
   worldScope?: WorldScopeId,
   settlementEpoch?: SettlementEpochId,
+  populationLayer: PopulationLayerId = 'regional',
 ): KrigingGridResult {
   const t0 = nowMs();
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const padLon = (bounds.maxLon - bounds.minLon) * 0.18;
-  const padLat = (bounds.maxLat - bounds.minLat) * 0.18;
+  const active = selectKrigingAnchorsForLayer(allAnchors, safeRegion, populationLayer, bounds);
 
-  const selected = allAnchors.filter(
-    p =>
-      safeRegion === 'world' ||
-      (p.lon >= bounds.minLon - padLon &&
-        p.lon <= bounds.maxLon + padLon &&
-        p.lat >= bounds.minLat - padLat &&
-        p.lat <= bounds.maxLat + padLat),
-  );
-  const active = (selected.length >= 6 ? selected : allAnchors)
-    .slice()
-    .sort((a, b) => a.distance - b.distance);
+  if (populationLayer !== 'regional' && active.length < 4) {
+    const landMask = getCachedLandMaskForEpoch(
+      safeRegion,
+      gridSize.cols,
+      gridSize.rows,
+      bounds,
+      settlementEpoch ?? epoch,
+    );
+    return buildSparseKrigingResult(
+      safeRegion,
+      epoch,
+      populationLayer,
+      bounds,
+      gridSize.cols,
+      gridSize.rows,
+      landMask,
+      active,
+      Math.max(1, Math.round(nowMs() - t0)),
+    );
+  }
 
-  const surfacePool = epoch === 'modern' ? filterModernSurfaceAnchors(active) : active;
+  const surfacePool =
+    epoch === 'modern' && populationLayer === 'regional' ? filterModernSurfaceAnchors(active) : active;
 
   const { surfaceAnchors, annotatedAnchors: surfaceAnnotated } = collapseCoLocatedAnchors(
     surfacePool,
@@ -4065,10 +4086,13 @@ function runDistanceKrigingFromAnchors(
   );
 
   const t1 = nowMs();
+  const renderMode: PopulationLayerRenderMode = 'kriging';
   return attachUncGetters(
     {
       region: solved.region,
       epoch,
+      populationLayer,
+      renderMode,
       bounds: solved.bounds,
       cols: solved.cols,
       rows: solved.rows,
@@ -4141,6 +4165,7 @@ export function computeEpochKrigingHeatmap(
     readonly excludedGroups?: ReadonlySet<string> | readonly string[];
     readonly includePrehistoric?: boolean;
     readonly includeDiasporaEnclaves?: boolean;
+    readonly populationLayer?: PopulationLayerId;
     readonly populations?: readonly ModernPopulation[];
     readonly cohorts?: readonly AncientCohort[];
     readonly extraModern?: readonly ModernPopulation[];
@@ -4151,6 +4176,7 @@ export function computeEpochKrigingHeatmap(
 ): KrigingGridResult {
   const gridSize = options.gridSize ?? DEFAULT_KRIGING_GRID_SIZE;
   const granularity = options.granularity ?? 'parent';
+  const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const excludedSet =
     options.excludedGroups instanceof Set
       ? options.excludedGroups
@@ -4165,8 +4191,40 @@ export function computeEpochKrigingHeatmap(
     const pops = combinedPops.filter(p => {
       if (excludedSet.has(p.macroGroup)) return false;
       if (granularity === 'subgroup' && p.subgroup && excludedSet.has(p.subgroup)) return false;
+      if (populationLayer !== 'regional' && classifyPopulationLayer(p) !== populationLayer) {
+        return false;
+      }
       return true;
     });
+    if (populationLayer !== 'regional') {
+      const settlementEpoch = resolveSettlementEpoch('modern', pops);
+      const eraPops =
+        populationLayer === 'trans-atlantic-diaspora' ? pops : filterIndigenousModernPopulations(pops);
+      const allAnchors: KrigingAnchor[] = eraPops.map(p => ({
+        id: p.id,
+        display: p.display,
+        country: p.country,
+        lat: p.lat,
+        lon: p.lon,
+        distance: euclideanDistance(target, p.coords),
+        rawKey: p.rawKey,
+        coords: p.coords,
+        n: p.n,
+        group: granularity === 'subgroup' ? (p.subgroup ?? p.macroGroup) : p.macroGroup,
+        parentGroup: p.macroGroup,
+        subgroup: p.subgroup,
+      }));
+      return runDistanceKrigingFromAnchors(
+        allAnchors,
+        region,
+        'modern',
+        maxDistanceScale,
+        gridSize,
+        options.worldScope,
+        settlementEpoch,
+        populationLayer,
+      );
+    }
     return computeKrigingHeatmap(
       target,
       region,
@@ -4185,15 +4243,25 @@ export function computeEpochKrigingHeatmap(
       : baseCohorts;
   const includePrehistoric = Boolean(options.includePrehistoric);
   const includeDiasporaEnclaves = Boolean(options.includeDiasporaEnclaves);
-  const baseEpochCohorts = sourceCohorts.filter(
-    c => cohortMatchesEpoch(c, epoch, includePrehistoric) && (includeDiasporaEnclaves || !isMinorityDiasporaEnclave(c)),
-  );
+  const baseEpochCohorts =
+    populationLayer !== 'regional'
+      ? sourceCohorts.filter(
+          c =>
+            cohortMatchesEpoch(c, epoch, includePrehistoric) &&
+            classifyPopulationLayer(c) === populationLayer,
+        )
+      : sourceCohorts.filter(
+          c =>
+            cohortMatchesEpoch(c, epoch, includePrehistoric) &&
+            (includeDiasporaEnclaves || !isMinorityDiasporaEnclave(c)),
+        );
   const filtered = baseEpochCohorts.filter(c => {
     const grp = granularity === 'parent' ? c.parentGroup : c.subgroup;
     if (excludedSet.has(grp) || excludedSet.has(c.parentGroup)) return false;
     return true;
   });
-  const pool = filtered.length >= 6 ? filtered : baseEpochCohorts;
+  const pool =
+    populationLayer !== 'regional' || filtered.length >= 6 ? filtered : baseEpochCohorts;
 
   const allAnchors: KrigingAnchor[] = pool.map(c => ({
     id: c.id,
@@ -4213,7 +4281,16 @@ export function computeEpochKrigingHeatmap(
     yHaplogroups: c.yHaplogroups,
   }));
 
-  return runDistanceKrigingFromAnchors(allAnchors, region, epoch, maxDistanceScale, gridSize, options.worldScope);
+  return runDistanceKrigingFromAnchors(
+    allAnchors,
+    region,
+    epoch,
+    maxDistanceScale,
+    gridSize,
+    options.worldScope,
+    undefined,
+    populationLayer,
+  );
 }
 
 /** Helper exposed for unit-testing exactness at anchor locations (with zero nugget). */

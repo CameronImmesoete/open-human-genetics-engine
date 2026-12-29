@@ -8,6 +8,8 @@ import type {
   PeopleGroupSiteRef,
   PeopleGroupTerritoryEntry,
   PeopleGroupTerritoryGrid,
+  PopulationLayerId,
+  PopulationLayerRenderMode,
   WorldScopeId,
 } from './types.js';
 import {
@@ -39,6 +41,12 @@ import {
   wrapLonDelta,
 } from './worldGeo.js';
 import {
+  buildSparseTerritoryResult,
+  isInPopulationLayerRegionBounds,
+  resolveSafePopulationLayer,
+} from './populationLayers.js';
+import {
+  classifyPopulationLayer,
   filterAncientByScope,
   filterIndigenousModernPopulations,
   filterModernByScope,
@@ -199,6 +207,7 @@ export function computePeopleGroupTerritories(
     readonly gridSize?: { readonly cols: number; readonly rows: number };
     readonly worldScope?: WorldScopeId;
     readonly includePeriphery?: boolean;
+    readonly populationLayer?: PopulationLayerId;
     readonly cohorts?: readonly AncientCohort[];
     readonly populations?: readonly ModernPopulation[];
     readonly extraAncient?: readonly AncientCohort[];
@@ -207,6 +216,7 @@ export function computePeopleGroupTerritories(
 ): PeopleGroupTerritoryGrid {
   const t0 = nowMs();
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
+  const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const bounds = MAP_REGION_BOUNDS[safeRegion];
   const { cols, rows } =
     options.gridSize ??
@@ -221,13 +231,17 @@ export function computePeopleGroupTerritories(
   const maskNonEuropeanMed = resolvedScope === 'europe' && !options.includePeriphery;
   const maskEuropeanOutsideMena = resolvedScope === 'mena' && !options.includePeriphery;
   const scopedCohortsRaw =
-    resolvedScope && resolvedScope !== 'global'
+    populationLayer === 'regional' && resolvedScope && resolvedScope !== 'global'
       ? filterAncientByScope(combinedCohorts, resolvedScope, Boolean(options.includePeriphery))
       : combinedCohorts;
-  const cohortsUnscreened = maskEuropeanOutsideMena
-    ? scopedCohortsRaw.filter(c => !isExcludedNonMenaCohort(c))
-    : scopedCohortsRaw;
-  const cohorts = cohortsUnscreened.filter(c => !isMinorityDiasporaEnclave(c));
+  const cohortsUnscreened =
+    populationLayer === 'regional' && maskEuropeanOutsideMena
+      ? scopedCohortsRaw.filter(c => !isExcludedNonMenaCohort(c))
+      : scopedCohortsRaw;
+  const cohorts =
+    populationLayer === 'regional'
+      ? cohortsUnscreened.filter(c => !isMinorityDiasporaEnclave(c))
+      : cohortsUnscreened.filter(c => classifyPopulationLayer(c) === populationLayer);
   const baseModern = options.populations ?? MODERN_POPULATIONS;
   const rawCombinedModern =
     options.extraModern && options.extraModern.length > 0
@@ -235,17 +249,19 @@ export function computePeopleGroupTerritories(
       : baseModern;
   const settlementEpoch = resolveSettlementEpoch(epoch, rawCombinedModern);
   const combinedModern =
-    epoch === 'modern'
+    epoch === 'modern' && populationLayer !== 'trans-atlantic-diaspora'
       ? filterIndigenousModernPopulations(rawCombinedModern)
       : rawCombinedModern;
   const scopedModernUnchecked =
-    resolvedScope && resolvedScope !== 'global'
+    populationLayer === 'regional' && resolvedScope && resolvedScope !== 'global'
       ? filterModernByScope(combinedModern, resolvedScope, Boolean(options.includePeriphery))
       : combinedModern;
-  const scopedModernRaw = maskEuropeanOutsideMena
-    ? scopedModernUnchecked.filter(m => !isExcludedNonMenaCohort(m))
-    : scopedModernUnchecked;
+  const scopedModernRaw =
+    populationLayer === 'regional' && maskEuropeanOutsideMena
+      ? scopedModernUnchecked.filter(m => !isExcludedNonMenaCohort(m))
+      : scopedModernUnchecked;
   const modernWithAnatolia =
+    populationLayer === 'regional' &&
     epoch === 'modern' &&
     safeRegion === 'europe' &&
     options.worldScope === 'europe' &&
@@ -274,10 +290,15 @@ export function computePeopleGroupTerritories(
         })()
       : scopedModernRaw;
   const modernUnscreened =
-    epoch === 'modern'
-      ? modernWithAnatolia.filter(m => !isMinorityDiasporaEnclave(m))
-      : modernWithAnatolia;
-  const modernSurfaceRaw = epoch === 'modern' ? filterModernSurfaceAnchors(modernUnscreened) : modernUnscreened;
+    populationLayer !== 'regional'
+      ? modernWithAnatolia.filter(m => classifyPopulationLayer(m) === populationLayer)
+      : epoch === 'modern'
+        ? modernWithAnatolia.filter(m => !isMinorityDiasporaEnclave(m))
+        : modernWithAnatolia;
+  const modernSurfaceRaw =
+    epoch === 'modern' && populationLayer === 'regional'
+      ? filterModernSurfaceAnchors(modernUnscreened)
+      : modernUnscreened;
   const modern2026Anchors =
     epoch === 'modern'
       ? modernSurfaceRaw.filter(
@@ -348,14 +369,17 @@ export function computePeopleGroupTerritories(
             p.lat >= bounds.minLat - padLat &&
             p.lat <= bounds.maxLat + padLat,
         );
-  const activePts = maskNonEuropeanMed
-    ? (() => {
-        const euOnly = boundedPts.filter(p => !isNonEuropeanMedShore(p.lon, p.lat));
-        return euOnly.length > 0 ? euOnly : boundedPts;
-      })()
-    : maskEuropeanOutsideMena
-      ? boundedPts.filter(p => !isEuropeanLandOutsideMena(p.lon, p.lat))
-      : boundedPts;
+  const activePts =
+    populationLayer !== 'regional'
+      ? allPts.filter(p => isInPopulationLayerRegionBounds(p.lon, p.lat, safeRegion))
+      : maskNonEuropeanMed
+        ? (() => {
+            const euOnly = boundedPts.filter(p => !isNonEuropeanMedShore(p.lon, p.lat));
+            return euOnly.length > 0 ? euOnly : boundedPts;
+          })()
+        : maskEuropeanOutsideMena
+          ? boundedPts.filter(p => !isEuropeanLandOutsideMena(p.lon, p.lat))
+          : boundedPts;
 
   const groupKeys: string[] = [];
   const groupIndexByKey = new Map<string, number>();
@@ -391,8 +415,10 @@ export function computePeopleGroupTerritories(
   const groupIndexGrid = new Int16Array(totalCells);
   groupIndexGrid.fill(-1);
   const confidenceGrid = new Float32Array(totalCells);
+  const renderMode: PopulationLayerRenderMode =
+    populationLayer !== 'regional' && activePts.length < 4 ? 'network-pins' : 'kriging';
 
-  if (gCount === 0) {
+  if (gCount === 0 || renderMode === 'network-pins') {
     const emptyLandMask = landMask.slice();
     if (maskNonEuropeanMed || maskEuropeanOutsideMena) {
       for (let r = 0; r < rows; r++) {
@@ -412,22 +438,24 @@ export function computePeopleGroupTerritories(
         }
       }
     }
-    return {
+    return buildSparseTerritoryResult(
       epoch,
       granularity,
-      region: safeRegion,
+      safeRegion,
+      populationLayer,
+      renderMode,
       bounds,
       cols,
       rows,
       groupIndexGrid,
       confidenceGrid,
-      channelGrids: [],
-      landMask: emptyLandMask,
-      groups: [],
-      boundaries: [],
-      methodologyNote: TERRITORY_METHODOLOGY_NOTE,
-      elapsedMs: Math.max(1, Math.round(nowMs() - t0)),
-    };
+      emptyLandMask,
+      groupKeys,
+      sitesByGroup,
+      swatchForTerritory,
+      TERRITORY_METHODOLOGY_NOTE,
+      Math.max(1, Math.round(nowMs() - t0)),
+    );
   }
 
   const midLatRad = (((bounds.minLat + bounds.maxLat) * 0.5) * Math.PI) / 180;
@@ -1000,6 +1028,8 @@ export function computePeopleGroupTerritories(
     epoch,
     granularity,
     region: safeRegion,
+    populationLayer,
+    renderMode,
     bounds,
     cols,
     rows,

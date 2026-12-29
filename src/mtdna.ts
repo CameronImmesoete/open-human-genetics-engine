@@ -868,6 +868,7 @@ function sharesToSortedSlices(
 export interface MtDnaMapOptions {
   readonly worldScope?: WorldScopeId;
   readonly includePeriphery?: boolean;
+  readonly includePost1492?: boolean;
   readonly populations?: readonly ModernPopulation[];
   readonly cohorts?: readonly AncientCohort[];
   readonly extraModern?: readonly ModernPopulation[];
@@ -906,7 +907,7 @@ export function computeMtDnaMapPoints(
       options.extraModern && options.extraModern.length > 0
         ? [...baseMod, ...options.extraModern]
         : baseMod;
-    const filteredIndig = filterIndigenousModernPopulations(rawMod);
+    const filteredIndig = options.includePost1492 ? rawMod : filterIndigenousModernPopulations(rawMod);
     const scopedMod =
       options.worldScope && options.worldScope !== 'global'
         ? filterModernByScope(filteredIndig, options.worldScope, Boolean(options.includePeriphery))

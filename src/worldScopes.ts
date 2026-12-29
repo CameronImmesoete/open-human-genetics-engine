@@ -8,11 +8,23 @@ import type {
   ModernParentGroup,
   ModernPopulation,
   ModernSubgroup,
+  PopulationLayerAvailability,
+  PopulationLayerId,
   WorldScopeId,
   WorldScopeMeta,
 } from './types.js';
 import { MODERN_POPULATIONS } from './datasets.js';
 import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
+import {
+  classifyPopulationLayer as classifyPopulationLayerBase,
+  POPULATION_LAYER_DEFINITIONS,
+  POPULATION_LAYER_IDS,
+  POPULATION_LAYER_METHODOLOGY_NOTE,
+  resolveAvailablePopulationLayers,
+  resolveSafePopulationLayer,
+  type PopulationLayerClassifiable,
+  type PopulationLayerDefinition,
+} from './populationLayers.js';
 
 /**
  * Dual-lineage metadata for the Migration Period Gallic & Gallo-Roman parent group.
@@ -76,6 +88,44 @@ export function isMinorityDiasporaEnclave(item: {
     (item.country === 'Turkey' && item.subgroup === 'Hellenic (Greek & Aegean)') ||
     (item.country === 'North Macedonia' && item.subgroup === 'Albanian')
   );
+}
+
+/** Inclusive scholarly alias for `isMinorityDiasporaEnclave` (retaining legacy export compatibly). */
+export const isTransRegionalCommunity = isMinorityDiasporaEnclave;
+
+export {
+  POPULATION_LAYER_DEFINITIONS,
+  POPULATION_LAYER_IDS,
+  POPULATION_LAYER_METHODOLOGY_NOTE,
+  resolveSafePopulationLayer,
+  type PopulationLayerClassifiable,
+  type PopulationLayerDefinition,
+};
+
+/** Classify any modern population or ancient cohort into its dedicated `PopulationLayerId`. */
+export function classifyPopulationLayer(item: PopulationLayerClassifiable): PopulationLayerId {
+  return classifyPopulationLayerBase(item, isPost1492ColonialOrAdmixed);
+}
+
+/**
+ * Return available Population Layers for an epoch and world scope, omitting 0-count layers
+ * and assigning `renderMode: 'kriging'` when `sampleCount >= 4` or `'network-pins'` when `< 4`.
+ */
+export function getAvailablePopulationLayers(
+  epoch: MapEpoch,
+  worldScope: WorldScopeId = 'europe',
+  pools: {
+    readonly populations?: readonly ModernPopulation[];
+    readonly cohorts?: readonly AncientCohort[];
+    readonly extraModern?: readonly ModernPopulation[];
+    readonly extraAncient?: readonly AncientCohort[];
+  } = {},
+): readonly PopulationLayerAvailability[] {
+  return resolveAvailablePopulationLayers(epoch, worldScope, {
+    ...pools,
+    isPost1492Fn: isPost1492ColonialOrAdmixed,
+    isRegionalExcluded: item => isMinorityDiasporaEnclave(item),
+  });
 }
 
 const WORLD_SCOPES_MAX_INFLATED_BYTES = 20480 as const;

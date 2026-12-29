@@ -2,6 +2,14 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.4.1] - 2026-12-28
+
+### Added
+
+- **Universal Principled Ancestry-Model & Map-Explore Solver (`src/principledSolver.ts`, `src/solver.ts`):** Adds subgroup-stratified `min(sqrt(count_s), cap)`-capped parent centroids (`weightedStratifiedCentroid`), full-rank distance-weighted Tikhonov simplex regularization (`lambda * sum(d_i^2 * w_i^2)`, `prepareRegularizedSimplex` + `solveRegularizedSimplex`), and hierarchical sub-centroid simplex fitting with shrinking-support regret-gated parsimonious backward elimination and multi-pass far-corner pruning (`solveHierarchicalParsimoniousFit`). Applies uniformly across all world regions, all map modes (`Ancestry Pies`, `Hybrid Territories`, `RGB Blend`, `Migration Flow`), and all five epochs (`modern`, `medieval`, `migration`, `iron_age`, `copper_bronze`) with zero per-population overrides, clearing barycentric lever drift (for example, West, North, Central, and South German targets drop to `0.0%` Slavic on `modern` and `migration` while East German Saxony and Brandenburg retain historic West Slavic ancestry naturally from 25D coordinates).
+- **Inclusive `PopulationLayerId` Map Layer API (`src/populationLayers.ts`, `src/types.ts`, `src/worldScopes.ts`, `src/kriging.ts`, `src/advancedMaps.ts`, `src/territories.ts`):** Exports `PopulationLayerId` (`regional`, `jewish-europe`, `romani-europe`, `anatolian-greek`, `trans-atlantic-diaspora`), `PopulationLayerRenderMode` (`kriging` | `network-pins`), `PopulationLayerAvailability`, `POPULATION_LAYER_DEFINITIONS`, `POPULATION_LAYER_METHODOLOGY_NOTE`, scholarly alias `isTransRegionalCommunity` (preserving `isMinorityDiasporaEnclave` compatibly), `classifyPopulationLayer`, and `getAvailablePopulationLayers`. Threads optional `populationLayer = 'regional'` across `computeEpochKrigingHeatmap`, `computeRgbBlendMap`, `computeHybridTerritoryMap`, `computePredominantYdnaMap`, `computePredominantMtdnaMap`, and `computePeopleGroupTerritories`, preserving default `'regional'` behavior while routing sparse trans-regional layers (`n < 4`) to `renderMode: 'network-pins'` with cited anchors instead of over-interpolating continental Kriging.
+- **Calibration and Layer Regression Suite (`tests/solverCalibrationAndLayers.test.mjs`):** Verifies zero hardcoded population branches in `src/principledSolver.ts`, stratified centroid balance, full-rank Tikhonov SPD conditioning, synthetic admixture retention, multi-epoch European and global calibration, scholarly vocabulary compliance, and sparse `network-pins` behavior across all five layers.
+
 ## [4.4.0] - 2026-12-28
 
 ### Added
