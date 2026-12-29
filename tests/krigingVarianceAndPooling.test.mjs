@@ -2399,16 +2399,47 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.equal(snpSortActive.length, 1, 'SnpSortCem must sort t3Sp by snpCount descending (490 CE vs 555 CE = 65 <= 100 yr -> no false split)');
     assert.equal(snpSortActive[0].n, 4, 'Unsplit SnpSortCem must retain snpsort_lo inside the 4-burial Tier-1 pool (shrinking to n=3 proves a false split)');
 
-    // Stage 5D compatibility guard: tier3MinGapKm > 0 must disable Tier-3 sub-stratum splitting
+    // Stage 5D compatibility guards: tier3MinGapKm > 0 OR allowDistinctTemporalStrataAtSameSite=false must disable
+    // Tier-3 sub-stratum splitting before Stage 4 so mc_l_ok & split3_2 remain localTrimOutlier=true (never falsely split).
     const gap60Res = pool.compileSiteStratumPools(inputs, { ...baseOpts, tier3MinGapKm: 60, allowTier3SubStratumSplit: true });
     assert.equal(
       gap60Res.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde).length,
       1,
       'allowTier3SubStratumSplit must stay inactive when tier3MinGapKm > 0',
     );
+    assert.equal(
+      gap60Res.burials.find(b => b.id === 'mc_l_ok')?.localTrimOutlier,
+      true,
+      'Under tier3MinGapKm=60, MultiCenturyCem must remain unsplit so mc_l_ok is MAD-trimmed rather than Stage-5D-dropped',
+    );
+    assert.equal(
+      gap60Res.burials.find(b => b.id === 'split3_2')?.localTrimOutlier,
+      true,
+      'Under tier3MinGapKm=60, Split3 must remain unsplit so split3_2 is MAD-trimmed',
+    );
+    const noSameSiteRes = pool.compileSiteStratumPools(inputs, {
+      ...baseOpts,
+      allowDistinctTemporalStrataAtSameSite: false,
+      allowTier3SubStratumSplit: true,
+    });
+    assert.equal(
+      noSameSiteRes.burials.find(b => b.id === 'mc_l_ok')?.localTrimOutlier,
+      true,
+      'Under allowDistinctTemporalStrataAtSameSite=false, MultiCenturyCem must remain unsplit',
+    );
 
     // Two-pass isolation parity: adding an unrelated distant 35k-SNP burial in the same (migration, europe) cell
-    // must produce identical MultiCenturyCem anchors under V450 two-pass options.
+    // must produce identical anchors under V450 two-pass options — including a boundary site whose Pass-1 split
+    // Tier-3 burial (580 CE) is > 100 yr from the Tier-1 mean (444 CE) yet <= pa.maxDateMeanCe + 100 (500 + 100 = 600 CE),
+    // exercising !pass1SplitTier3Ids.has(b.id).
+    const boundaryPass1 = [
+      mk('bp1_0', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 420, cal14cMinCe: 390, cal14cMaxCe: 450 }),
+      mk('bp1_1', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 425, cal14cMinCe: 395, cal14cMaxCe: 455 }),
+      mk('bp1_2', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 430, cal14cMinCe: 400, cal14cMaxCe: 460 }),
+      mk('bp1_3', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 500, cal14cMinCe: 470, cal14cMaxCe: 530 }),
+      mk('bp1_t3', { site: 'BoundaryPass1Cem', lat: 50.8, lon: 11.8, dateMeanCe: 580, cal14cMinCe: 550, cal14cMaxCe: 610, coords: nearVec }),
+    ];
+    const twoPassInputs = [...inputs, ...boundaryPass1];
     const twoPassOpts = {
       ...baseOpts,
       tier2MinSnps: 30_000,
@@ -2418,7 +2449,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       allowTier2CoverageInTier3GapFill: true,
       allowTier3SubStratumSplit: true,
     };
-    const withoutLowCov = pool.compileSiteStratumPools(inputs, twoPassOpts);
+    const withoutLowCov = pool.compileSiteStratumPools(twoPassInputs, twoPassOpts);
     const distant35k = mk('dist_35k', {
       site: 'DistantLowCov',
       lat: 52.5,
@@ -2430,7 +2461,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       alphaLsq: 0.990,
       coords: nearVec,
     });
-    const withLowCov = pool.compileSiteStratumPools([...inputs, distant35k], twoPassOpts);
+    const withLowCov = pool.compileSiteStratumPools([...twoPassInputs, distant35k], twoPassOpts);
     const mcNoLow = withoutLowCov.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde);
     const mcWithLow = withLowCov.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde);
     assert.equal(mcNoLow.length, 2, 'Two-pass without 35k burial resolves MultiCenturyCem into T1 + T3');
@@ -2438,6 +2469,20 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.deepEqual(
       mcWithLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
       mcNoLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+    );
+    const bpNoLow = withoutLowCov.siteAnchors.filter(a => a.site === 'BoundaryPass1Cem' && !a.excludeFromKde);
+    const bpWithLow = withLowCov.siteAnchors.filter(a => a.site === 'BoundaryPass1Cem' && !a.excludeFromKde);
+    assert.deepEqual(
+      bpNoLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+      [
+        ['tier1_site_pool', 4, 444],
+        ['tier3_regional_concordant_fill', 1, 580],
+      ],
+    );
+    assert.deepEqual(
+      bpWithLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+      bpNoLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
+      'pass1SplitTier3Ids must preserve Pass-1 split Tier-3 boundary site (580 CE <= 500 + 100) identically in two-pass mode',
     );
   });
 });

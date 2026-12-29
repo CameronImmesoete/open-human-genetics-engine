@@ -1745,7 +1745,7 @@ export function compileSiteStratumPools(
                           if (t3Sp.length > 0) {
                             survMeans.push(Math.round(t3Sp[0].dateMeanCe));
                             if (passMode === 'high_cov_only') {
-                              for (const b of sp) pendingSplitT3Ids.push(b.id);
+                              pendingSplitT3Ids.push(t3Sp[0].id);
                             }
                           }
                         }

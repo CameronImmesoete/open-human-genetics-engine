@@ -309,10 +309,15 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.equal(builder.archiveSpdx('zenodo-v440-ccby'), 'CC-BY-4.0');
     assert.equal(builder.archiveSpdx('zenodo-v450-ccby'), 'CC-BY-4.0');
     assert.equal(builder.strictestSpdx('CC0-1.0', 'CC-BY-4.0'), 'CC-BY-4.0');
+    assert.equal(builder.strictestSpdx('CC-BY-4.0', 'CC0-1.0'), 'CC-BY-4.0');
     assert.equal(builder.strictestSpdx('CC0-1.0', 'MIT'), 'MIT');
+    assert.equal(builder.strictestSpdx('MIT', 'CC0-1.0'), 'MIT');
     assert.equal(builder.strictestSpdx('MIT', 'CC-BY-4.0'), 'CC-BY-4.0');
+    assert.equal(builder.strictestSpdx('CC-BY-4.0', 'MIT'), 'CC-BY-4.0');
+    assert.equal(builder.strictestSpdx(undefined, ''), 'CC0-1.0');
 
-    // (c2) resolveVerifiedSiteRecovery enforces country compatibility and every RECOVERED_VERIFIED_SITES entry passes placeProblems
+    // (c2) resolveVerifiedSiteRecovery enforces country compatibility (incl. blank-country requireCountry & prototype keys)
+    // and every RECOVERED_VERIFIED_SITES entry passes placeProblems
     assert.equal(
       builder.resolveVerifiedSiteRecovery('United Kingdom', 'Newcastle upon Tyne', 'England_Newcastle'),
       null,
@@ -328,6 +333,12 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       'Czechia Karlova must never match Estonia Karlova recovery',
     );
     assert.equal(builder.resolveVerifiedSiteRecovery('Estonia', 'Karlova', 'Estonia_Karlova')?.country, 'Estonia');
+    assert.equal(builder.resolveVerifiedSiteRecovery('', 'Newcastle', 'Newcastle'), null, 'Blank country requireCountry must fail closed');
+    assert.equal(builder.resolveVerifiedSiteRecovery('', 'Steigen', 'Steigen'), null, 'Blank country Steigen must fail closed');
+    assert.equal(builder.resolveVerifiedSiteRecovery('', 'Karlova', 'Karlova'), null, 'Blank country Karlova must fail closed');
+    assert.equal(builder.resolveVerifiedSiteRecovery('', 'Karlova', 'Estonia_Karlova')?.country, 'Estonia');
+    assert.equal(builder.resolveVerifiedSiteRecovery('', 'Newcastle', 'South_Africa_Newcastle')?.country, 'South Africa');
+    assert.equal(builder.resolveVerifiedSiteRecovery('toString', 'Newcastle', 'Newcastle'), null, 'Object.prototype key must not throw');
     const { placeProblems, readBorders } = await import('../scripts/m89-place-check.mjs');
     const borders = readBorders();
     assert.equal(builder.RECOVERED_VERIFIED_SITES.length, 74);
@@ -370,7 +381,8 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       ];
       writeFileSync(f, lines.join('\n') + '\n', 'utf8');
       const ohgeDec = await import('../dist/ohgeDecode.js');
-      const loaded = builder.loadProjections([f], ohgeDec.EMBARGOED_DOI_SET);
+      assert.throws(() => builder.loadProjections([f]), TypeError, 'loadProjections must fail closed when embargoedDois is omitted');
+      const loaded = builder.loadProjections([f], ohgeDec.EMBARGOED_DOI_SET, new Set(['blk_alias']));
       assert.equal(loaded.byCid.has('ma112'), false, 'Modern records must never enter ancient byCid');
       assert.equal(loaded.byCid.has('emb001'), false, 'Embargoed DOI projections must be rejected fail-closed');
       assert.equal(loaded.byCid.has('pre001'), false, 'Preprint DOI projections must be rejected fail-closed');

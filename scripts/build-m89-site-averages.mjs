@@ -43,20 +43,20 @@ const EPOCH_ORDER = ['prehistoric', 'copper_bronze', 'iron_age', 'migration', 'm
 const ANCIENT_EPOCHS = ['prehistoric', 'copper_bronze', 'iron_age', 'migration', 'medieval', 'early_modern'];
 const REGIONAL_SCOPES = ['europe', 'mena', 'south_asia', 'east_asia', 'southeast_asia', 'sub_saharan_africa', 'americas'];
 const VALID_AADR_ASSESS = new Set(['', '..', 'n/a', 'pass', 'provisional_pass', 'merge_pass']);
-const ARCHIVE_PRIORITY = Object.freeze({
-  'minotaur-archive': 3,
-  'community-archive': 2,
-  'poseidon-2026-pr': 2,
-  'zenodo-v450-ccby': 2,
-  'zenodo-v440-ccby': 2,
-  'github-v440-ccby': 2,
-  'github-v440-mit': 2,
-  'dryad-v440-cc0': 2,
-  'zenodo-v440-cc0': 2,
-  'aadr-archive': 1,
-  'aadr-ho-modern': 1,
-  'metu-zenodo-2026': 1,
-});
+const ARCHIVE_PRIORITY = new Map([
+  ['minotaur-archive', 3],
+  ['community-archive', 2],
+  ['poseidon-2026-pr', 2],
+  ['zenodo-v450-ccby', 2],
+  ['zenodo-v440-ccby', 2],
+  ['github-v440-ccby', 2],
+  ['github-v440-mit', 2],
+  ['dryad-v440-cc0', 2],
+  ['zenodo-v440-cc0', 2],
+  ['aadr-archive', 1],
+  ['aadr-ho-modern', 1],
+  ['metu-zenodo-2026', 1],
+]);
 const V440_EXTERNAL_ARCHIVES = new Set([
   'zenodo-v450-ccby',
   'zenodo-v440-ccby',
@@ -243,7 +243,7 @@ export const RECOVERED_VERIFIED_SITES = Object.freeze([
   [/cova\s+de\s+els\s+trocs/i, { country: 'Spain', site: 'Cova de Els Trocs (Huesca)', lat: 42.444, lon: 0.525, worldScope: 'europe' }],
   [/cueva\s*(?:de\s*los\s*)?esqueletos/i, { country: 'Cuba', site: 'Cueva de los Esqueletos (Camagüey)', lat: 21.562, lon: -77.844, worldScope: 'americas' }],
   [/long long rak/i, { country: 'Thailand', site: 'Long Long Rak (Mae Hong Son)', lat: 19.517, lon: 98.242, worldScope: 'southeast_asia' }],
-  [/octagon.*ephesos|ephesos.*octagon/i, { country: 'Turkey', site: 'Ephesos (Octagon)', lat: 37.939, lon: 27.341, worldScope: 'mena' }],
+  [/octagon[^,\n]{0,40}ephesos|ephesos[^,\n]{0,40}octagon/i, { country: 'Turkey', site: 'Ephesos (Octagon)', lat: 37.939, lon: 27.341, worldScope: 'mena' }],
   [/punta azul/i, { country: 'Spain', site: 'Punta Azul (El Hierro)', lat: 27.785, lon: -17.905, worldScope: 'mena' }],
   [/guayadeque/i, { country: 'Spain', site: 'Guayadeque (Gran Canaria)', lat: 27.9325, lon: -15.4833, worldScope: 'mena' }],
   [/el agujero/i, { country: 'Spain', site: 'El Agujero (Gran Canaria)', lat: 28.151, lon: -15.656, worldScope: 'mena' }],
@@ -293,19 +293,19 @@ export const RECOVERED_VERIFIED_SITES = Object.freeze([
   [/\bikawazu\b/i, { country: 'Japan', site: 'Ikawazu (Aichi, Honshu)', lat: 34.658, lon: 137.136, worldScope: 'east_asia' }],
 ]);
 
-const COUNTRY_NAME_FIX = Object.freeze({
-  USA: 'United States',
-  'Great Britain': 'United Kingdom',
-  'United Kingdom of Great Britain and Northern Ireland': 'United Kingdom',
-  'Russian Federation': 'Russia',
-  Crimea: 'Ukraine',
-  'Czech Republic': 'Czechia',
-  'Republic of Korea': 'South Korea',
-  'Canary Islands': 'Spain',
-  'St.Lucia': 'Saint Lucia',
-  'Bosnia-Herzegovina': 'Bosnia and Herzegovina',
-  Kyrgyzystan: 'Kyrgyzstan',
-});
+const COUNTRY_NAME_FIX = new Map([
+  ['USA', 'United States'],
+  ['Great Britain', 'United Kingdom'],
+  ['United Kingdom of Great Britain and Northern Ireland', 'United Kingdom'],
+  ['Russian Federation', 'Russia'],
+  ['Crimea', 'Ukraine'],
+  ['Czech Republic', 'Czechia'],
+  ['Republic of Korea', 'South Korea'],
+  ['Canary Islands', 'Spain'],
+  ['St.Lucia', 'Saint Lucia'],
+  ['Bosnia-Herzegovina', 'Bosnia and Herzegovina'],
+  ['Kyrgyzystan', 'Kyrgyzstan'],
+]);
 
 const VALID_MT_CLADE_RE =
   /^(?:L[0-6](?:[a-z0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|(?:HV|JT|CZ|pre-?HV|pre-?JT)(?:[0-9+\-*@'(_][0-9a-zA-Z'()+.\-_*@\/]{0,24})?|[A-KM-Z](?:[0-9+\-*@'(][0-9a-zA-Z'()+.\-_*@\/]{0,25})?)$/;
@@ -390,7 +390,10 @@ function aggregateShareMaps(members, field, yNorm, opts) {
   return out;
 }
 
-export function loadProjections(projectionsPaths, embargoedDois = new Set()) {
+export function loadProjections(projectionsPaths, embargoedDois, blockedCids = new Set()) {
+  if (!(embargoedDois instanceof Set) || embargoedDois.size === 0) {
+    throw new TypeError('loadProjections requires a non-empty embargoedDois Set (EMBARGOED_DOI_SET)');
+  }
   const pathList = Array.isArray(projectionsPaths) ? projectionsPaths.filter(Boolean) : [projectionsPaths].filter(Boolean);
   const byCid = new Map();
   const bestModernByCid = new Map();
@@ -405,8 +408,8 @@ export function loadProjections(projectionsPaths, embargoedDois = new Set()) {
     const cu = VALID_AADR_ASSESS.has(String(cur.assessment ?? '').trim().toLowerCase()) ? 1 : 0;
     if (ca !== cu) return ca > cu;
     if (cand.snpCount !== cur.snpCount) return cand.snpCount > cur.snpCount;
-    const pa = ARCHIVE_PRIORITY[cand.archive] ?? 0;
-    const pu = ARCHIVE_PRIORITY[cur.archive] ?? 0;
+    const pa = ARCHIVE_PRIORITY.get(cand.archive) ?? 0;
+    const pu = ARCHIVE_PRIORITY.get(cur.archive) ?? 0;
     if (pa !== pu) return pa > pu;
     return cand.sampleId < cur.sampleId;
   };
@@ -418,6 +421,11 @@ export function loadProjections(projectionsPaths, embargoedDois = new Set()) {
     const rawRecDoi = String(rec.primaryDoi ?? '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
     const mappedRecDoi = rawRecDoi ? (PREPRINT_TO_PUBLISHED_DOI.get(rawRecDoi) ?? rawRecDoi) : '';
     if (mappedRecDoi && (embargoedDois.has(mappedRecDoi) || PREPRINT_DOI_RE.test(mappedRecDoi))) {
+      continue;
+    }
+    const recCids = new Set(rec.canonicalIds ?? []);
+    for (const c of expandMergedSampleIds(rec.sampleId)) recCids.add(c);
+    if (blockedCids.size > 0 && [...recCids].some(c => blockedCids.has(c))) {
       continue;
     }
     const dt = String(rec.dateType ?? '').toLowerCase();
@@ -1133,7 +1141,8 @@ function loadAadrDoiMap(aadrJannoPath, knownCitations, embargoedDois) {
   if (!aadrJannoPath || !existsSync(aadrJannoPath)) return { doiMap, blockedCids };
   const bibPath = aadrJannoPath.replace(/\.janno$/i, '.bib');
   const bib = new Map();
-  const blockedBibKeys = new Set();
+  const embargoedBibKeys = new Set();
+  const preprintBibKeys = new Set();
   if (existsSync(bibPath)) {
     for (const entry of readFileSync(bibPath, 'utf8').split(/\n(?=\s*@)/)) {
       const k = /@\w+\s*\{\s*([^,\s]+)/.exec(entry)?.[1];
@@ -1141,8 +1150,12 @@ function loadAadrDoiMap(aadrJannoPath, knownCitations, embargoedDois) {
       if (!k || !rawDoi) continue;
       let doi = rawDoi.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
       doi = PREPRINT_TO_PUBLISHED_DOI.get(doi) ?? doi;
-      if (embargoedDois.has(doi) || PREPRINT_DOI_RE.test(doi)) {
-        blockedBibKeys.add(k);
+      if (embargoedDois.has(doi)) {
+        embargoedBibKeys.add(k);
+        continue;
+      }
+      if (PREPRINT_DOI_RE.test(doi)) {
+        preprintBibKeys.add(k);
         continue;
       }
       if (knownCitations.has(doi)) bib.set(k, doi);
@@ -1153,20 +1166,35 @@ function loadAadrDoiMap(aadrJannoPath, knownCitations, embargoedDois) {
   const hdr = lines[0].replace(/^\ufeff/, '').split('\t');
   const iPid = hdr.indexOf('Poseidon_ID');
   const iInd = hdr.indexOf('AADR_Individual_ID');
+  const iAlt = hdr.indexOf('Alternative_IDs');
+  const iGen = hdr.indexOf('AADR_Genetic_ID');
+  const iSkel = hdr.indexOf('AADR_Skeletal_Code');
   const iPub = hdr.indexOf('Publication');
   if (iPub < 0) return { doiMap, blockedCids };
+  const aliasCols = [iPid, iInd, iAlt, iGen, iSkel].filter(idx => idx >= 0);
+  const extractRowCids = cols => {
+    const out = new Set();
+    for (const idx of aliasCols) {
+      const raw = cols[idx];
+      if (!raw || raw === 'n/a' || raw === '..') continue;
+      for (const part of raw.split(/[;,]/)) {
+        const t = part.trim();
+        if (!t || t === 'n/a' || t === '..') continue;
+        for (const c of expandMergedSampleIds(t)) out.add(c);
+      }
+    }
+    return out;
+  };
   for (let i = 1; i < lines.length; i++) {
     if (!lines[i]) continue;
     const cols = lines[i].split('\t');
     const pubKeys = (cols[iPub] ?? '').split(';').map(s => s.trim()).filter(Boolean);
-    const hasBlocked = pubKeys.some(k => blockedBibKeys.has(k));
-    const doi = pubKeys.map(k => bib.get(k)).find(Boolean);
-    if (hasBlocked && !doi) {
-      for (const idx of [iPid, iInd]) {
-        if (idx < 0 || !cols[idx]) continue;
-        const cid = canonicalId(cols[idx]);
-        if (cid) blockedCids.add(cid);
-      }
+    const hasEmbargoed = pubKeys.some(k => embargoedBibKeys.has(k));
+    const hasPreprint = pubKeys.some(k => preprintBibKeys.has(k));
+    const publishedNonDescriptor = pubKeys.map(k => bib.get(k)).find(d => d && d !== AADR_DESCRIPTOR_DOI);
+    const doi = publishedNonDescriptor ?? pubKeys.map(k => bib.get(k)).find(Boolean);
+    if (hasEmbargoed || (hasPreprint && !publishedNonDescriptor)) {
+      for (const cid of extractRowCids(cols)) blockedCids.add(cid);
       continue;
     }
     if (!doi) continue;
@@ -1218,8 +1246,8 @@ export function resolveVerifiedSiteRecovery(rawCountry, rawSite, rawGroup) {
     if (nc) {
       if (!countriesCompatible(nc, specCountryLow)) continue;
     } else if (spec.requireCountry) {
-      const countryToken = specCountryLow.replace(/\s+/g, '[\\s_]+');
-      if (!new RegExp(`\\b${countryToken}\\b`, 'i').test(hay)) continue;
+      const countryToken = specCountryLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s_]*');
+      if (!new RegExp(`(?:^|[^a-z])${countryToken}(?:$|[^a-z])`, 'i').test(hay)) continue;
     }
     return spec;
   }
@@ -1228,7 +1256,7 @@ export function resolveVerifiedSiteRecovery(rawCountry, rawSite, rawGroup) {
 
 function normalizeCountryName(rawCountry) {
   const c = cleanTextField(rawCountry);
-  return COUNTRY_NAME_FIX[c] ?? c;
+  return COUNTRY_NAME_FIX.get(c) ?? c;
 }
 
 function inferWorldScope(country, lat, lon, existingByCountry) {
@@ -1299,7 +1327,7 @@ export async function buildOpenPca25M89Shards({
   const allProjPaths = [projectionsPath, ...extraProjectionPaths].filter(Boolean);
   console.log(`[v4.5.0] Loading OpenPCA-25 projections from ${allProjPaths.join(', ')} ...`);
   const { byCid, modernCentroids, modernCentroidMeta, modernGeoGroups, totalRecords, ancientRecords, modernRecords } =
-    loadProjections(allProjPaths, embargoedDois);
+    loadProjections(allProjPaths, embargoedDois, blockedCids);
   console.log(
     `[v4.5.0] Loaded ${totalRecords} projections (${ancientRecords} ancient, ${modernRecords} modern, ${byCid.size} canonical IDs, ${modernCentroids.size} modern pop centroids, ${modernGeoGroups.length} geocoded n>=3 modern groups)`,
   );
