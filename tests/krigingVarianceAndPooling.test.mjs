@@ -2275,6 +2275,77 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       'Romania/Romanian/Roman must NEVER be falsely quarantined by DIASPORA_ENCLAVE_LABEL_RE',
     );
   });
+
+  it('enforces v4.5.0 opt-in allowTier3SubStratumSplit while strictly preserving Tier-1/Tier-2 strata and Stage 5D/5E zero-anomaly guards', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const baseVec = makeVec25(0.08);
+    const nearVec = baseVec.map((v, k) => (k === 1 ? v + 0.012 : v));
+    const farTravVec = baseVec.map((v, k) => (k === 0 ? v + 0.18 : v));
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'migration',
+      worldScope: 'europe',
+      country: 'Germany',
+      site: 'MultiCenturyCem',
+      groupId: `Germany_Mig_${id}`,
+      lat: 48.6,
+      lon: 12.2,
+      dateMeanCe: 460,
+      cal14cMinCe: 420,
+      cal14cMaxCe: 500,
+      coords: baseVec,
+      snpCount: 220_000,
+      alphaLsq: 0.996,
+      contaminationPct: 0.8,
+      cultureTag: 'unspecified',
+      ...overrides,
+    });
+
+    const inputs = [
+      // Regional reference Tier-1 site so Tier-3 concordance passes
+      ...[0, 1, 2].map(j =>
+        mk(`ref_${j}`, { site: 'RefSite', lat: 49.5, lon: 12.8, dateMeanCe: 540, cal14cMinCe: 500, cal14cMaxCe: 580, coords: nearVec }),
+      ),
+      // Multi-century 3+1 site: 3 burials at 460 CE + 1 concordant burial at 620 CE (>100 yr apart)
+      ...[0, 1, 2].map(j => mk(`mc_e_${j}`, { dateMeanCe: 460 + j * 5, cal14cMinCe: 420, cal14cMaxCe: 500 })),
+      mk('mc_l_ok', { dateMeanCe: 620, cal14cMinCe: 580, cal14cMaxCe: 660, coords: nearVec }),
+      // 3-burial Tier-1 pool spanning 120 yr ([450, 510, 570] -> must NEVER split into T2 + T3!)
+      mk('keep_t1_0', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 }),
+      mk('keep_t1_1', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 510, cal14cMinCe: 480, cal14cMaxCe: 540 }),
+      mk('keep_t1_2', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 570, cal14cMinCe: 540, cal14cMaxCe: 600 }),
+      // 2-burial Tier-2 pair spanning 130 yr ([450, 580] -> must NEVER split into two T3s!)
+      mk('keep_t2_0', { site: 'KeepT2', lat: 47.4, lon: 10.6, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 }),
+      mk('keep_t2_1', { site: 'KeepT2', lat: 47.4, lon: 10.6, dateMeanCe: 580, cal14cMinCe: 550, cal14cMaxCe: 610 }),
+      // Multi-century 3+1 site with discordant traveler in second century (must stay quarantined!)
+      ...[0, 1, 2].map(j =>
+        mk(`trav_e_${j}`, { site: 'TravCem', lat: 47.8, lon: 12.9, dateMeanCe: 460 + j * 5, cal14cMinCe: 420, cal14cMaxCe: 500 }),
+      ),
+      mk('trav_l_bad', { site: 'TravCem', lat: 47.8, lon: 12.9, dateMeanCe: 620, cal14cMinCe: 580, cal14cMaxCe: 660, coords: farTravVec }),
+    ];
+
+    const baseOpts = {
+      enableThreeTier: true,
+      maxSiteRadiusKm: 1.0,
+      maxTemporalSpanYears: 200,
+      subStratumSpanYears: 100,
+      tier2MinSnps: 50_000,
+      tier3MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowDistinctTemporalStrataAtSameSite: true,
+    };
+    const offRes = pool.compileSiteStratumPools(inputs, baseOpts);
+    const onRes = pool.compileSiteStratumPools(inputs, { ...baseOpts, allowTier3SubStratumSplit: true });
+    assertDeepFrozenNoNegZero(onRes, 'v450SubStratumSplit');
+
+    assert.equal(offRes.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde).length, 1, 'Default off keeps 3+1 unsplit');
+    const mcOn = onRes.siteAnchors.filter(a => a.site === 'MultiCenturyCem' && !a.excludeFromKde);
+    assert.equal(mcOn.length, 2, 'allowTier3SubStratumSplit=true resolves intact Tier-1 (460 CE) + century-distinct Tier-3 (620 CE)');
+    assert.equal(mcOn.filter(a => a.anchorTier === 'tier1_site_pool').length, 1);
+    assert.equal(mcOn.filter(a => a.anchorTier === 'tier3_regional_concordant_fill').length, 1);
+    assert.equal(onRes.siteAnchors.filter(a => a.site === 'KeepT1' && a.anchorTier === 'tier1_site_pool' && !a.excludeFromKde).length, 1, '3-burial Tier-1 pool must stay intact');
+    assert.equal(onRes.siteAnchors.filter(a => a.site === 'KeepT2' && a.anchorTier === 'tier2_concordant_pair' && !a.excludeFromKde).length, 1, '2-burial Tier-2 pair must stay intact');
+    assert.equal(onRes.burials.find(b => b.id === 'trav_l_bad')?.excludeFromKde, true, 'Discordant second-century traveler must remain quarantined');
+  });
 });
 
 describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {

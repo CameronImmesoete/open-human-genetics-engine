@@ -70,8 +70,8 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique In
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.4.1');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.4.1');
+    assert.equal(pkg.version, '4.5.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.5.0');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -98,17 +98,17 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique In
     assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
   });
 
-  it('decodes all 88 .ohge v2 shards + shared-dict.ohge with exact v4.4.0 3-Tier OpenPCA-25 counts, RMSE <= 0.00015, 0.000000 KDE delta, and 443 zero-orphan DOIs', async () => {
+  it('decodes all 88 .ohge v2 shards + shared-dict.ohge with exact v4.5.0 3-Tier OpenPCA-25 counts, RMSE <= 0.00015, 0.000000 KDE delta, and 443 zero-orphan DOIs', async () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(Object.isFrozen(manifest), true);
     assert.equal(Object.isFrozen(manifest.byEpoch), true);
     assert.equal(Object.isFrozen(manifest.byScope), true);
-    assert.equal(manifest.version, '4.4.0');
+    assert.equal(manifest.version, '4.5.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.shards.length, 88);
-    assert.equal(manifest.totalUniqueCohorts, 30517);
-    assert.equal(manifest.totalUniqueIndividuals, 70783);
-    assert.ok((manifest.activeSiteAnchors ?? 0) >= 4665);
+    assert.equal(manifest.totalUniqueCohorts, 30631);
+    assert.equal(manifest.totalUniqueIndividuals, 70782);
+    assert.ok((manifest.activeSiteAnchors ?? 0) >= 4780);
     assert.ok((manifest.byScope?.south_asia ?? 0) >= 1101);
     assert.ok((manifest.byScope?.sub_saharan_africa ?? 0) >= 759);
     assert.ok((manifest.byScope?.americas ?? 0) >= 1669);
@@ -213,8 +213,8 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique In
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 30517);
-    assert.equal(totalInds, 70783);
+    assert.equal(totalRows, 30631);
+    assert.equal(totalInds, 70782);
     const licMod = await import('../dist/licenseMeta.js');
     const m89Lic = licMod.DATASET_LICENSE_REGISTRY.m89Wave3aShards;
     assert.equal(m89Lic.version, '4.4.0');

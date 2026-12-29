@@ -47,6 +47,7 @@ const ARCHIVE_PRIORITY = Object.freeze({
   'minotaur-archive': 3,
   'community-archive': 2,
   'poseidon-2026-pr': 2,
+  'zenodo-v450-ccby': 2,
   'zenodo-v440-ccby': 2,
   'github-v440-ccby': 2,
   'github-v440-mit': 2,
@@ -57,12 +58,30 @@ const ARCHIVE_PRIORITY = Object.freeze({
   'metu-zenodo-2026': 1,
 });
 const V440_EXTERNAL_ARCHIVES = new Set([
+  'zenodo-v450-ccby',
   'zenodo-v440-ccby',
   'github-v440-ccby',
   'github-v440-mit',
   'dryad-v440-cc0',
   'zenodo-v440-cc0',
 ]);
+const PACKAGE_VERIFIED_DOI = Object.freeze({
+  '2025_GnecchiRuscone_CarpathianBasinHunPeriod': '10.1073/pnas.2418485122',
+  '2025_SkourtaniotiJia_SCaucasus': '10.1016/j.cell.2025.07.013',
+  '2025_Schuetz_Sarmatians': '10.1016/j.cell.2025.05.009',
+  '2023_Salazar_MachuPicchu': '10.1126/sciadv.adg3377',
+  '2024_Wang_ViennaBasinAvarPeriod': '10.1038/s41586-024-08418-5',
+  '2026_Sirak_Colombia': '10.1016/j.cell.2026.10.010',
+  '2021_GnecchiRuscone_KazakhSteppe': '10.1126/sciadv.abe4414',
+  '2021_SaupeCurrBiol': '10.1016/j.cub.2021.04.022',
+});
+const PREPRINT_TO_PUBLISHED_DOI = Object.freeze({
+  '10.1101/2025.11.03.686206': '10.1038/s41598-026-62891-8',
+  '10.1101/2025.02.28.640770': '10.1038/s41586-025-09064-1',
+});
+const PREPRINT_DOI_RE =
+  /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.64898\/|10\.21203\/rs\.|10\.48550\/arXiv|10\.31219\/|10\.2139\/ssrn|10\.20944\/)/i;
+const EMBARGOED_DOI_SET_LOCAL = new Set(['10.1038/s41586-026-10358-1', '10.64898/2026.08.03.742615']);
 export function archiveSpdx(archive) {
   if (archive === 'github-v440-mit') return 'MIT';
   if (
@@ -95,7 +114,7 @@ export function expandMergedSampleIds(rawId) {
   }
   return out;
 }
-const MAX_TOTAL_BYTES_V440 = 2_600_000;
+const MAX_TOTAL_BYTES_V440 = 3_100_000;
 const MAX_RMSE_V440 = 0.00015;
 const GENUINE_OUTLIER_LABEL_RE =
   /(?:(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])|_outlier(?:$|[^A-Za-z])|Roopkund[_-]?[BC](?:$|[^A-Za-z]))/;
@@ -110,11 +129,12 @@ const isGenuineOutlierLabel = (groupId, display, site = '', epoch = '', dateMean
   GENUINE_MIGRANT_LABEL_RE.test(display) ||
   ((epoch === 'early_modern' || dateMeanCe >= 1500) &&
     (ROOPKUND_SITE_RE.test(site) || ROOPKUND_SITE_RE.test(groupId) || ROOPKUND_SITE_RE.test(display)));
-const V440_POOL_OPTIONS = Object.freeze({
+const V450_POOL_OPTIONS = Object.freeze({
   enableThreeTier: true,
   maxSiteRadiusKm: 1.0,
   maxTemporalSpanYears: 200,
   subStratumSpanYears: 100,
+  allowTier3SubStratumSplit: true,
   mixedCemeteryCut25d: 0.075,
   tier2MinSnps: 30_000,
   tier3MinSnps: 30_000,
@@ -133,9 +153,18 @@ const V440_POOL_OPTIONS = Object.freeze({
   allowTier2CoverageInTier3GapFill: true,
   localCorroborationMaxKm: 1200,
 });
+const V440_POOL_OPTIONS = V450_POOL_OPTIONS;
 
-/** Crossref HTTP-200 live-verified peer-reviewed journal DOIs available for v4.4.0 external & archive harvests (emitted only when cited -> zero orphans). */
+/** Crossref HTTP-200 live-verified peer-reviewed journal DOIs available for v4.5.0 external & archive harvests (emitted only when cited -> zero orphans). */
 const EXTRA_VERIFIED_CITATIONS = Object.freeze([
+  ['10.1038/s41586-025-09811-4', 'Jakobsson et al.', 2025, 'Homo sapiens-specific evolution unveiled by ancient southern African genomes', 'Nature'],
+  ['10.1038/s41586-025-09064-1', 'McColl et al.', 2026, 'Tracing the spread of Germanic languages using ancient genomics', 'Nature'],
+  ['10.1038/s41586-026-11198-9', 'McColl et al.', 2026, 'Tracing the spread of Celtic languages using ancient genomics', 'Nature'],
+  ['10.1073/pnas.2418485122', 'Gnecchi-Ruscone et al.', 2025, 'Ancient genomes reveal trans-Eurasian connections between the European Huns and the Xiongnu Empire', 'Proceedings of the National Academy of Sciences'],
+  ['10.1126/sciadv.adu9625', 'Bandyopadhyay et al.', 2025, 'Dynamic human admixture histories over the past ~1300 years at the northern crossroads of South Asia', 'Science Advances'],
+  ['10.1016/j.cell.2025.07.013', 'Skourtanioti et al.', 2025, 'The genetic history of the Southern Caucasus from the Bronze Age to the Early Middle Ages: 5,000 years of genetic continuity despite high mobility', 'Cell'],
+  ['10.1016/j.cell.2025.05.009', 'Schütz et al.', 2025, 'Unveiling the origins and population dynamics of the Carpathian Basin Sarmatians through ancient DNA', 'Cell'],
+  ['10.1016/j.cell.2026.10.010', 'Sirak et al.', 2026, 'Ancient genomes illuminate the pre-Columbian demographic history of Colombia', 'Cell'],
   ['10.1186/s13059-026-03968-5', 'Psonis et al.', 2026, 'Genetic affinities between the ancient Greek colony of Amvrakia and its metropolis', 'Genome Biology'],
   ['10.1186/s13059-026-04277-7', "O'Sullivan et al.", 2026, 'Population genomics, demography, and circum-Baltic connectivity of Early Medieval southwestern Finland', 'Genome Biology'],
   ['10.1186/s13059-026-04145-4', 'Williams et al.', 2026, 'Mesopotamian ancient DNA reveals Iron Age integration of heterogeneous Bronze Age genetic ancestries following resettlement', 'Genome Biology'],
@@ -216,6 +245,47 @@ const RECOVERED_VERIFIED_SITES = Object.freeze([
   [/salto casimiro/i, { country: 'Spain', site: 'Salto Casimiro (La Palma)', lat: 28.765, lon: -17.895, worldScope: 'mena' }],
   [/monta[nñ]a mina/i, { country: 'Spain', site: 'Montaña Mina (Lanzarote)', lat: 28.995, lon: -13.6, worldScope: 'mena' }],
   [/\b(?:cascajo|salitre)\b/i, { country: 'Spain', site: 'Tenerife (Canary Islands)', lat: 28.35, lon: -16.55, worldScope: 'mena' }],
+  // v4.5.0 Track 4 verified primary-source published site coordinate recovery
+  [/ballito\s+bay/i, { country: 'South Africa', site: 'Ballito Bay (KwaZulu-Natal)', lat: -29.539, lon: 31.214, worldScope: 'sub_saharan_africa' }],
+  [/champagne\s+castle/i, { country: 'South Africa', site: 'Champagne Castle (KwaZulu-Natal)', lat: -29.093, lon: 29.333, worldScope: 'sub_saharan_africa' }],
+  [/eland\s+cave/i, { country: 'South Africa', site: 'Eland Cave (KwaZulu-Natal)', lat: -28.933, lon: 29.183, worldScope: 'sub_saharan_africa' }],
+  [/\bmfongosi\b/i, { country: 'South Africa', site: 'Mfongosi (KwaZulu-Natal)', lat: -28.717, lon: 30.8, worldScope: 'sub_saharan_africa' }],
+  [/\bnewcastle\b.*south_?africa|south_?africa.*\bnewcastle\b|\bnewcastle\b/i, { country: 'South Africa', site: 'Newcastle (KwaZulu-Natal)', lat: -27.758, lon: 29.932, worldScope: 'sub_saharan_africa' }],
+  [/\bmebrak\b/i, { country: 'Nepal', site: 'Mebrak (Upper Mustang)', lat: 28.817, lon: 83.783, worldScope: 'south_asia' }],
+  [/\bchokhopani\b/i, { country: 'Nepal', site: 'Chokhopani (Mustang)', lat: 28.767, lon: 83.7, worldScope: 'south_asia' }],
+  [/nui\s+nap/i, { country: 'Vietnam', site: 'Nui Nap (Thanh Hoa)', lat: 19.776, lon: 105.714, worldScope: 'southeast_asia' }],
+  [/mai\s+da\s+dieu/i, { country: 'Vietnam', site: 'Mai Da Dieu (Thanh Hoa)', lat: 20.34, lon: 105.22, worldScope: 'southeast_asia' }],
+  [/h+on\s+hai\s+co\s+tien/i, { country: 'Vietnam', site: 'Hon Hai Co Tien (Quang Ninh)', lat: 20.95, lon: 107.08, worldScope: 'southeast_asia' }],
+  [/nam\s+tun/i, { country: 'Vietnam', site: 'Nam Tun (Lai Chau)', lat: 22.39, lon: 103.32, worldScope: 'southeast_asia' }],
+  [/tam\s+hang/i, { country: 'Laos', site: 'Tam Hang (Huaphan)', lat: 20.433, lon: 103.983, worldScope: 'southeast_asia' }],
+  [/tam\s+pa\s+ping/i, { country: 'Laos', site: 'Tam Pa Ping (Huaphan)', lat: 20.205, lon: 103.406, worldScope: 'southeast_asia' }],
+  [/loyang\s+ujung/i, { country: 'Indonesia', site: 'Loyang Ujung Cave (Aceh)', lat: 4.64, lon: 96.84, worldScope: 'southeast_asia' }],
+  [/gua\s+cha/i, { country: 'Malaysia', site: 'Gua Cha Cave (Kelantan)', lat: 4.956, lon: 101.797, worldScope: 'southeast_asia' }],
+  [/supu\s+hujung/i, { country: 'Malaysia', site: 'Supu Hujung (Sabah)', lat: 5.442, lon: 117.953, worldScope: 'southeast_asia' }],
+  [/kinabatagan/i, { country: 'Malaysia', site: 'Kinabatagan (Sabah)', lat: 5.57, lon: 118.23, worldScope: 'southeast_asia' }],
+  [/southcoast.*chincha|peru_chincha/i, { country: 'Peru', site: 'Chincha Valley (South Coast)', lat: -13.41, lon: -76.132, worldScope: 'americas' }],
+  [/upward\s+sun\s+river/i, { country: 'United States', site: 'Upward Sun River (Alaska)', lat: 64.324, lon: -146.97, worldScope: 'americas' }],
+  [/\bbotocudo\b/i, { country: 'Brazil', site: 'Minas Gerais (Botocudo)', lat: -18.85, lon: -41.95, worldScope: 'americas' }],
+  [/straubing[-_\s]*bajuwaren/i, { country: 'Germany', site: 'Straubing-Bajuwarenstraße (Bavaria)', lat: 48.877, lon: 12.573, worldScope: 'europe' }],
+  [/altenerding[-_\s]*klettham/i, { country: 'Germany', site: 'Altenerding-Klettham (Bavaria)', lat: 48.293, lon: 11.908, worldScope: 'europe' }],
+  [/bavaria,\s*altheim/i, { country: 'Germany', site: 'Altheim (Bavaria)', lat: 48.598, lon: 12.198, worldScope: 'europe' }],
+  [/barbing[-_\s]*irlmauth/i, { country: 'Germany', site: 'Barbing-Irlmauth (Bavaria)', lat: 49.004, lon: 12.197, worldScope: 'europe' }],
+  [/burgweinting/i, { country: 'Germany', site: 'Burgweinting (Regensburg)', lat: 48.983, lon: 12.142, worldScope: 'europe' }],
+  [/alteglofsheim/i, { country: 'Germany', site: 'Alteglofsheim (Bavaria)', lat: 48.918, lon: 12.203, worldScope: 'europe' }],
+  [/freiham[-_\s]*nord/i, { country: 'Germany', site: 'Munich Freiham-Nord (Bavaria)', lat: 48.146, lon: 11.404, worldScope: 'europe' }],
+  [/levanluhta/i, { country: 'Finland', site: 'Levanluhta (Isokyrö)', lat: 62.948, lon: 22.416, worldScope: 'europe' }],
+  [/\b[oö]lljs[oö]\b/i, { country: 'Sweden', site: 'Öllsjö (Skåne)', lat: 55.998, lon: 14.072, worldScope: 'europe' }],
+  [/\br[oö]ssberga\b/i, { country: 'Sweden', site: 'Rössberga (Västergötland)', lat: 58.133, lon: 13.55, worldScope: 'europe' }],
+  [/\bajvide\b/i, { country: 'Sweden', site: 'Ajvide (Gotland)', lat: 57.272, lon: 18.145, worldScope: 'europe' }],
+  [/hummervikholmen/i, { country: 'Norway', site: 'Hummervikholmen (Vest-Agder)', lat: 58.067, lon: 7.775, worldScope: 'europe' }],
+  [/\bsteigen\b/i, { country: 'Norway', site: 'Steigen (Nordland)', lat: 67.798, lon: 15.02, worldScope: 'europe' }],
+  [/viminacium/i, { country: 'Serbia', site: 'Viminacium (Kostolac)', lat: 44.734, lon: 21.224, worldScope: 'europe' }],
+  [/pantikapaion/i, { country: 'Ukraine', site: 'Pantikapaion (Kerch)', lat: 45.353, lon: 36.47, worldScope: 'europe' }],
+  [/pokrovka\s+cemetery/i, { country: 'Russia', site: 'Pokrovka (Orenburg)', lat: 51.017, lon: 54.517, worldScope: 'europe' }],
+  [/\bkarlova\b/i, { country: 'Estonia', site: 'Karlova (Tartu)', lat: 58.37, lon: 26.733, worldScope: 'europe' }],
+  [/oblaczkowo/i, { country: 'Poland', site: 'Obłaczkowo (Wielkopolska)', lat: 52.275, lon: 17.56, worldScope: 'europe' }],
+  [/tel\s+shadud/i, { country: 'Israel', site: 'Tel Shadud (Jezreel Valley)', lat: 32.66, lon: 35.225, worldScope: 'mena' }],
+  [/\bikawazu\b/i, { country: 'Japan', site: 'Ikawazu (Aichi, Honshu)', lat: 34.658, lon: 137.136, worldScope: 'east_asia' }],
 ]);
 
 const COUNTRY_NAME_FIX = Object.freeze({
@@ -1057,7 +1127,9 @@ function loadAadrDoiMap(aadrJannoPath, knownCitations) {
       const k = /@\w+\s*\{\s*([^,\s]+)/.exec(entry)?.[1];
       const rawDoi = /\bdoi\s*=\s*[{"']\s*([^}"'\s]+)/i.exec(entry)?.[1];
       if (!k || !rawDoi) continue;
-      const doi = rawDoi.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
+      let doi = rawDoi.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
+      doi = PREPRINT_TO_PUBLISHED_DOI[doi] ?? doi;
+      if (EMBARGOED_DOI_SET_LOCAL.has(doi) || PREPRINT_DOI_RE.test(doi)) continue;
       if (knownCitations.has(doi)) bib.set(k, doi);
     }
   }
@@ -1328,7 +1400,13 @@ export async function buildOpenPca25M89Shards({
       const candC = normalizeCountryName(cand.country).toLowerCase();
       if (!countriesCompatible(candC, rowCountryLow)) continue;
       const candYr = getCandYr(cand);
-      if (Number.isFinite(candYr) && Math.abs(candYr - cleanRow.dateMeanCe) > 2000) continue;
+      if (
+        Number.isFinite(candYr) &&
+        Math.abs(candYr - cleanRow.dateMeanCe) > 2000 &&
+        !(cleanRow.epoch === 'prehistoric' && Math.abs(candYr + 1950 - cleanRow.dateMeanCe) <= 500)
+      ) {
+        continue;
+      }
       if (!bestProj || cand.snpCount > bestProj.snpCount) {
         bestProj = cand;
       }
@@ -1391,7 +1469,8 @@ export async function buildOpenPca25M89Shards({
       let upgradedLat = cleanRow.lat;
       let upgradedLon = cleanRow.lon;
       let upgradedSite = cleanRow.site;
-      if (useProjProv && !person && String(bestProj.lat ?? '').trim() && String(bestProj.lon ?? '').trim()) {
+      const alreadyUpgradedExt = origTrack === 'track_b' && cleanRow.coords !== null && (cleanRow.dois ?? []).includes(projDoi);
+      if (useProjProv && !alreadyUpgradedExt && !person && String(bestProj.lat ?? '').trim() && String(bestProj.lon ?? '').trim()) {
         const pLat = Number(bestProj.lat);
         const pLon = Number(bestProj.lon);
         if (
@@ -1689,22 +1768,17 @@ export async function buildOpenPca25M89Shards({
     const hasGeo = String(cand.lat ?? '').trim() !== '' && String(cand.lon ?? '').trim() !== '' && Number.isFinite(la) && Number.isFinite(lo) && !(la === 0 && lo === 0);
     if (hasGeo) continue;
     if (
-      cand.lowCoverageFlag ||
       typeof cand.snpCount !== 'number' ||
       !Number.isFinite(cand.snpCount) ||
-      cand.snpCount < 50_000 ||
+      cand.snpCount < 30_000 ||
       typeof cand.alphaLsq !== 'number' ||
       !Number.isFinite(cand.alphaLsq) ||
-      cand.alphaLsq < 0.990
+      cand.alphaLsq < 0.985
     ) {
       continue;
     }
     if (!VALID_AADR_ASSESS.has(String(cand.assessment ?? '').trim().toLowerCase())) continue;
-    if (
-      !Array.isArray(cand.coords) ||
-      cand.coords.length !== 25 ||
-      !cand.coords.every(v => typeof v === 'number' && Number.isFinite(v))
-    ) {
+    if (!isValidOpenPca25Coords(cand.coords)) {
       continue;
     }
     const allCids = [canonicalId(cand.sampleId), ...(cand.canonicalIds ?? [])].filter(Boolean);
@@ -1712,21 +1786,25 @@ export async function buildOpenPca25M89Shards({
 
     const recSite = resolveVerifiedSiteRecovery(cand.country, cand.site, cand.groupName);
     if (!recSite) continue;
-    const dateMeanCe = Math.round(Number(cand.dateMedian));
-    if (!String(cand.dateMedian ?? '').trim() || !Number.isFinite(dateMeanCe) || dateMeanCe > 1850) continue;
+    const hasDs2 = String(cand.dateStart ?? '').trim() !== '';
+    const hasDe2 = String(cand.dateStop ?? '').trim() !== '';
+    const ds = hasDs2 ? Number(cand.dateStart) : Number.NaN;
+    const de = hasDe2 ? Number(cand.dateStop) : Number.NaN;
+    const hasDm2 = String(cand.dateMedian ?? '').trim() !== '' && Number.isFinite(Number(cand.dateMedian));
+    const rawDate2 = hasDm2 ? Number(cand.dateMedian) : Number.isFinite(ds) && Number.isFinite(de) ? 0.5 * (ds + de) : Number.NaN;
+    const dateMeanCe = Math.round(rawDate2);
+    if (!Number.isFinite(dateMeanCe) || dateMeanCe > 1850) continue;
     const epoch = epochOf(dateMeanCe);
     if (!epoch || !ANCIENT_EPOCHS.includes(epoch)) continue;
-    const ds = Number(cand.dateStart);
-    const de = Number(cand.dateStop);
-    if (!String(cand.dateStart ?? '').trim() || !String(cand.dateStop ?? '').trim() || !Number.isFinite(ds) || !Number.isFinite(de)) {
+    if (!Number.isFinite(ds) || !Number.isFinite(de)) {
       continue;
     }
     const cal14cMinCe = Math.round(Math.min(ds, dateMeanCe));
     const cal14cMaxCe = Math.round(Math.max(de, dateMeanCe));
-    if (epoch !== 'prehistoric' && cal14cMaxCe - cal14cMinCe > 5000) continue;
+    if (epoch !== 'prehistoric' && cal14cMaxCe - cal14cMinCe > 1000) continue;
 
-    const primaryDoi = allCids.map(c => aadrDoiMap.get(c)).find(Boolean) ?? AADR_DESCRIPTOR_DOI;
-    if (!knownCitations.has(primaryDoi)) continue;
+    const primaryDoi = allCids.map(c => aadrDoiMap.get(c)).find(Boolean) ?? PACKAGE_VERIFIED_DOI[cand.package] ?? AADR_DESCRIPTOR_DOI;
+    if (!knownCitations.has(primaryDoi) || EMBARGOED_DOI_SET_LOCAL.has(primaryDoi) || PREPRINT_DOI_RE.test(primaryDoi)) continue;
 
     const sampleCode = cleanTextField(cand.sampleId)
       .replace(/\.(?:AG|SG|DG|TW|HO|AA|EC|SDG|WGA)\b.*$/i, '')
@@ -1801,18 +1879,14 @@ export async function buildOpenPca25M89Shards({
     netNewCandidates.push({ candRow, person: null, bestProj: cand, recovered: true, allCids });
   }
 
-  // Also collect clean, verified, non-duplicate external primary-source projections (METU Nov 2026,
-  // Poseidon 2026 PRs, and v4.4.0 CC0/CC-BY/MIT Zenodo/Dryad/GitHub 2025-2026 1240K studies)
-  // carrying explicit Crossref-verified primary DOIs, >= 30k SNPs, alpha >= 0.985, and valid land coordinates.
+  // Also collect clean, verified, non-duplicate external & archive primary-source projections (METU Nov 2026,
+  // Poseidon 2026 PRs, uningested verified Community/Minotaur/AADR packages, and v4.4.0/v4.5.0 CC0/CC-BY/MIT
+  // Zenodo/Dryad/GitHub studies) carrying explicit Crossref-verified non-embargoed non-preprint DOIs,
+  // >= 30k SNPs, alpha >= 0.985, and valid land coordinates.
   const localities = readLocalities(ledger);
   const seenExternalSids = new Set();
   for (const cand of byCid.values()) {
-    if (
-      cand.archive === 'aadr-archive' ||
-      cand.archive === 'community-archive' ||
-      cand.archive === 'minotaur-archive' ||
-      cand.archive === 'aadr-ho-modern'
-    ) {
+    if (cand.archive === 'aadr-ho-modern') {
       continue;
     }
     if (String(cand.dateType ?? '').toLowerCase() === 'modern') continue;
@@ -1842,15 +1916,26 @@ export async function buildOpenPca25M89Shards({
     if (netNewCandidates.some(x => x.allCids.some(c => allCids.includes(c)))) continue;
     if (/^(?:Ignore(?:_|$)|GenomeAsia_)|(?:_cont(?:am(?:inated)?)?|_lc)(?:$|[._])|Neanderthal|Denisova|Vindija/i.test(cand.groupName ?? '')) continue;
 
-    const primaryDoi = String(cand.primaryDoi ?? '').trim().toLowerCase();
-    if (!primaryDoi || primaryDoi === AADR_DESCRIPTOR_DOI || !knownCitations.has(primaryDoi)) continue;
+    let rawDoi = String(cand.primaryDoi ?? '').trim().toLowerCase();
+    if (!rawDoi) rawDoi = allCids.map(c => aadrDoiMap.get(c)).find(Boolean) ?? PACKAGE_VERIFIED_DOI[cand.package] ?? '';
+    const primaryDoi = PREPRINT_TO_PUBLISHED_DOI[rawDoi] ?? rawDoi;
+    if (
+      !primaryDoi ||
+      primaryDoi === AADR_DESCRIPTOR_DOI ||
+      EMBARGOED_DOI_SET_LOCAL.has(primaryDoi) ||
+      PREPRINT_DOI_RE.test(primaryDoi) ||
+      !knownCitations.has(primaryDoi)
+    ) {
+      continue;
+    }
 
     const lat = Number(cand.lat);
     const lon = Number(cand.lon);
     if (!String(cand.lat ?? '').trim() || !String(cand.lon ?? '').trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
       continue;
     }
-    const country = normalizeCountryName(cand.country);
+    let country = normalizeCountryName(cand.country);
+    if (!country && cand.package === '2024_Wang_ViennaBasinAvarPeriod') country = 'Austria';
     if (!country || country.length <= 3 || country === '..' || /^(?:unknown|na|n\/a)$/i.test(country)) continue;
     const worldScope = inferWorldScope(country, lat, lon, existingByCountry);
     if (!worldScope || !REGIONAL_SCOPES.includes(worldScope)) continue;
@@ -1875,7 +1960,13 @@ export async function buildOpenPca25M89Shards({
     const cal14cMaxCe = Number.isFinite(de) ? Math.round(Math.max(de, dateMeanCe)) : dateMeanCe + 100;
     if (epoch !== 'prehistoric' && cal14cMaxCe - cal14cMinCe > 1000) continue;
 
-    const cleanSite = cleanTextField(String(cand.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72) || country;
+    let cleanSite = cleanTextField(String(cand.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72) || country;
+    if (cand.package === '2024_Wang_ViennaBasinAvarPeriod' && cleanSite === country) {
+      cleanSite = /csokor/i.test(String(cand.groupName ?? '')) ? 'Vienna Csokorgasse' : 'Leobersdorf';
+    }
+    if (cand.package === '2026_Blocher_RomanFrontier' && /^andreasweg$/i.test(cleanSite)) {
+      cleanSite = 'Altheim (Andreasweg)';
+    }
     if (cleanSite.length <= 3 || /^(?:unknown|na|n\/a|\.\.)$/i.test(cleanSite)) continue;
     const sampleCode = cleanTextField(cand.sampleId)
       .replace(/\.(?:AG|SG|DG|TW|HO|AA|EC|SDG|WGA|CP|UDG|half)\b.*$/i, '')
@@ -2138,9 +2229,28 @@ export async function buildOpenPca25M89Shards({
     }
   }
 
+  // Post-upgrade reconciliation cleanup: drop any superseded metadata-only (coords === null) duplicate rows
+  // exposed as second-name-series after upgrading an existing burial to native OpenPCA-25 coordinates.
+  {
+    const ancientNow = [...trackARows, ...trackBRows].filter(r => r.epoch !== 'modern');
+    const postRec = reconcileWithLedger(ancientNow, ledger);
+    const dropNullIds = new Set(
+      postRec.changes
+        .filter(c => c.reason === 'second-name-series' && c.row.coords === null)
+        .map(c => c.row.id),
+    );
+    if (dropNullIds.size > 0) {
+      for (const list of [trackARows, trackBRows]) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (dropNullIds.has(list[i].id)) list.splice(i, 1);
+        }
+      }
+    }
+  }
+
   const unmatchedArchiveMatched = unmatchedArchiveLowSnp + unmatchedArchiveNonAadr + strandedAadrEligibleCount;
   console.log(
-    `[v4.4.0] Ancient matching: ${matchedAncientCount} projected into OpenPCA-25 ` +
+    `[v4.5.0] Ancient matching: ${matchedAncientCount} projected into OpenPCA-25 ` +
       `(archiveMatched=${archiveMatchedCount}, netNewIngested=${ingestedNetNewBurials}, recoveredGeo=${recoveredGeocodedBurials}, ` +
       `strandedAadrGe30k=${strandedAadrEligibleCount}, aadrLowSnpLt30k=${unmatchedArchiveLowSnp}, ` +
       `nonAadrUnmatched=${unmatchedArchiveNonAadr}, legacyTrackABurials=${legacyTrackABurials.length}, modernMatched=${matchedModernCount})`,
@@ -2475,8 +2585,8 @@ export async function buildOpenPca25M89Shards({
   writeFileSync(path.join(REPO_ROOT, 'src', 'm89Citations.ts'), emitM89CitationsTs(usedCitRows), 'utf8');
 
   const manifestObj = {
-    schemaVersion: '4.4.0',
-    version: '4.4.0',
+    schemaVersion: '4.5.0',
+    version: '4.5.0',
     formatVersion: 2,
     deliveryTier: 'wave4_openpca25_3tier_ohge_v2',
     totalShards: entries.length,
