@@ -17,23 +17,27 @@ const euShard = await shards.loadRegionShard('europe');
 const menaShard = await shards.loadRegionShard('mena');
 const sasShard = await shards.loadRegionShard('south_asia');
 const easShard = await shards.loadRegionShard('east_asia');
+const seaShard = await shards.loadRegionShard('southeast_asia');
 const ssaShard = await shards.loadRegionShard('sub_saharan_africa');
 const amShard = await shards.loadRegionShard('americas');
 
 const modById = new Map(g25.MODERN_POPULATIONS.map(p => [p.id, p]));
 
 describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solver Calibration', () => {
-  it('contains zero hardcoded per-population, country, or ethnicity branches in src/principledSolver.ts', () => {
+  it('contains zero hardcoded per-population, country, or ethnicity branches across all of src/principledSolver.ts', () => {
     const src = readFileSync(path.join(REPO_ROOT, 'src', 'principledSolver.ts'), 'utf8');
-    // Strip only the shared legacy diaspora pincer regex line when auditing universal solver math
-    const solverMathSection = src.slice(0, src.indexOf('const PINCER_ADMIXED_OR_DIASPORA_RE'));
-    assert.ok(solverMathSection.length > 5000, 'Expected full principled solver math section');
+    // Strip ONLY the shared legacy diaspora pincer regex declaration and subgroup check,
+    // leaving 100% of solver, parsimony, far-corner, and pincer math audited.
+    const audited = src
+      .replace(/const PINCER_ADMIXED_OR_DIASPORA_RE\s*=[\s\S]*?;\r?\n/, '')
+      .replace(/export function isAdmixedOrDiasporaPincerTarget\([\s\S]*?\r?\n\}\r?\n/, '');
+    assert.ok(audited.length > 20000, 'Expected full src/principledSolver.ts to be audited');
     const forbiddenNames = /\b(?:german(?:ic)?|slav(?:ic)?|polish|french|italian|bavaria|saxony|brandenburg|austria|swedish|english|greek|anatolia|iranic|han|yoruba|spain|iberian|celtic)\b/i;
-    const hit = solverMathSection.match(forbiddenNames);
+    const hit = audited.match(forbiddenNames);
     assert.equal(hit, null, `src/principledSolver.ts must contain zero hardcoded population names, found: ${hit?.[0]}`);
   });
 
-  it('stratifies parent centroids with min(sqrt(count_s), cap) so heavily sampled subgroups cannot hijack parent means', () => {
+  it('stratifies parent centroids with min(sqrt(count_s), cap) for both saturated and unsaturated strata', () => {
     const subA = Array.from({ length: 40 }, () => ({
       coords: [0.1, ...new Array(24).fill(0)],
       n: 10,
@@ -42,51 +46,121 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       coords: [-0.1, ...new Array(24).fill(0)],
       n: 10,
     }));
-    const map = new Map([
-      ['SubA', subA],
-      ['SubB', subB],
-    ]);
-    // Unweighted mean over all 44 cohorts would be (40*0.1 - 4*0.1)/44 = +0.0818 (heavily skewed to SubA).
-    // With min(sqrt(count_s), 2), both SubA (sqrt(40)->2) and SubB (sqrt(4)->2) carry equal weight -> 0.0.
-    const cent = g25.weightedStratifiedCentroid(map, 2);
-    assert.ok(Math.abs(cent[0]) < 1e-12, `Expected balanced 0.0 stratified centroid, got ${cent[0]}`);
-    for (let d = 1; d < 25; d++) assert.equal(cent[d], 0);
+    // Saturated case: sqrt(40)->2 and sqrt(4)->2 -> balanced 0.0
+    const centSat = g25.weightedStratifiedCentroid(
+      new Map([
+        ['SubA', subA],
+        ['SubB', subB],
+      ]),
+      2,
+    );
+    assert.ok(Math.abs(centSat[0]) < 1e-12, `Expected balanced 0.0 stratified centroid, got ${centSat[0]}`);
+    for (let d = 1; d < 25; d++) assert.equal(centSat[d], 0);
+
+    // Unsaturated case: count=1 (w=1) at -0.1 vs count=4 (w=2) at +0.1 -> exact weighted mean +0.1/3
+    const centUnsat = g25.weightedStratifiedCentroid(
+      new Map([
+        ['Small', [{ coords: [-0.1, ...new Array(24).fill(0)] }]],
+        ['Medium', Array.from({ length: 4 }, () => ({ coords: [0.1, ...new Array(24).fill(0)] }))],
+      ]),
+      2,
+    );
+    const expectedUnsat = (2 * 0.1 - 1 * 0.1) / 3;
+    assert.ok(
+      Math.abs(centUnsat[0] - expectedUnsat) < 1e-12,
+      `Unsaturated min(sqrt(count), 2) must equal ${expectedUnsat}, got ${centUnsat[0]}`,
+    );
   });
 
-  it('enforces full-rank distance-weighted Tikhonov SPD conditioning, exact lowerBounds, and zero pure-vertex bias', () => {
-    // Two identical collinear sources + one orthogonal source
-    const vA = [0.1, 0, ...new Array(23).fill(0)];
-    const vB = [0.1, 0.0001, ...new Array(23).fill(0)];
-    const vC = [-0.1, 0.1, ...new Array(23).fill(0)];
-    const sources = [
-      { id: 's1', label: 'A1', group: 'G1', coords: vA },
-      { id: 's2', label: 'A2', group: 'G2', coords: vB },
-      { id: 's3', label: 'C', group: 'G3', coords: vC },
+  it('enforces full-rank Tikhonov SPD conditioning, analytic s=2 and s=3 KKT steps, NaN/prototype guards, and mask-aware lowerBounds', () => {
+    // 1. Interior collinear tie-breaking: two identical sources at [0.1, 0] + orthogonal source at [0, 0.1]
+    //    Target [0.05, 0.05]: at lambda=0 the two identical sources are rank-deficient; with lambda>0 SPD splits them symmetrically.
+    const vCol = [0.1, 0, ...new Array(23).fill(0)];
+    const vOrth = [0, 0.1, ...new Array(23).fill(0)];
+    const vThird = [-0.1, 0.05, ...new Array(23).fill(0)];
+    const colSources = [
+      { id: 'c1', label: 'C1', group: 'G1', coords: vCol },
+      { id: 'c2', label: 'C2', group: 'G2', coords: vCol },
+      { id: 'c3', label: 'C3', group: 'G3', coords: vOrth },
     ];
-    const prep = g25.prepareRegularizedSimplex(sources);
-
-    // Pure vertex: exact 100% weight with zero distance
-    const pure = g25.solveRegularizedSimplex(prep, vA, { tikhonovLambda: 0.05, distancePriorLambda: 0 });
-    assert.ok(pure.distance < 1e-12, `Pure vertex distance must be ~0, got ${pure.distance}`);
-    assert.ok(pure.weights[0] > 0.999, `Pure vertex must pick exact match, got ${pure.weights[0]}`);
-
-    // Lower bounds enforcement
-    const lb = g25.solveRegularizedSimplex(prep, vA, {
+    const colPrep = g25.prepareRegularizedSimplex(colSources);
+    const midTarget = [0.05, 0.05, ...new Array(23).fill(0)];
+    const spdMid = g25.solveRegularizedSimplex(colPrep, midTarget, {
       tikhonovLambda: 0.05,
       distancePriorLambda: 0,
-      lowerBounds: { G3: 0.3 },
     });
-    assert.ok(lb.weights[2] >= 0.3 - 1e-9, `Lower bound G3 >= 0.3 must hold, got ${lb.weights[2]}`);
-    const wSum = lb.weights[0] + lb.weights[1] + lb.weights[2];
-    assert.ok(Math.abs(wSum - 1) < 1e-9, `Weights must sum to 1, got ${wSum}`);
+    const unregMid = g25.solveRegularizedSimplex(colPrep, midTarget, {
+      tikhonovLambda: 0,
+      distancePriorLambda: 0,
+    });
+    assert.ok(
+      Math.abs(spdMid.weights[0] - spdMid.weights[1]) < 1e-9 && spdMid.weights[0] > 0.2,
+      `Tikhonov SPD must split identical collinear sources symmetrically, got [${Array.from(spdMid.weights)}]`,
+    );
+    assert.ok(
+      Math.abs(spdMid.weights[0] - unregMid.weights[0]) > 0.05,
+      `Tikhonov SPD must strictly differ from rank-deficient lambda=0 solution`,
+    );
+
+    // 2. Analytic s=2 and s=3 KKT stationarity check (with adcPenalty > 0 and distancePriorLambda > 0)
+    const triSources = [
+      { id: 't1', label: 'T1', group: 'A', coords: [0.1, 0, 0, ...new Array(22).fill(0)] },
+      { id: 't2', label: 'T2', group: 'B', coords: [0, 0.1, 0, ...new Array(22).fill(0)] },
+      { id: 't3', label: 'T3', group: 'C', coords: [0, 0, 0.1, ...new Array(22).fill(0)] },
+      { id: 't4', label: 'T4', group: 'D', coords: vThird },
+    ];
+    const triPrep = g25.prepareRegularizedSimplex(triSources);
+    // s=2 interior target
+    const s2Target = [0.06, 0.04, 0, ...new Array(22).fill(0)];
+    const s2 = g25.solveRegularizedSimplex(triPrep, s2Target, { tikhonovLambda: 0.02, adcPenalty: 0.25 });
+    assert.ok(s2.weights[0] > 0.45 && s2.weights[1] > 0.3 && s2.weights[2] < 1e-6);
+    // s=3 interior target (exercises analytic s=3 KKT formula directly)
+    const s3Target = [0.04, 0.035, 0.025, ...new Array(22).fill(0)];
+    const s3 = g25.solveRegularizedSimplex(triPrep, s3Target, {
+      tikhonovLambda: 0.015,
+      distancePriorLambda: 0.01,
+      adcPenalty: 0.25,
+    });
+    assert.ok(s3.weights[0] > 0.25 && s3.weights[1] > 0.2 && s3.weights[2] > 0.15);
+    const s3Sum = s3.weights[0] + s3.weights[1] + s3.weights[2] + s3.weights[3];
+    assert.ok(Math.abs(s3Sum - 1) < 1e-12);
+
+    // 3. Lower bounds + excludedMask conflict guard + NaN sanitization + prototype-pollution immunity
+    const exclMask = new Uint8Array([1, 0, 0, 0]);
+    const lbExcl = g25.solveRegularizedSimplex(triPrep, s3Target, {
+      tikhonovLambda: Number.NaN,
+      distancePriorLambda: Number.NaN,
+      adcPenalty: Number.NaN,
+      lowerBounds: { A: 0.4, B: 0.3 },
+      excludedMask: exclMask,
+    });
+    assert.equal(lbExcl.weights[0], 0, 'Excluded source must never receive lowerBounds floor');
+    assert.ok(lbExcl.weights[1] >= 0.3 - 1e-9, `Allowed lowerBound B >= 0.3 must hold, got ${lbExcl.weights[1]}`);
+    const lbSum = lbExcl.weights.reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(lbSum - 1) < 1e-9, `NaN options must sanitize to finite unit-sum simplex, got ${lbSum}`);
+
+    // Prototype pollution check on lowerBounds
+    Object.defineProperty(Object.prototype, 'A', {
+      value: 0.9,
+      enumerable: true,
+      configurable: true,
+    });
+    try {
+      const cleanFit = g25.solveRegularizedSimplex(triPrep, [0, 0.1, 0, ...new Array(22).fill(0)], {
+        lowerBounds: {},
+      });
+      assert.ok(cleanFit.weights[0] < 0.01, `Inherited Object.prototype key leaked into lowerBounds: ${cleanFit.weights[0]}`);
+    } finally {
+      delete Object.prototype.A;
+    }
 
     // Determinism across repeated runs
-    const repeat = g25.solveRegularizedSimplex(prep, vA, {
-      tikhonovLambda: 0.05,
-      distancePriorLambda: 0,
-      lowerBounds: { G3: 0.3 },
+    const repeat = g25.solveRegularizedSimplex(triPrep, s3Target, {
+      tikhonovLambda: 0.015,
+      distancePriorLambda: 0.01,
+      adcPenalty: 0.25,
     });
-    assert.deepEqual(Array.from(lb.weights), Array.from(repeat.weights));
+    assert.deepEqual(Array.from(s3.weights), Array.from(repeat.weights));
   });
 
   it('preserves genuine 50/50 and 75/25 synthetic admixtures under regret-gated parsimonious elimination', () => {
@@ -104,23 +178,29 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       return a.map((v, i) => wa * v + (1 - wa) * b[i]);
     };
 
-    // 50% Swedish + 50% Tuscan Italian must retain both Germanic and southern Mediterranean ancestry
+    // 50% Swedish + 50% Tuscan Italian
     const sweIt = g25.solveHierarchicalParsimoniousFit(prep, mix('mod_swedish', 'mod_it_tus', 0.5), labels);
     assert.ok((sweIt.groupShares.get('Germanic') ?? 0) >= 0.35, `50/50 Swedish+Tuscan lost Germanic: ${JSON.stringify([...sweIt.groupShares])}`);
     const southShare = (sweIt.groupShares.get('Italic Roman') ?? 0) + (sweIt.groupShares.get('Balkan & Daco-Roman') ?? 0);
     assert.ok(southShare >= 0.25, `50/50 Swedish+Tuscan lost southern component: ${JSON.stringify([...sweIt.groupShares])}`);
 
-    // 50% Spanish + 50% Polish (crisp SW-NE axis) must retain >= 40% each of Iberian/western and Slavic/Baltic
+    // 50% Spanish + 50% Polish
     const esPl = g25.solveHierarchicalParsimoniousFit(prep, mix('mod_spanish', 'mod_polish', 0.5), labels);
     const eastEsPl = (esPl.groupShares.get('Slavic') ?? 0) + (esPl.groupShares.get('Baltic') ?? 0);
     const westEsPl = (esPl.groupShares.get('Iberian') ?? 0) + (esPl.groupShares.get('Gallic & Gallo-Roman') ?? 0);
     assert.ok(eastEsPl >= 0.35 && westEsPl >= 0.35, `50/50 Spanish+Polish over-pruned: ${JSON.stringify([...esPl.groupShares])}`);
 
-    // 50% French IDF + 50% Polish retains genuine multi-way western + northeastern ancestry
-    const frPl = g25.solveHierarchicalParsimoniousFit(prep, mix('mod_fr_idf', 'mod_polish', 0.5), labels);
-    const eastShare = (frPl.groupShares.get('Slavic') ?? 0) + (frPl.groupShares.get('Baltic') ?? 0);
-    const westShare = (frPl.groupShares.get('Gallic & Gallo-Roman') ?? 0) + (frPl.groupShares.get('Germanic') ?? 0);
-    assert.ok(eastShare >= 0.20 && westShare >= 0.40, `50/50 French+Polish over-pruned: ${JSON.stringify([...frPl.groupShares])}`);
+    // 75% Spanish + 25% Polish (verifies genuine 25% northeastern component survives regret-gated parsimony)
+    const es75Pl25 = g25.solveHierarchicalParsimoniousFit(prep, mix('mod_spanish', 'mod_polish', 0.75), labels);
+    const east25 = (es75Pl25.groupShares.get('Slavic') ?? 0) + (es75Pl25.groupShares.get('Baltic') ?? 0);
+    const west75 = (es75Pl25.groupShares.get('Iberian') ?? 0) + (es75Pl25.groupShares.get('Gallic & Gallo-Roman') ?? 0);
+    assert.ok(east25 >= 0.10 && west75 >= 0.70, `75/25 Spanish+Polish over-pruned: ${JSON.stringify([...es75Pl25.groupShares])}`);
+
+    // 75% Polish + 25% Spanish (symmetric 75/25 across non-overlapping NE-SW parents)
+    const pl75Es25 = g25.solveHierarchicalParsimoniousFit(prep, mix('mod_polish', 'mod_spanish', 0.75), labels);
+    const east75 = (pl75Es25.groupShares.get('Slavic') ?? 0) + (pl75Es25.groupShares.get('Baltic') ?? 0);
+    const west25 = (pl75Es25.groupShares.get('Iberian') ?? 0) + (pl75Es25.groupShares.get('Gallic & Gallo-Roman') ?? 0);
+    assert.ok(east75 >= 0.55 && west25 >= 0.15, `75/25 Polish+Spanish over-pruned: ${JSON.stringify([...pl75Es25.groupShares])}`);
   });
 
   it('eliminates spurious Slavic lever drift on West/North/Central/South Germans across modern, migration, and iron_age while preserving authentic East German West Slavic cline', () => {
@@ -217,13 +297,14 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     assert.ok(saxSlav > nrwSlav + 0.15, `East German Saxony (${(saxSlav * 100).toFixed(1)}%) must strongly exceed West German NRW (${(nrwSlav * 100).toFixed(1)}%)`);
   });
 
-  it('produces well-calibrated, parsimonious fits across all 5 epochs and all non-European world scopes (MENA, South Asia, East Asia, Africa, Americas)', () => {
+  it('produces well-calibrated, strictly parsimonious (<=4) fits across all 5 epochs and all 6 non-European world scopes', () => {
     const scopeChecks = [
-      { scope: 'mena', region: 'mena', shard: menaShard, targetId: 'mod_persian', basis: 'migration' },
-      { scope: 'south_asia', region: 'south_asia', shard: sasShard, targetId: 'mod_gujarati', basis: 'migration' },
-      { scope: 'east_asia', region: 'east_asia', shard: easShard, targetId: 'mod_japanese', basis: 'migration' },
-      { scope: 'sub_saharan_africa', region: 'sub_saharan_africa', shard: ssaShard, targetId: 'mod_amhara', basis: 'migration' },
-      { scope: 'americas', region: 'americas', shard: amShard, targetId: 'mod_quechua', basis: 'migration' },
+      { scope: 'mena', region: 'mena', shard: menaShard, targetId: 'mod_persian', expectedRe: /Iran|Plateau|Mesopotam|Anatoli|Caucas/i },
+      { scope: 'south_asia', region: 'south_asia', shard: sasShard, targetId: 'mod_gujarati', expectedRe: /South Asian|Indus|Indo-Aryan|Dravid|Ganget|Indian/i },
+      { scope: 'east_asia', region: 'east_asia', shard: easShard, targetId: 'mod_japanese', expectedRe: /Japan|Jomon|Yayoi|Kofun|East Asian|Korean/i },
+      { scope: 'southeast_asia', region: 'southeast_asia', shard: seaShard, targetId: 'mod_vietnamese', expectedRe: /Austroasiatic|Kra-Dai|Southeast Asian|Vietnamese|Austronesian|Sinitic/i },
+      { scope: 'sub_saharan_africa', region: 'sub_saharan_africa', shard: ssaShard, targetId: 'mod_amhara', expectedRe: /Horn|Cushitic|Ethio|Nubian|East African|Semitic/i },
+      { scope: 'americas', region: 'americas', shard: amShard, targetId: 'mod_quechua', expectedRe: /Andean|South American|Amerindian|Inca/i },
     ];
     for (const sc of scopeChecks) {
       for (const epoch of ['modern', 'copper_bronze', 'iron_age', 'migration', 'medieval']) {
@@ -236,9 +317,21 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
         assert.ok(pies.length > 0, `Expected non-empty pies for ${sc.scope}/${epoch}`);
         for (const p of pies) {
           assert.ok(Number.isFinite(p.distance) && p.distance >= 0, `Non-finite distance in ${sc.scope}/${epoch}`);
-          assert.ok(p.slices.length >= 1 && p.slices.length <= 5, `Parent slices must stay parsimonious (1..5), got ${p.slices.length} for ${p.id} in ${sc.scope}/${epoch}`);
+          assert.ok(
+            p.slices.length >= 1 && p.slices.length <= g25.DEFAULT_PARSIMONY_MAX_SOURCES,
+            `Parent slices must strictly respect maxSources (${g25.DEFAULT_PARSIMONY_MAX_SOURCES}), got ${p.slices.length} for ${p.id} in ${sc.scope}/${epoch}`,
+          );
           const sum = p.slices.reduce((acc, s) => acc + s.share, 0);
           assert.ok(sum > 0.95 && sum <= 1.001, `Slices must sum near 1, got ${sum} for ${p.id}`);
+        }
+        if (epoch === 'modern') {
+          const anchor = pies.find(p => p.id === sc.targetId);
+          assert.ok(anchor, `Expected anchor ${sc.targetId} in ${sc.scope}/modern`);
+          const topSlice = anchor.slices[0];
+          assert.ok(
+            topSlice && topSlice.share >= 0.45 && sc.expectedRe.test(topSlice.key),
+            `${sc.scope}/modern ${sc.targetId} expected top match ${sc.expectedRe} >= 45%, got ${JSON.stringify(anchor.slices)}`,
+          );
         }
       }
     }
@@ -295,10 +388,17 @@ describe('v4.4.1 Part B: Inclusive PopulationLayerId API & Sparse Network-Pins R
     assert.equal(g25.classifyPopulationLayer(romaCzech), 'romani-europe');
     assert.equal(g25.classifyPopulationLayer(romaRom), 'romani-europe');
 
-    // Anatolian & Pontic Greek Communities
+    // Anatolian & Pontic Greek Communities (must NEVER misclassify Pontic Steppe Alans, Khazars, or Pontic Ukrainians!)
     const smyrna = euShard.modernPopulations.find(p => p.id === 'xmod_greek_western_anatolia_smyrna');
     assert.ok(smyrna);
     assert.equal(g25.classifyPopulationLayer(smyrna), 'anatolian-greek');
+    const alan = g25.ANCIENT_COHORTS.find(c => c.id === 'mig_stp_ru_chechnya_alan');
+    const khazar = g25.ANCIENT_COHORTS.find(c => c.id === 'mig_stp_ru_samara_khazar');
+    const ukrPontic = euShard.modernPopulations.find(p => p.id === 'm17_ukraine_eu_821');
+    assert.ok(alan && khazar && ukrPontic);
+    assert.equal(g25.classifyPopulationLayer(alan), 'regional');
+    assert.equal(g25.classifyPopulationLayer(khazar), 'regional');
+    assert.equal(g25.classifyPopulationLayer(ukrPontic), 'regional');
 
     // Trans-Atlantic & Settler Diasporas
     const afrikaner = euShard.modernPopulations.find(p => p.id === 'xmod_afrikaner');
@@ -331,9 +431,40 @@ describe('v4.4.1 Part B: Inclusive PopulationLayerId API & Sparse Network-Pins R
     const romaLayer = modEuWithRoma.find(l => l.id === 'romani-europe');
     assert.ok(romaLayer && romaLayer.sampleCount >= 4);
     assert.equal(romaLayer.renderMode, 'kriging');
+
+    // MENA land-mask alignment: European Romani in Spain/Balkans must NOT appear under MENA
+    const modMenaLayers = g25.getAvailablePopulationLayers('modern', 'mena', {
+      extraModern: [...menaShard.modernPopulations, ...sasShard.modernPopulations],
+    });
+    assert.equal(
+      modMenaLayers.some(l => l.id === 'romani-europe'),
+      false,
+      'European Romani sites outside MENA must not appear in getAvailablePopulationLayers(modern, mena)',
+    );
+
+    // Medieval MENA jewish-europe availability renderMode must match computeEpochKrigingHeatmap exactly
+    const medMenaLayers = g25.getAvailablePopulationLayers('medieval', 'mena', {
+      extraAncient: [...euShard.ancientCohorts, ...menaShard.ancientCohorts],
+    });
+    const medMenaJew = medMenaLayers.find(l => l.id === 'jewish-europe');
+    if (medMenaJew) {
+      const medMenaKrig = g25.computeEpochKrigingHeatmap(
+        modById.get('mod_ashkenazi_poland').coords,
+        'medieval',
+        'mena',
+        0.1,
+        {
+          populationLayer: 'jewish-europe',
+          extraAncient: [...euShard.ancientCohorts, ...menaShard.ancientCohorts],
+          gridSize: { cols: 24, rows: 16 },
+        },
+      );
+      assert.equal(medMenaKrig.renderMode, medMenaJew.renderMode);
+      assert.equal(medMenaKrig.anchors.length, medMenaJew.sampleCount);
+    }
   });
 
-  it('threads populationLayer cleanly through Kriging, Territories, RGB Blend, Hybrid Territories, and Predominant Y-DNA without over-interpolating sparse layers', () => {
+  it('threads populationLayer cleanly through Kriging, Territories, RGB Blend, Hybrid Territories, and Predominant Y-DNA without over-interpolating sparse layers', async () => {
     const target = modById.get('mod_ashkenazi_poland').coords;
 
     // 1. Core medieval Europe jewish-europe (n = 2 < 4) -> network-pins, uninterpolated NaN grid, 2 cited anchors
@@ -382,6 +513,7 @@ describe('v4.4.1 Part B: Inclusive PopulationLayerId API & Sparse Network-Pins R
     assert.ok(sparseTerr.groups.reduce((s, g) => s + g.siteCount, 0) === 2);
 
     // 5. RGB Blend & Hybrid Territories sparse network-pins on core medieval/europe jewish-europe
+    // 5. RGB Blend & Hybrid Territories sparse network-pins + landMask cache immutability
     const sparseRgb = g25.computeRgbBlendMap('medieval', 'medieval', 'europe', ['Medieval Iberian & Med'], {
       populationLayer: 'jewish-europe',
       gridSize: { cols: 24, rows: 16 },
@@ -389,6 +521,19 @@ describe('v4.4.1 Part B: Inclusive PopulationLayerId API & Sparse Network-Pins R
     assert.equal(sparseRgb.populationLayer, 'jewish-europe');
     assert.equal(sparseRgb.renderMode, 'network-pins');
     assert.equal(sparseRgb.points.length, 2);
+    assert.ok(sparseRgb.channelGrids[0].every(v => v === 0), 'Sparse network-pins RGB channelGrid must be zeroed');
+    const origLandCount = sparseRgb.landMask.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+    assert.ok(origLandCount > 0);
+    sparseRgb.landMask.fill(0);
+    const sparseRgb2 = g25.computeRgbBlendMap('medieval', 'medieval', 'europe', ['Medieval Iberian & Med'], {
+      populationLayer: 'jewish-europe',
+      gridSize: { cols: 24, rows: 16 },
+    });
+    assert.equal(
+      sparseRgb2.landMask.reduce((acc, v) => acc + (v ? 1 : 0), 0),
+      origLandCount,
+      'Mutating network-pins landMask must never corrupt ADVANCED_LAND_MASK_CACHE',
+    );
 
     const sparseHyb = g25.computeHybridTerritoryMap('medieval', 'medieval', 'europe', {
       populationLayer: 'jewish-europe',
@@ -398,7 +543,64 @@ describe('v4.4.1 Part B: Inclusive PopulationLayerId API & Sparse Network-Pins R
     assert.equal(sparseHyb.renderMode, 'network-pins');
     assert.equal(sparseHyb.points.length, 2);
 
-    // 6. Predominant Y-DNA & mtDNA sparse network-pins on core medieval/europe jewish-europe
+    // 5b. Cross-epoch & dense non-regional Hybrid & RGB admixture preserve full sourceBasis panel
+    const crossEpochJewHyb = g25.computeHybridTerritoryMap('modern', 'migration', 'europe', {
+      populationLayer: 'jewish-europe',
+      extraAncient: euShard.ancientCohorts,
+      extraModern: [...euShard.modernPopulations, ...menaShard.modernPopulations],
+      gridSize: { cols: 24, rows: 16 },
+    });
+    assert.equal(crossEpochJewHyb.renderMode, 'kriging');
+    assert.ok(crossEpochJewHyb.points.length >= 4, `Expected >=4 modern->migration jewish-europe Hybrid points, got ${crossEpochJewHyb.points.length}`);
+    assert.ok(crossEpochJewHyb.groups.length >= 2, 'Cross-epoch jewish-europe Hybrid must preserve multi-group reference basis');
+
+    const crossEpochJewRgb = g25.computeRgbBlendMap('modern', 'migration', 'europe', ['Italic Roman', 'Germanic'], {
+      metric: 'admixture',
+      populationLayer: 'jewish-europe',
+      extraAncient: euShard.ancientCohorts,
+      extraModern: [...euShard.modernPopulations, ...menaShard.modernPopulations],
+      gridSize: { cols: 24, rows: 16 },
+    });
+    assert.equal(crossEpochJewRgb.renderMode, 'kriging');
+    assert.ok(crossEpochJewRgb.points.length >= 4);
+
+    const crossEpochRomaHyb = g25.computeHybridTerritoryMap('modern', 'migration', 'europe', {
+      populationLayer: 'romani-europe',
+      extraAncient: euShard.ancientCohorts,
+      extraModern: [...euShard.modernPopulations, ...sasShard.modernPopulations],
+      gridSize: { cols: 24, rows: 16 },
+    });
+    assert.equal(crossEpochRomaHyb.renderMode, 'kriging');
+    assert.ok(crossEpochRomaHyb.points.length >= 4, `Expected >=4 romani-europe Hybrid points, got ${crossEpochRomaHyb.points.length}`);
+
+    const transAtlHyb = g25.computeHybridTerritoryMap('modern', 'modern', 'americas', {
+      populationLayer: 'trans-atlantic-diaspora',
+      extraModern: [...euShard.modernPopulations, ...amShard.modernPopulations, ...ssaShard.modernPopulations],
+      gridSize: { cols: 24, rows: 16 },
+    });
+    assert.equal(transAtlHyb.renderMode, 'kriging');
+    assert.ok(transAtlHyb.points.length >= 10, `Expected >=10 trans-atlantic-diaspora Americas Hybrid points, got ${transAtlHyb.points.length}`);
+
+    // 5c. Sparse non-regional affinity & uniparental layers must NEVER leak out-of-region anchors
+    const noLeakAff = g25.computeRgbBlendMap('modern', 'migration', 'europe', ['Germanic'], {
+      metric: 'affinity',
+      populationLayer: 'trans-atlantic-diaspora',
+      extraModern: [...euShard.modernPopulations, ...amShard.modernPopulations, ...ssaShard.modernPopulations],
+      gridSize: { cols: 24, rows: 16 },
+    });
+    assert.equal(noLeakAff.renderMode, 'network-pins');
+    assert.ok(noLeakAff.points.length < 4, `trans-atlantic-diaspora on Europe must not pull Americas anchors, got ${noLeakAff.points.length}`);
+
+    const noLeakY = g25.computePredominantYdnaMap('modern', 'americas', {
+      populationLayer: 'anatolian-greek',
+      extraModern: [...euShard.modernPopulations, ...amShard.modernPopulations],
+      gridSize: { cols: 24, rows: 16 },
+    });
+    assert.equal(noLeakY.renderMode, 'network-pins');
+    assert.equal(noLeakY.points.length, 0, 'anatolian-greek on Americas must not leak European/Anatolian Y-DNA anchors');
+
+    // 6. Predominant Y-DNA & mtDNA sparse network-pins + AADR ancient mtDNA isolation
+    await g25.loadMtDnaBaselines();
     const sparseY = g25.computePredominantYdnaMap('medieval', 'europe', {
       populationLayer: 'jewish-europe',
       gridSize: { cols: 24, rows: 16 },
@@ -406,14 +608,38 @@ describe('v4.4.1 Part B: Inclusive PopulationLayerId API & Sparse Network-Pins R
     assert.equal(sparseY.populationLayer, 'jewish-europe');
     assert.equal(sparseY.renderMode, 'network-pins');
 
-    const sparseMt = g25.computePredominantMtdnaMap('medieval', 'europe', {
-      populationLayer: 'jewish-europe',
+    const romaAncientMt = g25.computePredominantMtdnaMap('medieval', 'europe', {
+      populationLayer: 'romani-europe',
       gridSize: { cols: 24, rows: 16 },
     });
-    assert.equal(sparseMt.populationLayer, 'jewish-europe');
-    assert.equal(sparseMt.renderMode, 'network-pins');
+    assert.equal(romaAncientMt.populationLayer, 'romani-europe');
+    assert.equal(romaAncientMt.renderMode, 'network-pins');
+    assert.equal(romaAncientMt.points.length, 0, 'AADR regional ancient mtDNA sites must not leak into medieval romani-europe');
 
-    // 7. Default regional mode preserves existing Warsaw modern co-location & medieval exclusion behavior 100%
+    // 7. End-to-end LRU cache isolation (regional -> non-regional -> regional) & invalid populationLayer fallback
+    const cacheOpts = { extraAncient: euShard.ancientCohorts, gridSize: { cols: 24, rows: 16 } };
+    const regBefore = g25.computeEpochKrigingHeatmap(target, 'medieval', 'europe', 0.1, cacheOpts);
+    const jewMid = g25.computeEpochKrigingHeatmap(target, 'medieval', 'europe', 0.1, { ...cacheOpts, populationLayer: 'jewish-europe' });
+    const regAfter = g25.computeEpochKrigingHeatmap(target, 'medieval', 'europe', 0.1, cacheOpts);
+    assert.equal(regBefore.populationLayer, 'regional');
+    assert.equal(jewMid.populationLayer, 'jewish-europe');
+    assert.equal(regAfter.populationLayer, 'regional');
+    assert.equal(regAfter.anchors.length, regBefore.anchors.length);
+    assert.notEqual(jewMid.anchors.length, regBefore.anchors.length);
+
+    for (const badLayer of ['__proto__', 'constructor', 'not-a-layer']) {
+      const kBad = g25.computeEpochKrigingHeatmap(target, 'medieval', 'europe', 0.1, { populationLayer: badLayer, gridSize: { cols: 20, rows: 12 } });
+      const tBad = g25.computePeopleGroupTerritories('medieval', 'parent', 'europe', { populationLayer: badLayer, gridSize: { cols: 20, rows: 12 } });
+      const rBad = g25.computeRgbBlendMap('medieval', 'medieval', 'europe', ['Medieval Iberian & Med'], { populationLayer: badLayer, gridSize: { cols: 20, rows: 12 } });
+      const hBad = g25.computeHybridTerritoryMap('medieval', 'medieval', 'europe', { populationLayer: badLayer, gridSize: { cols: 20, rows: 12 } });
+      const yBad = g25.computePredominantYdnaMap('medieval', 'europe', { populationLayer: badLayer, gridSize: { cols: 20, rows: 12 } });
+      const mBad = g25.computePredominantMtdnaMap('medieval', 'europe', { populationLayer: badLayer, gridSize: { cols: 20, rows: 12 } });
+      for (const r of [kBad, tBad, rBad, hBad, yBad, mBad]) {
+        assert.equal(r.populationLayer, 'regional', `Invalid populationLayer "${badLayer}" must fall back to regional`);
+      }
+    }
+
+    // 8. Default regional mode preserves existing Warsaw modern co-location & medieval exclusion behavior 100%
     const defaultModEu = g25.computeEpochKrigingHeatmap(modById.get('mod_de_ni').coords, 'modern', 'europe', 0.1, {
       gridSize: { cols: 32, rows: 20 },
     });

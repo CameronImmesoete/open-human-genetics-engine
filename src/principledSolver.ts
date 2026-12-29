@@ -449,6 +449,7 @@ function solveShiftedCore(
       const spEff = hasAdc ? spCur + adcOffset : 0;
       let gradDotW = 0;
       let minGrad = Infinity;
+      let minInactiveGrad = Infinity;
       let bestAdd = -1;
       if (sCount === 2) {
         const i0 = active[0], w0 = outWeights[i0];
@@ -460,9 +461,10 @@ function solveShiftedCore(
           const acc = gram[rowOff + i0] * w0 + gram[rowOff + i1] * w1 + (wj > 0 ? diagReg[j] * wj : 0);
           const gj = 2 * (acc - yDotA[j] + (hasAdc ? spEff * penVec[j] : 0)) + linCost[j];
           gradDotW += gj * wj;
-          if (gj < minGrad) {
-            minGrad = gj;
-            if (!inActive[j]) bestAdd = j;
+          if (gj < minGrad) minGrad = gj;
+          if (!inActive[j] && gj < minInactiveGrad) {
+            minInactiveGrad = gj;
+            bestAdd = j;
           }
         }
       } else if (sCount === 3) {
@@ -480,9 +482,10 @@ function solveShiftedCore(
             (wj > 0 ? diagReg[j] * wj : 0);
           const gj = 2 * (acc - yDotA[j] + (hasAdc ? spEff * penVec[j] : 0)) + linCost[j];
           gradDotW += gj * wj;
-          if (gj < minGrad) {
-            minGrad = gj;
-            if (!inActive[j]) bestAdd = j;
+          if (gj < minGrad) minGrad = gj;
+          if (!inActive[j] && gj < minInactiveGrad) {
+            minInactiveGrad = gj;
+            bestAdd = j;
           }
         }
       } else if (sCount === 4) {
@@ -502,9 +505,10 @@ function solveShiftedCore(
             (wj > 0 ? diagReg[j] * wj : 0);
           const gj = 2 * (acc - yDotA[j] + (hasAdc ? spEff * penVec[j] : 0)) + linCost[j];
           gradDotW += gj * wj;
-          if (gj < minGrad) {
-            minGrad = gj;
-            if (!inActive[j]) bestAdd = j;
+          if (gj < minGrad) minGrad = gj;
+          if (!inActive[j] && gj < minInactiveGrad) {
+            minInactiveGrad = gj;
+            bestAdd = j;
           }
         }
       } else if (sCount === 5) {
@@ -526,9 +530,10 @@ function solveShiftedCore(
             (wj > 0 ? diagReg[j] * wj : 0);
           const gj = 2 * (acc - yDotA[j] + (hasAdc ? spEff * penVec[j] : 0)) + linCost[j];
           gradDotW += gj * wj;
-          if (gj < minGrad) {
-            minGrad = gj;
-            if (!inActive[j]) bestAdd = j;
+          if (gj < minGrad) minGrad = gj;
+          if (!inActive[j] && gj < minInactiveGrad) {
+            minInactiveGrad = gj;
+            bestAdd = j;
           }
         }
       } else if (sCount === 6) {
@@ -552,9 +557,10 @@ function solveShiftedCore(
             (wj > 0 ? diagReg[j] * wj : 0);
           const gj = 2 * (acc - yDotA[j] + (hasAdc ? spEff * penVec[j] : 0)) + linCost[j];
           gradDotW += gj * wj;
-          if (gj < minGrad) {
-            minGrad = gj;
-            if (!inActive[j]) bestAdd = j;
+          if (gj < minGrad) minGrad = gj;
+          if (!inActive[j] && gj < minInactiveGrad) {
+            minInactiveGrad = gj;
+            bestAdd = j;
           }
         }
       } else {
@@ -570,16 +576,18 @@ function solveShiftedCore(
           if (wj > 0) acc += diagReg[j] * wj;
           const gj = 2 * (acc - yDotA[j] + (hasAdc ? spEff * penVec[j] : 0)) + linCost[j];
           gradDotW += gj * wj;
-          if (gj < minGrad) {
-            minGrad = gj;
-            if (!inActive[j]) bestAdd = j;
+          if (gj < minGrad) minGrad = gj;
+          if (!inActive[j] && gj < minInactiveGrad) {
+            minInactiveGrad = gj;
+            bestAdd = j;
           }
         }
       }
-      if (gradDotW - minGrad <= FW_TOL || bestAdd < 0) {
+      if (gradDotW - minGrad <= FW_TOL) {
         converged = true;
         break;
       }
+      if (bestAdd < 0) break;
       active[sCount++] = bestAdd;
       inActive[bestAdd] = 1;
     } else {
@@ -776,9 +784,23 @@ export function solveRegularizedSimplex(
     };
   }
 
-  const lambdaTik = Math.max(0, options.tikhonovLambda ?? DEFAULT_TIKHONOV_LAMBDA);
-  const lambdaLin = Math.max(0, options.distancePriorLambda ?? DEFAULT_DISTANCE_PRIOR_LAMBDA);
-  const adcPenalty = Math.max(0, options.adcPenalty ?? 0);
+  const rawTik = options.tikhonovLambda;
+  const lambdaTik =
+    rawTik === undefined
+      ? DEFAULT_TIKHONOV_LAMBDA
+      : Number.isFinite(rawTik) && rawTik >= 0
+        ? rawTik
+        : DEFAULT_TIKHONOV_LAMBDA;
+  const rawLin = options.distancePriorLambda;
+  const lambdaLin =
+    rawLin === undefined
+      ? DEFAULT_DISTANCE_PRIOR_LAMBDA
+      : Number.isFinite(rawLin) && rawLin >= 0
+        ? rawLin
+        : DEFAULT_DISTANCE_PRIOR_LAMBDA;
+  const rawAdc = options.adcPenalty;
+  const adcPenalty =
+    rawAdc !== undefined && Number.isFinite(rawAdc) && rawAdc >= 0 ? rawAdc : 0;
   const hasAdc = adcPenalty > 0;
   const halfAdc = 0.5 * adcPenalty;
 
@@ -819,10 +841,13 @@ export function solveRegularizedSimplex(
   const lowerBounds = options.lowerBounds;
   if (lowerBounds) {
     const { floors, shiftDotA, shiftLin } = workspace;
+    const aMask = options.allowedMask;
+    const eMask = options.excludedMask;
     floors.fill(0);
     let sumL = 0;
     if (lowerBounds instanceof Float64Array) {
       for (let i = 0; i < k && i < lowerBounds.length; i++) {
+        if ((aMask && !aMask[i]) || (eMask && eMask[i])) continue;
         const v = lowerBounds[i];
         if (Number.isFinite(v) && v > 0) {
           floors[i] = v;
@@ -832,20 +857,33 @@ export function solveRegularizedSimplex(
     } else if (prepared.uniqueGroupIndex) {
       const idxMap = prepared.uniqueGroupIndex;
       for (const grp in lowerBounds) {
+        if (!Object.prototype.hasOwnProperty.call(lowerBounds, grp)) continue;
         const v = lowerBounds[grp];
         if (Number.isFinite(v) && v > 0) {
           const idx = idxMap.get(grp);
-          if (idx !== undefined) {
+          if (idx !== undefined && !(aMask && !aMask[idx]) && !(eMask && eMask[idx])) {
             floors[idx] = v;
             sumL += v;
           }
         }
       }
     } else {
-      for (let i = 0; i < k; i++) {
-        const v = lowerBounds[prepared.sources[i].group];
-        if (Number.isFinite(v) && v > 0) {
-          floors[i] = v;
+      for (const grp in lowerBounds) {
+        if (!Object.prototype.hasOwnProperty.call(lowerBounds, grp)) continue;
+        const v = lowerBounds[grp];
+        if (!Number.isFinite(v) || v <= 0) continue;
+        let bestIdx = -1;
+        let bestDSq = Infinity;
+        for (let i = 0; i < k; i++) {
+          if ((aMask && !aMask[i]) || (eMask && eMask[i])) continue;
+          if (prepared.sources[i].group !== grp) continue;
+          if (distsSq[i] < bestDSq) {
+            bestDSq = distsSq[i];
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0) {
+          floors[bestIdx] = v;
           sumL += v;
         }
       }
@@ -1028,12 +1066,14 @@ export function solveHierarchicalParsimoniousFit(
         const subLb = prepared.workspace.subLb;
         subLb.fill(0);
         for (const grp in options.lowerBounds) {
+          if (!Object.prototype.hasOwnProperty.call(options.lowerBounds, grp)) continue;
           const v = options.lowerBounds[grp];
           if (Number.isFinite(v) && v > 0) {
             const idx = idxMap.get(grp);
-            if (idx !== undefined) {
+            if (idx !== undefined && !(excludedMask && excludedMask[idx])) {
               protectedIdx[idx] = 1;
               subLb[idx] = v;
+              protectedGroups.add(grp);
               hasAnyProtected = true;
             }
           }
@@ -1041,9 +1081,13 @@ export function solveHierarchicalParsimoniousFit(
         if (hasAnyProtected) subLowerBounds = subLb;
       } else {
         for (let i = 0; i < k; i++) {
-          const v = options.lowerBounds[groupBySourceIndex[i]];
+          if (excludedMask && excludedMask[i]) continue;
+          const grp = groupBySourceIndex[i];
+          if (!Object.prototype.hasOwnProperty.call(options.lowerBounds, grp)) continue;
+          const v = options.lowerBounds[grp];
           if (Number.isFinite(v) && v > 0) {
             protectedIdx[i] = 1;
+            protectedGroups.add(grp);
             hasAnyProtected = true;
           }
         }
@@ -1089,65 +1133,74 @@ export function solveHierarchicalParsimoniousFit(
     excludedMask,
   });
   const reuseTargetPrecomp = { ySq: prepared.workspace.lastYSq };
-  const baseDist = cur.distance;
-  const regretEps = baseDist > 0.025 ? Math.min(rawRegretEps, 0.0012) : rawRegretEps;
 
-  // Fast path: in subgroup mode (regretEps <= 0), cap cardinality in one pass without Set/Array allocations.
-  let activeCount = 0;
-  for (let i = 0; i < k; i++) {
-    if (cur.weights[i] >= 0.005) activeCount += 1;
-  }
+  const applyParsimony = (
+    startSol: RegularizedSimplexSolution,
+    activeExclMask: Uint8Array | undefined,
+  ): RegularizedSimplexSolution => {
+    let sol = startSol;
+    const baseDist = sol.distance;
+    const regretEps = baseDist > 0.025 ? Math.min(rawRegretEps, 0.0012) : rawRegretEps;
 
-  if (isSubgroupMode && regretEps <= 0) {
-    if (activeCount > maxSources) {
-      const trialAllowed = prepared.workspace.trialAllowed;
-      trialAllowed.fill(0);
-      let keptCount = 0;
-      if (hasAnyProtected) {
-        for (let i = 0; i < k; i++) {
-          if (protectedIdx[i] && !(excludedMask && excludedMask[i])) {
-            trialAllowed[i] = 1;
-            keptCount += 1;
-          }
-        }
-      }
-      while (keptCount < maxSources) {
-        let bestI = -1;
-        let bestW = 0.005;
-        for (let i = 0; i < k; i++) {
-          if (trialAllowed[i] || (excludedMask && excludedMask[i])) continue;
-          const wi = cur.weights[i];
-          if (wi >= bestW) {
-            bestW = wi;
-            bestI = i;
-          }
-        }
-        if (bestI < 0) break;
-        trialAllowed[bestI] = 1;
-        keptCount += 1;
-      }
-      if (keptCount > 0) {
-        cur = solveRegularizedSimplex(prepared, targetCoords, {
-          tikhonovLambda,
-          distancePriorLambda,
-          adcPenalty: effAdc,
-          lowerBounds: subLowerBounds,
-          allowedMask: trialAllowed,
-          excludedMask,
-          reuseTargetPrecomp,
-        });
-      }
+    let activeCount = 0;
+    for (let i = 0; i < k; i++) {
+      if (sol.weights[i] >= 0.005) activeCount += 1;
     }
-  } else if (regretEps > 0 || activeCount > maxSources) {
+
+    if (isSubgroupMode && regretEps <= 0) {
+      if (activeCount > maxSources) {
+        const trialAllowed = prepared.workspace.trialAllowed;
+        trialAllowed.fill(0);
+        let keptCount = 0;
+        if (hasAnyProtected) {
+          for (let i = 0; i < k; i++) {
+            if (protectedIdx[i] && !(activeExclMask && activeExclMask[i])) {
+              trialAllowed[i] = 1;
+              keptCount += 1;
+            }
+          }
+        }
+        while (keptCount < maxSources) {
+          let bestI = -1;
+          let bestW = 0.005;
+          for (let i = 0; i < k; i++) {
+            if (trialAllowed[i] || (activeExclMask && activeExclMask[i])) continue;
+            const wi = sol.weights[i];
+            if (wi >= bestW) {
+              bestW = wi;
+              bestI = i;
+            }
+          }
+          if (bestI < 0) break;
+          trialAllowed[bestI] = 1;
+          keptCount += 1;
+        }
+        if (keptCount > 0) {
+          sol = solveRegularizedSimplex(prepared, targetCoords, {
+            tikhonovLambda,
+            distancePriorLambda,
+            adcPenalty: effAdc,
+            lowerBounds: subLowerBounds,
+            allowedMask: trialAllowed,
+            excludedMask: activeExclMask,
+            reuseTargetPrecomp,
+          });
+        }
+      }
+      return sol;
+    }
+
+    if (regretEps <= 0 && activeCount <= maxSources) return sol;
+
     const activeGroups = new Set<string>();
     for (let i = 0; i < k; i++) {
-      if (cur.weights[i] >= 0.005) activeGroups.add(groupBySourceIndex[i]);
+      if (sol.weights[i] >= 0.005) activeGroups.add(groupBySourceIndex[i]);
     }
     for (const pg of protectedGroups) activeGroups.add(pg);
     if (activeGroups.size === 0) {
       let bestI = 0;
       for (let i = 1; i < k; i++) {
-        if (cur.weights[i] > cur.weights[bestI]) bestI = i;
+        if (sol.weights[i] > sol.weights[bestI]) bestI = i;
       }
       activeGroups.add(groupBySourceIndex[bestI]);
     }
@@ -1162,7 +1215,7 @@ export function solveHierarchicalParsimoniousFit(
         for (const grp of activeGroups) {
           if (protectedGroups.has(grp)) continue;
           let sumG = 0;
-          for (let i = 0; i < k; i++) if (groupBySourceIndex[i] === grp) sumG += cur.weights[i];
+          for (let i = 0; i < k; i++) if (groupBySourceIndex[i] === grp) sumG += sol.weights[i];
           if (sumG < minShare) {
             minShare = sumG;
             minGrp = grp;
@@ -1174,7 +1227,7 @@ export function solveHierarchicalParsimoniousFit(
           const keep =
             groupBySourceIndex[i] !== minGrp &&
             activeGroups.has(groupBySourceIndex[i]) &&
-            !(excludedMask && excludedMask[i]);
+            !(activeExclMask && activeExclMask[i]);
           trialAllowed[i] = keep ? 1 : 0;
           if (keep) anyAllowed = true;
         }
@@ -1185,7 +1238,7 @@ export function solveHierarchicalParsimoniousFit(
           adcPenalty: effAdc,
           lowerBounds: subLowerBounds,
           allowedMask: trialAllowed,
-          excludedMask,
+          excludedMask: activeExclMask,
           reuseTargetPrecomp,
         });
         activeGroups.delete(minGrp);
@@ -1195,7 +1248,7 @@ export function solveHierarchicalParsimoniousFit(
           for (let i = 0; i < k; i++) if (groupBySourceIndex[i] === g) sumG += refit.weights[i];
           if (sumG < 0.005) activeGroups.delete(g);
         }
-        cur = refit;
+        sol = refit;
         continue;
       }
       let bestDropNoise: string | null = null;
@@ -1210,7 +1263,7 @@ export function solveHierarchicalParsimoniousFit(
           const keep =
             groupBySourceIndex[i] !== grp &&
             activeGroups.has(groupBySourceIndex[i]) &&
-            !(excludedMask && excludedMask[i]);
+            !(activeExclMask && activeExclMask[i]);
           trialAllowed[i] = keep ? 1 : 0;
           if (keep) anyAllowed = true;
         }
@@ -1221,7 +1274,7 @@ export function solveHierarchicalParsimoniousFit(
           adcPenalty: effAdc,
           lowerBounds: subLowerBounds,
           allowedMask: trialAllowed,
-          excludedMask,
+          excludedMask: activeExclMask,
           reuseTargetPrecomp,
         });
         if (trial.distance - baseDist <= regretEps) {
@@ -1249,11 +1302,16 @@ export function solveHierarchicalParsimoniousFit(
         }
         if (sumG < 0.005) activeGroups.delete(g);
       }
-      cur = chosenTrial;
+      sol = chosenTrial;
     }
-  }
+    return sol;
+  };
 
-  // Universal multi-pass far-corner full-panel regret check using precomputed workspace.distsSq.
+  cur = applyParsimony(cur, excludedMask);
+  const postParsimonyDist = cur.distance;
+
+  // Universal multi-pass far-corner full-panel regret check, re-applying parsimony and
+  // maxSources enforcement whenever far-corner exclusion is accepted (cumulative regret <= 0.0045).
   const wsDistsSq = prepared.workspace.distsSq;
   let panelMinDistSq = Infinity;
   for (let i = 0; i < k; i++) {
@@ -1307,7 +1365,7 @@ export function solveHierarchicalParsimoniousFit(
           if (!nextFarMask[i]) keptFar += 1;
         }
         if (!anyFar || keptFar < 4) break;
-        const farTrial = solveRegularizedSimplex(prepared, targetCoords, {
+        const rawFarTrial = solveRegularizedSimplex(prepared, targetCoords, {
           tikhonovLambda,
           distancePriorLambda,
           adcPenalty: effAdc,
@@ -1315,8 +1373,11 @@ export function solveHierarchicalParsimoniousFit(
           excludedMask: nextFarMask,
           reuseTargetPrecomp,
         });
-        if (farTrial.distance - cur.distance <= 0.0045) {
-          cur = farTrial;
+        if (
+          rawFarTrial.distance - cur.distance <= 0.0045 &&
+          rawFarTrial.distance - postParsimonyDist <= 0.006
+        ) {
+          cur = applyParsimony(rawFarTrial, nextFarMask);
           farMask.set(nextFarMask);
         } else {
           break;
@@ -1378,15 +1439,15 @@ export function detectTwoSidedPincerPrune(
   const k = groups.length;
   if (k <= 4) return null;
   const minFarFloor = strictUnpinned ? 0.145 : 0.13;
+  const hasLb = (g: string): boolean =>
+    lowerBounds !== undefined &&
+    Object.prototype.hasOwnProperty.call(lowerBounds, g) &&
+    (lowerBounds[g] ?? 0) > 0;
   if (precomputedDistsSq) {
     const minFarFloorSq = minFarFloor * minFarFloor;
     let quickFar = false;
     for (let i = 0; i < k; i++) {
-      if (
-        weights[i] >= 0.005 &&
-        precomputedDistsSq[i] > minFarFloorSq &&
-        !(lowerBounds && (lowerBounds[groups[i]] ?? 0) > 0)
-      ) {
+      if (weights[i] >= 0.005 && precomputedDistsSq[i] > minFarFloorSq && !hasLb(groups[i])) {
         quickFar = true;
         break;
       }
@@ -1415,7 +1476,7 @@ export function detectTwoSidedPincerPrune(
     dists[i] = dist;
     if (dist < minDist) minDist = dist;
     if (dist <= 0.095) localCount += 1;
-    if (weights[i] >= 0.005 && dist > minFarFloor && !(lowerBounds && (lowerBounds[groups[i]] ?? 0) > 0)) {
+    if (weights[i] >= 0.005 && dist > minFarFloor && !hasLb(groups[i])) {
       anyActiveFar = true;
       if (weights[i] < 0.02 && dist >= 0.28) anyDust = true;
     }
@@ -1433,7 +1494,7 @@ export function detectTwoSidedPincerPrune(
   let minFlaggedDist = Infinity;
   for (let j = 0; j < k; j++) {
     if (weights[j] < 0.005 || dists[j] <= farCut) continue;
-    if (lowerBounds && (lowerBounds[groups[j]] ?? 0) > 0) continue;
+    if (hasLb(groups[j])) continue;
     if (weights[j] < 0.02 && dists[j] >= Math.max(0.28, minDist * 8)) {
       excludedMask[j] = 1;
       anyFlagged = true;
@@ -1475,7 +1536,7 @@ export function detectTwoSidedPincerPrune(
   const keptIdx: number[] = [];
   for (let i = 0; i < k; i++) {
     if (excludedMask[i]) continue;
-    const isPinned = lowerBounds !== undefined && (lowerBounds[groups[i]] ?? 0) > 0;
+    const isPinned = hasLb(groups[i]);
     if (!isPinned && dists[i] > peerDistCut) {
       let opp = false;
       const offI = i * G25_DIMENSIONS;

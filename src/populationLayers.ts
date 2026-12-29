@@ -16,7 +16,11 @@ import type {
   WorldScopeId,
 } from './types.js';
 import { ANCIENT_COHORTS, MODERN_POPULATIONS } from './datasets.js';
-import { MAP_REGION_BOUNDS } from './worldGeo.js';
+import {
+  isEuropeanLandOutsideMena,
+  isNonEuropeanMedShore,
+  MAP_REGION_BOUNDS,
+} from './worldGeo.js';
 
 export interface PopulationLayerDefinition {
   readonly id: PopulationLayerId;
@@ -95,7 +99,7 @@ const ROMANI_DISPLAY_RE = /\b(?:romani|sinti|kalderash)\b|\bxmod_roma_/i;
 const ANATOLIAN_GREEK_PLACE_RE =
   /\b(?:pontic|pontus|trabzon|cappadoci\w*|smyrna|izmir|phokaia|anatolia\w*|erzurum|central_anatolia)\b/i;
 
-const GREEK_DISPLAY_RE = /\b(?:greek|hellenic|pontic)\b/i;
+const GREEK_DISPLAY_RE = /\b(?:greek|hellenic)\b/i;
 
 export interface PopulationLayerClassifiable {
   readonly id: string;
@@ -174,9 +178,32 @@ function scopeToBoundsRegion(worldScope: WorldScopeId): MapRegionId {
   }
 }
 
-function inScopeGeoBounds(lon: number, lat: number, worldScope: WorldScopeId): boolean {
+export function isInPopulationLayerRegionBounds(
+  lon: number,
+  lat: number,
+  region: MapRegionId,
+): boolean {
+  if (region === 'world') return true;
+  if (region === 'mena' && isEuropeanLandOutsideMena(lon, lat)) return false;
+  if (region === 'europe' && isNonEuropeanMedShore(lon, lat)) return false;
+  const b = MAP_REGION_BOUNDS[region];
+  return lon >= b.minLon && lon <= b.maxLon && lat >= b.minLat && lat <= b.maxLat;
+}
+
+function inScopeGeoBounds(
+  lon: number,
+  lat: number,
+  worldScope: WorldScopeId,
+  isNonRegional: boolean,
+): boolean {
   if (worldScope === 'global') return true;
-  const b = MAP_REGION_BOUNDS[scopeToBoundsRegion(worldScope)];
+  const region = scopeToBoundsRegion(worldScope);
+  if (isNonRegional) {
+    return isInPopulationLayerRegionBounds(lon, lat, region);
+  }
+  if (region === 'mena' && isEuropeanLandOutsideMena(lon, lat)) return false;
+  if (region === 'europe' && isNonEuropeanMedShore(lon, lat)) return false;
+  const b = MAP_REGION_BOUNDS[region];
   const padLon = (b.maxLon - b.minLon) * 0.12;
   const padLat = (b.maxLat - b.minLat) * 0.12;
   return (
@@ -232,8 +259,8 @@ export function resolveAvailablePopulationLayers(
     for (let i = 0; i < combined.length; i++) {
       const m = combined[i];
       if (!Number.isFinite(m.lon) || !Number.isFinite(m.lat)) continue;
-      if (!inScopeGeoBounds(m.lon, m.lat, worldScope)) continue;
       const layer = classifyPopulationLayer(m, options.isPost1492Fn);
+      if (!inScopeGeoBounds(m.lon, m.lat, worldScope, layer !== 'regional')) continue;
       counts.set(layer, (counts.get(layer) ?? 0) + 1);
     }
   } else {
@@ -260,8 +287,8 @@ export function resolveAvailablePopulationLayers(
       const c = combined[i];
       if (!matchEpoch(c, epoch)) continue;
       if (!Number.isFinite(c.lon) || !Number.isFinite(c.lat)) continue;
-      if (!inScopeGeoBounds(c.lon, c.lat, worldScope)) continue;
       const layer = classifyPopulationLayer(c, options.isPost1492Fn);
+      if (!inScopeGeoBounds(c.lon, c.lat, worldScope, layer !== 'regional')) continue;
       if (layer === 'regional' && options.isRegionalExcluded?.(c)) continue;
       counts.set(layer, (counts.get(layer) ?? 0) + 1);
     }
@@ -403,3 +430,124 @@ export function buildEmptyChannelGrids(
   for (let i = 0; i < channelCount; i++) out[i] = new Float32Array(totalCells);
   return out;
 }
+
+/** Select Kriging anchors honoring exact regional land masks on non-regional layers. */
+export function selectKrigingAnchorsForLayer<T extends { readonly lon: number; readonly lat: number; readonly distance: number }>(
+  allAnchors: readonly T[],
+  safeRegion: MapRegionId,
+  populationLayer: PopulationLayerId,
+  bounds: GeoBounds,
+): T[] {
+  if (populationLayer !== 'regional') {
+    return allAnchors
+      .filter(p => isInPopulationLayerRegionBounds(p.lon, p.lat, safeRegion))
+      .sort((a, b) => a.distance - b.distance);
+  }
+  const padLon = (bounds.maxLon - bounds.minLon) * 0.18;
+  const padLat = (bounds.maxLat - bounds.minLat) * 0.18;
+  const selected = allAnchors.filter(
+    p =>
+      safeRegion === 'world' ||
+      (p.lon >= bounds.minLon - padLon &&
+        p.lon <= bounds.maxLon + padLon &&
+        p.lat >= bounds.minLat - padLat &&
+        p.lat <= bounds.maxLat + padLat),
+  );
+  return (selected.length >= 6 ? selected : allAnchors)
+    .slice()
+    .sort((a, b) => a.distance - b.distance);
+}
+
+/** Filter uniparental map points to the requested Population Layer (including AADR ancient mtDNA sites). */
+export function filterUniparentalPointsForLayer<
+  T extends {
+    readonly id: string;
+    readonly display: string;
+    readonly country: string;
+    readonly groupLabel: string;
+    readonly lat: number;
+    readonly lon: number;
+    readonly slices: readonly { readonly key: string; readonly share: number }[];
+  },
+>(
+  rawAllPoints: readonly T[],
+  isMt: boolean,
+  populationLayer: PopulationLayerId,
+  scopedModern: readonly { readonly id: string }[],
+  scopedCohorts: readonly { readonly id: string }[],
+  classifyFn: (item: PopulationLayerClassifiable) => PopulationLayerId,
+): readonly T[] {
+  const layerPts =
+    isMt && populationLayer !== 'regional'
+      ? (() => {
+          const allowedIds = new Set<string>();
+          for (let i = 0; i < scopedModern.length; i++) allowedIds.add(scopedModern[i].id);
+          for (let i = 0; i < scopedCohorts.length; i++) allowedIds.add(scopedCohorts[i].id);
+          return rawAllPoints.filter(
+            pt =>
+              allowedIds.has(pt.id) ||
+              classifyFn({
+                id: pt.id,
+                display: pt.display,
+                country: pt.country,
+                subgroup: pt.groupLabel,
+                lat: pt.lat,
+                lon: pt.lon,
+              }) === populationLayer,
+          );
+        })()
+      : rawAllPoints;
+  if (isMt) return layerPts;
+  return layerPts.filter(pt => {
+    if (pt.slices.length === 0) return false;
+    let otherShare = 0;
+    for (let i = 0; i < pt.slices.length; i++) {
+      if (pt.slices[i].key === 'Other') otherShare += pt.slices[i].share;
+    }
+    return otherShare < 0.99;
+  });
+}
+
+/** Select viewport-scoped uniparental points without global cross-continental fallback on non-regional layers. */
+export function selectPaddedPointsForLayer<T extends { readonly lon: number; readonly lat: number }>(
+  allPoints: readonly T[],
+  safeRegion: MapRegionId,
+  populationLayer: PopulationLayerId,
+  bounds: GeoBounds,
+): readonly T[] {
+  if (populationLayer !== 'regional') {
+    return allPoints.filter(p => isInPopulationLayerRegionBounds(p.lon, p.lat, safeRegion));
+  }
+  const padLon = (bounds.maxLon - bounds.minLon) * 0.18;
+  const padLat = (bounds.maxLat - bounds.minLat) * 0.18;
+  const paddedMaxLon =
+    safeRegion === 'americas' ? Math.min(-30, bounds.maxLon + padLon) : bounds.maxLon + padLon;
+  const padded =
+    safeRegion === 'world'
+      ? allPoints
+      : allPoints.filter(
+          p =>
+            p.lon >= bounds.minLon - padLon &&
+            p.lon <= paddedMaxLon &&
+            p.lat >= bounds.minLat - padLat &&
+            p.lat <= bounds.maxLat + padLat,
+        );
+  return padded.length >= 2 ? padded : allPoints;
+}
+
+/** Check whether an RGB affinity site lies within the viewport bounds for the active layer. */
+export function isRgbSiteInLayerBounds(
+  lon: number,
+  lat: number,
+  safeRegion: MapRegionId,
+  populationLayer: PopulationLayerId,
+  minLonP: number,
+  maxLonP: number,
+  minLatP: number,
+  maxLatP: number,
+): boolean {
+  return populationLayer !== 'regional'
+    ? isInPopulationLayerRegionBounds(lon, lat, safeRegion)
+    : lon >= minLonP && lon <= maxLonP && lat >= minLatP && lat <= maxLatP;
+}
+

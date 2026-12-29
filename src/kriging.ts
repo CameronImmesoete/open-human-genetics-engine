@@ -39,6 +39,7 @@ import {
 import {
   buildSparseKrigingResult,
   resolveSafePopulationLayer,
+  selectKrigingAnchorsForLayer,
 } from './populationLayers.js';
 import {
   classifyPopulationLayer,
@@ -4020,20 +4021,7 @@ function runDistanceKrigingFromAnchors(
   const t0 = nowMs();
   const safeRegion: MapRegionId = Object.hasOwn(MAP_REGION_BOUNDS, region) ? region : 'europe';
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const padLon = (bounds.maxLon - bounds.minLon) * 0.18;
-  const padLat = (bounds.maxLat - bounds.minLat) * 0.18;
-
-  const selected = allAnchors.filter(
-    p =>
-      safeRegion === 'world' ||
-      (p.lon >= bounds.minLon - padLon &&
-        p.lon <= bounds.maxLon + padLon &&
-        p.lat >= bounds.minLat - padLat &&
-        p.lat <= bounds.maxLat + padLat),
-  );
-  const active = (selected.length >= 6 || populationLayer !== 'regional' ? selected : allAnchors)
-    .slice()
-    .sort((a, b) => a.distance - b.distance);
+  const active = selectKrigingAnchorsForLayer(allAnchors, safeRegion, populationLayer, bounds);
 
   if (populationLayer !== 'regional' && active.length < 4) {
     const landMask = getCachedLandMaskForEpoch(

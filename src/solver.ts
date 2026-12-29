@@ -20,6 +20,7 @@ import {
   type MapRegionId,
   type ModelPresetId,
   type ModernPopulation,
+  type PopulationLayerId,
   type ReferenceEntry,
   type SourceSample,
   type WorldScopeId,
@@ -68,6 +69,11 @@ import {
 } from './principledSolver.js';
 import { MAP_REGION_BOUNDS } from './worldGeo.js';
 import {
+  isInPopulationLayerRegionBounds,
+  resolveSafePopulationLayer,
+} from './populationLayers.js';
+import {
+  classifyPopulationLayer,
   epochToPresetIdForScope,
   filterAncientByScope,
   filterIndigenousModernPopulations,
@@ -3196,6 +3202,7 @@ export function computeMapAncestryPies(
     readonly knownGroupPinning?: boolean;
     readonly extraModern?: readonly ModernPopulation[];
     readonly extraAncient?: readonly AncientCohort[];
+    readonly populationLayer?: PopulationLayerId;
   } = {},
   cohorts: readonly AncientCohort[] = ANCIENT_COHORTS,
   modern: readonly ModernPopulation[] = MODERN_POPULATIONS,
@@ -3205,6 +3212,7 @@ export function computeMapAncestryPies(
   const granularity = options.granularity ?? 'parent';
   const adcPenalty = options.adcPenalty ?? 0;
   const knownGroupPinning = options.knownGroupPinning ?? true;
+  const popLayer = resolveSafePopulationLayer(options.populationLayer);
   const resolvedScope = options.worldScope ?? inferRegionalScopeFromMapRegion(safeRegion);
   const includePeriphery = Boolean(options.includePeriphery);
   const resolvedPresetId =
@@ -3226,6 +3234,7 @@ export function computeMapAncestryPies(
     includePeriphery ? '1' : '0',
     String(adcPenalty),
     knownGroupPinning ? 'pin1' : 'pin0',
+    popLayer,
     canonicalStringListKey(options.excludedGroups),
     canonicalStringListKey(options.addedGroups),
     canFilterAncientEpochs
@@ -3537,11 +3546,13 @@ export function computeMapAncestryPies(
 
   const seaMinLatPad = safeRegion === 'southeast_asia' ? 16 : 0;
   const inBounds = (lon: number, lat: number): boolean =>
-    safeRegion === 'world' ||
-    (lon >= bounds.minLon &&
-      lon <= bounds.maxLon &&
-      lat >= bounds.minLat - seaMinLatPad &&
-      lat <= bounds.maxLat);
+    popLayer !== 'regional'
+      ? isInPopulationLayerRegionBounds(lon, lat, safeRegion)
+      : safeRegion === 'world' ||
+        (lon >= bounds.minLon &&
+          lon <= bounds.maxLon &&
+          lat >= bounds.minLat - seaMinLatPad &&
+          lat <= bounds.maxLat);
 
   const out: MapAncestryPiePoint[] = [];
   const restrictSouthAmericaNorthOfPanama =
@@ -3565,8 +3576,14 @@ export function computeMapAncestryPies(
       { readonly distance: number; readonly slices: readonly { readonly key: string; readonly share: number }[] }
     >();
 
-    for (let i = 0; i < effectiveModern.length; i++) {
-      const m = effectiveModern[i];
+    const targetModern =
+      popLayer === 'regional'
+        ? effectiveModern
+        : (popLayer === 'trans-atlantic-diaspora' ? rawEffectiveModern : effectiveModern).filter(
+            m => classifyPopulationLayer(m) === popLayer,
+          );
+    for (let i = 0; i < targetModern.length; i++) {
+      const m = targetModern[i];
       if (!inBounds(m.lon, m.lat)) continue;
 
       if (isAlternativeModernComposite(m) && Array.isArray(m.constituents) && m.constituents.length > 0) {
@@ -3737,6 +3754,7 @@ export function computeMapAncestryPies(
     for (let i = 0; i < effectiveCohorts.length; i++) {
       const c = effectiveCohorts[i];
       if (!cohortMatchesEpoch(c, mapEpoch)) continue;
+      if (popLayer !== 'regional' && classifyPopulationLayer(c) !== popLayer) continue;
       if (!inBounds(c.lon, c.lat)) continue;
       const panelOverride =
         restrictSouthAmericaNorthOfPanama &&

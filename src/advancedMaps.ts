@@ -60,8 +60,11 @@ import {
 } from './worldGeo.js';
 import {
   buildEmptyChannelGrids,
+  filterUniparentalPointsForLayer,
+  isRgbSiteInLayerBounds,
   resolveLayerRenderMode,
   resolveSafePopulationLayer,
+  selectPaddedPointsForLayer,
 } from './populationLayers.js';
 import {
   classifyPopulationLayer,
@@ -746,9 +749,11 @@ function computePiesWithSparseFallback(
     readonly populations: readonly ModernPopulation[];
     readonly extraAncient?: readonly AncientCohort[];
     readonly extraModern?: readonly ModernPopulation[];
+    readonly populationLayer?: PopulationLayerId;
   },
 ): readonly MapAncestryPiePoint[] {
   const bounds = MAP_REGION_BOUNDS[safeRegion];
+  const popLayer = resolveSafePopulationLayer(options.populationLayer);
   const strictMenaOnly = options.worldScope === 'mena' && !options.includePeriphery;
   const addedGroupSet =
     options.addedGroups && options.addedGroups.length > 0 ? new Set(options.addedGroups) : null;
@@ -768,7 +773,7 @@ function computePiesWithSparseFallback(
 
   let filteredBaseMod: readonly ModernPopulation[] = options.populations;
   let cappedExtraMod: readonly ModernPopulation[] | undefined = options.extraModern;
-  if (epoch === 'modern') {
+  if (epoch === 'modern' && popLayer === 'regional') {
     const combinedMod =
       options.extraModern && options.extraModern.length > 0
         ? [...options.populations, ...options.extraModern]
@@ -847,7 +852,7 @@ function computePiesWithSparseFallback(
 
   let filteredBaseAnc: readonly AncientCohort[] = options.cohorts;
   let cappedExtraAnc: readonly AncientCohort[] | undefined = options.extraAncient;
-  if (epoch !== 'modern') {
+  if (epoch !== 'modern' && popLayer === 'regional') {
     if (strictMenaOnly) {
       filteredBaseAnc = options.cohorts.filter(isMenaTargetItem);
     }
@@ -926,7 +931,7 @@ function computePiesWithSparseFallback(
   const filterStrictMenaPies = (
     pts: readonly MapAncestryPiePoint[],
   ): readonly MapAncestryPiePoint[] => {
-    if (!strictMenaOnly && centroidOnlyIds.size === 0) return pts;
+    if (popLayer !== 'regional' || (!strictMenaOnly && centroidOnlyIds.size === 0)) return pts;
     return pts.filter(
       p =>
         !centroidOnlyIds.has(p.id) &&
@@ -951,12 +956,13 @@ function computePiesWithSparseFallback(
         knownGroupPinning: options.knownGroupPinning,
         extraModern: cappedExtraMod,
         extraAncient: cappedExtraAnc,
+        populationLayer: popLayer,
       },
       filteredBaseAnc,
       filteredBaseMod,
     ),
   );
-  if (direct.length >= 4 || safeRegion === 'world') return direct;
+  if (direct.length >= 4 || safeRegion === 'world' || popLayer !== 'regional') return direct;
 
   const allGlobal = filterStrictMenaPies(
     computeMapAncestryPies(
@@ -1531,7 +1537,7 @@ export function computeRgbBlendMap(
       for (let i = 0; i < pool.length; i++) {
         const m = pool[i];
         if (!Number.isFinite(m.lat) || !Number.isFinite(m.lon)) continue;
-        if (m.lon < minLonP || m.lon > maxLonP || m.lat < minLatP || m.lat > maxLatP) continue;
+        if (!isRgbSiteInLayerBounds(m.lon, m.lat, safeRegion, populationLayer, minLonP, maxLonP, minLatP, maxLatP)) continue;
         sites.push({
           id: m.id,
           display: m.display,
@@ -1544,7 +1550,7 @@ export function computeRgbBlendMap(
           coords: m.coords,
         });
       }
-      if (sites.length < 4) {
+      if (populationLayer === 'regional' && sites.length < 4) {
         sites = pool
           .filter(m => Number.isFinite(m.lat) && Number.isFinite(m.lon))
           .slice(0, MAX_INBOUNDS_NNLS_SITES)
@@ -1561,25 +1567,28 @@ export function computeRgbBlendMap(
           }));
       }
     } else {
-      const scoped = maskEuropeanOutsideMena
-        ? filterAncientByScope(allCohorts, resolvedScope, false).filter(
-            c =>
-              cohortMatchesEpoch(c, epoch) &&
-              !isExcludedNonMenaCohort(c) &&
-              !isEuropeanLandOutsideMena(c.lon, c.lat),
-          )
-        : filterAncientByScope(allCohorts, resolvedScope, true).filter(c =>
-            cohortMatchesEpoch(c, epoch),
-          );
+      const scoped =
+        populationLayer !== 'regional'
+          ? allCohorts.filter(c => cohortMatchesEpoch(c, epoch))
+          : maskEuropeanOutsideMena
+            ? filterAncientByScope(allCohorts, resolvedScope, false).filter(
+                c =>
+                  cohortMatchesEpoch(c, epoch) &&
+                  !isExcludedNonMenaCohort(c) &&
+                  !isEuropeanLandOutsideMena(c.lon, c.lat),
+              )
+            : filterAncientByScope(allCohorts, resolvedScope, true).filter(c =>
+                cohortMatchesEpoch(c, epoch),
+              );
       const rawPool =
-        maskEuropeanOutsideMena || scoped.length > 0
+        populationLayer !== 'regional' || maskEuropeanOutsideMena || scoped.length > 0
           ? scoped
           : allCohorts.filter(c => cohortMatchesEpoch(c, epoch));
       const pool = rawPool.filter(keepRgbAnchor);
       for (let i = 0; i < pool.length; i++) {
         const c = pool[i];
         if (!Number.isFinite(c.lat) || !Number.isFinite(c.lon)) continue;
-        if (c.lon < minLonP || c.lon > maxLonP || c.lat < minLatP || c.lat > maxLatP) continue;
+        if (!isRgbSiteInLayerBounds(c.lon, c.lat, safeRegion, populationLayer, minLonP, maxLonP, minLatP, maxLatP)) continue;
         sites.push({
           id: c.id,
           display: c.display,
@@ -1593,7 +1602,7 @@ export function computeRgbBlendMap(
           coords: c.coords,
         });
       }
-      if (sites.length < 4) {
+      if (populationLayer === 'regional' && sites.length < 4) {
         sites = pool
           .filter(c => Number.isFinite(c.lat) && Number.isFinite(c.lon))
           .slice(0, MAX_INBOUNDS_NNLS_SITES)
@@ -1687,12 +1696,10 @@ export function computeRgbBlendMap(
     });
   } else {
     const activeKeySet = new Set(activeKeys);
-    const keepRgbAnchor = (item: AncientCohort | ModernPopulation): boolean =>
-      populationLayer !== 'regional'
-        ? classifyPopulationLayer(item) === populationLayer
-        : (item.subgroup !== undefined && activeKeySet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
-    const filterAncRgb = epoch !== 'modern' || sourceBasis !== 'modern';
-    const filterModRgb = epoch === 'modern' || sourceBasis === 'modern';
+    const keepRgbRegional = (item: AncientCohort | ModernPopulation): boolean =>
+      (item.subgroup !== undefined && activeKeySet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
+    const filterAncRgb = populationLayer === 'regional' && (epoch !== 'modern' || sourceBasis !== 'modern');
+    const filterModRgb = populationLayer === 'regional' && (epoch === 'modern' || sourceBasis === 'modern');
     const pies = computePiesWithSparseFallback(epoch, sourceBasis, safeRegion, {
       granularity,
       presetId: options.presetId,
@@ -1701,16 +1708,17 @@ export function computeRgbBlendMap(
       addedGroups: activeKeys,
       adcPenalty,
       knownGroupPinning: options.knownGroupPinning,
-      cohorts: filterAncRgb ? baseCohorts.filter(keepRgbAnchor) : baseCohorts,
-      populations: filterModRgb ? baseModern.filter(keepRgbAnchor) : baseModern,
+      cohorts: filterAncRgb ? baseCohorts.filter(keepRgbRegional) : baseCohorts,
+      populations: filterModRgb ? baseModern.filter(keepRgbRegional) : baseModern,
       extraAncient:
         filterAncRgb && options.extraAncient
-          ? options.extraAncient.filter(keepRgbAnchor)
+          ? options.extraAncient.filter(keepRgbRegional)
           : options.extraAncient,
       extraModern:
         filterModRgb && options.extraModern
-          ? options.extraModern.filter(keepRgbAnchor)
+          ? options.extraModern.filter(keepRgbRegional)
           : options.extraModern,
+      populationLayer,
     });
 
     rawPoints = pies.map(p => {
@@ -1750,7 +1758,7 @@ export function computeRgbBlendMap(
     rgbRenderMode === 'network-pins'
       ? {
           channelGrids: buildEmptyChannelGrids(activeKeys.length, totalCells),
-          landMask: getCachedAdvancedLandMask(safeRegion, cols, rows, bounds, settlementEpoch),
+          landMask: getCachedAdvancedLandMask(safeRegion, cols, rows, bounds, settlementEpoch).slice(),
         }
       : interpolateChannelsSharedKriging(
           rawPoints,
@@ -1898,23 +1906,19 @@ export function computeHybridTerritoryMap(
   );
 
   const addedGroupSet = new Set(options.addedGroups ?? []);
-  const keepAnchor = (item: AncientCohort | ModernPopulation): boolean =>
-    populationLayer !== 'regional'
-      ? classifyPopulationLayer(item) === populationLayer
-      : (item.subgroup !== undefined && addedGroupSet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
-  const filterAncient = epoch !== 'modern' || sourceBasis !== 'modern';
-  const hybridBaseCohorts =
-    filterAncient || populationLayer !== 'regional' ? baseCohorts.filter(keepAnchor) : baseCohorts;
+  const keepRegionalAnchor = (item: AncientCohort | ModernPopulation): boolean =>
+    (item.subgroup !== undefined && addedGroupSet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
+  const filterAncient = populationLayer === 'regional' && (epoch !== 'modern' || sourceBasis !== 'modern');
+  const hybridBaseCohorts = filterAncient ? baseCohorts.filter(keepRegionalAnchor) : baseCohorts;
   const hybridExtraAncient =
-    (filterAncient || populationLayer !== 'regional') && options.extraAncient
-      ? options.extraAncient.filter(keepAnchor)
+    filterAncient && options.extraAncient
+      ? options.extraAncient.filter(keepRegionalAnchor)
       : options.extraAncient;
-  const filterModern = epoch === 'modern' || sourceBasis === 'modern';
-  let hybridBaseModern =
-    filterModern || populationLayer !== 'regional' ? baseModern.filter(keepAnchor) : baseModern;
+  const filterModern = populationLayer === 'regional' && (epoch === 'modern' || sourceBasis === 'modern');
+  let hybridBaseModern = filterModern ? baseModern.filter(keepRegionalAnchor) : baseModern;
   let hybridExtraModern =
-    (filterModern || populationLayer !== 'regional') && options.extraModern
-      ? options.extraModern.filter(keepAnchor)
+    filterModern && options.extraModern
+      ? options.extraModern.filter(keepRegionalAnchor)
       : options.extraModern;
   if (epoch === 'modern' && hasModern2026Composites) {
     const comps2026 = rawAllModern.filter(
@@ -1988,6 +1992,7 @@ export function computeHybridTerritoryMap(
     populations: hybridBaseModern,
     extraAncient: hybridExtraAncient,
     extraModern: hybridExtraModern,
+    populationLayer,
   });
 
   const pies = maskNonEuropeanMed
@@ -2576,7 +2581,7 @@ function computePredominantUniparentalMap(
         cohorts: scopedCohorts,
       });
   const rawAllPoints =
-    scopedPoints.length >= 2 || maskEuropeanOutsideMena
+    scopedPoints.length >= 2 || maskEuropeanOutsideMena || populationLayer !== 'regional'
       ? scopedPoints
       : isMt
         ? computeMtDnaMapPoints(epoch, granularity, 'world', {
@@ -2588,33 +2593,16 @@ function computePredominantUniparentalMap(
             populations: combinedModern,
             cohorts: combinedCohorts,
           });
-  const allPoints = isMt
-    ? rawAllPoints
-    : rawAllPoints.filter(pt => {
-        if (pt.slices.length === 0) return false;
-        let otherShare = 0;
-        for (let i = 0; i < pt.slices.length; i++) {
-          if (pt.slices[i].key === 'Other') otherShare += pt.slices[i].share;
-        }
-        return otherShare < 0.99;
-      });
-
+  const allPoints = filterUniparentalPointsForLayer(
+    rawAllPoints,
+    isMt,
+    populationLayer,
+    scopedModern,
+    scopedCohorts,
+    classifyPopulationLayer,
+  );
   const bounds = MAP_REGION_BOUNDS[safeRegion];
-  const padLon = (bounds.maxLon - bounds.minLon) * 0.18;
-  const padLat = (bounds.maxLat - bounds.minLat) * 0.18;
-  const paddedMaxLon =
-    safeRegion === 'americas' ? Math.min(-30, bounds.maxLon + padLon) : bounds.maxLon + padLon;
-  const padded =
-    safeRegion === 'world'
-      ? allPoints
-      : allPoints.filter(
-          p =>
-            p.lon >= bounds.minLon - padLon &&
-            p.lon <= paddedMaxLon &&
-            p.lat >= bounds.minLat - padLat &&
-            p.lat <= bounds.maxLat + padLat,
-        );
-  const activePoints = padded.length >= 2 ? padded : allPoints;
+  const activePoints = selectPaddedPointsForLayer(allPoints, safeRegion, populationLayer, bounds);
 
   const YDNA_DIASPORA_RE = /\b(?:ashkenazi|sephardic|mizrahi|jew(?:ish|s)?|romani|sinti|kalderash)\b/i;
   const krigingPoints =
