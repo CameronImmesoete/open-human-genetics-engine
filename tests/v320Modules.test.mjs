@@ -514,7 +514,7 @@ describe('Module 5 (./pca-missingness-lab, N23-GEN-01): Zabel Eq. 15/24 SmartPCA
     const r75 = pcaMiss.computeExpectedPcaMissingness({ effectiveIndependentLoci: 60, missingRate: 0.75, lambdaQ: lambdas, fOut: 1.86 });
     assertClose(r25.expectedDiagVariance, 0.28560533, 1e-5, 'r=0.25');
     assertClose(r50.expectedDiagVariance, 0.85681598, 1e-5, 'r=0.50');
-    assertClose(r75.expectedDiagVariance, 2.57044794, 1e-5, 'r=0.75');
+    assertClose(r75.expectedDiagVariance, 2.57044756, 1e-5, 'r=0.75');
 
     // Area scales by exact 1.86x vs diploid f_out = 1.0
     const r50Dip = pcaMiss.computeExpectedPcaMissingness({ effectiveIndependentLoci: 60, missingRate: 0.5, lambdaQ: lambdas, fOut: 1.0 });

@@ -800,7 +800,7 @@ export function computePeopleGroupTerritories(
         }
       }
 
-      if (bestIdx >= 0 && totalScore > 1e-9) {
+      if (bestIdx >= 0 && totalScore > 1e-30) {
         const invTotal = 1 / totalScore;
         for (let t = 0; t < touchedLen; t++) {
           const g = touched[t];

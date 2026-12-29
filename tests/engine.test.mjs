@@ -7395,37 +7395,30 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     assert.equal(customMtDiv.rows, 24);
 
     // DOM-02 / CODE-01 / SEC-03: TERRITORY_BARRIER_SIG_CACHE must be epoch-invariant — warm a fresh 218x109 grid with copper_bronze FIRST
-    // (where New Zealand & Iceland are masked out by applyPreSettlementIslandMask), then verify modern assigns NZ (Sahul=+1) & Iceland land cells cleanly.
-    const nzPop = {
+    // (where Iceland is masked out by applyPreSettlementIslandMask), then verify:
+    // (a) an Americas-side East Greenland pop (lat 68.27, lon -33.7, atl=+1, ~11.4 deg <= 13.5 from West Iceland) CANNOT bleed into Iceland (kills epoch-masked 0x555555 cache!),
+    // (b) normal modern populations still shade Iceland land cells cleanly (kills 0x000000 zero-init cache!).
+    const eastGreenlandNearPop = {
       ...g25.MODERN_POPULATIONS[0],
-      id: 'synth_nz_test',
-      display: 'Synth New Zealand',
-      country: 'New Zealand',
-      macroGroup: 'Austronesian & Southeast Asian',
-      subgroup: 'Polynesian',
-      lat: -41.3,
-      lon: 174.8,
-      n: 10,
-    };
-    const eastGreenlandPop = {
-      ...g25.MODERN_POPULATIONS[0],
-      id: 'synth_egreenland_test',
-      display: 'Synth East Greenland',
+      id: 'synth_egreenland_near',
+      display: 'Synth East Greenland Near',
       country: 'Greenland',
       macroGroup: 'Indigenous Americas',
       subgroup: 'Arctic',
-      lat: 65.61,
-      lon: -37.64,
+      lat: 68.27,
+      lon: -33.7,
       n: 10,
     };
     g25.computePeopleGroupTerritories('copper_bronze', 'parent', 'world', { gridSize: { cols: 218, rows: 109 } });
+    const modIsolatedAfterCb = g25.computePeopleGroupTerritories('modern', 'parent', 'world', {
+      gridSize: { cols: 218, rows: 109 },
+      populations: [eastGreenlandNearPop],
+    });
     const modAfterCb = g25.computePeopleGroupTerritories('modern', 'parent', 'world', {
       gridSize: { cols: 218, rows: 109 },
-      extraModern: [nzPop, eastGreenlandPop],
     });
     const lonSpan218 = modAfterCb.bounds.maxLon - modAfterCb.bounds.minLon;
     const latSpan218 = modAfterCb.bounds.maxLat - modAfterCb.bounds.minLat;
-    let nzLand = 0;
     let icelandLand = 0;
     for (let r = 0; r < modAfterCb.rows; r++) {
       const lat = modAfterCb.bounds.maxLat - (r / (modAfterCb.rows - 1)) * latSpan218;
@@ -7433,20 +7426,36 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
         const idx = r * modAfterCb.cols + c;
         if (modAfterCb.landMask[idx] !== 1) continue;
         const lon = modAfterCb.bounds.minLon + (c / (modAfterCb.cols - 1)) * lonSpan218;
-        if (lon >= 166.0 && lon <= 179.0 && lat >= -47.5 && lat <= -34.0) {
-          nzLand += 1;
-          assert.ok(modAfterCb.groupIndexGrid[idx] >= 0, `New Zealand land cell (${lon.toFixed(1)}, ${lat.toFixed(1)}) must remain shaded after copper_bronze warmup`);
-          assert.equal(modAfterCb.groups[modAfterCb.groupIndexGrid[idx]].key, 'Austronesian & Southeast Asian');
-        }
         if (lon >= -24.5 && lon <= -13.5 && lat >= 63.3 && lat <= 66.6) {
           icelandLand += 1;
+          assert.equal(
+            modIsolatedAfterCb.groupIndexGrid[idx],
+            -1,
+            `Iceland land cell (${lon.toFixed(1)}, ${lat.toFixed(1)}) must keep Atlantic barrier active after copper_bronze warmup`,
+          );
           assert.ok(modAfterCb.groupIndexGrid[idx] >= 0, `Iceland land cell (${lon.toFixed(1)}, ${lat.toFixed(1)}) must remain shaded after copper_bronze warmup`);
-          assert.notEqual(modAfterCb.groups[modAfterCb.groupIndexGrid[idx]].key, 'Indigenous Americas');
         }
       }
     }
-    assert.ok(nzLand >= 5, `Expected >= 5 New Zealand land cells on 218x109, got ${nzLand}`);
-    assert.ok(icelandLand >= 2, `Expected >= 2 Iceland land cells on 218x109, got ${icelandLand}`);
+    assert.ok(icelandLand >= 4, `Expected >= 4 Iceland land cells on 218x109, got ${icelandLand}`);
+
+    // DOM-R3-02: World subgroup (sigmaDeg=1.75) must preserve full maxReachDeg=13.5 annulus without underflowing totalScore
+    const singleSaharaAnchor = {
+      ...g25.MODERN_POPULATIONS[0],
+      id: 'synth_reach_test',
+      display: 'Synth Reach',
+      country: 'Niger',
+      macroGroup: 'North African',
+      subgroup: 'Saharan',
+      lat: 20.0,
+      lon: 5.0,
+      n: 10,
+    };
+    const reachPar = g25.computePeopleGroupTerritories('modern', 'parent', 'world', { gridSize: { cols: 180, rows: 90 }, populations: [singleSaharaAnchor] });
+    const reachSub = g25.computePeopleGroupTerritories('modern', 'subgroup', 'world', { gridSize: { cols: 180, rows: 90 }, populations: [singleSaharaAnchor] });
+    const cntPar = reachPar.groupIndexGrid.reduce((acc, v) => acc + (v >= 0 ? 1 : 0), 0);
+    const cntSub = reachSub.groupIndexGrid.reduce((acc, v) => acc + (v >= 0 ? 1 : 0), 0);
+    assert.equal(cntSub, cntPar, `World subgroup sigmaDeg=1.75 must shade identical reach cells (${cntSub}) as parent (${cntPar})`);
 
     // DOM-03: Single-hemisphere world territories must enforce the Atlantic/Bering barrier on verified ON-LAND East Greenland cells within 13.5 deg of Iceland
     const euOnlyWorld = g25.computePeopleGroupTerritories('modern', 'parent', 'world', {
@@ -7485,6 +7494,7 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       { cols: 0, rows: 10 },
       { cols: 10.5, rows: 10 },
       { cols: -4, rows: -4 },
+      { cols: 1024, rows: 1024 },
       { cols: 2048, rows: 2048 },
     ]) {
       assert.throws(() => g25.computeKrigingHeatmap(sampleVec, 'world', 0.1, g25.MODERN_POPULATIONS, badGrid), RangeError);

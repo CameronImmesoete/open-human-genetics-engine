@@ -1301,22 +1301,24 @@ function loadAadrDoiMap(aadrJannoPath, knownCitations, embargoedDois) {
     const publishedNonDescriptor = pubKeys.map(k => bib.get(k)).find(d => d && d !== AADR_DESCRIPTOR_DOI);
     const doi = publishedNonDescriptor ?? pubKeys.map(k => bib.get(k)).find(Boolean);
     const isBlockedRow = hasEmbargoed || (hasPreprint && !publishedNonDescriptor);
-    parsedRows.push({ cols, doi, isBlockedRow });
+    parsedRows.push({ cols, doi, isBlockedRow, hasEmbargoed });
     if (!isBlockedRow && publishedNonDescriptor) {
       for (const cid of extractPrimaryCids(cols)) publishedCleanCids.add(cid);
     }
   }
   // Pass 2: always block exact embargoed/preprint AADR library sampleIds (zero embargoed AADR
   // genotypes ever enter byCid, while independent 2014-2025 Poseidon archive libraries stay intact),
-  // and block canonical IDs that exist ONLY on embargoed/preprint rows (not publishedCleanCids).
-  for (const { cols, doi, isBlockedRow } of parsedRows) {
+  // and block canonical IDs that exist ONLY on embargoed rows (not publishedCleanCids).
+  for (const { cols, doi, isBlockedRow, hasEmbargoed } of parsedRows) {
     if (isBlockedRow) {
       for (const idx of [iPid, iGen]) {
         const raw = idx >= 0 ? String(cols[idx] ?? '').trim().toLowerCase() : '';
         if (raw && raw !== 'n/a' && raw !== '..') blockedSampleIds.add(raw);
       }
-      for (const cid of extractPrimaryCids(cols)) {
-        if (!publishedCleanCids.has(cid)) blockedCids.add(cid);
+      if (hasEmbargoed) {
+        for (const cid of extractPrimaryCids(cols)) {
+          if (!publishedCleanCids.has(cid)) blockedCids.add(cid);
+        }
       }
       continue;
     }

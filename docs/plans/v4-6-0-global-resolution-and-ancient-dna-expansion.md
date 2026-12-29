@@ -40,23 +40,23 @@ Deliver two paired upgrades on top of `v4.5.0`:
 ### 3. Zero-Embargo OpenPCA-25 Harvest and Rebuilt M89 `.ohge v2` Atlas (`shards/m89/`)
 
 - Streams Jakobsson et al. (2025) *Nature* (`10.1038/s41586-025-09811-4`, `Zenodo 17295109`, `CC-BY-4.0`, Southern Africa, `230,288` aligned basis SNPs), projects `1,632` `15k-30k` / low-alpha burials across `241` archives, calibrates `265` undated `.janno` C14 burials with `IntCal20`/`SHCal20`, expands `RECOVERED_VERIFIED_SITES` to `108` border-verified sites, expands `PACKAGE_VERIFIED_DOI` to `47` verified packages, and enforces exact `aadr-archive`-scoped `blockedSampleIds` purging `76` genuinely embargoed `10.1038/s41586-026-10358-1` libraries without collaterally blocking independent published 2014-2025 Poseidon libraries.
-- Rebuilds `86` `.ohge v2` shards + `shared-dict.ohge` (`1,504,791 B <= 2,600,000 B`, `49.03 B/row`, 25D RMSE `0.0000261 <= 0.00015`): **`30,694`** total rows (`21,426` named ancient burials [**`18,355`** native `OpenPCA-25`, **`+825`**] + **`4,794`** active zero-embargo 3-Tier site-stratum anchors [`1,359` T1 / `812` T2 / `2,623` T3; `4,258` native `OpenPCA-25` + `536` Legacy G25] + `4,474` modern rows [**`700`** native `OpenPCA-25`, **`+11`**]), **`70,840`** unique individuals with zero double-counting, **`443`** zero-orphan live Crossref HTTP-200 DOIs, **`4,785`** LOO-audited anchors, exact **`0.000000`** KDE delta, and **`0 B`** eager root FLJS.
+- Rebuilds `86` `.ohge v2` shards + `shared-dict.ohge` (`1,501,718 B <= 2,600,000 B`, `48.99 B/row`, 25D RMSE `0.0000260 <= 0.00015`): **`30,656`** total rows (`21,426` named ancient burials [**`18,317`** native `OpenPCA-25`, **`+787`**] + **`4,756`** active zero-embargo 3-Tier site-stratum anchors [`1,351` T1 / `813` T2 / `2,592` T3; `4,219` native `OpenPCA-25` + `537` Legacy G25] + `4,474` modern rows [**`700`** native `OpenPCA-25`, **`+11`**]), **`70,840`** unique individuals with zero double-counting, **`443`** zero-orphan live Crossref HTTP-200 DOIs, **`4,747`** LOO-audited anchors, exact **`0.000000`** KDE delta, and **`0 B`** eager root FLJS.
 
 ## Before vs After Active 3-Tier Ancient Anchors
 
 | Dimension | `v4.5.0` | `v4.6.0` | Delta |
 |---|---:|---:|---:|
-| **Active 3-Tier Ancient Anchors** | **4,789** | **4,794** | **+5 (after purging 76 embargoed libraries)** |
-| Native `OpenPCA-25` Ancient Burials | 17,530 | 18,355 | +825 (+4.7%) |
-| Native `OpenPCA-25` Active Anchors | 4,248 | 4,258 | +10 |
+| **Active 3-Tier Ancient Anchors** | **4,789** | **4,756** | **-33 (after purging embargoed/preprint libraries & Q-06 kin splits)** |
+| Native `OpenPCA-25` Ancient Burials | 17,530 | 18,317 | +787 (+4.5%) |
+| Native `OpenPCA-25` Active Anchors | 4,248 | 4,219 | -29 |
 | Native `OpenPCA-25` Modern Rows | 689 | 700 | +11 |
-| Total Rows / Unique Individuals | 30,631 / 70,782 | 30,694 / 70,840 | +63 / +58 |
-| Prehistoric / Copper-Bronze / Iron Age | 929 / 1,306 / 923 | 933 / 1,307 / 923 | +4 / +1 / 0 |
-| Migration / Medieval / Early Modern | 699 / 721 / 211 | 698 / 722 / 211 | -1 / +1 / 0 |
-| Europe / MENA / South Asia / East Asia | 2,874 / 400 / 38 / 799 | 2,881 / 399 / 38 / 797 | +7 / -1 / 0 / -2 |
-| SE Asia / Africa / Americas | 103 / 67 / 508 | 103 / 67 / 509 | 0 / 0 / +1 |
-| `.ohge v2` Shard Payload (`<= 2,600,000 B`) | 1,475,604 B (88 shards) | 1,504,791 B (86 shards) | +29,187 B |
+| Total Rows / Unique Individuals | 30,631 / 70,782 | 30,656 / 70,840 | +25 / +58 |
+| Prehistoric / Copper-Bronze / Iron Age | 929 / 1,306 / 923 | 919 / 1,294 / 920 | -10 / -12 / -3 |
+| Migration / Medieval / Early Modern | 699 / 721 / 211 | 695 / 718 / 210 | -4 / -3 / -1 |
+| Europe / MENA / South Asia / East Asia | 2,874 / 400 / 38 / 799 | 2,857 / 395 / 37 / 793 | -17 / -5 / -1 / -6 |
+| SE Asia / Africa / Americas | 103 / 67 / 508 | 101 / 67 / 506 | -2 / 0 / -2 |
+| `.ohge v2` Shard Payload (`<= 2,600,000 B`) | 1,475,604 B (88 shards) | 1,501,718 B (86 shards) | +26,114 B |
 
 ## Remaining Physical Ceiling
 
-The global Allen Ancient DNA Resource (`AADR v66.p1`, `Zenodo 24136690` census) contains `3,664` total archaeological sites and `16,496` passing ancient individuals worldwide across `43,925 BCE` to `1890 CE`. With `98.4%` (`5,384 / 5,473`) of 2024-2026 cataloged `>= 30k` ancient individuals already projected and `4,794` zero-embargo site-stratum anchors (`+30.8%` above AADR v66.p1 total sites), further multi-fold density gains in sparse regions (South Asia, Africa, Southeast Asia, and Medieval/Migration/Bronze Eurasia) depend on newly sequenced wet-lab ancient genomes deposited under open `CC0`/`CC-BY`/`MIT` genotype licenses rather than controlled-access raw read archives.
+The global Allen Ancient DNA Resource (`AADR v66.p1`, `Zenodo 24136690` census) contains `3,664` total archaeological sites and `16,496` passing ancient individuals worldwide across `43,925 BCE` to `1890 CE`. With `98.4%` (`5,384 / 5,473`) of 2024-2026 cataloged `>= 30k` ancient individuals already projected and `4,756` zero-embargo site-stratum anchors (`+29.8%` above AADR v66.p1 total sites), further multi-fold density gains in sparse regions (South Asia, Africa, Southeast Asia, and Medieval/Migration/Bronze Eurasia) depend on newly sequenced wet-lab ancient genomes deposited under open `CC0`/`CC-BY`/`MIT` genotype licenses rather than controlled-access raw read archives.

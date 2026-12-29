@@ -1770,8 +1770,10 @@ export function compileSiteStratumPools(
                     // > subStratumSpanYears while strictly preserving any unsplit Tier-1 or Tier-2 stratum.
                     let unsplitFormsT1 = false;
                     let unsplitFormsT2 = false;
+                    let unsplitUnrelatedCount = rawCluster.length;
                     if (canSplitTier3SubStrata) {
                       const { keptIds: uk } = greedyDirectKinshipMis(rawCluster, kinAdj);
+                      unsplitUnrelatedCount = uk.length;
                       const ukSet = new Set(uk);
                       const { kept: uSurv } = iterativeLocalMadTrim(rawCluster.filter(b => ukSet.has(b.id)), minEffectiveN);
                       unsplitFormsT1 = passMode !== 'tier23_lowcov' && uSurv.length >= minEffectiveN;
@@ -1830,6 +1832,7 @@ export function compileSiteStratumPools(
                     }
                     survMeans.sort((a, b) => a - b);
                     let wellSeparated =
+                      unsplitUnrelatedCount >= 2 &&
                       survMeans.length >= 2 &&
                       (!unsplitFormsT1 || subT1Count >= 1) &&
                       (!unsplitFormsT2 || subT1Count + subT2Count >= 1);
@@ -1989,15 +1992,8 @@ export function compileSiteStratumPools(
         const tmpClusters3 = partitionTemporalWindow(sp3, pooledTempSpan);
         for (const tmp3 of tmpClusters3) {
           const byCult3 = new Map<string, SiteBurialInput[]>();
-          const namedCults3 = new Set<string>();
           for (const b of tmp3) {
             const ct = normalizeCultureTag(b);
-            if (ct !== 'unspecified') namedCults3.add(ct);
-          }
-          const singleNamedCt = namedCults3.size === 1 ? [...namedCults3][0] : null;
-          for (const b of tmp3) {
-            const rawCt = normalizeCultureTag(b);
-            const ct = rawCt === 'unspecified' && singleNamedCt ? singleNamedCt : rawCt;
             const list = byCult3.get(ct);
             if (list) list.push(b);
             else byCult3.set(ct, [b]);
@@ -2012,41 +2008,47 @@ export function compileSiteStratumPools(
               const { kept: surv3Init, trimmedIds } = iterativeLocalMadTrim(unrelated3, minEffectiveN);
               if (surv3Init.length < minEffectiveN) continue;
 
-              // Identify Pass-1/2 Tier-2 anchors NOT superseded by surv3Init and enforce Q-06
-              // direct-kinship exclusion against all surviving Tier-2 & prior Pass-3 anchor members.
-              const surv3InitIds = new Set(surv3Init.map(b => b.id));
-              const survivingT2MemberIds = new Set<string>();
-              for (const t2a of cellPass12T2Anchors) {
-                const supersededNow = t2a.memberIds.some(mid => surv3InitIds.has(mid) || admittedPass3Ids.has(mid));
-                if (!supersededNow) {
-                  for (const mid of t2a.memberIds) survivingT2MemberIds.add(mid);
-                }
-              }
+              // Fixed-point Q-06 direct-kinship exclusion against all non-superseded Pass-1/2
+              // Tier-2 anchor members and already-admitted Pass-3 Tier-1 anchor members.
+              let surv3 = surv3Init;
               const extraKinPrunedIds: string[] = [];
-              const surv3 = surv3Init.filter(b => {
-                const nbs = kinAdj.get(b.id);
-                if (nbs) {
-                  for (const tgt of nbs) {
-                    if (survivingT2MemberIds.has(tgt) || admittedPass3Ids.has(tgt)) {
-                      extraKinPrunedIds.push(b.id);
-                      return false;
-                    }
+              let finalSurvivingT2MemberIds = new Set<string>();
+              let changed = true;
+              while (changed) {
+                changed = false;
+                const surv3IdSet = new Set(surv3.map(b => b.id));
+                const nextSurvivingT2 = new Set<string>();
+                for (const t2a of cellPass12T2Anchors) {
+                  const supersededNow = t2a.memberIds.some(mid => surv3IdSet.has(mid) || admittedPass3Ids.has(mid));
+                  if (!supersededNow) {
+                    for (const mid of t2a.memberIds) nextSurvivingT2.add(mid);
                   }
                 }
-                return true;
-              });
+                finalSurvivingT2MemberIds = nextSurvivingT2;
+                const nextSurv3: SiteBurialInput[] = [];
+                for (const b of surv3) {
+                  const nbs = kinAdj.get(b.id);
+                  let hasKinConflict = false;
+                  if (nbs) {
+                    for (const tgt of nbs) {
+                      if (nextSurvivingT2.has(tgt) || admittedPass3Ids.has(tgt)) {
+                        hasKinConflict = true;
+                        break;
+                      }
+                    }
+                  }
+                  if (hasKinConflict) {
+                    extraKinPrunedIds.push(b.id);
+                    changed = true;
+                  } else {
+                    nextSurv3.push(b);
+                  }
+                }
+                surv3 = nextSurv3;
+                if (surv3.length < minEffectiveN) break;
+              }
               if (surv3.length < minEffectiveN) continue;
               if (!surv3.some(b => pass3TriggerIdSet.has(b.id))) continue;
-
-              // Recompute surviving Tier-2 members against final surv3 in case a Tier-2 member was filtered
-              const surv3FinalIds = new Set(surv3.map(b => b.id));
-              const finalSurvivingT2MemberIds = new Set<string>();
-              for (const t2a of cellPass12T2Anchors) {
-                const supersededNow = t2a.memberIds.some(mid => surv3FinalIds.has(mid) || admittedPass3Ids.has(mid));
-                if (!supersededNow) {
-                  for (const mid of t2a.memberIds) finalSurvivingT2MemberIds.add(mid);
-                }
-              }
 
               let sumSnps = 0;
               for (const b of surv3) {
@@ -2110,12 +2112,17 @@ export function compileSiteStratumPools(
             if (supersededT2Ids.has(tier12Candidates[ti].id)) tier12Candidates.splice(ti, 1);
           }
         }
-        const t3List = tier3CandidatesByCell.get(cellKey);
-        if (t3List && t3List.length > 0) {
-          const keptT3 = t3List.filter(c => !admittedPass3Ids.has(c.burial.id));
-          if (keptT3.length > 0) tier3CandidatesByCell.set(cellKey, keptT3);
-          else tier3CandidatesByCell.delete(cellKey);
-        }
+      }
+      // Unconditionally remove any Pass-1/2 Tier-3 candidate admitted, kin-pruned, or MAD-trimmed in Pass 3
+      const t3List = tier3CandidatesByCell.get(cellKey);
+      if (t3List && t3List.length > 0) {
+        const keptT3 = t3List.filter(c => {
+          if (admittedPass3Ids.has(c.burial.id)) return false;
+          const st = states.get(c.burial.id);
+          return !(st && (st.kinPrunedFromAnchor || st.localTrimOutlier));
+        });
+        if (keptT3.length > 0) tier3CandidatesByCell.set(cellKey, keptT3);
+        else tier3CandidatesByCell.delete(cellKey);
       }
       for (const b of pooledLowCovBurials) {
         if (admittedPass3Ids.has(b.id)) continue;
