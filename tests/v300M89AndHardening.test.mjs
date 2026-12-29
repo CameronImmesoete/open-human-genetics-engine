@@ -55,7 +55,7 @@ function traceTransitiveDistClosure(entryFile) {
   return [...visited].map(p => path.relative(REPO_ROOT, p).replace(/\\/g, '/')).sort();
 }
 
-describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique Individuals / 443 DOIs)', () => {
+describe('v4.5.0 M89 Multi-Epoch .ohge v2 Shards (30,631 Rows / 70,782 Unique Individuals / 443 DOIs)', () => {
   it('enforces 0 B eager root FLJS, pure browser-ESM, package.json subpath parity, and licenseMeta registration', () => {
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'deltaZigZagCodec']) {
@@ -88,8 +88,8 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique In
     const m89Meta = licenseMeta.getDatasetLicenseMeta('m89Wave3aShards');
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
-    assert.equal(m89Meta.version, '4.4.0');
-    assert.ok(m89Meta.title.includes('30,517 Rows') && m89Meta.title.includes('70,783 Unique Individuals'));
+    assert.equal(m89Meta.version, m89Manifest.M89_SHARD_MANIFEST.version);
+    assert.ok(m89Meta.title.includes('30,631 Rows') && m89Meta.title.includes('70,782 Unique Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -217,8 +217,9 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique In
     assert.equal(totalInds, 70782);
     const licMod = await import('../dist/licenseMeta.js');
     const m89Lic = licMod.DATASET_LICENSE_REGISTRY.m89Wave3aShards;
-    assert.equal(m89Lic.version, '4.4.0');
-    for (const v440Doi of [
+    assert.equal(m89Lic.version, manifest.version);
+    for (const v450Doi of [
+      '10.1126/sciadv.abo3609',
       '10.1186/s13059-026-03968-5',
       '10.1186/s13059-026-04277-7',
       '10.1186/s13059-026-04145-4',
@@ -228,7 +229,7 @@ describe('v4.4.0 M89 Multi-Epoch .ohge v2 Shards (30,517 Rows / 70,783 Unique In
       '10.1186/s13059-026-03943-0',
       '10.1371/journal.pgen.1006976',
     ]) {
-      assert.ok(m89Lic.primaryDois.includes(v440Doi), `m89Wave3aShards.primaryDois missing v4.4.0 DOI ${v440Doi}`);
+      assert.ok(m89Lic.primaryDois.includes(v450Doi), `m89Wave3aShards.primaryDois missing v4.5.0 DOI ${v450Doi}`);
     }
     assert.deepEqual(byScope, manifest.byScope);
     assert.deepEqual(byEpoch, manifest.byEpoch);

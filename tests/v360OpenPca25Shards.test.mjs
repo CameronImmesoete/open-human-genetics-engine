@@ -302,11 +302,39 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     const mergedUnder = builder.expandMergedSampleIds('joy026_046_mer');
     assert.ok(mergedUnder.has('joy026') && mergedUnder.has('joy046') && mergedUnder.has('joy026046merged'));
 
-    // (c) archiveSpdx maps MIT vs CC0-1.0 vs CC-BY-4.0 cleanly
+    // (c) archiveSpdx & strictestSpdx map MIT vs CC0-1.0 vs CC-BY-4.0 cleanly (including v4.5.0 zenodo-v450-ccby)
     assert.equal(builder.archiveSpdx('github-v440-mit'), 'MIT');
     assert.equal(builder.archiveSpdx('dryad-v440-cc0'), 'CC0-1.0');
     assert.equal(builder.archiveSpdx('zenodo-v440-cc0'), 'CC0-1.0');
     assert.equal(builder.archiveSpdx('zenodo-v440-ccby'), 'CC-BY-4.0');
+    assert.equal(builder.archiveSpdx('zenodo-v450-ccby'), 'CC-BY-4.0');
+    assert.equal(builder.strictestSpdx('CC0-1.0', 'CC-BY-4.0'), 'CC-BY-4.0');
+    assert.equal(builder.strictestSpdx('CC0-1.0', 'MIT'), 'MIT');
+    assert.equal(builder.strictestSpdx('MIT', 'CC-BY-4.0'), 'CC-BY-4.0');
+
+    // (c2) resolveVerifiedSiteRecovery enforces country compatibility and every RECOVERED_VERIFIED_SITES entry passes placeProblems
+    assert.equal(
+      builder.resolveVerifiedSiteRecovery('United Kingdom', 'Newcastle upon Tyne', 'England_Newcastle'),
+      null,
+      'UK Newcastle must never match South Africa Newcastle recovery',
+    );
+    assert.equal(
+      builder.resolveVerifiedSiteRecovery('South Africa', 'Newcastle', 'SouthAfrica_Newcastle')?.country,
+      'South Africa',
+    );
+    assert.equal(
+      builder.resolveVerifiedSiteRecovery('Czechia', 'Karlova Ves', 'Czechia_Karlova'),
+      null,
+      'Czechia Karlova must never match Estonia Karlova recovery',
+    );
+    assert.equal(builder.resolveVerifiedSiteRecovery('Estonia', 'Karlova', 'Estonia_Karlova')?.country, 'Estonia');
+    const { placeProblems, readBorders } = await import('../scripts/m89-place-check.mjs');
+    const borders = readBorders();
+    assert.equal(builder.RECOVERED_VERIFIED_SITES.length, 74);
+    for (const [, spec] of builder.RECOVERED_VERIFIED_SITES) {
+      const probs = placeProblems({ country: spec.country, site: spec.site, groupId: spec.site, lat: spec.lat, lon: spec.lon }, borders);
+      assert.deepEqual(probs, [], `RECOVERED_VERIFIED_SITES entry ${spec.country} / ${spec.site} failed placeProblems: ${probs.join('; ')}`);
+    }
 
     // (d) candidateCidsForBurial never emits interior collision tokens (xxx001, m179, a0101)
     const hungaryCids = builder.candidateCidsForBurial(
@@ -337,10 +365,15 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
         JSON.stringify({ sampleId: 'bad_swahili', dateType: 'modern', groupName: 'Faza_Bajun', country: 'Kenya', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: badVec, archive: 'aadr-ho-modern' }),
         JSON.stringify({ sampleId: 'ign_mod', dateType: 'modern', groupName: 'Ignore_TestPop', country: 'Kenya', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
         JSON.stringify({ sampleId: 'IMD002_003.merged', dateType: 'C14', groupName: 'Korea_Silla', country: 'South Korea', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'dryad-v440-cc0' }),
+        JSON.stringify({ sampleId: 'EMB001', dateType: 'C14', groupName: 'Embargoed_Sample', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive', primaryDoi: '10.1038/s41586-026-10358-1' }),
+        JSON.stringify({ sampleId: 'PRE001', dateType: 'C14', groupName: 'Preprint_Sample', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive', primaryDoi: '10.1101/2025.01.01.999999' }),
       ];
       writeFileSync(f, lines.join('\n') + '\n', 'utf8');
-      const loaded = builder.loadProjections([f]);
+      const ohgeDec = await import('../dist/ohgeDecode.js');
+      const loaded = builder.loadProjections([f], ohgeDec.EMBARGOED_DOI_SET);
       assert.equal(loaded.byCid.has('ma112'), false, 'Modern records must never enter ancient byCid');
+      assert.equal(loaded.byCid.has('emb001'), false, 'Embargoed DOI projections must be rejected fail-closed');
+      assert.equal(loaded.byCid.has('pre001'), false, 'Preprint DOI projections must be rejected fail-closed');
       assert.equal(loaded.modernCentroids.has('c:kenya|faza_bajun'), false, 'Exploded modern coords must be rejected');
       assert.equal(loaded.modernCentroids.has('c:kenya|ignore_testpop'), false, '^Ignore_ modern groups must be filtered');
       assert.equal(loaded.modernCentroids.has('c:thailand|mlabri'), true, 'Valid modern record must populate modernCentroids');
