@@ -378,14 +378,20 @@ describe('v4.5.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
         JSON.stringify({ sampleId: 'IMD002_003.merged', dateType: 'C14', groupName: 'Korea_Silla', country: 'South Korea', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'dryad-v440-cc0' }),
         JSON.stringify({ sampleId: 'EMB001', dateType: 'C14', groupName: 'Embargoed_Sample', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive', primaryDoi: '10.1038/s41586-026-10358-1' }),
         JSON.stringify({ sampleId: 'PRE001', dateType: 'C14', groupName: 'Preprint_Sample', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive', primaryDoi: '10.1101/2025.01.01.999999' }),
+        JSON.stringify({ sampleId: 'BLK001', canonicalIds: ['blk001', 'blk_alias'], dateType: 'C14', groupName: 'Blocked_Alias_Anc', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
+        JSON.stringify({ sampleId: 'BLKMOD001', canonicalIds: ['blkmod001', 'blk_alias'], dateType: 'modern', groupName: 'Blocked_Alias_Mod', country: 'Germany', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
       ];
       writeFileSync(f, lines.join('\n') + '\n', 'utf8');
       const ohgeDec = await import('../dist/ohgeDecode.js');
       assert.throws(() => builder.loadProjections([f]), TypeError, 'loadProjections must fail closed when embargoedDois is omitted');
+      assert.throws(() => builder.loadProjections([f], new Set()), TypeError, 'loadProjections must fail closed when embargoedDois is empty');
       const loaded = builder.loadProjections([f], ohgeDec.EMBARGOED_DOI_SET, new Set(['blk_alias']));
       assert.equal(loaded.byCid.has('ma112'), false, 'Modern records must never enter ancient byCid');
       assert.equal(loaded.byCid.has('emb001'), false, 'Embargoed DOI projections must be rejected fail-closed');
       assert.equal(loaded.byCid.has('pre001'), false, 'Preprint DOI projections must be rejected fail-closed');
+      assert.equal(loaded.byCid.has('blk001'), false, 'Ancient records matching blockedCids alias must be rejected fail-closed');
+      assert.equal(loaded.byCid.has('blk_alias'), false, 'Blocked alias key must never enter ancient byCid');
+      assert.equal(loaded.modernCentroids.has('c:germany|blocked_alias_mod'), false, 'Modern records matching blockedCids alias must be rejected fail-closed');
       assert.equal(loaded.modernCentroids.has('c:kenya|faza_bajun'), false, 'Exploded modern coords must be rejected');
       assert.equal(loaded.modernCentroids.has('c:kenya|ignore_testpop'), false, '^Ignore_ modern groups must be filtered');
       assert.equal(loaded.modernCentroids.has('c:thailand|mlabri'), true, 'Valid modern record must populate modernCentroids');
