@@ -40,6 +40,32 @@ import {
   type KnownPinConstituent,
 } from './knownGroupPinning.js';
 import { averageVectors, foldSearchText, formatG25Line } from './parser.js';
+import {
+  acceptPrunedPincerSolution,
+  buildHierarchicalFitPanel,
+  DEFAULT_CENTROID_WEIGHT_CAP,
+  DEFAULT_DISTANCE_PRIOR_LAMBDA,
+  DEFAULT_PARSIMONY_MAX_SOURCES,
+  DEFAULT_PARSIMONY_REGRET_EPS,
+  DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES,
+  DEFAULT_TIKHONOV_LAMBDA,
+  detectTwoSidedPincerPrune,
+  extractSortedPieSlices,
+  isAdmixedOrDiasporaPincerTarget,
+  prepareRegularizedSimplex,
+  refineWithPincerGuard,
+  solveHierarchicalParsimoniousFit,
+  solveRegularizedSimplex,
+  weightedStratifiedCentroid,
+  weightedSubgroupCentroid,
+  type HierarchicalParsimoniousOptions,
+  type HierarchicalParsimoniousResult,
+  type PreparedRegularizedSimplex,
+  type RegularizedSimplexOptions,
+  type RegularizedSimplexSolution,
+  type TwoSidedPincerCandidate,
+  type WeightedCoordItem,
+} from './principledSolver.js';
 import { MAP_REGION_BOUNDS } from './worldGeo.js';
 import {
   epochToPresetIdForScope,
@@ -51,10 +77,30 @@ import {
   listModernGroups,
   MODERN_PARENT_GROUP_ORDER,
   MODERN_SUBGROUP_ORDER,
+  MODERN_SUBGROUP_TO_PARENT,
   NON_TERRITORIAL_DIASPORA_SUBGROUPS,
 } from './worldScopes.js';
 
-export { listModernGroups };
+export {
+  DEFAULT_CENTROID_WEIGHT_CAP,
+  DEFAULT_DISTANCE_PRIOR_LAMBDA,
+  DEFAULT_PARSIMONY_MAX_SOURCES,
+  DEFAULT_PARSIMONY_REGRET_EPS,
+  DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES,
+  DEFAULT_TIKHONOV_LAMBDA,
+  listModernGroups,
+  prepareRegularizedSimplex,
+  solveHierarchicalParsimoniousFit,
+  solveRegularizedSimplex,
+  weightedStratifiedCentroid,
+  weightedSubgroupCentroid,
+  type HierarchicalParsimoniousOptions,
+  type HierarchicalParsimoniousResult,
+  type PreparedRegularizedSimplex,
+  type RegularizedSimplexOptions,
+  type RegularizedSimplexSolution,
+  type WeightedCoordItem,
+};
 
 const SLOT_COUNT = 500;
 const ENSEMBLE_RUNS = 16;
@@ -308,193 +354,6 @@ export interface EnsembleGroupSpread {
 
 export interface AdmixtureFitResultWithSpread extends AdmixtureFitResult {
   readonly ensembleSpread?: readonly EnsembleGroupSpread[];
-}
-
-const PINCER_ADMIXED_OR_DIASPORA_RE =
-  /(?:[-+_]mixed\b|\bmixed\b|\bafrikaner\b|\bcape[-_ ]?coloured\b|\bafro[-_ ]|\bacadian\b|\b(?:ashkenazi|sephard(?:ic|im)?|mizrahi|jew(?:ish|s)?|roma(?:ni)?|sinti|kalderash|parsi)\b)/i;
-
-function isAdmixedOrDiasporaPincerTarget(
-  idDisplay: string,
-  subgroup?: string,
-  isDemographicComposite?: boolean,
-): boolean {
-  if (isDemographicComposite) return true;
-  if (
-    subgroup === 'Jewish Diaspora' ||
-    subgroup === 'Levantine & Jewish Diaspora' || // m60-allow: legacy fallback alias
-    subgroup === 'Romani (European Diaspora)' ||
-    subgroup === 'Medieval Ashkenazi & Sephardic'
-  ) {
-    return true;
-  }
-  return PINCER_ADMIXED_OR_DIASPORA_RE.test(idDisplay.replace(/_/g, ' '));
-}
-
-interface TwoSidedPincerCandidate {
-  readonly excludedMask: Uint8Array;
-  readonly activeExcludedMask: Uint8Array;
-  readonly keptIdx: readonly number[];
-  readonly activeKeptIdx: readonly number[];
-  readonly dists: Float64Array;
-  readonly partnerSet: ReadonlySet<number>;
-}
-
-function detectTwoSidedPincerPrune(
-  coordsFlat: Float64Array,
-  normSq: Float64Array,
-  groups: readonly string[],
-  weights: Float64Array,
-  target: G25Vector,
-  lowerBounds: Readonly<Record<string, number>> | undefined,
-  strictUnpinned: boolean,
-): TwoSidedPincerCandidate | null {
-  const k = groups.length;
-  if (k <= 4) return null;
-  let ySq = 0;
-  for (let d = 0; d < G25_DIMENSIONS; d++) ySq += target[d] * target[d];
-  let minDist = Infinity;
-  let localCount = 0;
-  let anyActiveFar = false;
-  const dists = new Float64Array(k);
-  const minFarFloor = strictUnpinned ? 0.145 : 0.13;
-  let anyDust = false;
-  for (let i = 0; i < k; i++) {
-    let dot = 0;
-    const off = i * G25_DIMENSIONS;
-    for (let d = 0; d < G25_DIMENSIONS; d++) dot += coordsFlat[off + d] * target[d];
-    const dist = Math.sqrt(Math.max(0, normSq[i] + ySq - 2 * dot));
-    dists[i] = dist;
-    if (dist < minDist) minDist = dist;
-    if (dist <= 0.095) localCount += 1;
-    if (weights[i] >= 0.005 && dist > minFarFloor && !(lowerBounds && (lowerBounds[groups[i]] ?? 0) > 0)) {
-      anyActiveFar = true;
-      if (weights[i] < 0.02 && dist >= 0.28) anyDust = true;
-    }
-  }
-  if (!anyActiveFar || minDist > 0.045 || (localCount < 4 && !anyDust)) return null;
-
-  const farCut = Math.max(minFarFloor, minDist * (strictUnpinned ? 4.8 : 4.3));
-  const partnerMinDist = Math.max(strictUnpinned ? 0.032 : 0.03, minDist * 1.35);
-  const partnerMinWeight = strictUnpinned ? 0.08 : 0.04;
-  const cosCut = strictUnpinned ? -0.78 : -0.65;
-
-  const excludedMask = new Uint8Array(k);
-  const partnerSet = new Set<number>();
-  let anyFlagged = false;
-  let minFlaggedDist = Infinity;
-  for (let j = 0; j < k; j++) {
-    if (weights[j] < 0.005 || dists[j] <= farCut) continue;
-    if (lowerBounds && (lowerBounds[groups[j]] ?? 0) > 0) continue;
-    if (weights[j] < 0.02 && dists[j] >= Math.max(0.28, minDist * 8)) {
-      excludedMask[j] = 1;
-      anyFlagged = true;
-      continue;
-    }
-    if (localCount < 4) continue;
-    const dj = dists[j];
-    const extremeRatio = dj >= Math.max(0.145, minDist * 4.5);
-    const offJ = j * G25_DIMENSIONS;
-    for (let p = 0; p < k; p++) {
-      if (p === j) continue;
-      const standardPartner = weights[p] >= partnerMinWeight && dists[p] >= partnerMinDist;
-      const dominantAnchor = extremeRatio && weights[p] >= 0.45 && dists[p] >= 0.015;
-      if (!standardPartner && !dominantAnchor) continue;
-      let dot = 0;
-      const offP = p * G25_DIMENSIONS;
-      for (let d = 0; d < G25_DIMENSIONS; d++) {
-        dot += (coordsFlat[offJ + d] - target[d]) * (coordsFlat[offP + d] - target[d]);
-      }
-      const denom = dj * dists[p];
-      const reqCos = standardPartner ? cosCut : -0.65;
-      if (denom > 1e-12 && dot / denom <= reqCos) {
-        excludedMask[j] = 1;
-        partnerSet.add(p);
-        anyFlagged = true;
-        if (dj < minFlaggedDist) minFlaggedDist = dj;
-        break;
-      }
-    }
-  }
-  if (!anyFlagged) return null;
-
-  const activeExcludedMask = new Uint8Array(excludedMask);
-  const activeKeptIdx: number[] = [];
-  for (let i = 0; i < k; i++) {
-    if (!activeExcludedMask[i]) activeKeptIdx.push(i);
-  }
-  const peerDistCut = Number.isFinite(minFlaggedDist) ? Math.max(farCut, minFlaggedDist - 0.025) : farCut;
-  const keptIdx: number[] = [];
-  for (let i = 0; i < k; i++) {
-    if (excludedMask[i]) continue;
-    const isPinned = lowerBounds !== undefined && (lowerBounds[groups[i]] ?? 0) > 0;
-    if (!isPinned && dists[i] > peerDistCut) {
-      let opp = false;
-      const offI = i * G25_DIMENSIONS;
-      const reqCos2 = dists[i] >= Math.max(0.145, minDist * 5.5) ? -0.65 : cosCut;
-      for (const p of partnerSet) {
-        let dot = 0;
-        const offP = p * G25_DIMENSIONS;
-        for (let d = 0; d < G25_DIMENSIONS; d++) {
-          dot += (coordsFlat[offI + d] - target[d]) * (coordsFlat[offP + d] - target[d]);
-        }
-        const denom = dists[i] * dists[p];
-        if (denom > 1e-12 && dot / denom <= reqCos2) {
-          opp = true;
-          break;
-        }
-      }
-      if (opp) {
-        excludedMask[i] = 1;
-        continue;
-      }
-    }
-    keptIdx.push(i);
-  }
-  if (keptIdx.length < 4 && activeKeptIdx.length < 4) return null;
-  if (keptIdx.length === k && activeKeptIdx.length === k) return null;
-  return { excludedMask, activeExcludedMask, keptIdx, activeKeptIdx, dists, partnerSet };
-}
-
-function acceptPrunedPincerSolution(
-  cand: TwoSidedPincerCandidate,
-  groups: readonly string[],
-  origWeights: Float64Array,
-  origDist: number,
-  prunedWeights: Float64Array,
-  prunedDist: number,
-  lowerBounds: Readonly<Record<string, number>> | undefined,
-  strictUnpinned: boolean,
-  fullIndexAligned = false,
-): boolean {
-  const regret = prunedDist - origDist;
-  const maxRegret = strictUnpinned
-    ? Math.min(0.0045, Math.max(0.0024, origDist * 0.36))
-    : Math.min(0.0045, Math.max(0.0032, origDist * 0.45));
-  if (regret > maxRegret) return false;
-
-  let minExcludedDist = Infinity;
-  let meanDistBefore = 0;
-  for (let i = 0; i < groups.length; i++) {
-    meanDistBefore += origWeights[i] * cand.dists[i];
-    if (cand.excludedMask[i] && origWeights[i] >= 0.005 && cand.dists[i] < minExcludedDist) {
-      minExcludedDist = cand.dists[i];
-    }
-  }
-  const spikeDistFloor = Number.isFinite(minExcludedDist) ? Math.max(0.13, minExcludedDist - 0.02) : 0.13;
-  let meanDistAfter = 0;
-
-  for (let s = 0; s < cand.keptIdx.length; s++) {
-    const orig = cand.keptIdx[s];
-    const wNew = prunedWeights[fullIndexAligned ? orig : s];
-    const wOld = origWeights[orig];
-    meanDistAfter += wNew * cand.dists[orig];
-    const isPinned = lowerBounds !== undefined && (lowerBounds[groups[orig]] ?? 0) > 0;
-    if (!isPinned && cand.dists[orig] >= spikeDistFloor && wNew - wOld > 0.08) {
-      return false;
-    }
-  }
-  if (strictUnpinned && cand.partnerSet.size > 0 && meanDistAfter > meanDistBefore + 0.002) return false;
-  return true;
 }
 
 /**
@@ -2764,10 +2623,11 @@ export function buildGroupCentroids(
             }),
           ]
         : baseScoped;
-    const grouped = new Map<string, G25Vector[]>();
+    const grouped = new Map<string, Map<string, WeightedCoordItem[]>>();
     for (let i = 0; i < effectiveModern.length; i++) {
       const m = effectiveModern[i];
-      const groupKey = granularity === 'subgroup' ? (m.subgroup ?? m.macroGroup) : m.macroGroup;
+      const subKey = m.subgroup ?? m.macroGroup;
+      const groupKey = granularity === 'subgroup' ? subKey : m.macroGroup;
       if (excludedSet.has(groupKey) || excludedSet.has(m.macroGroup)) continue;
       if (
         granularity === 'subgroup' &&
@@ -2776,9 +2636,15 @@ export function buildGroupCentroids(
       ) {
         continue;
       }
-      const list = grouped.get(groupKey);
-      if (list) list.push(m.coords);
-      else grouped.set(groupKey, [m.coords]);
+      let subMap = grouped.get(groupKey);
+      if (!subMap) {
+        subMap = new Map<string, WeightedCoordItem[]>();
+        grouped.set(groupKey, subMap);
+      }
+      const list = subMap.get(subKey);
+      const item: WeightedCoordItem = { coords: m.coords, n: m.n };
+      if (list) list.push(item);
+      else subMap.set(subKey, [item]);
     }
     const order: readonly string[] =
       granularity === 'subgroup' ? MODERN_SUBGROUP_ORDER : MODERN_PARENT_GROUP_ORDER;
@@ -2786,23 +2652,23 @@ export function buildGroupCentroids(
     const seen = new Set<string>();
     for (let i = 0; i < order.length; i++) {
       const group = order[i];
-      const vecs = grouped.get(group);
-      if (!vecs || vecs.length === 0) continue;
+      const subMap = grouped.get(group);
+      if (!subMap || subMap.size === 0) continue;
       seen.add(group);
       out.push({
         id: `mod_centroid_${group}`,
         label: `${group}:Centroid`,
         group,
-        coords: averageVectors(vecs),
+        coords: weightedStratifiedCentroid(subMap),
       });
     }
-    for (const [group, vecs] of grouped.entries()) {
-      if (seen.has(group)) continue;
+    for (const [group, subMap] of grouped.entries()) {
+      if (seen.has(group) || subMap.size === 0) continue;
       out.push({
         id: `mod_centroid_${group}`,
         label: `${group}:Centroid`,
         group,
-        coords: averageVectors(vecs),
+        coords: weightedStratifiedCentroid(subMap),
       });
     }
     return out;
@@ -2833,8 +2699,19 @@ export function buildGroupCentroids(
       }
     }
 
-    const grouped = new Map<string, G25Vector[]>();
+    const grouped = new Map<string, Map<string, WeightedCoordItem[]>>();
     const seenCohortIds = new Set<string>();
+    const pushAncientItem = (gk: string, c: AncientCohort): void => {
+      let subMap = grouped.get(gk);
+      if (!subMap) {
+        subMap = new Map<string, WeightedCoordItem[]>();
+        grouped.set(gk, subMap);
+      }
+      const list = subMap.get(c.subgroup);
+      const item: WeightedCoordItem = { coords: c.coords, n: c.n };
+      if (list) list.push(item);
+      else subMap.set(c.subgroup, [item]);
+    };
     for (let i = 0; i < combinedAncient.length; i++) {
       const c = combinedAncient[i];
       if (seenCohortIds.has(c.id)) continue;
@@ -2846,9 +2723,7 @@ export function buildGroupCentroids(
       const inRegionalEpoch = c.models.some(m => regionalPresetIds.has(m));
       if (!inRegionalEpoch && !isAdded) continue;
       seenCohortIds.add(c.id);
-      const list = grouped.get(gk);
-      if (list) list.push(c.coords);
-      else grouped.set(gk, [c.coords]);
+      pushAncientItem(gk, c);
     }
 
     if (addedSet.size > 0) {
@@ -2860,9 +2735,7 @@ export function buildGroupCentroids(
           const gk = granularity === 'parent' ? c.parentGroup : c.subgroup;
           if (gk !== addedGroup || excludedSet.has(c.parentGroup)) continue;
           seenCohortIds.add(c.id);
-          const list = grouped.get(gk);
-          if (list) list.push(c.coords);
-          else grouped.set(gk, [c.coords]);
+          pushAncientItem(gk, c);
         }
       }
     }
@@ -2871,24 +2744,24 @@ export function buildGroupCentroids(
     const emitted = new Set<string>();
     for (let i = 0; i < canonicalOrder.length; i++) {
       const group = canonicalOrder[i];
-      const vecs = grouped.get(group);
-      if (!vecs || vecs.length === 0 || emitted.has(group)) continue;
+      const subMap = grouped.get(group);
+      if (!subMap || subMap.size === 0 || emitted.has(group)) continue;
       emitted.add(group);
       out.push({
         id: `anc_centroid_${group}`,
         label: `${group}:Centroid`,
         group,
-        coords: averageVectors(vecs),
+        coords: weightedStratifiedCentroid(subMap),
       });
     }
-    for (const [group, vecs] of grouped.entries()) {
-      if (emitted.has(group) || vecs.length === 0) continue;
+    for (const [group, subMap] of grouped.entries()) {
+      if (emitted.has(group) || subMap.size === 0) continue;
       emitted.add(group);
       out.push({
         id: `anc_centroid_${group}`,
         label: `${group}:Centroid`,
         group,
-        coords: averageVectors(vecs),
+        coords: weightedStratifiedCentroid(subMap),
       });
     }
     return out;
@@ -2928,22 +2801,29 @@ export function buildGroupCentroids(
     },
     combinedAncient,
   );
-  const grouped = new Map<string, G25Vector[]>();
+  const grouped = new Map<string, Map<string, WeightedCoordItem[]>>();
   for (let i = 0; i < bundle.sources.length; i++) {
     const s = bundle.sources[i];
-    const list = grouped.get(s.group);
-    if (list) list.push(s.coords);
-    else grouped.set(s.group, [s.coords]);
+    const subKey = s.cohort?.subgroup ?? s.group;
+    let subMap = grouped.get(s.group);
+    if (!subMap) {
+      subMap = new Map<string, WeightedCoordItem[]>();
+      grouped.set(s.group, subMap);
+    }
+    const list = subMap.get(subKey);
+    const item: WeightedCoordItem = { coords: s.coords, n: s.cohort?.n };
+    if (list) list.push(item);
+    else subMap.set(subKey, [item]);
   }
   const out: SourceSample[] = [];
   for (const group of bundle.activeGroups) {
-    const vecs = grouped.get(group);
-    if (!vecs || vecs.length === 0) continue;
+    const subMap = grouped.get(group);
+    if (!subMap || subMap.size === 0) continue;
     out.push({
       id: `anc_centroid_${group}`,
       label: `${group}:Centroid`,
       group,
-      coords: averageVectors(vecs),
+      coords: weightedStratifiedCentroid(subMap),
     });
   }
   return out;
@@ -3425,33 +3305,68 @@ export function computeMapAncestryPies(
   );
   if (centroids.length === 0) return [];
 
-  const prepared = prepareCentroidSimplex(centroids);
   const centroidGroups = centroids.map(c => c.group);
+  let fitSources: readonly SourceSample[] = centroids;
+  let fitGroupLabels: readonly string[] = centroidGroups;
 
-  let preparedNorthOfPanama: PreparedCentroidSimplex | null | undefined;
-  let northOfPanamaGroups: readonly string[] | undefined;
-  const isSouthAmericanGroup = (g: string): boolean =>
-    TRANS_ISTHMUS_SOUTH_AMERICAN_GROUPS.has(g) || TRANS_ISTHMUS_SOUTH_AMERICAN_MODERN_GROUPS.has(g);
-  const getNorthOfPanamaPanel = (): {
-    readonly preparedPanel: PreparedCentroidSimplex;
-    readonly panelGroups: readonly string[];
-  } | null => {
-    if (preparedNorthOfPanama === undefined) {
-      const hasSaSource = centroids.some(c => isSouthAmericanGroup(c.group));
-      if (!hasSaSource) {
-        preparedNorthOfPanama = null;
-      } else {
-        const filtered = centroids.filter(c => !isSouthAmericanGroup(c.group));
-        if (filtered.length > 0) {
-          preparedNorthOfPanama = prepareCentroidSimplex(filtered);
-          northOfPanamaGroups = filtered.map(c => c.group);
-        } else {
-          preparedNorthOfPanama = null;
-        }
+  if (granularity === 'parent') {
+    const subToParent = new Map<string, string>();
+    if (sourceBasis === 'modern') {
+      for (const [sub, par] of Object.entries(MODERN_SUBGROUP_TO_PARENT)) subToParent.set(sub, par);
+      for (let i = 0; i < rawEffectiveModern.length; i++) {
+        const m = rawEffectiveModern[i];
+        subToParent.set(m.subgroup ?? m.macroGroup, m.macroGroup);
+      }
+    } else {
+      for (let i = 0; i < effectiveCohorts.length; i++) {
+        const c = effectiveCohorts[i];
+        subToParent.set(c.subgroup, c.parentGroup);
       }
     }
-    if (!preparedNorthOfPanama || !northOfPanamaGroups) return null;
-    return { preparedPanel: preparedNorthOfPanama, panelGroups: northOfPanamaGroups };
+    const expandedExcluded = new Set<string>(excludedSetForAdded);
+    const expandedAdded = new Set<string>(effectiveAddedGroups ?? []);
+    for (const [sub, par] of subToParent.entries()) {
+      if (excludedSetForAdded.has(par)) expandedExcluded.add(sub);
+      if (expandedAdded.has(par)) expandedAdded.add(sub);
+    }
+    const subCentroids = buildGroupCentroids(
+      sourceBasis,
+      'subgroup',
+      {
+        presetId: resolvedPresetId,
+        worldScope: resolvedScope,
+        includePeriphery,
+        excludedGroups: expandedExcluded,
+        addedGroups: expandedAdded.size > 0 ? Array.from(expandedAdded) : undefined,
+      },
+      effectiveCohorts,
+      rawEffectiveModern,
+    );
+    const panel = buildHierarchicalFitPanel(centroids, subCentroids, subToParent);
+    fitSources = panel.fitSources;
+    fitGroupLabels = panel.fitGroupLabels;
+  }
+
+  const regPrepared = prepareRegularizedSimplex(fitSources);
+  const isSouthAmericanGroup = (g: string): boolean =>
+    TRANS_ISTHMUS_SOUTH_AMERICAN_GROUPS.has(g) || TRANS_ISTHMUS_SOUTH_AMERICAN_MODERN_GROUPS.has(g);
+  let northOfPanamaMask: Uint8Array | null | undefined;
+  const getNorthOfPanamaMask = (): Uint8Array | null => {
+    if (northOfPanamaMask === undefined) {
+      let hasSa = false;
+      let kept = 0;
+      const mask = new Uint8Array(regPrepared.k);
+      for (let i = 0; i < regPrepared.k; i++) {
+        if (isSouthAmericanGroup(fitGroupLabels[i]) || isSouthAmericanGroup(fitSources[i].group)) {
+          mask[i] = 1;
+          hasSa = true;
+        } else {
+          kept += 1;
+        }
+      }
+      northOfPanamaMask = hasSa && kept > 0 ? mask : null;
+    }
+    return northOfPanamaMask;
   };
 
   let modernById: Map<string, ModernPopulation> | null = null;
@@ -3490,10 +3405,11 @@ export function computeMapAncestryPies(
     return outConst;
   };
 
-  const prunedPanelCache = new Map<
-    string,
-    { readonly preparedPanel: PreparedCentroidSimplex; readonly panelGroups: readonly string[] }
-  >();
+  const maxSourcesCap =
+    granularity === 'parent'
+      ? DEFAULT_PARSIMONY_MAX_SOURCES
+      : DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES;
+  const baseAvailGroups = Array.from(new Set(fitGroupLabels));
 
   const fastFit = (
     target: G25Vector,
@@ -3507,10 +3423,7 @@ export function computeMapAncestryPies(
       readonly isDemographicComposite?: boolean;
       readonly constituents?: readonly KnownPinConstituent[];
     },
-    panelOverride?: {
-      readonly preparedPanel: PreparedCentroidSimplex;
-      readonly panelGroups: readonly string[];
-    } | null,
+    panelMaskOverride?: Uint8Array | null,
     ptLat?: number,
     ptLon?: number,
   ): {
@@ -3519,20 +3432,13 @@ export function computeMapAncestryPies(
     readonly fullSlices: readonly { readonly key: string; readonly share: number }[];
     readonly appliedPins?: readonly KnownGroupPin[];
   } => {
-    let activePrepared = panelOverride ? panelOverride.preparedPanel : prepared;
-    let activeGroups = panelOverride ? panelOverride.panelGroups : centroidGroups;
-    let panelTag = panelOverride ? 'o' : 'b';
-    const getSubPanel = (keptIdx: number[]): { readonly preparedPanel: PreparedCentroidSimplex; readonly panelGroups: readonly string[] } => {
-      const pKey = `${panelTag}:${keptIdx.join(',')}`;
-      let cachedSub = prunedPanelCache.get(pKey);
-      if (!cachedSub) {
-        cachedSub = {
-          preparedPanel: prepareCentroidSimplex(keptIdx.map(idx => activePrepared.sources[idx])),
-          panelGroups: keptIdx.map(idx => activeGroups[idx]),
-        };
-        prunedPanelCache.set(pKey, cachedSub);
-      }
-      return cachedSub;
+    const k = regPrepared.k;
+    let excludedMask: Uint8Array | undefined = panelMaskOverride ? panelMaskOverride.slice() : undefined;
+    const countKept = (m: Uint8Array | undefined): number => {
+      if (!m) return k;
+      let c = 0;
+      for (let i = 0; i < k; i++) if (!m[i]) c += 1;
+      return c;
     };
     const dropAnatolia =
       knownGroupPinning &&
@@ -3542,29 +3448,40 @@ export function computeMapAncestryPies(
       ptLat !== undefined &&
       ptLon !== undefined &&
       ((ptLat > 41.6 && ptLon > 40.5) || (ptLat > 42.5 && ptLon > 33.5));
-    if (dropAnatolia && activePrepared.k > 4) {
-      const kept: number[] = [];
-      for (let i = 0; i < activePrepared.k; i++) {
-        const g = activeGroups[i];
-        if (g !== 'Anatolian Turkish' && g !== 'Anatolian & Turkic') kept.push(i);
+    if (dropAnatolia && countKept(excludedMask) > 4) {
+      const nextMask = excludedMask ? excludedMask.slice() : new Uint8Array(k);
+      let kept = 0;
+      for (let i = 0; i < k; i++) {
+        const g = fitGroupLabels[i];
+        if (g === 'Anatolian Turkish' || g === 'Anatolian & Turkic') nextMask[i] = 1;
+        else if (!nextMask[i]) kept += 1;
       }
-      if (kept.length < activePrepared.k && kept.length >= 4) {
-        const sub = getSubPanel(kept);
-        activePrepared = sub.preparedPanel;
-        activeGroups = sub.panelGroups;
-        panelTag = `${panelTag}A`;
-      }
+      if (kept >= 4) excludedMask = nextMask;
     }
-    if (knownGroupPinning && pinDescriptor && activePrepared.k > 4) {
+    if (knownGroupPinning && pinDescriptor && countKept(excludedMask) > 4) {
       const barred = getExcludedSourceGroups({ ...pinDescriptor, targetEpoch: mapEpoch }, sourceBasis, granularity);
-      const kept = barred.length > 0 ? [...activeGroups.keys()].filter(i => !barred.includes(activeGroups[i])) : [];
-      if (kept.length >= 4 && kept.length < activePrepared.k) {
-        const sub = getSubPanel(kept);
-        activePrepared = sub.preparedPanel;
-        activeGroups = sub.panelGroups;
-        panelTag = `${panelTag}G`;
+      if (barred.length > 0) {
+        const nextMask = excludedMask ? excludedMask.slice() : new Uint8Array(k);
+        let kept = 0;
+        for (let i = 0; i < k; i++) {
+          if (barred.includes(fitGroupLabels[i]) || barred.includes(fitSources[i].group)) {
+            nextMask[i] = 1;
+          } else if (!nextMask[i]) {
+            kept += 1;
+          }
+        }
+        if (kept >= 4) excludedMask = nextMask;
       }
     }
+
+    const availGroups = excludedMask
+      ? (() => {
+          const s = new Set<string>();
+          for (let i = 0; i < k; i++) if (!excludedMask[i]) s.add(fitGroupLabels[i]);
+          return Array.from(s);
+        })()
+      : baseAvailGroups;
+
     let lowerBounds: Readonly<Record<string, number>> | undefined;
     let appliedPins: readonly KnownGroupPin[] = [];
     if (knownGroupPinning && pinDescriptor) {
@@ -3572,128 +3489,44 @@ export function computeMapAncestryPies(
         { ...pinDescriptor, targetEpoch: mapEpoch },
         sourceBasis,
         granularity,
-        activeGroups,
+        availGroups,
       );
       if (resolvedPins.appliedPins.length > 0) {
         lowerBounds = resolvedPins.lowerBounds;
         appliedPins = resolvedPins.appliedPins;
       }
     }
-    let solved = solveCentroidSimplex(activePrepared, target, adcPenalty, lowerBounds);
-    // H5-A-03 & H5-A-06: True two-sided opposing-vector pincer guard with relative regret cap,
-    // admixed/diaspora abstention, stricter unpinned thresholds, and far-corner spike rejection.
+
+    const isSubMode = granularity === 'subgroup';
+    let solved = solveHierarchicalParsimoniousFit(regPrepared, target, fitGroupLabels, {
+      isSubgroupMode: isSubMode,
+      adcPenalty,
+      maxSources: maxSourcesCap,
+      lowerBounds,
+      excludedMask,
+    });
+
     const hasPins = knownGroupPinning && appliedPins.length > 0;
     if (
       (hasPins || adcPenalty >= 0.25) &&
-      activePrepared.k > 4 &&
+      countKept(excludedMask) > 4 &&
       !isAdmixedOrDiasporaPincerTarget(
         `${pinDescriptor?.id ?? ''} ${pinDescriptor?.display ?? ''}`,
         pinDescriptor?.subgroup,
         pinDescriptor?.isDemographicComposite,
       )
     ) {
-      const strictUnpinned = !hasPins;
-      const cand = detectTwoSidedPincerPrune(
-        activePrepared.coordsFlat,
-        activePrepared.normSq,
-        activeGroups,
-        solved.weights,
-        target,
+      solved = refineWithPincerGuard(regPrepared, target, fitGroupLabels, solved, {
+        isSubgroupMode: isSubMode,
+        adcPenalty,
+        maxSources: maxSourcesCap,
         lowerBounds,
-        strictUnpinned,
-      );
-      if (cand) {
-        let accepted = false;
-        if (cand.keptIdx.length >= 4 && cand.keptIdx.length < activePrepared.k) {
-          const prunedSol = solveCentroidSimplex(activePrepared, target, adcPenalty, lowerBounds, cand.excludedMask);
-          if (
-            acceptPrunedPincerSolution(
-              cand,
-              activeGroups,
-              solved.weights,
-              solved.distance,
-              prunedSol.weights,
-              prunedSol.distance,
-              lowerBounds,
-              strictUnpinned,
-              true,
-            )
-          ) {
-            solved = prunedSol;
-            accepted = true;
-          }
-        }
-        if (
-          !accepted &&
-          cand.activeKeptIdx.length > cand.keptIdx.length &&
-          cand.activeKeptIdx.length >= 4 &&
-          cand.activeKeptIdx.length < activePrepared.k
-        ) {
-          const activeSol = solveCentroidSimplex(activePrepared, target, adcPenalty, lowerBounds, cand.activeExcludedMask);
-          if (
-            acceptPrunedPincerSolution(
-              { ...cand, excludedMask: cand.activeExcludedMask, keptIdx: cand.activeKeptIdx },
-              activeGroups,
-              solved.weights,
-              solved.distance,
-              activeSol.weights,
-              activeSol.distance,
-              lowerBounds,
-              strictUnpinned,
-              true,
-            )
-          ) {
-            solved = activeSol;
-            accepted = true;
-          }
-        }
-        if (!accepted && activePrepared.k - cand.activeKeptIdx.length > 1) {
-          const flagged: number[] = [];
-          for (let j = 0; j < activePrepared.k; j++) {
-            if (cand.activeExcludedMask[j]) flagged.push(j);
-          }
-          flagged.sort((a, b) => solved.weights[b] * cand.dists[b] - solved.weights[a] * cand.dists[a]);
-          for (let f = 0; f < flagged.length; f++) {
-            const singleMask = new Uint8Array(activePrepared.k);
-            singleMask[flagged[f]] = 1;
-            const singleKept: number[] = [];
-            for (let i = 0; i < activePrepared.k; i++) {
-              if (i !== flagged[f]) singleKept.push(i);
-            }
-            const singleSol = solveCentroidSimplex(activePrepared, target, adcPenalty, lowerBounds, singleMask);
-            if (
-              acceptPrunedPincerSolution(
-                { ...cand, excludedMask: singleMask, keptIdx: singleKept },
-                activeGroups,
-                solved.weights,
-                solved.distance,
-                singleSol.weights,
-                singleSol.distance,
-                lowerBounds,
-                strictUnpinned,
-                true,
-              )
-            ) {
-              solved = singleSol;
-              break;
-            }
-          }
-        }
-      }
+        excludedMask,
+        strictUnpinned: !hasPins,
+      });
     }
-    const weights = solved.weights;
-    const slices: { key: string; share: number }[] = [];
-    const fullSlices: { key: string; share: number }[] = [];
-    for (let i = 0; i < weights.length; i++) {
-      const share = weights[i];
-      if (share > 1e-6) {
-        fullSlices.push({ key: activeGroups[i], share });
-        if (share >= 0.005) {
-          slices.push({ key: activeGroups[i], share });
-        }
-      }
-    }
-    slices.sort((a, b) => b.share - a.share || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+
+    const { slices, fullSlices } = extractSortedPieSlices(solved.groupShares);
     return {
       distance: solved.distance,
       slices,
@@ -3800,7 +3633,7 @@ export function computeMapAncestryPies(
                     isDemographicComposite: false,
                   }
                 : undefined,
-              useNopPanel ? getNorthOfPanamaPanel() : null,
+              useNopPanel ? getNorthOfPanamaMask() : null,
             );
             cachedFit = { distance: refFit.distance, slices: refFit.fullSlices };
             constituentFitCache.set(cKey, cachedFit);
@@ -3869,7 +3702,7 @@ export function computeMapAncestryPies(
         !hasSaConstituent &&
         !TRANS_ISTHMUS_SOUTH_AMERICAN_MODERN_GROUPS.has(m.macroGroup) &&
         (!m.subgroup || !TRANS_ISTHMUS_SOUTH_AMERICAN_MODERN_GROUPS.has(m.subgroup))
-          ? getNorthOfPanamaPanel()
+          ? getNorthOfPanamaMask()
           : null;
       const res = fastFit(
         m.coords,
@@ -3910,7 +3743,7 @@ export function computeMapAncestryPies(
         isTransIsthmusNorthOfPanama(c.lon, c.lat) &&
         !TRANS_ISTHMUS_SOUTH_AMERICAN_GROUPS.has(c.parentGroup) &&
         !TRANS_ISTHMUS_SOUTH_AMERICAN_GROUPS.has(c.subgroup)
-          ? getNorthOfPanamaPanel()
+          ? getNorthOfPanamaMask()
           : null;
       const res = fastFit(
         c.coords,

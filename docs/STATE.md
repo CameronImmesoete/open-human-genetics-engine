@@ -15,10 +15,10 @@ Living summary of the shipped library architecture, verification gates, and gove
 ```mermaid
 flowchart LR
     subgraph Engine["src/ (Zero-Dependency Pure TypeScript ESM)"]
-      types["types.ts, manifest.ts & worldScopes.ts (8 WorldScopeIds, closed-union taxonomy)"]
+      types["types.ts, manifest.ts, worldScopes.ts & populationLayers.ts (8 WorldScopeIds, closed-union taxonomy, inclusive PopulationLayerId API & sparse network-pins helpers)"]
       corpus["citations.ts (raw-DEFLATE 376 zero-preprint zero-embargo DOIs), datasets.ts (701 raw-DEFLATE core <=140KiB, 35 presets), vectorCodec.ts (Int16 + Delta-ZigZag Varint), inflateRaw.ts (bounded), shardDecode.ts (y + mt), prehistoricAtlasDecode.ts & prehistoricAtlasShard.ts (lazy 6-slice M26-2 raw-DEFLATE 130.7KiB, 1,326 cohorts) & corpusShards.ts (14 RFC 1951 raw-DEFLATE binary TSV + ZigZag Int16 leaf sub-shards <=112.6KiB each / 846.1KB total, +11,186)"]
       parser["parser.ts & ancestryEstimator.ts (Linear CSV / BOM / Euro comma / ancestry mix estimator)"]
-      solver["solver.ts & identifiability.ts (16-run simplex MAX_SOLVER_SOURCES=1000 + precomputed-Gram exact simplex QP & Pies LRU + exact composite shares + ensembleSpread + ADC + Ghost + Gram kappa + Frank-Wolfe + qpAdm R export)"]
+      solver["solver.ts, principledSolver.ts & identifiability.ts (16-run simplex MAX_SOLVER_SOURCES=1000 + precomputed-Gram exact simplex QP + v4.4.1 subgroup-stratified centroids, hierarchical sub-centroid full-rank Tikhonov & regret-gated parsimonious Map-Explore solver & Pies LRU + exact composite shares + ensembleSpread + ADC + Ghost + Gram kappa + Frank-Wolfe + qpAdm R export)"]
       pca["pca.ts (10-axis 25D cyclic Jacobi eigensolver + Stress-1/Spearman/dHidden + Prim MST)"]
       kriging["kriging.ts & worldGeo.ts (Delta-ZigZag Varint 1:50m 9-region Geo + Red/Black/Caspian 24-bit Barriers + Net Greater Huber declustered Shared-LU Dual Kriging + LRU Caches)"]
       haplo["haplogroups.ts, yCladeNormalizer.ts & mtdna.ts + mtdnaBaselinesRegistry.ts + lazy mtdnaBaselines.ts (Canonical ISOGG-to-SNP Y-DNA normalizer + Y-DNA 22/39 zero-Other firewall + Maternal mtDNA 30/74/15, 0B eager FLJS via ./mtdna-baselines, 10,758 AADR PASS burials + 190 modern baselines mapped to 44 active regional profiles, 5 mirror modes + Fixed-Alphabet Diversity H + Sex-Bias)"]
@@ -45,7 +45,7 @@ flowchart LR
     subgraph Gates["Local Verification Gates (npm run check:all)"]
       lint["check-code-hygiene.mjs (recursive src/**/*.ts SAST + static & dynamic ESM specifiers + acyclicity)"]
       tsc["tsc --noEmit & clean ESM dist/ build"]
-      tests["33 test files incl. v360OpenPca25Shards, krigingVarianceAndPooling, v350Wave3cScaling (m89-5 7x7 floors), v342YdnaHardening (m95-5), v341H21Hardening (H21-A-01..10), v330Modules (H20-B-V32-01..08 + 2 Studio 23 modules + 26-subpath G25-free firewall + CLI/MCP sub-routers), v320Modules, v310Modules, v300M89AndHardening, engine, vectorCodec, mapMatrixAudit, territoryPlausibilityAudit, terminologyPolicy, ohgeV1AndM64, ohgeV2AndM73, studio11-14, languageAtlasAndM383, genui, & multiComponentAffinity"]
+      tests["34 test files incl. solverCalibrationAndLayers (v4.4.1 universal solver calibration & inclusive PopulationLayerId API), v360OpenPca25Shards, krigingVarianceAndPooling, v350Wave3cScaling (m89-5 7x7 floors), v342YdnaHardening (m95-5), v341H21Hardening (H21-A-01..10), v330Modules (H20-B-V32-01..08 + 2 Studio 23 modules + 26-subpath G25-free firewall + CLI/MCP sub-routers), v320Modules, v310Modules, v300M89AndHardening, engine, vectorCodec, mapMatrixAudit, territoryPlausibilityAudit, terminologyPolicy, ohgeV1AndM64, ohgeV2AndM73, studio11-14, languageAtlasAndM383, genui, & multiComponentAffinity"]
       policy["check-repo-policy.mjs (four-way + Apache-2.0/NOTICE + M60 + src/docs/bin competitor-brand prose)"]
       archaeo["check-archaeogenetics.mjs & check-spatial-coverage.mjs (1900 Prussia <5% Gothic, Polish <3% Thracian, non-Lusatian Slavs, M64 + M73 + 88 M89 v4.4.0 OpenPCA-25 3-Tier .ohge v2 shards, archive ledger reconciliation, full 3-Tier LOO geodesic k=5 residual & DOI audit, segregated basis spatial coverage & sigma_K fade, Q-13 centroid & zero-GenomeAsia gate, 36-table zero-preprint DOI gate)"]
       nogen["check-no-genomes.mjs & check-bin-loc-ratchet.mjs (N21-GEN-03 raw-genome/archive blocker + bin/ LOC ratchet)"]

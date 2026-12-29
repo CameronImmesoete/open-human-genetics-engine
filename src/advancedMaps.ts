@@ -11,6 +11,8 @@ import type {
   MapRegionId,
   ModelPresetId,
   ModernPopulation,
+  PopulationLayerId,
+  PopulationLayerRenderMode,
   WorldScopeId,
 } from './types.js';
 import { isAlternativeModernComposite } from './alternativeModernEras.js';
@@ -57,6 +59,12 @@ import {
   type SettlementEpochId,
 } from './worldGeo.js';
 import {
+  buildEmptyChannelGrids,
+  resolveLayerRenderMode,
+  resolveSafePopulationLayer,
+} from './populationLayers.js';
+import {
+  classifyPopulationLayer,
   filterAncientByScope,
   filterIndigenousModernPopulations,
   filterModernByScope,
@@ -215,6 +223,7 @@ export interface RgbBlendMapOptions {
   readonly presetId?: ModelPresetId;
   readonly worldScope?: WorldScopeId;
   readonly includePeriphery?: boolean;
+  readonly populationLayer?: PopulationLayerId;
   readonly adcPenalty?: AdcPenalty;
   readonly knownGroupPinning?: boolean;
   readonly gridSize?: { readonly cols: number; readonly rows: number };
@@ -252,6 +261,8 @@ export interface RgbBlendMapResult {
   readonly metric: RgbBlendMetric;
   readonly region: MapRegionId;
   readonly worldScope: WorldScopeId;
+  readonly populationLayer?: PopulationLayerId;
+  readonly renderMode?: PopulationLayerRenderMode;
   readonly bounds: GeoBounds;
   readonly cols: number;
   readonly rows: number;
@@ -270,6 +281,7 @@ export interface HybridTerritoryMapOptions {
   readonly presetId?: ModelPresetId;
   readonly worldScope?: WorldScopeId;
   readonly includePeriphery?: boolean;
+  readonly populationLayer?: PopulationLayerId;
   readonly excludedGroups?: ReadonlySet<string> | readonly string[];
   readonly addedGroups?: readonly string[];
   readonly adcPenalty?: AdcPenalty;
@@ -318,6 +330,8 @@ export interface HybridTerritoryMapResult {
   readonly granularity: GranularityMode;
   readonly region: MapRegionId;
   readonly worldScope: WorldScopeId;
+  readonly populationLayer?: PopulationLayerId;
+  readonly renderMode?: PopulationLayerRenderMode;
   readonly bounds: GeoBounds;
   readonly cols: number;
   readonly rows: number;
@@ -349,6 +363,7 @@ export interface PredominantYdnaMapOptions {
   readonly worldScope?: WorldScopeId;
   readonly includePeriphery?: boolean;
   readonly includePrehistoric?: boolean;
+  readonly populationLayer?: PopulationLayerId;
   readonly excludedClades?: ReadonlySet<string> | readonly string[];
   readonly gridSize?: { readonly cols: number; readonly rows: number };
   readonly clusterRadiusDeg?: number;
@@ -379,6 +394,8 @@ export interface PredominantYdnaMapResult {
   readonly granularity: HaplogroupGranularity;
   readonly region: MapRegionId;
   readonly worldScope: WorldScopeId;
+  readonly populationLayer?: PopulationLayerId;
+  readonly renderMode?: PopulationLayerRenderMode;
   readonly bounds: GeoBounds;
   readonly cols: number;
   readonly rows: number;
@@ -1343,6 +1360,7 @@ export function computeRgbBlendMap(
   const t0 = nowMs();
   const safeRegion = resolveSafeRegion(region);
   const resolvedScope = inferScopeFromRegion(safeRegion, options.worldScope);
+  const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const granularity: GranularityMode = options.granularity ?? 'parent';
   const includePeriphery = Boolean(options.includePeriphery ?? (safeRegion === 'mediterranean'));
   const adcPenalty: AdcPenalty = options.adcPenalty ?? 0;
@@ -1356,7 +1374,10 @@ export function computeRgbBlendMap(
   const allCohorts = combineUniqueById(baseCohorts, options.extraAncient);
   const rawAllModern = combineUniqueById(baseModern, options.extraModern);
   const settlementEpoch = resolveSettlementEpoch(epoch, rawAllModern);
-  const allModern = filterIndigenousModernPopulations(rawAllModern);
+  const allModern =
+    populationLayer === 'trans-atlantic-diaspora'
+      ? rawAllModern
+      : filterIndigenousModernPopulations(rawAllModern);
 
   const uniqueRequested: string[] = [];
   for (let i = 0; i < groupKeys.length; i++) {
@@ -1486,17 +1507,27 @@ export function computeRgbBlendMap(
 
     const activeKeySet = new Set(activeKeys);
     const keepRgbAnchor = (item: AncientCohort | ModernPopulation): boolean =>
-      (item.subgroup !== undefined && activeKeySet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
+      populationLayer !== 'regional'
+        ? classifyPopulationLayer(item) === populationLayer
+        : (item.subgroup !== undefined && activeKeySet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
 
     let sites: AffinitySite[] = [];
     if (epoch === 'modern') {
-      const scoped = maskEuropeanOutsideMena
-        ? filterModernByScope(allModern, resolvedScope, false).filter(
-            m => !isExcludedNonMenaCohort(m) && !isEuropeanLandOutsideMena(m.lon, m.lat),
-          )
-        : filterModernByScope(allModern, resolvedScope, true);
-      const rawPool = maskEuropeanOutsideMena || scoped.length > 0 ? scoped : allModern;
-      const pool = filterModernSurfaceAnchors(rawPool).filter(keepRgbAnchor);
+      const scoped =
+        populationLayer !== 'regional'
+          ? allModern
+          : maskEuropeanOutsideMena
+            ? filterModernByScope(allModern, resolvedScope, false).filter(
+                m => !isExcludedNonMenaCohort(m) && !isEuropeanLandOutsideMena(m.lon, m.lat),
+              )
+            : filterModernByScope(allModern, resolvedScope, true);
+      const rawPool =
+        populationLayer !== 'regional' || maskEuropeanOutsideMena || scoped.length > 0
+          ? scoped
+          : allModern;
+      const pool = (
+        populationLayer === 'regional' ? filterModernSurfaceAnchors(rawPool) : rawPool
+      ).filter(keepRgbAnchor);
       for (let i = 0; i < pool.length; i++) {
         const m = pool[i];
         if (!Number.isFinite(m.lat) || !Number.isFinite(m.lon)) continue;
@@ -1657,7 +1688,9 @@ export function computeRgbBlendMap(
   } else {
     const activeKeySet = new Set(activeKeys);
     const keepRgbAnchor = (item: AncientCohort | ModernPopulation): boolean =>
-      (item.subgroup !== undefined && activeKeySet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
+      populationLayer !== 'regional'
+        ? classifyPopulationLayer(item) === populationLayer
+        : (item.subgroup !== undefined && activeKeySet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
     const filterAncRgb = epoch !== 'modern' || sourceBasis !== 'modern';
     const filterModRgb = epoch === 'modern' || sourceBasis === 'modern';
     const pies = computePiesWithSparseFallback(epoch, sourceBasis, safeRegion, {
@@ -1712,18 +1745,25 @@ export function computeRgbBlendMap(
 
   const { cols, rows } = gridSize;
   const totalCells = cols * rows;
-  const solvedMulti = interpolateChannelsSharedKriging(
-    rawPoints,
-    activeKeys.length,
-    pt => pt.channelShares,
-    safeRegion,
-    gridSize,
-    clusterRadiusDeg,
-    resolvedScope,
-    epoch === 'modern' ? 'mean' : 'max',
-    false,
-    settlementEpoch,
-  );
+  const rgbRenderMode = resolveLayerRenderMode(populationLayer, rawPoints.length);
+  const solvedMulti =
+    rgbRenderMode === 'network-pins'
+      ? {
+          channelGrids: buildEmptyChannelGrids(activeKeys.length, totalCells),
+          landMask: getCachedAdvancedLandMask(safeRegion, cols, rows, bounds, settlementEpoch),
+        }
+      : interpolateChannelsSharedKriging(
+          rawPoints,
+          activeKeys.length,
+          pt => pt.channelShares,
+          safeRegion,
+          gridSize,
+          clusterRadiusDeg,
+          resolvedScope,
+          epoch === 'modern' ? 'mean' : 'max',
+          false,
+          settlementEpoch,
+        );
   const channelGrids: Float32Array[] = solvedMulti.channelGrids.map(g => g);
   const landMask: Uint8Array = maskEuropeanOutsideMena
     ? solvedMulti.landMask.slice()
@@ -1783,6 +1823,8 @@ export function computeRgbBlendMap(
     metric,
     region: safeRegion,
     worldScope: resolvedScope,
+    populationLayer,
+    renderMode: rgbRenderMode,
     bounds,
     cols,
     rows,
@@ -1812,6 +1854,7 @@ export function computeHybridTerritoryMap(
   const t0 = nowMs();
   const safeRegion = resolveSafeRegion(region);
   const resolvedScope = inferScopeFromRegion(safeRegion, options.worldScope);
+  const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const granularity: GranularityMode = options.granularity ?? 'parent';
   const includePeriphery = Boolean(options.includePeriphery ?? (safeRegion === 'mediterranean'));
   const adcPenalty: AdcPenalty = options.adcPenalty ?? 0;
@@ -1842,23 +1885,37 @@ export function computeHybridTerritoryMap(
   );
   const activeChannelMinShare = hasModern2026Composites ? 0.04 : 0.05;
   const settlementEpoch = resolveSettlementEpoch(epoch, rawAllModern);
-  const allModern = filterIndigenousModernPopulations(rawAllModern);
+  const allModern =
+    populationLayer === 'trans-atlantic-diaspora'
+      ? rawAllModern
+      : filterIndigenousModernPopulations(rawAllModern);
   const parentMap = buildParentGroupMap(
     allCohorts,
-    options.addedGroups?.includes('Americas Post-1492 Admixed') ? rawAllModern : allModern,
+    options.addedGroups?.includes('Americas Post-1492 Admixed') ||
+      populationLayer === 'trans-atlantic-diaspora'
+      ? rawAllModern
+      : allModern,
   );
 
   const addedGroupSet = new Set(options.addedGroups ?? []);
   const keepAnchor = (item: AncientCohort | ModernPopulation): boolean =>
-    (item.subgroup !== undefined && addedGroupSet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
+    populationLayer !== 'regional'
+      ? classifyPopulationLayer(item) === populationLayer
+      : (item.subgroup !== undefined && addedGroupSet.has(item.subgroup)) || !isMinorityDiasporaEnclave(item);
   const filterAncient = epoch !== 'modern' || sourceBasis !== 'modern';
-  const hybridBaseCohorts = filterAncient ? baseCohorts.filter(keepAnchor) : baseCohorts;
+  const hybridBaseCohorts =
+    filterAncient || populationLayer !== 'regional' ? baseCohorts.filter(keepAnchor) : baseCohorts;
   const hybridExtraAncient =
-    filterAncient && options.extraAncient ? options.extraAncient.filter(keepAnchor) : options.extraAncient;
+    (filterAncient || populationLayer !== 'regional') && options.extraAncient
+      ? options.extraAncient.filter(keepAnchor)
+      : options.extraAncient;
   const filterModern = epoch === 'modern' || sourceBasis === 'modern';
-  let hybridBaseModern = filterModern ? baseModern.filter(keepAnchor) : baseModern;
+  let hybridBaseModern =
+    filterModern || populationLayer !== 'regional' ? baseModern.filter(keepAnchor) : baseModern;
   let hybridExtraModern =
-    filterModern && options.extraModern ? options.extraModern.filter(keepAnchor) : options.extraModern;
+    (filterModern || populationLayer !== 'regional') && options.extraModern
+      ? options.extraModern.filter(keepAnchor)
+      : options.extraModern;
   if (epoch === 'modern' && hasModern2026Composites) {
     const comps2026 = rawAllModern.filter(
       m =>
@@ -1994,7 +2051,9 @@ export function computeHybridTerritoryMap(
   const primaryShare = new Float32Array(totalCells);
   const secondaryShare = new Float32Array(totalCells);
 
-  if (activeKeys.length === 0 || pies.length === 0) {
+  const hybridRenderMode: PopulationLayerRenderMode =
+    populationLayer !== 'regional' && pies.length < 4 ? 'network-pins' : 'kriging';
+  if (activeKeys.length === 0 || pies.length === 0 || hybridRenderMode === 'network-pins') {
     const landMask = getCachedAdvancedLandMask(safeRegion, cols, rows, bounds, settlementEpoch).slice();
     if (maskNonEuropeanMed || maskEuropeanOutsideMena) {
       const lonSpan = bounds.maxLon - bounds.minLon;
@@ -2017,12 +2076,19 @@ export function computeHybridTerritoryMap(
         }
       }
     }
+    const annotatedSparse =
+      pies.length > 0
+        ? collapseCoLocatedAnchors(pies, pt => (pt.slices.length > 0 ? pt.slices[0].share : 0), 'max', clusterRadiusDeg)
+            .annotatedAnchors
+        : [];
     return {
       epoch,
       sourceBasis,
       granularity,
       region: safeRegion,
       worldScope: resolvedScope,
+      populationLayer,
+      renderMode: hybridRenderMode,
       bounds,
       cols,
       rows,
@@ -2033,11 +2099,11 @@ export function computeHybridTerritoryMap(
       secondaryShare,
       channelGrids: [],
       landMask,
-      groupKeys: [],
+      groupKeys: activeKeys,
       groups: [],
       hybridZones: [],
       labels: [],
-      points: [],
+      points: annotatedSparse,
       hybridThresholds: {
         minSecondaryShare,
         maxLeadGap,
@@ -2381,6 +2447,8 @@ export function computeHybridTerritoryMap(
     granularity,
     region: safeRegion,
     worldScope: resolvedScope,
+    populationLayer,
+    renderMode: hybridRenderMode,
     bounds,
     cols,
     rows,
@@ -2424,6 +2492,7 @@ function computePredominantUniparentalMap(
   const t0 = nowMs();
   const safeRegion = resolveSafeRegion(region);
   const resolvedScope = inferScopeFromRegion(safeRegion, options.worldScope);
+  const populationLayer = resolveSafePopulationLayer(options.populationLayer);
   const granularity: HaplogroupGranularity = options.granularity ?? 'macro';
   const includePeriphery = Boolean(options.includePeriphery ?? (safeRegion === 'mediterranean'));
   const maskEuropeanOutsideMena = resolvedScope === 'mena' && !includePeriphery;
@@ -2461,16 +2530,24 @@ function computePredominantUniparentalMap(
     options.extraModern,
   );
   const settlementEpoch = resolveSettlementEpoch(epoch, rawCombinedModern);
-  const combinedModern =
-    epoch === 'modern'
+  const eraModern =
+    epoch === 'modern' && populationLayer !== 'trans-atlantic-diaspora'
       ? filterIndigenousModernPopulations(rawCombinedModern)
       : rawCombinedModern;
-  const combinedCohorts = combineUniqueById(
+  const combinedModern =
+    populationLayer !== 'regional'
+      ? eraModern.filter(m => classifyPopulationLayer(m) === populationLayer)
+      : eraModern;
+  const rawCombinedCohorts = combineUniqueById(
     options.cohorts ?? ANCIENT_COHORTS,
     options.extraAncient,
   );
+  const combinedCohorts =
+    populationLayer !== 'regional'
+      ? rawCombinedCohorts.filter(c => classifyPopulationLayer(c) === populationLayer)
+      : rawCombinedCohorts;
   const scopedModern =
-    resolvedScope === 'global'
+    populationLayer !== 'regional' || resolvedScope === 'global'
       ? combinedModern
       : maskEuropeanOutsideMena
         ? filterModernByScope(combinedModern, resolvedScope, false).filter(
@@ -2478,7 +2555,7 @@ function computePredominantUniparentalMap(
           )
         : filterModernByScope(combinedModern, resolvedScope, includeViewportPeriphery);
   const scopedCohorts =
-    resolvedScope === 'global'
+    populationLayer !== 'regional' || resolvedScope === 'global'
       ? combinedCohorts
       : maskEuropeanOutsideMena
         ? filterAncientByScope(combinedCohorts, resolvedScope, false).filter(
@@ -2541,7 +2618,7 @@ function computePredominantUniparentalMap(
 
   const YDNA_DIASPORA_RE = /\b(?:ashkenazi|sephardic|mizrahi|jew(?:ish|s)?|romani|sinti|kalderash)\b/i;
   const krigingPoints =
-    epoch === 'modern'
+    epoch === 'modern' && populationLayer === 'regional'
       ? (() => {
           const singletonScreened = filterModernSurfaceAnchors(
             activePoints.map(pt => ({ ...pt, value: pt.dominantShare })),
@@ -2621,16 +2698,24 @@ function computePredominantUniparentalMap(
   const primaryShare = new Float32Array(totalCells);
   const secondaryShare = new Float32Array(totalCells);
 
-  if (cladeKeys.length === 0 || activePoints.length === 0) {
+  const uniRenderMode: PopulationLayerRenderMode =
+    populationLayer !== 'regional' && activePoints.length < 4 ? 'network-pins' : 'kriging';
+  if (cladeKeys.length === 0 || activePoints.length === 0 || uniRenderMode === 'network-pins') {
     const landMask = getCachedAdvancedLandMask(safeRegion, cols, rows, bounds, settlementEpoch).slice();
     if (maskEuropeanOutsideMena) {
       maskLandGridOutsideMena(landMask, cols, rows, bounds);
     }
+    const sparsePts =
+      activePoints.length > 0
+        ? collapseCoLocatedAnchors(activePoints, pt => pt.dominantShare, 'max', clusterRadiusDeg).annotatedAnchors
+        : [];
     return {
       epoch,
       granularity,
       region: safeRegion,
       worldScope: resolvedScope,
+      populationLayer,
+      renderMode: uniRenderMode,
       bounds,
       cols,
       rows,
@@ -2641,11 +2726,11 @@ function computePredominantUniparentalMap(
       secondaryShare,
       channelGrids: [],
       landMask,
-      cladeKeys: [],
+      cladeKeys,
       clades: [],
       transitionZones: [],
       labels: [],
-      points: [],
+      points: sparsePts,
       transitionThresholds: { minSecondaryShare, maxLeadGap },
       caveatNote,
       methodologyNote,
@@ -2840,6 +2925,8 @@ function computePredominantUniparentalMap(
     granularity,
     region: safeRegion,
     worldScope: resolvedScope,
+    populationLayer,
+    renderMode: uniRenderMode,
     bounds,
     cols,
     rows,

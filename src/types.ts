@@ -547,9 +547,30 @@ export interface ContourSegment {
   readonly y2: number;
 }
 
+export type PopulationLayerId =
+  | 'regional'
+  | 'jewish-europe'
+  | 'romani-europe'
+  | 'anatolian-greek'
+  | 'trans-atlantic-diaspora';
+
+export type PopulationLayerRenderMode = 'kriging' | 'network-pins';
+
+export interface PopulationLayerAvailability {
+  readonly id: PopulationLayerId;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly group: 'regional' | 'trans-regional';
+  readonly description: string;
+  readonly sampleCount: number;
+  readonly renderMode: PopulationLayerRenderMode;
+}
+
 export interface KrigingGridResult {
   readonly region: MapRegionId;
   readonly epoch?: MapEpoch;
+  readonly populationLayer?: PopulationLayerId;
+  readonly renderMode?: PopulationLayerRenderMode;
   readonly bounds: GeoBounds;
   readonly cols: number;
   readonly rows: number;
@@ -911,6 +932,8 @@ export interface PeopleGroupTerritoryGrid {
   readonly epoch: MapEpoch;
   readonly granularity: GranularityMode;
   readonly region: MapRegionId;
+  readonly populationLayer?: PopulationLayerId;
+  readonly renderMode?: PopulationLayerRenderMode;
   readonly bounds: GeoBounds;
   readonly cols: number;
   readonly rows: number;
