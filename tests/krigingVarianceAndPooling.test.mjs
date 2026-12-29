@@ -2667,6 +2667,67 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMaxMad25d: 0.05 }), RangeError);
     assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMaxMedDist25d: 0.09 }), RangeError);
     assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinAlphaLsq: 0.85 }), RangeError);
+
+    // DOM-R2-01: SNP-coverage & alphaLsq monotonicity when allowPooledLowCoverageTier1=true without allowTier2CoverageInTier1Pools
+    const mono35 = [
+      ...refs,
+      mk('m35_0', { site: 'Mono35Site', lat: 26.5, lon: 74.8, snpCount: 35_000, alphaLsq: 0.995 }),
+      mk('m35_1', { site: 'Mono35Site', lat: 26.5, lon: 74.8, snpCount: 35_000, alphaLsq: 0.995, coords: nearVec(0.001) }),
+      mk('m35_2', { site: 'Mono35Site', lat: 26.5, lon: 74.8, snpCount: 35_000, alphaLsq: 0.995, coords: nearVec(-0.001) }),
+      mk('m35_single', { site: 'Mono35SingleSite', lat: 24.8, lon: 75.2, snpCount: 35_000, alphaLsq: 0.995 }),
+    ];
+    const monoOnly = pool.compileSiteStratumPools(mono35, { allowPooledLowCoverageTier1: true, calibrateDeepDivergenceScopes: true });
+    const monoOnlySite = monoOnly.siteAnchors.filter(a => a.site === 'Mono35Site' && !a.excludeFromKde);
+    assert.equal(monoOnlySite.length, 1, 'DOM-R2-01: 3x35k must form tier1_site_pool under standalone allowPooledLowCoverageTier1');
+    assert.equal(monoOnlySite[0].anchorTier, 'tier1_site_pool');
+    assert.equal(monoOnlySite[0].n, 3);
+    assert.equal(monoOnly.siteAnchors.filter(a => a.site === 'Mono35SingleSite' && !a.excludeFromKde).length, 0);
+    const monoWithT2 = pool.compileSiteStratumPools(mono35, {
+      enableThreeTier: true,
+      allowPooledLowCoverageTier1: true,
+      allowTier2CoverageInTier2Pairs: true,
+      tier2MinSnps: 30_000,
+      calibrateDeepDivergenceScopes: true,
+    });
+    const monoWithT2Site = monoWithT2.siteAnchors.filter(a => a.site === 'Mono35Site' && !a.excludeFromKde);
+    assert.equal(monoWithT2Site.length, 1, 'DOM-R2-01: 3x35k must promote to tier1_site_pool even when allowTier2CoverageInTier2Pairs=true');
+    assert.equal(monoWithT2Site[0].anchorTier, 'tier1_site_pool');
+    assert.equal(monoWithT2Site[0].n, 3);
+
+    // CODE-R2-01: Pass 3 must never mutate non-superseded active Tier-2 members or emit Q-06 direct kinship across Pass-3 Tier-1 & surviving Tier-2
+    const kinT2Inputs = [
+      ...refs,
+      mk('t2_a', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1100, cal14cMinCe: 1060, cal14cMaxCe: 1140, snpCount: 65_000, alphaLsq: 0.994 }),
+      mk('t2_b', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1195, cal14cMinCe: 1155, cal14cMaxCe: 1235, snpCount: 65_000, alphaLsq: 0.994, coords: nearVec(0.001) }),
+      mk('p3_kin0', {
+        site: 'KinT2Site',
+        lat: 26.2,
+        lon: 75.0,
+        dateMeanCe: 1090,
+        cal14cMinCe: 1050,
+        cal14cMaxCe: 1130,
+        snpCount: 200_000,
+        alphaLsq: 0.96,
+        kinshipEdges: [{ targetId: 't2_a', degree: 1.0 }],
+      }),
+      mk('p3_kin1', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1095, cal14cMinCe: 1055, cal14cMaxCe: 1135, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(0.001) }),
+      mk('p3_kin2', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1105, cal14cMinCe: 1065, cal14cMaxCe: 1145, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(-0.001) }),
+    ];
+    const kinT2Res = pool.compileSiteStratumPools(kinT2Inputs, {
+      enableThreeTier: true,
+      maxSiteRadiusKm: 1.0,
+      maxTemporalSpanYears: 200,
+      tier2MinSnps: 50_000,
+      allowPooledLowCoverageTier1: true,
+      calibrateDeepDivergenceScopes: true,
+    });
+    const t2aState = kinT2Res.burials.find(b => b.id === 't2_a');
+    assert.equal(t2aState?.excludeFromKde, false, 'CODE-R2-01: surviving Tier-2 member t2_a must remain active');
+    assert.equal(t2aState?.kinPrunedFromAnchor, false, 'CODE-R2-01: surviving Tier-2 member t2_a must not be mutated to kinPrunedFromAnchor=true');
+    assert.equal(t2aState?.localTrimOutlier, false, 'CODE-R2-01: surviving Tier-2 member t2_a must not be mutated to localTrimOutlier=true');
+    const kinSiteActive = kinT2Res.siteAnchors.filter(a => a.site === 'KinT2Site' && !a.excludeFromKde);
+    assert.equal(kinSiteActive.length, 1, 'CODE-R2-01: Q-06 must block co-located Pass-3 Tier-1 sharing 1st-degree kin with surviving Tier-2 anchor');
+    assert.equal(kinSiteActive[0].anchorTier, 'tier2_concordant_pair');
   });
 });
 

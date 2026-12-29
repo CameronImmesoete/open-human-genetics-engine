@@ -1288,14 +1288,14 @@ export function compileSiteStratumPools(
         }
       } else if (b.snpCount < SITE_STRATUM_POOL_CONSTANTS.tier1MinSnps) {
         lowCov = true;
-        if (!admitTier2CovToPool && !isPooledSubTier2) {
+        if (!admitTier2CovToPool && !allowPooledLowCoverageTier1) {
           exclude = true;
           reasons.push('tier2_low_coverage');
         }
       }
       if (b.alphaLsq !== undefined && b.alphaLsq !== null && b.alphaLsq < SITE_STRATUM_POOL_CONSTANTS.tier1MinAlphaLsq) {
         lowCov = true;
-        if (!admitTier2CovToPool && !isPooledSubTier2) {
+        if (!admitTier2CovToPool && !allowPooledLowCoverageTier1) {
           exclude = true;
           reasons.push('tier2_alpha_lsq');
         }
@@ -1353,8 +1353,8 @@ export function compileSiteStratumPools(
     const pooledLowCovEligible =
       !rejected &&
       !exclude &&
-      isPooledSubTier2 &&
       allowPooledLowCoverageTier1 &&
+      (isPooledSubTier2 || (lowCov && !allowTier2CoverageInTier1Pools && !admitTier2CovToPool)) &&
       b.snpCount !== undefined &&
       b.snpCount !== null;
     states.set(b.id, {
@@ -1919,8 +1919,11 @@ export function compileSiteStratumPools(
     }
 
     const pooledLowCovBurials = pooledLowCovByCell.get(cellKey) ?? [];
-    if (allowPooledLowCoverageTier1 && pooledLowCovBurials.length > 0) {
-      const pooledLowCovIdSet = new Set(pooledLowCovBurials.map(b => b.id));
+    const pass3TriggerBurials = allowTier2CoverageInTier1Pools
+      ? pooledLowCovBurials
+      : [...pooledLowCovBurials, ...lowCovBurials];
+    if (allowPooledLowCoverageTier1 && pass3TriggerBurials.length > 0) {
+      const pass3TriggerIdSet = new Set(pass3TriggerBurials.map(b => b.id));
       const pooledSiteRadiusKm = Math.min(maxSiteRadiusKm, SITE_STRATUM_POOL_CONSTANTS.pooledLowCovMaxSiteRadiusKm);
       const pooledTempSpan = Math.min(
         subStratumSpanYears ?? maxTemporalSpanYears,
@@ -1935,6 +1938,10 @@ export function compileSiteStratumPools(
       const cellPass12T1MemberIds = new Set<string>();
       for (const a of cellPass12T1Anchors) {
         for (const mid of a.memberIds) cellPass12T1MemberIds.add(mid);
+      }
+      const cellPass12T2MemberIds = new Set<string>();
+      for (const a of cellPass12T2Anchors) {
+        for (const mid of a.memberIds) cellPass12T2MemberIds.add(mid);
       }
       const promotableStd = [...highCovBurials, ...lowCovBurials].filter(b => {
         if (cellPass12T1MemberIds.has(b.id)) return false;
@@ -1954,11 +1961,13 @@ export function compileSiteStratumPools(
           }
         }
         if (kinToT1) {
-          const st = states.get(b.id);
-          if (st && !st.kinPrunedFromAnchor) {
-            st.kinPrunedFromAnchor = true;
-            st.reasons.push('kin_pruned_direct');
-            kinPrunedTotal += 1;
+          if (!cellPass12T2MemberIds.has(b.id)) {
+            const st = states.get(b.id);
+            if (st && !st.kinPrunedFromAnchor) {
+              st.kinPrunedFromAnchor = true;
+              st.reasons.push('kin_pruned_direct');
+              kinPrunedTotal += 1;
+            }
           }
           continue;
         }
@@ -1996,13 +2005,48 @@ export function compileSiteStratumPools(
           for (const ct of [...byCult3.keys()].sort()) {
             const upgma3 = clusterAverageLinkage25d(byCult3.get(ct)!, mixedCut);
             for (const raw3 of upgma3) {
-              if (!raw3.some(b => pooledLowCovIdSet.has(b.id))) continue;
+              if (!raw3.some(b => pass3TriggerIdSet.has(b.id))) continue;
               const { keptIds, prunedIds } = greedyDirectKinshipMis(raw3, kinAdj);
               const keptSet = new Set(keptIds);
               const unrelated3 = raw3.filter(b => keptSet.has(b.id));
-              const { kept: surv3, trimmedIds } = iterativeLocalMadTrim(unrelated3, minEffectiveN);
+              const { kept: surv3Init, trimmedIds } = iterativeLocalMadTrim(unrelated3, minEffectiveN);
+              if (surv3Init.length < minEffectiveN) continue;
+
+              // Identify Pass-1/2 Tier-2 anchors NOT superseded by surv3Init and enforce Q-06
+              // direct-kinship exclusion against all surviving Tier-2 & prior Pass-3 anchor members.
+              const surv3InitIds = new Set(surv3Init.map(b => b.id));
+              const survivingT2MemberIds = new Set<string>();
+              for (const t2a of cellPass12T2Anchors) {
+                const supersededNow = t2a.memberIds.some(mid => surv3InitIds.has(mid) || admittedPass3Ids.has(mid));
+                if (!supersededNow) {
+                  for (const mid of t2a.memberIds) survivingT2MemberIds.add(mid);
+                }
+              }
+              const extraKinPrunedIds: string[] = [];
+              const surv3 = surv3Init.filter(b => {
+                const nbs = kinAdj.get(b.id);
+                if (nbs) {
+                  for (const tgt of nbs) {
+                    if (survivingT2MemberIds.has(tgt) || admittedPass3Ids.has(tgt)) {
+                      extraKinPrunedIds.push(b.id);
+                      return false;
+                    }
+                  }
+                }
+                return true;
+              });
               if (surv3.length < minEffectiveN) continue;
-              if (!surv3.some(b => pooledLowCovIdSet.has(b.id))) continue;
+              if (!surv3.some(b => pass3TriggerIdSet.has(b.id))) continue;
+
+              // Recompute surviving Tier-2 members against final surv3 in case a Tier-2 member was filtered
+              const surv3FinalIds = new Set(surv3.map(b => b.id));
+              const finalSurvivingT2MemberIds = new Set<string>();
+              for (const t2a of cellPass12T2Anchors) {
+                const supersededNow = t2a.memberIds.some(mid => surv3FinalIds.has(mid) || admittedPass3Ids.has(mid));
+                if (!supersededNow) {
+                  for (const mid of t2a.memberIds) finalSurvivingT2MemberIds.add(mid);
+                }
+              }
 
               let sumSnps = 0;
               for (const b of surv3) {
@@ -2021,15 +2065,21 @@ export function compileSiteStratumPools(
               const mad25d = MAD_NORMAL_SCALE * medianOf(dists.map(d => Math.abs(d - medD)));
               if (medD > pooledLowCovMaxMedDist25d + 1e-12 || mad25d > pooledLowCovMaxMad25d + 1e-12) continue;
 
-              for (const pid of prunedIds) {
+              const allPrunedIds = [...prunedIds, ...extraKinPrunedIds];
+              let appliedKinPruned = 0;
+              for (const pid of allPrunedIds) {
+                if (finalSurvivingT2MemberIds.has(pid)) continue;
                 const st = states.get(pid);
                 if (st && !st.kinPrunedFromAnchor) {
                   st.kinPrunedFromAnchor = true;
                   st.reasons.push('kin_pruned_direct');
                   kinPrunedTotal += 1;
+                  appliedKinPruned += 1;
                 }
               }
+              let appliedTrimmed = 0;
               for (const tid of trimmedIds) {
+                if (finalSurvivingT2MemberIds.has(tid)) continue;
                 const st = states.get(tid);
                 if (st && !st.localTrimOutlier) {
                   st.localTrimOutlier = true;
@@ -2037,11 +2087,12 @@ export function compileSiteStratumPools(
                   st.tier = 'quarantined_traveler';
                   st.reasons.push('local_mad_trim');
                   localTrimTotal += 1;
+                  appliedTrimmed += 1;
                 }
               }
               for (const b of surv3) admittedPass3Ids.add(b.id);
               tier12Candidates.push(
-                buildAnchorRecord(surv3, 'tier1_site_pool', ct, raw3.length, prunedIds.length, trimmedIds.size, cellKey),
+                buildAnchorRecord(surv3, 'tier1_site_pool', ct, raw3.length, appliedKinPruned, appliedTrimmed, cellKey),
               );
             }
           }

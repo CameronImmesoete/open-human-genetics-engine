@@ -360,7 +360,7 @@ export const RECOVERED_VERIFIED_SITES = Object.freeze([
   [/\bsurtsstadir\b/i, { country: 'Iceland', site: 'Surtsstaðir (Jökuldalur)', lat: 65.174, lon: -15.32, worldScope: 'europe' }],
   [/\bnagsabaran\b/i, { country: 'Philippines', site: 'Nagsabaran (Cagayan, Luzon)', lat: 18.183, lon: 121.667, worldScope: 'southeast_asia' }],
   [/\bweichering\b/i, { country: 'Germany', site: 'Weichering (Bavaria)', lat: 48.716, lon: 11.317, worldScope: 'europe', requireCountry: true }],
-  [/zaman\s+baba/i, { country: 'Uzbekistan', site: 'Zaman Baba (Bukhara)', lat: 39.67, lon: 63.75, worldScope: 'east_asia' }],
+  [/zaman\s+baba/i, { country: 'Uzbekistan', site: 'Zaman Baba (Bukhara)', lat: 39.67, lon: 63.75, worldScope: 'mena' }],
   [/\bvendsyssel\b/i, { country: 'Denmark', site: 'Vendsyssel (North Jutland)', lat: 57.45, lon: 10.0, worldScope: 'europe', requireCountry: true }],
   [/el\s+hormiguero/i, { country: 'Spain', site: 'El Hormiguero (Gran Canaria)', lat: 28.083, lon: -15.55, worldScope: 'mena', requireCountry: true }],
   [/la\s+fortaleza/i, { country: 'Spain', site: 'La Fortaleza (Gran Canaria)', lat: 27.887, lon: -15.537, worldScope: 'mena', requireCountry: true }],
