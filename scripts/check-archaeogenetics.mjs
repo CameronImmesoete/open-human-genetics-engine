@@ -534,6 +534,9 @@ export async function runArchaeogeneticsChecks() {
   const m89TbSampleIds = [];
   const m89TaVecs = new Set();
   const m89UsedDois = new Set();
+  const m89TrackBModernDois = new Set();
+  let m89RocaRadaCcByCount = 0;
+  let m89RocaRadaCc0Count = 0;
   const m89ByScope = Object.create(null);
   const m89ByEpoch = Object.create(null);
   const m89AmericasFlipRe =
@@ -930,11 +933,23 @@ export async function runArchaeogeneticsChecks() {
           d =>
             d === '10.1038/s41586-026-10437-3' ||
             d === '10.1016/j.cell.2026.10.041' ||
-            d === '10.1016/j.isci.2026.117783',
+            d === '10.1016/j.isci.2026.117783' ||
+            d === '10.1002/ajpa.70351' ||
+            d === '10.1038/s42003-025-08073-0' ||
+            d === '10.1016/j.ajhg.2024.10.022' ||
+            d === '10.1016/j.isci.2025.113086',
         ) &&
         row.spdx !== 'CC-BY-4.0'
       ) {
         failures.push(`M89 SPDX attribution mismatch on ${row.id} (${row.dois.join(',')}): expected CC-BY-4.0, got ${row.spdx}`);
+      }
+      if (row.dois.includes('10.1186/s13059-025-03707-2')) {
+        if (row.spdx === 'CC-BY-4.0') m89RocaRadaCcByCount++;
+        else if (row.spdx === 'CC0-1.0') m89RocaRadaCc0Count++;
+        else failures.push(`M89 Roca-Rada 2025 SPDX mismatch on ${row.id}: got ${row.spdx}`);
+      }
+      if (entry.epoch === 'modern' && entry.track === 'track_b' && row.coords !== null) {
+        for (const d of row.dois) m89TrackBModernDois.add(d.toLowerCase());
       }
       if (/^GenomeAsia_/i.test(row.groupId)) m89GenomeAsiaLeaks++;
       if (!row.excludeFromKde && entry.epoch === 'modern' && isBannedCentroid(row)) m89CentroidDumps++;
@@ -1092,15 +1107,20 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 86) {
     failures.push(`M89: expected 86 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30656 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,656 total rows (25,900 burials/modern + 4,756 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30706 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,706 total rows (25,922 burials/modern + 4,784 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70840 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,840 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70981 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,981 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
-  if (m89SitePoolAnchors < 4750 || m89OpenPca25SitePoolAnchors < 4215) {
+  if (
+    m89SitePoolAnchors !== 4784 ||
+    m89SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.activeSiteAnchors ||
+    m89OpenPca25SitePoolAnchors !== 4263 ||
+    m89OpenPca25SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.openPca25SiteAnchors
+  ) {
     failures.push(
-      `M89: expected >= 4,750 active 3-Tier SitePool anchors (>= 4,215 OpenPCA-25), got ${m89SitePoolAnchors} (OpenPCA-25=${m89OpenPca25SitePoolAnchors})`,
+      `M89: activeSiteAnchors/openPca25SitePoolAnchors manifest parity mismatch: decoded=${m89SitePoolAnchors}/${m89OpenPca25SitePoolAnchors}, manifest=${m89Manifest.M89_SHARD_MANIFEST.activeSiteAnchors}/${m89Manifest.M89_SHARD_MANIFEST.openPca25SiteAnchors}`,
     );
   }
   // Verify Stage 5D zero same-site Tier-3 collisions (<= 1.0 km, <= 100 yr) and sliding-100yr cap <= 4
@@ -1133,8 +1153,8 @@ export async function runArchaeogeneticsChecks() {
       }
     }
   }
-  if (m89ByEpoch.modern !== 4474) {
-    failures.push(`M89: expected exactly 4,474 modern rows (zero synthetic modern double-counts), got ${m89ByEpoch.modern}`);
+  if (m89ByEpoch.modern !== 4477) {
+    failures.push(`M89: expected exactly 4,477 modern rows (zero synthetic modern double-counts), got ${m89ByEpoch.modern}`);
   }
   // Verify modern OpenPCA-25 _o/-o outlier cohorts never clone a same-country non-outlier majority centroid
   // and no two KDE-active same-worldScope modern rows duplicate across country/site aliases (e.g. Israel vs Levant:Israel)
@@ -1219,7 +1239,7 @@ export async function runArchaeogeneticsChecks() {
     'copper_bronze|europe': 3112, 'copper_bronze|mena': 565, 'copper_bronze|south_asia': 99, 'copper_bronze|east_asia': 1056, 'copper_bronze|southeast_asia': 24, 'copper_bronze|sub_saharan_africa': 19, 'copper_bronze|americas': 110,
     'iron_age|europe': 2163, 'iron_age|mena': 344, 'iron_age|south_asia': 51, 'iron_age|east_asia': 746, 'iron_age|southeast_asia': 63, 'iron_age|sub_saharan_africa': 35, 'iron_age|americas': 122,
     'migration|europe': 3452, 'migration|mena': 152, 'migration|south_asia': 33, 'migration|east_asia': 314, 'migration|southeast_asia': 91, 'migration|sub_saharan_africa': 35, 'migration|americas': 165,
-    'medieval|europe': 2261, 'medieval|mena': 102, 'medieval|south_asia': 14, 'medieval|east_asia': 216, 'medieval|southeast_asia': 140, 'medieval|sub_saharan_africa': 89, 'medieval|americas': 842,
+    'medieval|europe': 2261, 'medieval|mena': 102, 'medieval|south_asia': 14, 'medieval|east_asia': 216, 'medieval|southeast_asia': 140, 'medieval|sub_saharan_africa': 89, 'medieval|americas': 841,
     'early_modern|europe': 276, 'early_modern|mena': 19, 'early_modern|south_asia': 17, 'early_modern|east_asia': 214, 'early_modern|southeast_asia': 108, 'early_modern|sub_saharan_africa': 59, 'early_modern|americas': 164,
     'modern|europe': 1243, 'modern|mena': 881, 'modern|south_asia': 887, 'modern|east_asia': 605, 'modern|southeast_asia': 202, 'modern|sub_saharan_africa': 501, 'modern|americas': 155,
   });
@@ -1239,8 +1259,25 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 443 || m89Citations.M89_CITATION_COUNT !== 443) {
-    failures.push(`M89: expected 443 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 446 || m89Citations.M89_CITATION_COUNT !== 446) {
+    failures.push(`M89: expected 446 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  }
+  for (const v470Doi of [
+    '10.1186/s13059-025-03707-2',
+    '10.1002/ajpa.70351',
+    '10.1038/s42003-025-08073-0',
+    '10.1016/j.ajhg.2024.10.022',
+    '10.1016/j.isci.2025.113086',
+  ]) {
+    if (!m89UsedDois.has(v470Doi)) failures.push(`M89 v4.7.0: expected verified CC-BY-4.0 DOI ${v470Doi} in active shards`);
+  }
+  if (m89RocaRadaCcByCount < 60 || m89RocaRadaCc0Count > 6) {
+    failures.push(`M89 v4.7.0: Roca-Rada 2025 SPDX counts out of bounds (CC-BY-4.0=${m89RocaRadaCcByCount}, CC0-1.0=${m89RocaRadaCc0Count})`);
+  }
+  for (const v470ModDoi of ['10.1038/s42003-025-08073-0', '10.1016/j.ajhg.2024.10.022']) {
+    if (!m89TrackBModernDois.has(v470ModDoi)) {
+      failures.push(`M89 v4.7.0: expected native OpenPCA-25 Track B modern cohort for DOI ${v470ModDoi}`);
+    }
   }
   if (m89CrossTrackSampleIdDups !== 0) failures.push(`M89: Track B-in-Track A sample-ID duplicates = ${m89CrossTrackSampleIdDups}`);
   if (m89WithinTrackSampleIdDups !== 0) failures.push(`H21-A-04: M89 within-track sample-ID duplicates = ${m89WithinTrackSampleIdDups}`);

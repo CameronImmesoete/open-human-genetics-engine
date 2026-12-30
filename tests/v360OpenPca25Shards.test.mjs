@@ -49,11 +49,11 @@ const ANCIENT_EPOCHS = new Set([
   'early_modern',
 ]);
 
-describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
+describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.6.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.6.0');
+    assert.equal(pkg.version, '4.7.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.7.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.6.0');
+    assert.equal(manifest.version, '4.7.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -191,28 +191,28 @@ describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(archiveMatchedOpenPca25 >= 17_100, `Archive-matched OpenPCA-25 burials ${archiveMatchedOpenPca25} < 17,100`);
     assert.ok(archiveMatchedLegacyTrackA <= 150, `Archive-matched legacy Track A rows ${archiveMatchedLegacyTrackA} unexpectedly high`);
     assert.ok(archiveMatchedNull <= 1_400, `Q-12 low-SNP/low-alpha withheld archive rows ${archiveMatchedNull} unexpectedly high`);
-    assert.ok(totalProjectedAncientBurials >= 17_150, `Projected ancient burials ${totalProjectedAncientBurials} < 17,150`);
+    assert.ok(totalProjectedAncientBurials >= 18_480, `Projected ancient burials ${totalProjectedAncientBurials} < 18,480`);
     assert.equal(manifest.projectedAncientBurials, totalProjectedAncientBurials);
     assert.ok(
-      typeof manifest.strandedArchiveMatchedBurials === 'number' && manifest.strandedArchiveMatchedBurials <= 270,
-      `Low-alpha Q-12 / cross-study lab-code rejected AADR >=30k rows ${manifest.strandedArchiveMatchedBurials} out of bounds`,
+      typeof manifest.strandedArchiveMatchedBurials === 'number' && manifest.strandedArchiveMatchedBurials <= 60,
+      `Low-alpha Q-12 / embargoed AADR >=30k rows ${manifest.strandedArchiveMatchedBurials} out of bounds`,
     );
 
-    // Epoch-by-epoch and region-by-region clean zero-embargo active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.6.0)
-    assert.ok(totalActiveAncientAnchors >= 4750, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4750`);
-    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4215, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4215`);
-    assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1350, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1350`);
+    // Epoch-by-epoch and region-by-region clean zero-embargo active 3-Tier Q-01..Q-18 site-stratum anchor floors (v4.7.0)
+    assert.ok(totalActiveAncientAnchors >= 4775, `Active 3-Tier site anchors ${totalActiveAncientAnchors} < 4775`);
+    assert.ok((manifest.openPca25SiteAnchors ?? 0) >= 4255, `OpenPCA-25 site anchors ${manifest.openPca25SiteAnchors} < 4255`);
+    assert.ok((manifest.tier1SiteAnchors ?? 0) >= 1355, `Tier 1 anchors ${manifest.tier1SiteAnchors} < 1355`);
     assert.ok((manifest.tier2SiteAnchors ?? 0) >= 810, `Tier 2 anchors ${manifest.tier2SiteAnchors} < 810`);
-    assert.ok((manifest.tier3SiteAnchors ?? 0) >= 2590, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 2590`);
-    assert.ok(activeAnchorsByEpoch.medieval >= 715, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 715`);
-    assert.ok(activeAnchorsByEpoch.migration >= 695, `Migration anchors ${activeAnchorsByEpoch.migration} < 695`);
-    assert.ok(activeAnchorsByEpoch.copper_bronze >= 1290, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 1290`);
+    assert.ok((manifest.tier3SiteAnchors ?? 0) >= 2600, `Tier 3 anchors ${manifest.tier3SiteAnchors} < 2600`);
+    assert.ok(activeAnchorsByEpoch.medieval >= 718, `Medieval anchors ${activeAnchorsByEpoch.medieval} < 718`);
+    assert.ok(activeAnchorsByEpoch.migration >= 690, `Migration anchors ${activeAnchorsByEpoch.migration} < 690`);
+    assert.ok(activeAnchorsByEpoch.copper_bronze >= 1295, `Copper/Bronze anchors ${activeAnchorsByEpoch.copper_bronze} < 1295`);
     assert.ok(activeAnchorsByEpoch.iron_age >= 915, `Iron Age anchors ${activeAnchorsByEpoch.iron_age} < 915`);
-    assert.ok(activeAnchorsByEpoch.prehistoric >= 915, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 915`);
-    assert.ok(activeAnchorsByEpoch.early_modern >= 208, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 208`);
+    assert.ok(activeAnchorsByEpoch.prehistoric >= 935, `Prehistoric anchors ${activeAnchorsByEpoch.prehistoric} < 935`);
+    assert.ok(activeAnchorsByEpoch.early_modern >= 209, `Early Modern anchors ${activeAnchorsByEpoch.early_modern} < 209`);
     const byScope = manifest.activeSiteAnchorsByScope ?? {};
-    assert.ok((byScope.europe ?? 0) >= 2850, `Europe anchors ${byScope.europe} < 2850`);
-    assert.ok((byScope.east_asia ?? 0) >= 790, `East Asia anchors ${byScope.east_asia} < 790`);
+    assert.ok((byScope.europe ?? 0) >= 2865, `Europe anchors ${byScope.europe} < 2865`);
+    assert.ok((byScope.east_asia ?? 0) >= 800, `East Asia anchors ${byScope.east_asia} < 800`);
     assert.ok((byScope.americas ?? 0) >= 505, `Americas anchors ${byScope.americas} < 505`);
     assert.ok((byScope.mena ?? 0) >= 395, `MENA anchors ${byScope.mena} < 395`);
     assert.ok((byScope.southeast_asia ?? 0) >= 100, `Southeast Asia anchors ${byScope.southeast_asia} < 100`);
@@ -283,7 +283,7 @@ describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     }
   });
 
-  it('enforces build-m89-site-averages.mjs v4.4.0 coordinate bounds, modern-vs-ancient isolation, merged-ID dedup, and SPDX helpers', async () => {
+  it('enforces build-m89-site-averages.mjs v4.7.0 coordinate bounds, modern-vs-ancient isolation, merged-ID dedup, fail-closed embargo scoping, and SPDX helpers', async () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const builder = await import('../scripts/build-m89-site-averages.mjs');
@@ -366,28 +366,106 @@ describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       );
       assert.equal(c.includes(badTail), false, `Bare trailing token ${badTail} must never be emitted as a sample ID`);
     }
+    // (d2) v4.7.0 multi-token underscore-joined trailing sample IDs recover Blocher, Amvrakia, Portugal, and Moroni burials
+    const blocherCids = builder.candidateCidsForBurial(
+      { groupId: 'Germany_altheim_EarlyMedieval_p550CE_alh_245', display: 'Germany Altheim', site: 'Altheim' },
+      null,
+    );
+    assert.equal(blocherCids.includes('alh245'), true, '2-token underscore sample ID alh_245 must recover alh245');
+    const ptCids = builder.candidateCidsForBurial(
+      { groupId: 'Portugal_Alentejo_C_pt_23206_bc_24', display: 'Portugal Torre Velha', site: 'Torre Velha' },
+      null,
+    );
+    assert.equal(ptCids.includes('pt23206'), true, 'Date-stripped 2-token underscore sample ID pt_23206_bc_24 must recover pt23206');
+    const k3Cids = builder.candidateCidsForBurial(
+      { groupId: 'Spain_Castilla_Medieval_asm_s66_294', display: 'Spain Castilla', site: 'Castilla' },
+      null,
+    );
+    assert.equal(k3Cids.includes('asms66294'), true, '3-token underscore sample ID asm_s66_294 must recover asms66294');
+    const amvCids = builder.candidateCidsForBurial(
+      { groupId: 'Greece_Epirus_Arta_Ammotopos_LBA_amm_epi_lba_1', display: 'Greece Ammotopos', site: 'Ammotopos' },
+      null,
+    );
+    assert.equal(amvCids.includes('ammepilba1'), true, '4-token underscore sample ID amm_epi_lba_1 must recover ammepilba1');
+    const negMultiDateCids = builder.candidateCidsForBurial(
+      { groupId: 'Germany_EarlyMedieval_p550CE', display: 'Germany Early Medieval', site: 'Bavaria' },
+      null,
+    );
+    assert.equal(negMultiDateCids.includes('earlymedievalp550ce'), false, 'Date suffix tokens must never form a multi-token sample ID');
+    const negMultiNoDigitCids = builder.candidateCidsForBurial(
+      { groupId: 'Germany_EarlyMedieval', display: 'Germany Early Medieval', site: 'Bavaria' },
+      null,
+    );
+    assert.equal(negMultiNoDigitCids.includes('germanyearlymedieval'), false, 'Pure country/epoch tokens without digits must never form a multi-token sample ID');
 
-    // (e) loadProjections isolates modern records out of ancient byCid, drops exploded modern coords & ^Ignore_ groups
+    // (e) loadProjections isolates modern records out of ancient byCid, preserves per-country byCidAll slots, and tracks modernGeoGroups provenance
     const tmpDir = mkdtempSync(path.join(tmpdir(), 'ohge-v440-proj-'));
     try {
       const f = path.join(tmpDir, 'proj.jsonl');
       const lines = [
-        JSON.stringify({ sampleId: 'ma112', canonicalIds: ['ma112'], dateType: 'modern', groupName: 'Mlabri', country: 'Thailand', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
+        JSON.stringify({ sampleId: 'ma112', canonicalIds: ['ma112'], dateType: 'modern', groupName: 'Mlabri', country: 'Thailand', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern', primaryDoi: '10.1038/s42003-025-08073-0' }),
+        JSON.stringify({ sampleId: 'cg1', dateType: 'modern', groupName: 'India_Coorg_Kodava', country: 'India', site: 'Kodagu', lat: '12.42', lon: '75.74', assessment: 'Pass', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'zenodo-v470-ccby', primaryDoi: '10.1038/s42003-025-08073-0' }),
+        JSON.stringify({ sampleId: 'cg2', dateType: 'modern', groupName: 'India_Coorg_Kodava', country: 'India', site: 'Kodagu', lat: '12.42', lon: '75.74', assessment: 'Pass', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'zenodo-v470-ccby', primaryDoi: '10.1038/s42003-025-08073-0' }),
+        JSON.stringify({ sampleId: 'cg3', dateType: 'modern', groupName: 'India_Coorg_Kodava', country: 'India', site: 'Kodagu', lat: '12.42', lon: '75.74', assessment: 'Pass', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'zenodo-v470-ccby', primaryDoi: '10.1016/j.ajhg.2024.10.022' }),
+        // Use sampleIds 'zarm1..3' > 'cg1..3' so sampleId pre-sorting puts India before Armenia, proving modernGeoGroups.sort is load-bearing
+        JSON.stringify({ sampleId: 'zarm1', dateType: 'modern', groupName: 'Armenia_AJHG2025', country: 'Armenia', site: 'Yerevan', lat: '40.18', lon: '44.51', assessment: 'Pass', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'figshare-v470-ccby', primaryDoi: '10.1016/j.ajhg.2024.10.022' }),
+        JSON.stringify({ sampleId: 'zarm2', dateType: 'modern', groupName: 'Armenia_AJHG2025', country: 'Armenia', site: 'Yerevan', lat: '40.18', lon: '44.51', assessment: 'Pass', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'figshare-v470-ccby', primaryDoi: '10.1016/j.ajhg.2024.10.022' }),
+        JSON.stringify({ sampleId: 'zarm3', dateType: 'modern', groupName: 'Armenia_AJHG2025', country: 'Armenia', site: 'Yerevan', lat: '40.18', lon: '44.51', assessment: 'Pass', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'figshare-v470-ccby', primaryDoi: '10.1016/j.ajhg.2024.10.022' }),
+        // Bracket 950000 (Pass AADR) between two lower-SNP blank-assessment Poseidon rows so neither first-write-wins nor last-write-wins can pass
+        JSON.stringify({ sampleId: 'S40', canonicalIds: ['s40'], dateType: 'C14', groupName: 'Belgium_S40_low1', country: 'Belgium', assessment: '', snpCount: 310000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive' }),
+        JSON.stringify({ sampleId: 'S40', canonicalIds: ['s40'], dateType: 'C14', groupName: 'Belgium_S40', country: 'Belgium', assessment: 'Pass', snpCount: 950000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
+        JSON.stringify({ sampleId: 'S40', canonicalIds: ['s40'], dateType: 'C14', groupName: 'Belgium_S40_low2', country: 'Belgium', assessment: '', snpCount: 280000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive' }),
+        // Bracket explicit AADR PASS damage-restricted _d library (47k SNPs) between two higher-SNP AADR CRITICAL unfiltered libraries (740k & 800k SNPs)
+        JSON.stringify({ sampleId: 'DOG009.AG', canonicalIds: ['dog009'], dateType: 'C14', groupName: 'Netherlands_Mesolithic_unfilt1', country: 'Netherlands', assessment: 'CRITICAL', snpCount: 740000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
+        JSON.stringify({ sampleId: 'DOG009_d.AG', canonicalIds: ['dog009'], dateType: 'C14', groupName: 'Netherlands_Mesolithic_d', country: 'Netherlands', assessment: 'Pass', snpCount: 47000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
+        JSON.stringify({ sampleId: 'DOG009_alt.AG', canonicalIds: ['dog009'], dateType: 'C14', groupName: 'Netherlands_Mesolithic_unfilt2', country: 'Netherlands', assessment: 'CRITICAL', snpCount: 800000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
+        JSON.stringify({ sampleId: 'S40', canonicalIds: ['s40'], dateType: 'C14', groupName: 'Nepal_Samdzong_S40', country: 'Nepal', assessment: 'Pass', snpCount: 450000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive' }),
         JSON.stringify({ sampleId: 'bad_swahili', dateType: 'modern', groupName: 'Faza_Bajun', country: 'Kenya', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: badVec, archive: 'aadr-ho-modern' }),
         JSON.stringify({ sampleId: 'ign_mod', dateType: 'modern', groupName: 'Ignore_TestPop', country: 'Kenya', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
         JSON.stringify({ sampleId: 'IMD002_003.merged', dateType: 'C14', groupName: 'Korea_Silla', country: 'South Korea', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'dryad-v440-cc0' }),
         JSON.stringify({ sampleId: 'EMB001', dateType: 'C14', groupName: 'Embargoed_Sample', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive', primaryDoi: '10.1038/s41586-026-10358-1' }),
+        JSON.stringify({ sampleId: 'EMBEXT001', canonicalIds: ['embext001'], dateType: 'C14', groupName: 'Embargoed_External', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive', primaryDoi: '10.1038/s41586-026-10358-1' }),
         JSON.stringify({ sampleId: 'PRE001', dateType: 'C14', groupName: 'Preprint_Sample', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive', primaryDoi: '10.1101/2025.01.01.999999' }),
+        JSON.stringify({ sampleId: 'PREEXT001', canonicalIds: ['preext001'], dateType: 'C14', groupName: 'Preprint_External', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive', primaryDoi: '10.1101/2025.01.01.999999' }),
         JSON.stringify({ sampleId: 'BLK001', canonicalIds: ['blk001', 'blk_alias'], dateType: 'C14', groupName: 'Blocked_Alias_Anc', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
         JSON.stringify({ sampleId: 'BLKMOD001', canonicalIds: ['blkmod001', 'blk_alias'], dateType: 'modern', groupName: 'Blocked_Alias_Mod', country: 'Germany', assessment: 'PASS', snpCount: 120000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-ho-modern' }),
         JSON.stringify({ sampleId: 'EMBSID001.AG', canonicalIds: ['embsid_aadr'], dateType: 'C14', groupName: 'Embargoed_Aadr_Lib', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'aadr-archive' }),
-        JSON.stringify({ sampleId: 'EMBSID001.AG', canonicalIds: ['embsid_pub'], dateType: 'C14', groupName: 'Published_Poseidon_Lib', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive' }),
+        JSON.stringify({ sampleId: 'EMBSID001.AG', canonicalIds: ['embsid_pub'], dateType: 'C14', groupName: 'Published_Poseidon_Lib', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive', primaryDoi: '10.1186/s13059-025-03707-2' }),
+        JSON.stringify({ sampleId: 'UNVER001', canonicalIds: ['unver001'], dateType: 'C14', groupName: 'Unverified_Doi', country: 'Germany', assessment: 'PASS', snpCount: 250000, alphaLsq: 0.999, coords: goodVec, archive: 'community-archive', primaryDoi: '10.9999/fake.unverified.doi' }),
       ];
       writeFileSync(f, lines.join('\n') + '\n', 'utf8');
       const ohgeDec = await import('../dist/ohgeDecode.js');
       assert.throws(() => builder.loadProjections([f]), TypeError, 'loadProjections must fail closed when embargoedDois is omitted');
       assert.throws(() => builder.loadProjections([f], new Set()), TypeError, 'loadProjections must fail closed when embargoedDois is empty');
       const loaded = builder.loadProjections([f], ohgeDec.EMBARGOED_DOI_SET, new Set(['blk_alias']), new Set(['embsid001.ag']));
+      assert.equal(loaded.byCidAll.get('s40')?.get('belgium')?.snpCount, 950000, 'byCidAll must pick higher-SNP projection within Belgium regardless of order');
+      assert.equal(loaded.byCidAll.get('dog009')?.get('netherlands')?.sampleId, 'DOG009_d.AG', 'Explicit PASS _d library must strictly outrank higher-SNP CRITICAL unfiltered libraries in any order');
+      // Verify strict total preorder (zero Condorcet cycle, permutation-invariant across all 6 permutations)
+      const tri = [
+        { sampleId: 'P_47k', archive: 'aadr-archive', assessment: 'Pass', snpCount: 47000 },
+        { sampleId: 'B_500k', archive: 'community-archive', assessment: '', snpCount: 500000 },
+        { sampleId: 'C_740k', archive: 'aadr-archive', assessment: 'CRITICAL', snpCount: 740000 },
+      ];
+      const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+      for (const perm of perms) {
+        let best = null;
+        for (const idx of perm) if (builder.isBetterProjection(tri[idx], best)) best = tri[idx];
+        assert.equal(best?.sampleId, 'B_500k', `isBetterProjection must be permutation-invariant (perm=${perm.join(',')})`);
+        let hiSnp = null;
+        for (const idx of perm) if (builder.isHigherSnpProjection(tri[idx], hiSnp)) hiSnp = tri[idx];
+        assert.equal(hiSnp?.sampleId, 'C_740k', `isHigherSnpProjection must be permutation-invariant (perm=${perm.join(',')})`);
+      }
+      assert.equal(loaded.byCidAll.get('s40')?.get('nepal')?.snpCount, 450000, 'byCidAll must retain Nepal S40 slot without cross-country overwrite');
+      assert.deepEqual(
+        loaded.modernGeoGroups.map(g => g.groupName),
+        ['Armenia_AJHG2025', 'India_Coorg_Kodava'],
+        'modernGeoGroups must be deterministically sorted by (country, groupName) even when sampleIds sort inversely',
+      );
+      const coorgGeo = loaded.modernGeoGroups.find(g => g.groupName === 'India_Coorg_Kodava');
+      assert.ok(coorgGeo, 'Expected n>=3 modernGeoGroups entry for India_Coorg_Kodava');
+      assert.equal(coorgGeo.primaryDoi, '10.1038/s42003-025-08073-0');
+      assert.deepEqual(coorgGeo.dois, ['10.1016/j.ajhg.2024.10.022', '10.1038/s42003-025-08073-0']);
+      assert.equal(coorgGeo.spdx, 'CC-BY-4.0');
       assert.equal(loaded.byCid.has('ma112'), false, 'Modern records must never enter ancient byCid');
       assert.equal(loaded.byCid.has('emb001'), false, 'Embargoed DOI projections must be rejected fail-closed');
       assert.equal(loaded.byCid.has('pre001'), false, 'Preprint DOI projections must be rejected fail-closed');
@@ -401,6 +479,147 @@ describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       assert.equal(loaded.modernCentroids.has('c:thailand|mlabri'), true, 'Valid modern record must populate modernCentroids');
       assert.equal(loaded.byCid.has('imd002'), true, 'Merged ancient ID must index constituent imd002');
       assert.equal(loaded.byCid.has('imd003'), true, 'Merged ancient ID must index constituent imd003');
+
+      // (e2) collectPublishedExternalCids + loadAadrDoiMap fail-closed embargo scoping (non-tautological mutation guards)
+      // Include embargoed & preprint DOIs in knownCit so ONLY the explicit embargoedDois/PREPRINT_DOI_RE guards can reject embext001/preext001
+      const knownCit = new Map([
+        ['10.1186/s13059-025-03707-2', ['10.1186/s13059-025-03707-2', 'Roca-Rada', 2025, 'Portugal', 'Genome Biology']],
+        ['10.1038/s42003-025-08073-0', ['10.1038/s42003-025-08073-0', 'Mukhopadhyay', 2025, 'Coorgs', 'Comm Bio']],
+        ['10.1016/j.ajhg.2024.10.022', ['10.1016/j.ajhg.2024.10.022', 'Hovhannisyan', 2025, 'Armenians', 'AJHG']],
+        ['10.1038/s41586-026-10358-1', ['10.1038/s41586-026-10358-1', 'Embargoed', 2026, 'Embargoed', 'Nature']],
+        ['10.1101/2025.01.01.999999', ['10.1101/2025.01.01.999999', 'Preprint', 2025, 'Preprint', 'bioRxiv']],
+      ]);
+      const extScan = builder.collectPublishedExternalCids([f], knownCit, ohgeDec.EMBARGOED_DOI_SET);
+      assert.equal(extScan.hasAadrArchiveRecords, true, 'Must detect aadr-archive records');
+      assert.equal(extScan.cids.has('embsidpub'), true, 'Verified CC-BY-4.0 community-archive record must enter publishedExternalCids');
+      assert.equal(extScan.cids.has('unver001'), false, 'Unverified DOI record must NOT enter publishedExternalCids');
+      assert.equal(extScan.cids.has('ma112'), false, 'aadr-ho-modern record with verified DOI must NOT enter publishedExternalCids');
+      assert.equal(extScan.cids.has('embext001'), false, 'Non-AADR embargoed DOI record must NOT enter publishedExternalCids even if present in knownCitations');
+      assert.equal(extScan.cids.has('preext001'), false, 'Non-AADR preprint DOI record must NOT enter publishedExternalCids even if present in knownCitations');
+
+      assert.throws(
+        () => builder.loadAadrDoiMap(path.join(tmpDir, 'does_not_exist.tsv'), knownCit, ohgeDec.EMBARGOED_DOI_SET, extScan.cids),
+        RangeError,
+        'loadAadrDoiMap must reject non-existent non-.janno path fail-closed',
+      );
+      const nonJannoPath = path.join(tmpDir, 'AADR_test.tsv');
+      writeFileSync(nonJannoPath, 'Poseidon_ID\tPublication\n', 'utf8');
+      assert.throws(
+        () => builder.loadAadrDoiMap(nonJannoPath, knownCit, ohgeDec.EMBARGOED_DOI_SET, extScan.cids),
+        RangeError,
+        'loadAadrDoiMap must reject non-.janno file paths fail-closed',
+      );
+      const jannoNoBibPath = path.join(tmpDir, 'AADR_nobib.janno');
+      writeFileSync(jannoNoBibPath, 'Poseidon_ID\tPublication\n', 'utf8');
+      assert.throws(
+        () => builder.loadAadrDoiMap(jannoNoBibPath, knownCit, ohgeDec.EMBARGOED_DOI_SET, extScan.cids),
+        RangeError,
+        'loadAadrDoiMap must reject .janno missing sibling .bib file fail-closed',
+      );
+
+      const jannoPath = path.join(tmpDir, 'AADR_test.janno');
+      const bibPath = path.join(tmpDir, 'AADR_test.bib');
+      writeFileSync(
+        bibPath,
+        [
+          '@article{Embargo2026, doi = {10.1038/s41586-026-10358-1}}',
+          '@article{Roca2025, doi = {10.1186/s13059-025-03707-2}}',
+        ].join('\n'),
+        'utf8',
+      );
+      writeFileSync(
+        jannoPath,
+        [
+          'Poseidon_ID\tAADR_Individual_ID\tAADR_Genetic_ID\tPublication',
+          'EMBAADR1.AG\tEMBAADR1\tEMBAADR1.AG\tEmbargo2026',
+          'EMBSID001.AG\tEMBSID_PUB\tEMBSID001.AG\tEmbargo2026',
+          'CLEAN001.AG\tCLEAN001\tCLEAN001.AG\tRoca2025',
+        ].join('\n') + '\n',
+        'utf8',
+      );
+      const aadrMap = builder.loadAadrDoiMap(jannoPath, knownCit, ohgeDec.EMBARGOED_DOI_SET, extScan.cids);
+      assert.equal(aadrMap.blockedCids.has('embaadr1'), true, 'AADR-only embargoed individual must remain in blockedCids');
+      assert.equal(aadrMap.blockedSampleIds.has('embaadr1.ag'), true, 'AADR-only embargoed library must be in blockedSampleIds');
+      assert.equal(aadrMap.blockedCids.has('embsidpub'), false, 'Pre-embargo published Poseidon skeleton must not be collaterally blocked in blockedCids');
+      assert.equal(aadrMap.blockedSampleIds.has('embsid001.ag'), true, 'Embargoed AADR replacement library must still be blocked in blockedSampleIds');
+      assert.equal(aadrMap.doiMap.get('clean001'), '10.1186/s13059-025-03707-2');
+
+      // (e3) prunePostUpgradeDuplicates drops same-person duplicates across trackBRows, rawOpenPca25Burials, burialById, and cidToBurialId
+      const ledger = readLedger();
+      const firstPerson = ledger.find(
+        p => p.ids[0] && p.ids[0].length >= 6 && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Number.isFinite(p.date) && p.dois.length > 0,
+      );
+      assert.ok(firstPerson, 'Expected a dated ledger person with DOI');
+      const dupIdA = firstPerson.ids[0];
+      const dupRowA = {
+        id: 'tb_keep_a',
+        groupId: `Site_${dupIdA}`,
+        display: `Site ${dupIdA}`,
+        country: 'Europe',
+        site: firstPerson.place || 'SiteA',
+        epoch: 'medieval',
+        lat: firstPerson.lat,
+        lon: firstPerson.lon,
+        dateMeanCe: Math.round(firstPerson.date),
+        n: 1,
+        coords: goodVec,
+        primaryDoi: firstPerson.dois[0],
+        dois: [firstPerson.dois[0]],
+      };
+      const dupRowB = { ...dupRowA, id: 'v4_new_dup_b', groupId: `${dupRowA.groupId}_dup` };
+      const trackARows = [];
+      const trackBRows = [dupRowA, dupRowB];
+      const rawOpenPca25Burials = [{ id: dupRowA.id }, { id: dupRowB.id }];
+      const legacyTrackABurials = [];
+      const burialById = new Map([
+        [dupRowA.id, { id: dupRowA.id }],
+        [dupRowB.id, { id: dupRowB.id }],
+      ]);
+      const cidToBurialId = new Map([[dupIdA.toLowerCase(), dupRowB.id]]);
+      const pruned = builder.prunePostUpgradeDuplicates({
+        trackARows,
+        trackBRows,
+        rawOpenPca25Burials,
+        legacyTrackABurials,
+        burialById,
+        cidToBurialId,
+        ledger,
+      });
+      assert.equal(pruned.droppedIds.size, 1, 'Expected exactly 1 same-person duplicate pruned');
+      assert.equal(trackBRows.length, 1, 'Only 1 surviving burial must remain in trackBRows');
+      assert.equal(rawOpenPca25Burials.length, 1, 'Pruned burial must be removed from rawOpenPca25Burials');
+      assert.equal(burialById.size, 1, 'Pruned burial must be removed from burialById');
+      assert.equal(cidToBurialId.get(dupIdA.toLowerCase()), trackBRows[0].id, 'cidToBurialId must re-point to surviving burial');
+
+      // (e4) validateDatasetLicenseMeta / assertCommercialSafeLicenseMeta fails closed on embargoed DOIs and non-string sourceUrl/primaryDois
+      const licMod = await import('../dist/licenseMeta.js');
+      const baseEntry = { ...licMod.getDatasetLicenseMeta('m89Wave3aShards') };
+      assert.throws(
+        () => licMod.assertCommercialSafeLicenseMeta({ ...baseEntry, datasetId: 123 }),
+        RangeError,
+        'Non-string datasetId must fail closed',
+      );
+      assert.throws(
+        () => licMod.assertCommercialSafeLicenseMeta({ ...baseEntry, datasetId: '   ' }),
+        RangeError,
+        'Whitespace-only datasetId must fail closed',
+      );
+      assert.throws(
+        () => licMod.assertCommercialSafeLicenseMeta({ ...baseEntry, sourceUrl: 123 }),
+        RangeError,
+        'Non-string sourceUrl must fail closed',
+      );
+      assert.throws(
+        () => licMod.assertCommercialSafeLicenseMeta({ ...baseEntry, primaryDois: [456] }),
+        RangeError,
+        'Non-string primaryDois element must fail closed',
+      );
+      assert.throws(
+        () => licMod.assertCommercialSafeLicenseMeta({ ...baseEntry, primaryDois: ['10.1038/s41586-026-10358-1'] }),
+        RangeError,
+        'Embargoed DOI in licenseMeta must fail closed',
+      );
+
       // Preserve uppercase _LC (Late Chalcolithic) while rejecting _cont/_contam and lowercase _lc per field
       assert.equal(builder.hasContamOrLowCovTag('Anatolia_LC', 'Turkey Barcin LC (3800 BCE)'), false);
       assert.equal(builder.hasContamOrLowCovTag('Turkey_Barcin_LC_i1584', 'Barcin_LC'), false);

@@ -55,7 +55,7 @@ function traceTransitiveDistClosure(entryFile) {
   return [...visited].map(p => path.relative(REPO_ROOT, p).replace(/\\/g, '/')).sort();
 }
 
-describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique Individuals / 443 DOIs)', () => {
+describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique Individuals / 446 DOIs)', () => {
   it('enforces 0 B eager root FLJS, pure browser-ESM, package.json subpath parity, and licenseMeta registration', () => {
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'deltaZigZagCodec']) {
@@ -70,8 +70,8 @@ describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique In
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.6.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.6.0');
+    assert.equal(pkg.version, '4.7.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.7.0');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -89,7 +89,7 @@ describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique In
     assert.equal(m89Meta.spdx, 'CC-BY-4.0');
     assert.equal(m89Meta.commercialSafe, true);
     assert.equal(m89Meta.version, m89Manifest.M89_SHARD_MANIFEST.version);
-    assert.ok(m89Meta.title.includes('30,656 Rows') && m89Meta.title.includes('70,840 Unique Individuals'));
+    assert.ok(m89Meta.title.includes('30,706 Rows') && m89Meta.title.includes('70,981 Unique Individuals'));
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
@@ -98,17 +98,18 @@ describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique In
     assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
   });
 
-  it('decodes all 86 .ohge v2 shards + shared-dict.ohge with exact v4.6.0 3-Tier OpenPCA-25 counts, RMSE <= 0.00015, 0.000000 KDE delta, and 443 zero-orphan DOIs', async () => {
+  it('decodes all 86 .ohge v2 shards + shared-dict.ohge with exact v4.7.0 3-Tier OpenPCA-25 counts, RMSE <= 0.00015, 0.000000 KDE delta, and 446 zero-orphan DOIs', async () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(Object.isFrozen(manifest), true);
     assert.equal(Object.isFrozen(manifest.byEpoch), true);
     assert.equal(Object.isFrozen(manifest.byScope), true);
-    assert.equal(manifest.version, '4.6.0');
+    assert.equal(manifest.version, '4.7.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.shards.length, 86);
-    assert.equal(manifest.totalUniqueCohorts, 30656);
-    assert.equal(manifest.totalUniqueIndividuals, 70840);
-    assert.ok((manifest.activeSiteAnchors ?? 0) >= 4750);
+    assert.equal(manifest.totalUniqueCohorts, 30706);
+    assert.equal(manifest.totalUniqueIndividuals, 70981);
+    assert.equal(manifest.activeSiteAnchors, 4784);
+    assert.equal(manifest.openPca25SiteAnchors, 4263);
     assert.ok((manifest.byScope?.south_asia ?? 0) >= 1101);
     assert.ok((manifest.byScope?.sub_saharan_africa ?? 0) >= 759);
     assert.ok((manifest.byScope?.americas ?? 0) >= 1669);
@@ -117,8 +118,8 @@ describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique In
     assert.ok(manifest.byEpoch.medieval >= 3664);
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `M89 bytes ${manifest.totalOhgeBytes} > 2,600,000`);
     assert.ok(manifest.vectorRmse25d <= 0.00015, `M89 25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
-    assert.equal(m89Citations.M89_CITATION_COUNT, 443);
-    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 443);
+    assert.equal(m89Citations.M89_CITATION_COUNT, 446);
+    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 446);
 
     const readDiskM89 = async rel => new Uint8Array(readFileSync(path.join(M89_DIR, ...rel.split('/'))));
     m89Loader.clearM89ShardCache();
@@ -213,12 +214,12 @@ describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique In
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 30656);
-    assert.equal(totalInds, 70840);
+    assert.equal(totalRows, 30706);
+    assert.equal(totalInds, 70981);
     const licMod = await import('../dist/licenseMeta.js');
     const m89Lic = licMod.DATASET_LICENSE_REGISTRY.m89Wave3aShards;
     assert.equal(m89Lic.version, manifest.version);
-    for (const v450Doi of [
+    for (const v470Doi of [
       '10.1126/sciadv.abo3609',
       '10.1186/s13059-026-03968-5',
       '10.1186/s13059-026-04277-7',
@@ -228,8 +229,13 @@ describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique In
       '10.1126/sciadv.adw8219',
       '10.1186/s13059-026-03943-0',
       '10.1371/journal.pgen.1006976',
+      '10.1186/s13059-025-03707-2',
+      '10.1002/ajpa.70351',
+      '10.1038/s42003-025-08073-0',
+      '10.1016/j.ajhg.2024.10.022',
+      '10.1016/j.isci.2025.113086',
     ]) {
-      assert.ok(m89Lic.primaryDois.includes(v450Doi), `m89Wave3aShards.primaryDois missing v4.5.0 DOI ${v450Doi}`);
+      assert.ok(m89Lic.primaryDois.includes(v470Doi), `m89Wave3aShards.primaryDois missing v4.7.0 DOI ${v470Doi}`);
     }
     assert.deepEqual(byScope, manifest.byScope);
     assert.deepEqual(byEpoch, manifest.byEpoch);
@@ -240,7 +246,7 @@ describe('v4.6.0 M89 Multi-Epoch .ohge v2 Shards (30,656 Rows / 70,840 Unique In
     assert.ok(byEpoch.migration >= 4242);
     assert.ok(byEpoch.medieval >= 3664);
     assert.equal(totalBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 443);
+    assert.equal(usedDois.size, 446);
   });
 
   it('returns immutable defensive clones from cached loadM89ShardWithReader and enforces AbortSignal isolation + fail-closed SRI', async () => {
