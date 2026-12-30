@@ -484,24 +484,31 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     assert.ok(g25.DEFAULT_GEODESIC_SCALE_KM >= 1000 && g25.DEFAULT_GEODESIC_SCALE_KM <= 2000);
     assert.ok(g25.DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS > 0 && g25.DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS <= 0.0015);
 
-    // 2. Pure helper invariants: Rational-W2 saturation, haversine, geodesic saturation, spherical antimeridian mean
+    // 2. Pure helper invariants: Rational-W2 saturation (incl. extreme-float overflow), haversine WGS84 bounds, geodesic saturation (overflow/underflow), spherical antimeridian mean
     assert.equal(g25.rationalDistancePriorCost(0), 0);
     assert.equal(g25.rationalDistancePriorCost(-1), 0);
     assert.equal(g25.rationalDistancePriorCost(Number.NaN), 0);
     assert.equal(g25.rationalDistancePriorCost(0.04, Infinity), 0.04);
-    const localCost = g25.rationalDistancePriorCost(0.0025, 0.165); // d = 0.05
-    assert.ok(localCost > 0.00245 && localCost < 0.0025, `Local d=0.05 must match exact d^2 within 2%, got ${localCost}`);
-    const farCost = g25.rationalDistancePriorCost(0.25, 0.165); // d = 0.50
-    assert.ok(farCost < 0.165 * 0.165 && farCost > 0.025, `Inter-continental d=0.50 must saturate below tau^2, got ${farCost}`);
+    const localCost = g25.rationalDistancePriorCost(0.0025, 0.168); // d = 0.05
+    assert.ok(localCost > 0.00248 && localCost < 0.0025, `Local d=0.05 must match exact d^2 within 1%, got ${localCost}`);
+    const farCost = g25.rationalDistancePriorCost(0.25, 0.168); // d = 0.50
+    assert.ok(farCost < 0.168 * 0.168 && farCost > 0.025, `Inter-continental d=0.50 must saturate below tau^2, got ${farCost}`);
+    const hugeRat = g25.rationalDistancePriorCost(1e200, 0.168);
+    assert.ok(Math.abs(hugeRat - 0.168 * 0.168) < 1e-12, `Extreme distSq must saturate to tau^2, got ${hugeRat}`);
 
     assert.equal(g25.haversineDistanceKm(0, 0, 0, 0), 0);
     assert.equal(g25.haversineDistanceKm(Number.NaN, 0, 0, 0), 0);
+    assert.equal(g25.haversineDistanceKm(95, 0, 0, 0), 0);
+    assert.equal(g25.haversineDistanceKm(0, 190, 0, 0), 0);
+    assert.equal(g25.haversineDistanceKm(1e308, 0, -1e308, 0), 0);
     const eqQuarter = g25.haversineDistanceKm(0, 0, 0, 90);
     assert.ok(Math.abs(eqQuarter - 10007.5) < 5, `Quarter equator must be ~10007.5 km, got ${eqQuarter}`);
     assert.equal(g25.geodesicSaturationPenalty(0), 0);
     assert.equal(g25.geodesicSaturationPenalty(-10), 0);
     assert.ok(Math.abs(g25.geodesicSaturationPenalty(1500, 1500) - 0.5) < 1e-12);
     assert.ok(g25.geodesicSaturationPenalty(20000, 1500) < 1);
+    assert.equal(g25.geodesicSaturationPenalty(1e200, 1500), 1);
+    assert.equal(g25.geodesicSaturationPenalty(1e-200, 1e-200), 0.5);
 
     // Antimeridian spherical centroid wraps around +-180 instead of averaging to 0°!
     const antiCent = g25.weightedStratifiedGeoCentroid(
@@ -517,12 +524,14 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     );
 
     // 3. Smooth geodesic tie-breaking resolves genetically identical sources to the proximate source
-    //    while NEVER overriding a genuine long-distance genetic signal!
+    //    (with far_tie deliberately placed at index 0 so lowest-index tie-breaking cannot fake a pass!)
+    //    while NEVER overriding a genuine long-distance genetic signal or favoring an unlocated source!
     const identicalVec = [0.05, 0.05, ...new Array(23).fill(0)];
     const distantVec = [0.35, -0.25, ...new Array(23).fill(0)];
     const geoSources = [
-      { id: 'near', label: 'Near', group: 'Near', coords: identicalVec, lat: 50, lon: 10 },
       { id: 'far_tie', label: 'FarTie', group: 'FarTie', coords: identicalVec, lat: -35, lon: 150 },
+      { id: 'near', label: 'Near', group: 'Near', coords: identicalVec, lat: 50, lon: 10 },
+      { id: 'unloc', label: 'Unloc', group: 'Unloc', coords: identicalVec },
       { id: 'far_real', label: 'FarReal', group: 'FarReal', coords: distantVec, lat: -35, lon: 150 },
     ];
     const geoPrep = g25.prepareRegularizedSimplex(geoSources);
@@ -532,7 +541,10 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       targetLat: 50.1,
       targetLon: 10.1,
     });
-    assert.ok(tieSol.weights[0] > 0.99 && tieSol.weights[1] < 0.01, `Proximate source must win exact genetic tie, got [${Array.from(tieSol.weights)}]`);
+    assert.ok(
+      tieSol.weights[1] > 0.99 && tieSol.weights[0] < 0.01 && tieSol.weights[2] < 0.01,
+      `Proximate source at index 1 must beat index-0 far_tie and unlocated source, got [${Array.from(tieSol.weights)}]`,
+    );
 
     // Genuine 50/50 trans-oceanic mixture (target at 50N, 10E; 50% Near + 50% FarReal 16,000 km away!)
     const transOceanMix = identicalVec.map((v, i) => 0.5 * v + 0.5 * distantVec[i]);
@@ -543,11 +555,29 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       targetLon: 10.1,
     });
     assert.ok(
-      migSol.weights[2] >= 0.48 &&
-        migSol.weights[0] + migSol.weights[1] >= 0.48 &&
-        migSol.weights[0] > migSol.weights[1],
-      `Bounded geodesic + Rational-W2 must preserve genuine 50/50 trans-oceanic migration while favoring near tie-break, got [${Array.from(migSol.weights)}]`,
+      migSol.weights[3] >= 0.48 &&
+        migSol.weights[0] + migSol.weights[1] + migSol.weights[2] >= 0.48 &&
+        migSol.weights[1] - migSol.weights[0] > 0.1,
+      `Bounded geodesic + Rational-W2 must preserve 50/50 trans-oceanic migration while favoring near over far_tie by >10%, got [${Array.from(migSol.weights)}]`,
     );
+
+    // 3b. Dedicated sub-0.5% dust-group cleanup + extreme-far <2% dust pruning unit test
+    const dustSources = [
+      { id: 'd0', label: 'D0', group: 'LocalA', coords: [0.01, 0, 0, 0, ...new Array(21).fill(0)] },
+      { id: 'd1', label: 'D1', group: 'LocalB', coords: [-0.01, 0.01, 0, 0, ...new Array(21).fill(0)] },
+      { id: 'd2', label: 'D2', group: 'LocalC', coords: [0, -0.01, 0.01, 0, ...new Array(21).fill(0)] },
+      { id: 'd3', label: 'D3', group: 'LocalD', coords: [0, 0, -0.01, 0.01, ...new Array(21).fill(0)] },
+      { id: 'd4', label: 'D4', group: 'FarDust', coords: [0, 0, 0, 0, 0.4, ...new Array(20).fill(0)] },
+    ];
+    const dustPrep = g25.prepareRegularizedSimplex(dustSources);
+    const dustTarget = [0.003, 0.002, 0.001, 0.001, 0.0035, ...new Array(20).fill(0)];
+    const dustFit = g25.solveHierarchicalParsimoniousFit(
+      dustPrep,
+      dustTarget,
+      dustSources.map(s => s.group),
+      { distancePriorLambda: 0.078, regretEps: 0.0005 },
+    );
+    assert.equal(dustFit.groupShares.get('FarDust') ?? 0, 0, `Extreme-far <2% dust at d=0.40 must be pruned to 0`);
 
     // 4. All 6 non-European continents + Europe Migration zero hull-corner hijacking checks
     const menaMig = g25.computeMapAncestryPies('modern', 'migration', 'mena', {
@@ -584,21 +614,25 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       granularity: 'parent', worldScope: 'southeast_asia', extraAncient: seaShard.ancientCohorts, extraModern: seaShard.modernPopulations,
     });
     const thai = seaMig.find(p => p.id === 'mod_thai');
-    assert.ok(thai && (thai.slices.find(s => /Oceanian|Lapita/i.test(s.key))?.share ?? 0) <= 0.02);
+    assert.ok(
+      thai &&
+        (thai.slices.find(s => /Oceanian|Lapita/i.test(s.key))?.share ?? 0) <= 0.02 &&
+        (thai.slices.find(s => /Sahul|Melanesian/i.test(s.key))?.share ?? 0) <= 0.04,
+    );
 
     const ssaMig = g25.computeMapAncestryPies('modern', 'migration', 'sub_saharan_africa', {
       granularity: 'parent', worldScope: 'sub_saharan_africa', extraAncient: ssaShard.ancientCohorts, extraModern: ssaShard.modernPopulations,
     });
     const san = ssaMig.find(p => p.id === 'mod_san');
-    assert.ok(san && (san.slices[0]?.share ?? 0) >= 0.80);
+    assert.ok(san && san.slices[0]?.key === 'Southern African Forager' && san.slices[0].share >= 0.80);
 
     const amMig = g25.computeMapAncestryPies('modern', 'migration', 'americas', {
       granularity: 'parent', worldScope: 'americas', extraAncient: amShard.ancientCohorts, extraModern: amShard.modernPopulations,
     });
     const maya = amMig.find(p => p.id === 'mod_maya');
-    assert.ok(maya && (maya.slices[0]?.share ?? 0) >= 0.80);
+    assert.ok(maya && maya.slices[0]?.key === 'Mesoamerican & Caribbean Ancient' && maya.slices[0].share >= 0.80);
 
-    // 5. Real trans-continental 50/50 synthetic admixture recovery (Spanish + Yoruba & Spanish + Quechua on global panel)
+    // 5. Real trans-continental synthetic admixture recovery (50/50 AND 95/5 verifying Rational-W2 saturation vs unbounded W2!)
     const globMod = g25.buildGroupCentroids('modern', 'parent', { worldScope: 'global' }, g25.ANCIENT_COHORTS, g25.MODERN_POPULATIONS);
     const globPrep = g25.prepareRegularizedSimplex(globMod);
     const globLabels = globMod.map(s => s.group);
@@ -620,6 +654,13 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     const spaQueIb = (spaQue.groupShares.get('Romance') ?? 0) + (spaQue.groupShares.get('Vasconic') ?? 0);
     const amShare = [...spaQue.groupShares.entries()].filter(([k]) => /Amerind|Andean|Mesoamer/i.test(k)).reduce((s, [, v]) => s + v, 0);
     assert.ok(spaQueIb >= 0.45 && amShare >= 0.45);
+
+    // 95/5 Spanish + Yoruba proves Rational-W2 (tau=0.168) preserves small inter-continental signal where unbounded scale=Infinity collapses it!
+    const spa95Yor5Vec = mixCoords(modById.get('mod_spanish').coords, modById.get('mod_yoruba').coords, 0.95);
+    const rat95 = g25.solveHierarchicalParsimoniousFit(globPrep, spa95Yor5Vec, globLabels, { targetLat: 40.4, targetLon: -3.7 });
+    const unb95 = g25.solveHierarchicalParsimoniousFit(globPrep, spa95Yor5Vec, globLabels, { distancePriorScale: Infinity, targetLat: 40.4, targetLon: -3.7 });
+    assert.ok((rat95.groupShares.get('West African') ?? 0) >= 0.03, `Rational-W2 must preserve 5% trans-continental admixture, got ${rat95.groupShares.get('West African')}`);
+    assert.ok((unb95.groupShares.get('West African') ?? 0) < 0.015, `Unbounded W2 baseline expected to under-recover 5% trans-continental admixture`);
   });
 });
 

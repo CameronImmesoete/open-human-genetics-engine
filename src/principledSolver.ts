@@ -16,9 +16,10 @@ export const DEFAULT_DISTANCE_PRIOR_LAMBDA = 0.078;
 
 /**
  * Rational saturation scale `tau` (in 25D G25 units) for the bounded Wasserstein-2 prior
- * `psi_tau(d^2) = d^2 / sqrt(1 + (d^2 / tau^2)^2)`. Preserves ~95%+ exact quadratic `d^2`
- * throughout intra-continental hull-corner noise (`d <= 0.14`) while smoothly saturating at `tau^2`
- * for genuine inter-continental migrations (`d >= 0.30`) so real 5-15% distant admixtures are preserved.
+ * `psi_tau(d^2) = d^2 / sqrt(1 + (d^2 / tau^2)^2)`. Retains >= 95% exact quadratic `d^2` for
+ * `d <= 0.096` and >= 82% through intra-continental hull-corner noise (`d <= 0.14`), while smoothly
+ * saturating toward `tau^2` (`95.4%` of `tau^2` by `d = 0.30`) so genuine inter-continental migrations
+ * and 5-15% distant admixtures are preserved without residual blow-up.
  */
 export const DEFAULT_DISTANCE_PRIOR_SCALE = 0.168;
 
@@ -46,7 +47,12 @@ export function rationalDistancePriorCost(
   if (!Number.isFinite(distSq) || distSq <= 0) return 0;
   if (scale === Infinity) return distSq;
   const effScale = Number.isFinite(scale) && scale > 0 ? scale : DEFAULT_DISTANCE_PRIOR_SCALE;
-  const ratio = distSq / (effScale * effScale);
+  const scaleSq = effScale * effScale;
+  if (distSq >= scaleSq) {
+    const inv = scaleSq / distSq;
+    return scaleSq / Math.sqrt(1 + inv * inv);
+  }
+  const ratio = distSq / scaleSq;
   return distSq / Math.sqrt(1 + ratio * ratio);
 }
 
@@ -60,7 +66,7 @@ const EARTH_RADIUS_KM = 6371.0088;
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** Great-circle WGS84 haversine distance in kilometers between two `(lat, lon)` coordinates. */
+/** Great-circle WGS84 haversine distance in kilometers between two valid `(lat, lon)` coordinates. */
 export function haversineDistanceKm(
   lat1: number,
   lon1: number,
@@ -71,7 +77,15 @@ export function haversineDistanceKm(
     !Number.isFinite(lat1) ||
     !Number.isFinite(lon1) ||
     !Number.isFinite(lat2) ||
-    !Number.isFinite(lon2)
+    !Number.isFinite(lon2) ||
+    lat1 < -90 ||
+    lat1 > 90 ||
+    lat2 < -90 ||
+    lat2 > 90 ||
+    lon1 < -180 ||
+    lon1 > 180 ||
+    lon2 < -180 ||
+    lon2 > 180
   ) {
     return 0;
   }
@@ -82,19 +96,24 @@ export function haversineDistanceKm(
   const a =
     sinLat * sinLat +
     Math.cos(lat1 * DEG_TO_RAD) * Math.cos(lat2 * DEG_TO_RAD) * sinLon * sinLon;
-  const clamped = a <= 0 ? 0 : a >= 1 ? 1 : a;
+  const clamped = !(a > 0) ? 0 : a >= 1 ? 1 : a;
   return 2 * EARTH_RADIUS_KM * Math.atan2(Math.sqrt(clamped), Math.sqrt(1 - clamped));
 }
 
-/** Smooth saturating geodesic dispersion penalty in `[0, 1)`: `g^2 / (g^2 + g_0^2)`. */
+/** Smooth saturating geodesic dispersion penalty in `[0, 1]`: `g^2 / (g^2 + g_0^2)` (overflow/underflow safe). */
 export function geodesicSaturationPenalty(
   distanceKm: number,
   scaleKm: number = DEFAULT_GEODESIC_SCALE_KM,
 ): number {
   if (!Number.isFinite(distanceKm) || distanceKm <= 0) return 0;
   const effScale = Number.isFinite(scaleKm) && scaleKm > 0 ? scaleKm : DEFAULT_GEODESIC_SCALE_KM;
-  const gSq = distanceKm * distanceKm;
-  return gSq / (gSq + effScale * effScale);
+  if (distanceKm >= effScale) {
+    const inv = effScale / distanceKm;
+    return 1 / (1 + inv * inv);
+  }
+  const r = distanceKm / effScale;
+  const rSq = r * r;
+  return rSq / (1 + rSq);
 }
 
 const WEIGHT_DUST_EPS = 1e-5;
@@ -1059,6 +1078,9 @@ export function solveRegularizedSimplex(
         const sLon = sourceLons[i];
         if (Number.isFinite(sLat) && Number.isFinite(sLon)) {
           geoTerm = lambdaGeo * geodesicSaturationPenalty(haversineDistanceKm(targetLat, targetLon, sLat, sLon), geoScaleKm);
+        } else {
+          // Neutral half-saturation penalty prevents unlocated sources on partial-coordinate panels from acting as 0 km colocated.
+          geoTerm = 0.5 * lambdaGeo;
         }
       }
       linCost[i] = lambdaLin * rationalDistancePriorCost(dSq, distPriorScale) + geoTerm;
@@ -1424,6 +1446,11 @@ export function solveHierarchicalParsimoniousFit(
           sol = solveRegularizedSimplex(prepared, targetCoords, {
             tikhonovLambda,
             distancePriorLambda,
+            distancePriorScale,
+            geodesicPriorLambda,
+            geodesicScaleKm,
+            targetLat,
+            targetLon,
             adcPenalty: effAdc,
             lowerBounds: subLowerBounds,
             allowedMask: trialAllowed,
@@ -1519,6 +1546,11 @@ export function solveHierarchicalParsimoniousFit(
         const refit = solveRegularizedSimplex(prepared, targetCoords, {
           tikhonovLambda,
           distancePriorLambda,
+          distancePriorScale,
+          geodesicPriorLambda,
+          geodesicScaleKm,
+          targetLat,
+          targetLon,
           adcPenalty: effAdc,
           lowerBounds: subLowerBounds,
           allowedMask: trialAllowed,
@@ -1555,6 +1587,11 @@ export function solveHierarchicalParsimoniousFit(
         const trial = solveRegularizedSimplex(prepared, targetCoords, {
           tikhonovLambda,
           distancePriorLambda,
+          distancePriorScale,
+          geodesicPriorLambda,
+          geodesicScaleKm,
+          targetLat,
+          targetLon,
           adcPenalty: effAdc,
           lowerBounds: subLowerBounds,
           allowedMask: trialAllowed,
@@ -1659,6 +1696,11 @@ export function solveHierarchicalParsimoniousFit(
         const rawFarTrial = solveRegularizedSimplex(prepared, targetCoords, {
           tikhonovLambda,
           distancePriorLambda,
+          distancePriorScale,
+          geodesicPriorLambda,
+          geodesicScaleKm,
+          targetLat,
+          targetLon,
           adcPenalty: effAdc,
           lowerBounds: subLowerBounds,
           excludedMask: nextFarMask,
@@ -1920,6 +1962,7 @@ export function refineWithPincerGuard(
     readonly strictUnpinned: boolean;
     readonly targetLat?: number;
     readonly targetLon?: number;
+    readonly tikhonovLambda?: number;
     readonly distancePriorLambda?: number;
     readonly distancePriorScale?: number;
     readonly geodesicPriorLambda?: number;
@@ -1958,6 +2001,7 @@ export function refineWithPincerGuard(
       excludedMask: mergedMask,
       targetLat: options.targetLat,
       targetLon: options.targetLon,
+      tikhonovLambda: options.tikhonovLambda,
       distancePriorLambda: options.distancePriorLambda,
       distancePriorScale: options.distancePriorScale,
       geodesicPriorLambda: options.geodesicPriorLambda,

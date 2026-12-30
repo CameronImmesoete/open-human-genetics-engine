@@ -27,7 +27,7 @@ As a result, an unregularized or pure-Tikhonov 25D simplex fit on European and n
 
 1. **Saturating Rational Wasserstein-2 Linear Proximal-Source Prior (`DEFAULT_DISTANCE_PRIOR_LAMBDA = 0.078`, `DEFAULT_DISTANCE_PRIOR_SCALE = 0.168`, `rationalDistancePriorCost`):**
    - By the Euclidean Bias-Variance / Wasserstein-2 Barycenter identity, `sum(w_i ||a_i - y||^2) = ||Aw - y||^2 + sum(w_i ||a_i - Aw||^2)`, so adding a linear distance-squared term directly penalizes within-mixture genetic dispersion variance without rewarding weight splitting.
-   - To preserve genuine inter-continental migrations (`d >= 0.30`, such as East African ancestry in Levant/North Africa, Steppe/Turkic gene flow, or Trans-Atlantic/Andean mixtures) while maintaining ~95% full quadratic suppression throughout intra-continental hull-corner noise (`d <= 0.14`), the linear cost uses the smooth saturator `psi_tau(d^2) = d^2 / sqrt(1 + (d^2 / tau^2)^2)` (reducible to exact unbounded `d^2` when `distancePriorScale = Infinity`). Because `d_i` is fixed for each target `y`, the objective remains strictly convex in `w` with exact global KKT active-set optimality.
+   - To preserve genuine inter-continental migrations (`d >= 0.30`, such as East African ancestry in Levant/North Africa, Steppe/Turkic gene flow, or Trans-Atlantic/Andean mixtures) while retaining `>= 95%` exact quadratic `d^2` for `d <= 0.096` and `>= 82%` through intra-continental hull-corner noise (`d <= 0.14`, saturating at `95.4%` of `tau^2` by `d = 0.30`), the linear cost uses the smooth saturator `psi_tau(d^2) = d^2 / sqrt(1 + (d^2 / tau^2)^2)` (reducible to exact unbounded `d^2` when `distancePriorScale = Infinity`). Because `d_i` is fixed for each target `y`, the objective remains strictly convex in `w` with exact global KKT active-set optimality.
 2. **Tiny Full-Rank SPD Tikhonov Conditioning (`DEFAULT_TIKHONOV_LAMBDA = 0.002`):**
    - Retains strict positive-definiteness and symmetric splitting of identical collinear sources without incentivizing distant hull-corner dispersion.
 3. **Smooth Saturating Universal Geodesic Dispersion Tie-Breaker (`DEFAULT_GEODESIC_PRIOR_LAMBDA = 3.5e-5`, `DEFAULT_GEODESIC_SCALE_KM = 1500`, `haversineDistanceKm`, `geodesicSaturationPenalty`, `weightedStratifiedGeoCentroid`):**
@@ -48,9 +48,10 @@ As a result, an unregularized or pure-Tikhonov 25D simplex fit on European and n
 | Europe `mod_de_sn` (parent) | Germanic `56.3%`, Baltic `26.9%`, Balkan `16.8%`, Slavic `0%` | Germanic `51.8%`, Slavic `48.2%` (`0%` Baltic, `0%` Balkan) |
 | Europe `mod_english` (subgroup) | North Sea `49.3%`, Brythonic `25.0%`, Weser-Rhine `14.0%`, Daco-Roman `7.3%`, S. Gallo-Romance `4.1%` | North Sea `55.4%`, Brythonic `25.0%`, Northern Gallic `19.6%` (`0%` Daco-Roman) |
 | Europe `mod_polish` (subgroup) | Venethi `60.0%`, Baltic IA `27.1%`, Balkan Roman `8.1%`, Daco-Roman `3.6%`, Antes `1.2%` | Venethi `60.0%`, Antes `30.8%`, Baltic IA `9.2%` (`0%` Balkan Roman, `0%` Daco-Roman) |
-| MENA `mod_persian` (parent) | Sasanian `55.0%`, Caucasus `21.4%`, Levant `16.3%`, North Africa `7.3%` | Sasanian `55.0%`, Caucasus `22.5%`, Levant `17.2%`, North Africa `5.2%` (`mod_syrian` `< 0.01`) |
+| MENA `mod_persian` (parent) | Sasanian `55.0%`, Caucasus `21.4%`, Levant `16.3%`, North Africa `7.3%` | Sasanian `55.0%`, Caucasus `22.5%`, Levant `17.2%`, North Africa `5.2%` |
+| MENA `mod_syrian` (subgroup, `adc=0.25`) | Fit distance `d < 0.01` | Fit distance `d = 0.00991 < 0.01` (genuine distant admixture preserved) |
 | South Asia `mod_tamil` (parent) | Late Antique South Asia `94.6%`, Himalayan IA `5.4%` | Late Antique South Asia `95.0%`, Himalayan IA `5.0%` |
-| East Asia `mod_tibetan` (parent) | Sixteen Kingdoms `95.8%`, Steppe `4.2%` | Sixteen Kingdoms `96%+`, Steppe `<= 4%` |
+| East Asia `mod_tibetan` (parent) | Sixteen Kingdoms `95.8%`, Steppe `4.2%` | Sixteen Kingdoms `96.7%`, Steppe `3.3%` |
 | SE Asia `mod_thai` (parent) | Mainland SEA `78.8%`, Island SEA `16.6%`, Oceanian/Lapita `4.5%` | Mainland SEA `87.5%`, Island SEA `12.5%` (`0%` Oceanian/Lapita) |
 | Africa `mod_san` (parent) | Southern African Forager `100.0%` | Southern African Forager `100.0%` |
 | Americas `mod_maya` & `xmod_pima` | Maya `100.0%` (`xmod_pima` global Oceanian `0.0%`) | Maya `100.0%`, `xmod_pima` global Oceanian `0.000000` |

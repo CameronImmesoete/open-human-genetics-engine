@@ -7131,6 +7131,13 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       const gotSub = sampleCityPrimary(hSub, lon, lat);
       if (Array.isArray(expSub)) {
         assert.ok(expSub.includes(gotSub), `${city} subgroup primary mismatch: got ${gotSub}, expected one of ${expSub.join(' / ')}`);
+        if (gotSub !== expSub[0]) {
+          const c = Math.max(0, Math.min(hSub.cols - 1, Math.floor(((lon - hSub.bounds.minLon) / (hSub.bounds.maxLon - hSub.bounds.minLon)) * hSub.cols)));
+          const r = Math.max(0, Math.min(hSub.rows - 1, Math.floor(((hSub.bounds.maxLat - lat) / (hSub.bounds.maxLat - hSub.bounds.minLat)) * hSub.rows)));
+          const idx = r * hSub.cols + c;
+          assert.equal(hSub.isHybridGrid[idx], 1, `${city} must remain hybrid when ${gotSub} leads`);
+          assert.equal(hSub.groupKeys[hSub.secondaryIdx[idx]], expSub[0], `${city} hybrid secondary must be ${expSub[0]}`);
+        }
       } else {
         assert.equal(gotSub, expSub, `${city} subgroup primary mismatch`);
       }
