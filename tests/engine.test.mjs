@@ -7089,12 +7089,16 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     );
 
     // Fix 1 + Fix 2 live Hybrid Territories check on Europe Migration (Parent & Subgroup, pinning=ON)
-    const sampleCityPrimary = (res, lon, lat) => {
+    const sampleCityCell = (res, lon, lat) => {
       const b = res.bounds;
       const c = Math.max(0, Math.min(res.cols - 1, Math.round(((lon - b.minLon) / (b.maxLon - b.minLon)) * (res.cols - 1))));
       const r = Math.max(0, Math.min(res.rows - 1, Math.round(((b.maxLat - lat) / (b.maxLat - b.minLat)) * (res.rows - 1))));
       const idx = r * res.cols + c;
-      return res.primaryIdx[idx] >= 0 ? res.groupKeys[res.primaryIdx[idx]] : null;
+      return {
+        primary: res.primaryIdx[idx] >= 0 ? res.groupKeys[res.primaryIdx[idx]] : null,
+        secondary: res.secondaryIdx[idx] >= 0 ? res.groupKeys[res.secondaryIdx[idx]] : null,
+        isHybrid: res.isHybridGrid[idx],
+      };
     };
     const hPar = g25.computeHybridTerritoryMap('modern', 'migration', 'europe', {
       granularity: 'parent',
@@ -7129,24 +7133,25 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       ['Lisbon', -9.14, 38.72, 'Iberian', 'Southern & Atlantic Hispano-Roman (Baetica / Lusitania)'],
       ['Izhevsk', 53.2, 56.85, 'Finnic', 'Volga-Uralic & Proto-Ugric (Mazunino / Kushnarenkovo)'],
     ]) {
-      const gotPar = sampleCityPrimary(hPar, lon, lat);
+      const parCell = sampleCityCell(hPar, lon, lat);
       if (Array.isArray(expPar)) {
-        assert.ok(expPar.includes(gotPar), `${city} parent primary mismatch: got ${gotPar}, expected one of ${expPar.join(' / ')}`);
-      } else {
-        assert.equal(gotPar, expPar, `${city} parent primary mismatch`);
-      }
-      const gotSub = sampleCityPrimary(hSub, lon, lat);
-      if (Array.isArray(expSub)) {
-        assert.ok(expSub.includes(gotSub), `${city} subgroup primary mismatch: got ${gotSub}, expected one of ${expSub.join(' / ')}`);
-        if (gotSub !== expSub[0]) {
-          const c = Math.max(0, Math.min(hSub.cols - 1, Math.floor(((lon - hSub.bounds.minLon) / (hSub.bounds.maxLon - hSub.bounds.minLon)) * hSub.cols)));
-          const r = Math.max(0, Math.min(hSub.rows - 1, Math.floor(((hSub.bounds.maxLat - lat) / (hSub.bounds.maxLat - hSub.bounds.minLat)) * hSub.rows)));
-          const idx = r * hSub.cols + c;
-          assert.equal(hSub.isHybridGrid[idx], 1, `${city} must remain hybrid when ${gotSub} leads`);
-          assert.equal(hSub.groupKeys[hSub.secondaryIdx[idx]], expSub[0], `${city} hybrid secondary must be ${expSub[0]}`);
+        assert.ok(expPar.includes(parCell.primary), `${city} parent primary mismatch: got ${parCell.primary}, expected one of ${expPar.join(' / ')}`);
+        if (parCell.primary !== expPar[0]) {
+          assert.equal(parCell.isHybrid, 1, `${city} parent must remain hybrid when ${parCell.primary} leads`);
+          assert.equal(parCell.secondary, expPar[0], `${city} parent hybrid secondary must be ${expPar[0]}`);
         }
       } else {
-        assert.equal(gotSub, expSub, `${city} subgroup primary mismatch`);
+        assert.equal(parCell.primary, expPar, `${city} parent primary mismatch`);
+      }
+      const subCell = sampleCityCell(hSub, lon, lat);
+      if (Array.isArray(expSub)) {
+        assert.ok(expSub.includes(subCell.primary), `${city} subgroup primary mismatch: got ${subCell.primary}, expected one of ${expSub.join(' / ')}`);
+        if (subCell.primary !== expSub[0]) {
+          assert.equal(subCell.isHybrid, 1, `${city} must remain hybrid when ${subCell.primary} leads`);
+          assert.equal(subCell.secondary, expSub[0], `${city} hybrid secondary must be ${expSub[0]}`);
+        }
+      } else {
+        assert.equal(subCell.primary, expSub, `${city} subgroup primary mismatch`);
       }
     }
 

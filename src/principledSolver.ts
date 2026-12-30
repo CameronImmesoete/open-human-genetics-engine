@@ -2159,6 +2159,15 @@ export function filterPurePrototypeCohorts<T extends PrototypeCohortLike>(
   const byParent = new Map<string, Map<string, T[]>>();
   for (let i = 0; i < cohorts.length; i++) {
     const c = cohorts[i];
+    if (!c.coords || c.coords.length !== G25_DIMENSIONS) continue;
+    let allFinite = true;
+    for (let d = 0; d < G25_DIMENSIONS; d++) {
+      if (!Number.isFinite(c.coords[d])) {
+        allFinite = false;
+        break;
+      }
+    }
+    if (!allFinite) continue;
     let subMap = byParent.get(c.parentGroup);
     if (!subMap) {
       subMap = new Map<string, T[]>();
@@ -2195,7 +2204,13 @@ export function filterPurePrototypeCohorts<T extends PrototypeCohortLike>(
   }
 
   if (byParent.size <= 1) {
-    return { kept: cohorts.slice(), quarantined: [], parentMedoids };
+    const validOnly: T[] = [];
+    for (const subMap of byParent.values()) {
+      for (const list of subMap.values()) {
+        for (let i = 0; i < list.length; i++) validOnly.push(list[i]);
+      }
+    }
+    return { kept: validOnly, quarantined: [], parentMedoids };
   }
 
   const parentEntries = Array.from(parentMedoids.entries());
@@ -2539,6 +2554,9 @@ function encodeUtf8Bytes(str: string): Uint8Array {
         i += 1;
       }
     }
+    if (cp >= 0xd800 && cp <= 0xdfff) {
+      cp = 0xfffd;
+    }
     if (cp < 0x80) {
       bytes.push(cp);
     } else if (cp < 0x800) {
@@ -2625,8 +2643,20 @@ export function exportCuratedEpochCentroids(
           subgroup: first.subgroup,
           nCohorts: list.length,
           nIndividuals: nInd,
-          lat: round6(geo ? geo.lat : Number.isFinite(first.lat) ? first.lat : 0),
-          lon: round6(geo ? geo.lon : Number.isFinite(first.lon) ? first.lon : 0),
+          lat: round6(
+            geo
+              ? geo.lat
+              : Number.isFinite(first.lat) && first.lat >= -90 && first.lat <= 90
+                ? first.lat
+                : 0,
+          ),
+          lon: round6(
+            geo
+              ? geo.lon
+              : Number.isFinite(first.lon) && first.lon >= -180 && first.lon <= 180
+                ? first.lon
+                : 0,
+          ),
           citationIds: Array.from(citSet).sort(),
           models: Array.from(modelSet).sort(),
           coords,

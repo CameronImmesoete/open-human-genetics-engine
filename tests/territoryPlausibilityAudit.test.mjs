@@ -573,6 +573,7 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
       const devonDot = hybIa.points.find(p => p.id === 'mod_en_sw');
       assert.ok(devon && devonDot, `Missing Devon cell or mod_en_sw dot (periph=${periph})`);
       const devonDotLead = devonDot.slices[0]?.key;
+      assert.match(devonDotLead ?? '', /Brythonic|Germanic/i, `mod_en_sw dot lead must be Brythonic or Germanic, got ${devonDotLead}`);
       assert.ok(
         devon.primary === devonDotLead || (devon.isHybrid && devon.secondary === devonDotLead),
         `SW England surface disagrees with mod_en_sw dot lead ${devonDotLead} (periph=${periph}): ${JSON.stringify(devon)}`,
@@ -581,6 +582,7 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
       const midDot = hybIa.points.find(p => p.id === 'mod_english');
       assert.ok(midlands && midDot, `Missing Midlands cell or mod_english dot (periph=${periph})`);
       const midDotLead = midDot.slices[0]?.key;
+      assert.match(midDotLead ?? '', /Brythonic|Germanic/i, `mod_english dot lead must be Brythonic or Germanic, got ${midDotLead}`);
       assert.ok(
         midlands.primary === midDotLead || (midlands.isHybrid && midlands.secondary === midDotLead),
         `English Midlands surface disagrees with mod_english dot lead ${midDotLead} (periph=${periph}): ${JSON.stringify(midlands)}`,

@@ -561,7 +561,8 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       `Bounded geodesic + Rational-W2 must preserve 50/50 trans-oceanic migration while favoring near over far_tie by >10%, got [${Array.from(migSol.weights)}]`,
     );
 
-    // 3b. Dedicated sub-0.5% dust-group cleanup + extreme-far <2% dust pruning unit test
+    // 3b. Dedicated isolated sub-0.5% hasDustGroup + extreme-far [0.5%, 2%) isExtremeFarDust unit tests
+    //     (regretEps: 0, maxSources: 5 so neither maxSources nor backward parsimony masks either branch)
     const dustSources = [
       { id: 'd0', label: 'D0', group: 'LocalA', coords: [0.01, 0, 0, 0, ...new Array(21).fill(0)] },
       { id: 'd1', label: 'D1', group: 'LocalB', coords: [-0.01, 0.01, 0, 0, ...new Array(21).fill(0)] },
@@ -570,14 +571,32 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       { id: 'd4', label: 'D4', group: 'FarDust', coords: [0, 0, 0, 0, 0.4, ...new Array(20).fill(0)] },
     ];
     const dustPrep = g25.prepareRegularizedSimplex(dustSources);
-    const dustTarget = [0.003, 0.002, 0.001, 0.001, 0.0035, ...new Array(20).fill(0)];
-    const dustFit = g25.solveHierarchicalParsimoniousFit(
-      dustPrep,
-      dustTarget,
-      dustSources.map(s => s.group),
-      { distancePriorLambda: 0.078, regretEps: 0.0005 },
+    const dustLabels = dustSources.map(s => s.group);
+    const dustTargetSubHalfPct = [0.003, 0.002, 0.001, 0.001, 0.0035, ...new Array(20).fill(0)];
+    const rawSubHalf = g25.solveRegularizedSimplex(dustPrep, dustTargetSubHalfPct, { distancePriorLambda: 0.078 });
+    assert.ok(
+      rawSubHalf.weights[4] > 0.0005 && rawSubHalf.weights[4] < 0.005,
+      `Expected sub-0.5% raw dust weight, got ${rawSubHalf.weights[4]}`,
     );
-    assert.equal(dustFit.groupShares.get('FarDust') ?? 0, 0, `Extreme-far <2% dust at d=0.40 must be pruned to 0`);
+    const dustFit = g25.solveHierarchicalParsimoniousFit(dustPrep, dustTargetSubHalfPct, dustLabels, {
+      distancePriorLambda: 0.078,
+      regretEps: 0,
+      maxSources: 5,
+    });
+    assert.equal(dustFit.groupShares.get('FarDust') ?? 0, 0, 'Sub-0.5% dust group must be refit to 0');
+
+    const dustTargetExtremeFar = [0.003, 0.002, 0.001, 0.001, 0.006, 0.015, ...new Array(19).fill(0)];
+    const rawExtremeFar = g25.solveRegularizedSimplex(dustPrep, dustTargetExtremeFar, { distancePriorLambda: 0.078 });
+    assert.ok(
+      rawExtremeFar.weights[4] >= 0.005 && rawExtremeFar.weights[4] < 0.02,
+      `Expected extreme-far [0.5%, 2%) raw dust weight, got ${rawExtremeFar.weights[4]}`,
+    );
+    const extremeFarFit = g25.solveHierarchicalParsimoniousFit(dustPrep, dustTargetExtremeFar, dustLabels, {
+      distancePriorLambda: 0.078,
+      regretEps: 0,
+      maxSources: 5,
+    });
+    assert.equal(extremeFarFit.groupShares.get('FarDust') ?? 0, 0, 'Extreme-far [0.5%, 2%) dust at d=0.40 must be pruned to 0');
 
     // 4. All 6 non-European continents + Europe Migration zero hull-corner hijacking checks
     const menaMig = g25.computeMapAncestryPies('modern', 'migration', 'mena', {

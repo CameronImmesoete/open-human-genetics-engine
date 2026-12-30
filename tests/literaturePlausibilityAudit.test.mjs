@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { describe, it } from 'node:test';
 import * as g25 from '../dist/index.js';
 import * as corpusShards from '../dist/corpusShards.js';
@@ -7,7 +8,7 @@ const ALL_SCOPES = g25.PLANETARY_AUDIT_SCOPES;
 const ALL_EPOCHS = g25.PLANETARY_AUDIT_EPOCHS;
 
 describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation & Curated Centroid SHA-256 Parity', () => {
-  it('retires legacy Known Group Pinning by default (DEFAULT_KNOWN_GROUP_PINNING === false) while keeping opt-in pinning functional', () => {
+  it('retires legacy Known Group Pinning by default (DEFAULT_KNOWN_GROUP_PINNING === false), enforces full appliedPins schema/floors, and preserves LRU clone isolation', () => {
     assert.equal(g25.DEFAULT_KNOWN_GROUP_PINNING, false);
     const defaultPies = g25.computeMapAncestryPies('modern', 'migration', 'europe', {
       granularity: 'parent',
@@ -24,17 +25,49 @@ describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation
       knownGroupPinning: true,
     });
     assert.equal(defaultPies.length, unpinnedPies.length);
-    for (let i = 0; i < Math.min(25, defaultPies.length); i++) {
+    for (let i = 0; i < defaultPies.length; i++) {
       assert.deepEqual(defaultPies[i].slices, unpinnedPies[i].slices);
-      assert.equal(defaultPies[i].appliedPins, undefined, 'Default unpinned mode must apply 0 hardcoded pins');
+      assert.equal(defaultPies[i].appliedPins, undefined, `Default unpinned ${defaultPies[i].id} must apply 0 pins`);
+      assert.equal(unpinnedPies[i].appliedPins, undefined, `Explicit unpinned ${unpinnedPies[i].id} must apply 0 pins`);
     }
-    assert.ok(
-      pinnedPies.some(p => Array.isArray(p.appliedPins) && p.appliedPins.length > 0),
-      'Explicit knownGroupPinning: true must emit non-empty appliedPins on pinned targets',
-    );
+    const pinnedWithEntries = pinnedPies.filter(p => Array.isArray(p.appliedPins) && p.appliedPins.length > 0);
+    assert.ok(pinnedWithEntries.length >= 20, `Expected >= 20 pinned targets with appliedPins, got ${pinnedWithEntries.length}`);
+    for (const pt of pinnedWithEntries) {
+      for (const pin of pt.appliedPins) {
+        assert.equal(typeof pin.group, 'string');
+        assert.ok(Number.isFinite(pin.minShare) && pin.minShare > 0 && pin.minShare <= 1);
+        assert.equal(typeof pin.rationale, 'string');
+        const actualShare = pt.slices.find(s => s.key === pin.group)?.share ?? 0;
+        assert.ok(actualShare >= pin.minShare - 1e-6, `${pt.id} pin ${pin.group} floor ${pin.minShare} violated (got ${actualShare})`);
+      }
+    }
+    // Mutate returned appliedPins and verify LRU cache returns an uncorrupted deep clone
+    const firstPinned = pinnedWithEntries[0];
+    const origFloor = firstPinned.appliedPins[0].minShare;
+    firstPinned.appliedPins[0].minShare = 0.999;
+    const pinnedReloaded = g25.computeMapAncestryPies('modern', 'migration', 'europe', {
+      granularity: 'parent',
+      worldScope: 'europe',
+      knownGroupPinning: true,
+    });
+    const reloadedMatch = pinnedReloaded.find(p => p.id === firstPinned.id);
+    assert.equal(reloadedMatch?.appliedPins?.[0]?.minShare, origFloor, 'LRU cache must deep-clone appliedPins');
+
+    // Ancient-epoch appliedPins parity (omitted when unpinned, populated when opt-in pinned)
+    const ancUnpinned = g25.computeMapAncestryPies('medieval', 'migration', 'europe', {
+      granularity: 'parent',
+      worldScope: 'europe',
+    });
+    const ancPinned = g25.computeMapAncestryPies('medieval', 'migration', 'europe', {
+      granularity: 'parent',
+      worldScope: 'europe',
+      knownGroupPinning: true,
+    });
+    assert.ok(ancUnpinned.every(p => p.appliedPins === undefined), 'Ancient unpinned pies must omit appliedPins');
+    assert.ok(ancPinned.some(p => Array.isArray(p.appliedPins) && p.appliedPins.length > 0), 'Ancient pinned pies must populate appliedPins');
   });
 
-  it('audits all 28 (worldScope x ancientEpoch) cells with zero silent skips, zero collapsed parent pairs (<0.010), and deterministic SHA-256 curated centroid export', () => {
+  it('audits all 28 (worldScope x ancientEpoch) presets across core & full 7-region shards, enforces survival-floor/MAD/collapsed-pair mutation sensitivity, and verifies exact FIPS 180-4 SHA-256 parity', async () => {
     const report = g25.auditPrototypePurityAndSeparation(g25.ANCIENT_COHORTS);
     assert.equal(report.engineVersion, g25.G25_ENGINE_MANIFEST.version);
     assert.equal(report.cellCount, 28, 'Gate A must audit all 7 scopes x 4 ancient epochs = 28 cells');
@@ -58,51 +91,85 @@ describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation
       }
     }
 
-    // Universal filter catches synthetic cross-parent misassignment including exact-rival clones (dRival === 0)
-    const synth = [
+    // Audit combined core + all 7 regional shards across all 28 presets
+    const allShardAnc = [...g25.ANCIENT_COHORTS];
+    for (const sc of ALL_SCOPES) {
+      const sh = await corpusShards.loadRegionShard(sc);
+      allShardAnc.push(...sh.ancientCohorts);
+    }
+    const shardReport = g25.auditPrototypePurityAndSeparation(allShardAnc);
+    assert.equal(shardReport.cellCount, 28);
+    assert.ok(shardReport.totalCohortsAudited >= 7500, `Expected >= 7500 combined preset cohorts audited, got ${shardReport.totalCohortsAudited}`);
+    for (const cell of shardReport.cells) {
+      assert.deepEqual(cell.collapsedPairs, [], `Shard Gate A ${cell.scope}|${cell.epoch} has collapsed pairs`);
+      assert.ok(cell.minParentDistance >= 0.010, `Shard Gate A ${cell.scope}|${cell.epoch} minDist ${cell.minParentDistance} < 0.010`);
+    }
+
+    // Mutation test: synthetic collapsed pair (< 0.010) must be flagged by auditPrototypePurityAndSeparation
+    const collapsedSynth = [
+      { ...g25.ANCIENT_COHORTS[0], id: 'col_a', worldScope: 'europe', epoch: 'migration', parentGroup: 'ColA', subgroup: 'ColA', models: ['migration_period_europe'], coords: [0.100, ...new Array(24).fill(0)] },
+      { ...g25.ANCIENT_COHORTS[0], id: 'col_b', worldScope: 'europe', epoch: 'migration', parentGroup: 'ColB', subgroup: 'ColB', models: ['migration_period_europe'], coords: [0.103, ...new Array(24).fill(0)] },
+    ];
+    const colAudit = g25.auditPrototypePurityAndSeparation(collapsedSynth);
+    const colCell = colAudit.cells.find(c => c.scope === 'europe' && c.epoch === 'migration');
+    assert.equal(colCell.collapsedPairs.length, 1, 'Collapsed parent pair at d=0.003 must be flagged');
+    assert.ok(colCell.minParentDistance < 0.010);
+    assert.deepEqual(colCell.closestParentPair, ['ColA', 'ColB']);
+
+    // Single-parent passthrough + opt-in madMultiplier radial trim + NaN coordinate rejection
+    const singleParent = [
+      { id: 'sp_0', parentGroup: 'Only', subgroup: 'OnlySub', coords: [0.10, ...new Array(24).fill(0)] },
+      { id: 'sp_1', parentGroup: 'Only', subgroup: 'OnlySub', coords: [0.11, ...new Array(24).fill(0)] },
+      { id: 'sp_nan', parentGroup: 'Only', subgroup: 'OnlySub', coords: [Number.NaN, ...new Array(24).fill(0)] },
+    ];
+    const spRes = g25.filterPurePrototypeCohorts(singleParent);
+    assert.equal(spRes.kept.length, 2, 'Single-parent passthrough must keep valid cohorts and drop NaN vectors');
+    assert.equal(spRes.quarantined.length, 0);
+
+    const madSynth = [
       ...Array.from({ length: 5 }, (_, i) => ({
-        id: `a_${i}`,
+        id: `m_${i}`,
         parentGroup: 'Alpha',
-        subgroup: 'AlphaCore',
-        coords: [0.10 + i * 0.001, ...new Array(24).fill(0)],
+        subgroup: 'AlphaMad',
+        coords: [0.10 + i * 0.0005, ...new Array(24).fill(0)],
       })),
-      {
-        id: 'a_misassigned',
-        parentGroup: 'Alpha',
-        subgroup: 'AlphaCore',
-        coords: [0.202, ...new Array(24).fill(0)],
-      },
-      ...Array.from({ length: 5 }, (_, i) => ({
-        id: `b_${i}`,
+      { id: 'm_rad_outlier', parentGroup: 'Alpha', subgroup: 'AlphaMad', coords: [0.10, 0.08, ...new Array(23).fill(0)] },
+      ...Array.from({ length: 4 }, (_, i) => ({
+        id: `mb_${i}`,
         parentGroup: 'Beta',
-        subgroup: 'BetaCore',
-        coords: [0.20 + i * 0.001, ...new Array(24).fill(0)],
+        subgroup: 'BetaMad',
+        coords: [0.50 + i * 0.0005, ...new Array(24).fill(0)],
       })),
     ];
-    const filtered = g25.filterPurePrototypeCohorts(synth);
-    const misRec = filtered.quarantined.find(q => q.id === 'a_misassigned' && q.nearestRivalParent === 'Beta');
-    assert.ok(misRec, 'Universal silhouette filter must quarantine exact-rival misassigned synthetic cohort');
-    assert.ok(Number.isFinite(misRec.silhouetteRatio) && misRec.silhouetteRatio > 1.25, 'Exact-rival clone must report finite severe silhouetteRatio > 1.25');
-    assert.ok(!filtered.kept.some(c => c.id === 'a_misassigned'));
+    const madRes = g25.filterPurePrototypeCohorts(madSynth, { madMultiplier: 2.0 });
+    assert.ok(
+      madRes.quarantined.some(q => q.id === 'm_rad_outlier' && q.reason === 'radial_mad_outlier'),
+      'Opt-in madMultiplier must quarantine radial MAD outlier with reason radial_mad_outlier',
+    );
 
-    // Survival-floor branch must always keep passing cohorts ahead of failing exact-rival cohorts
+    // Multi-rival survival-floor test: pure.length === 1 < minKeep (2) forces execution of else branch
     const fallbackSynth = [
-      { id: 'p_ok', parentGroup: 'Alpha', subgroup: 'SubA', coords: [0.10, ...new Array(24).fill(0)] },
-      { id: 'p_rival_exact', parentGroup: 'Alpha', subgroup: 'SubA', coords: [0.30, ...new Array(24).fill(0)] },
-      { id: 'p_rival_near1', parentGroup: 'Alpha', subgroup: 'SubA', coords: [0.28, ...new Array(24).fill(0)] },
-      { id: 'p_rival_near2', parentGroup: 'Alpha', subgroup: 'SubA', coords: [0.25, ...new Array(24).fill(0)] },
       ...Array.from({ length: 4 }, (_, i) => ({
-        id: `beta_${i}`,
-        parentGroup: 'Beta',
-        subgroup: 'SubB',
-        coords: [0.30, ...new Array(24).fill(0)],
+        id: `ac_${i}`,
+        parentGroup: 'Alpha',
+        subgroup: 'SubClean',
+        coords: [0.00 + i * 0.0005, ...new Array(24).fill(0)],
       })),
+      { id: 'p_ok', parentGroup: 'Alpha', subgroup: 'SubA', coords: [0.01, ...new Array(24).fill(0)] },
+      { id: 'p_rival_exact', parentGroup: 'Alpha', subgroup: 'SubA', coords: [0.30, ...new Array(24).fill(0)] },
+      { id: 'p_rival_near1', parentGroup: 'Alpha', subgroup: 'SubA', coords: [-0.29, ...new Array(24).fill(0)] },
+      { id: 'p_rival_near2', parentGroup: 'Alpha', subgroup: 'SubA', coords: [0, 0.24, ...new Array(23).fill(0)] },
+      ...Array.from({ length: 4 }, () => ({ id: 'b', parentGroup: 'Beta', subgroup: 'SubB', coords: [0.30, ...new Array(24).fill(0)] })),
+      ...Array.from({ length: 4 }, () => ({ id: 'g', parentGroup: 'Gamma', subgroup: 'SubG', coords: [-0.30, ...new Array(24).fill(0)] })),
+      ...Array.from({ length: 4 }, () => ({ id: 'd', parentGroup: 'Delta', subgroup: 'SubD', coords: [0, 0.30, ...new Array(23).fill(0)] })),
     ];
     const fb = g25.filterPurePrototypeCohorts(fallbackSynth);
-    assert.ok(fb.kept.some(c => c.id === 'p_ok'), 'Survival floor must preserve passing cohort');
-    assert.ok(!fb.kept.some(c => c.id === 'p_rival_exact'), 'Survival floor must not keep exact-rival clone over passing/closer cohorts');
+    const subAKept = fb.kept.filter(c => c.subgroup === 'SubA').map(c => c.id).sort();
+    assert.deepEqual(subAKept, ['p_ok', 'p_rival_near2'], 'Survival-floor else branch must keep passing p_ok plus least-contaminated p_rival_near2');
+    const exactRec = fb.quarantined.find(q => q.id === 'p_rival_exact');
+    assert.ok(exactRec && exactRec.distRivalParent === 0 && Number.isFinite(exactRec.silhouetteRatio) && exactRec.silhouetteRatio > 1.25);
 
-    // Deterministic curated epoch centroid export with pure-TS SHA-256 parity bound to engineVersion
+    // Deterministic curated epoch centroid export with independent node:crypto SHA-256 verification & mutation check
     const exp1 = g25.exportCuratedEpochCentroids(g25.ANCIENT_COHORTS);
     const exp2 = g25.exportCuratedEpochCentroids(g25.ANCIENT_COHORTS);
     assert.equal(exp1.schemaVersion, 'curated-epoch-centroids-v1');
@@ -116,6 +183,23 @@ describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation
     );
     assert.match(exp1.sha256, /^[0-9a-f]{64}$/);
     assert.equal(exp1.sha256, exp2.sha256, 'exportCuratedEpochCentroids SHA-256 must be strictly deterministic');
+    const expectedHash = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          schemaVersion: exp1.schemaVersion,
+          engineVersion: exp1.engineVersion,
+          entries: exp1.entries,
+        }),
+        'utf8',
+      )
+      .digest('hex');
+    assert.equal(exp1.sha256, expectedHash, 'Pure-TS FIPS 180-4 SHA-256 must match node:crypto bit-for-bit');
+    const perturbedCohorts = g25.ANCIENT_COHORTS.map((c, idx) =>
+      idx === 0 ? { ...c, coords: c.coords.map((v, d) => (d === 0 ? v + 0.005 : v)) } : c,
+    );
+    const expPerturbed = g25.exportCuratedEpochCentroids(perturbedCohorts);
+    assert.notEqual(expPerturbed.sha256, exp1.sha256, 'Perturbing a cohort coordinate must change curated centroid SHA-256');
   });
 });
 
@@ -295,11 +379,12 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       { sc: 'americas', ep: 'modern', sh: true, id: 'mod_karitiana', label: 'Karitiana (Mod)', check: p => share(p, 'Andean & South American') >= 0.85 },
     ];
 
-    assert.ok(benchmarks.length >= 100, `Gate B must cover >= 100 planetary benchmarks, got ${benchmarks.length}`);
-    const scopesCovered = new Set(benchmarks.map(b => b.sc));
-    const epochsCovered = new Set(benchmarks.map(b => b.ep));
-    assert.equal(scopesCovered.size, 7, 'Gate B must cover all 7 world scopes');
-    assert.equal(epochsCovered.size, 5, 'Gate B must cover all 4 ancient epochs + modern');
+    assert.ok(benchmarks.length >= 120, `Gate B must cover >= 120 planetary benchmarks, got ${benchmarks.length}`);
+    assert.equal(
+      new Set(benchmarks.map(b => `${b.sc}|${b.ep}`)).size,
+      35,
+      'Gate B must cover all 35 (worldScope x epoch) cells (7 scopes x 5 epochs)',
+    );
 
     const failures = [];
     for (const bm of benchmarks) {
@@ -309,8 +394,8 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
         failures.push(`${bm.label} (${bm.sc}/${bm.ep}): missing ${bm.id}`);
         continue;
       }
-      if (pie.appliedPins && pie.appliedPins.length > 0) {
-        failures.push(`${bm.label}: appliedPins must be empty in unpinned Gate B`);
+      if (pie.appliedPins !== undefined) {
+        failures.push(`${bm.label}: appliedPins must be undefined in unpinned Gate B`);
       }
       if (!bm.check(pie)) {
         const desc = pie.slices.map(s => `${s.key}:${(s.share * 100).toFixed(1)}%`).join(', ');
@@ -334,13 +419,21 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
     const bwSub = subById.get('mod_de_bw');
     const nrwSub = subById.get('mod_de_nrw');
     const engSub = subById.get('mod_english');
-    assert.ok(germSub && share(germSub, 'East Germanic', 'West Germanic (North Sea)', 'West Germanic (Elbe)', 'West Germanic (Weser-Rhine)') >= 0.70);
-    assert.ok(bySub && share(bySub, 'East Germanic', 'West Germanic (Elbe)', 'West Germanic (Weser-Rhine)') >= 0.50);
-    assert.ok(bwSub && share(bwSub, 'East Germanic', 'West Germanic (Elbe)', 'West Germanic (Weser-Rhine)') >= 0.60 && share(bwSub, 'Northern Gallic & Gallo-Roman') >= 0.10);
-    assert.ok(nrwSub && share(nrwSub, 'West Germanic (Elbe)', 'West Germanic (North Sea)', 'West Germanic (Weser-Rhine)') >= 0.70);
-    assert.ok(engSub && share(engSub, 'West Germanic (Weser-Rhine)', 'West Germanic (North Sea)', 'Brythonic (Britain & Wales)', 'Northern Gallic & Gallo-Roman') >= 0.90);
+    for (const pt of [germSub, bySub, bwSub, nrwSub, engSub]) {
+      assert.ok(pt, 'Missing unpinned European subgroup target');
+      assert.equal(pt.appliedPins, undefined, `${pt.id} unpinned subgroup must omit appliedPins`);
+      assert.ok(pt.slices.length <= g25.DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES, `${pt.id} exceeded subgroup maxSources`);
+      assert.ok(share(pt, 'Baltic Iron Age') <= 0.02, `${pt.id} spurious Baltic Iron Age > 2%`);
+      assert.ok(share(pt, 'Alpine Roman') <= 0.02, `${pt.id} spurious Alpine Roman > 2%`);
+      assert.ok(share(pt, 'Daco-Roman & Paleo-Balkan') <= 0.02, `${pt.id} spurious Daco-Roman > 2%`);
+    }
+    assert.ok(share(germSub, 'East Germanic', 'West Germanic (North Sea)', 'West Germanic (Elbe)', 'West Germanic (Weser-Rhine)') >= 0.70);
+    assert.ok(share(bySub, 'East Germanic', 'West Germanic (Elbe)', 'West Germanic (Weser-Rhine)') >= 0.50);
+    assert.ok(share(bwSub, 'East Germanic', 'West Germanic (Elbe)', 'West Germanic (Weser-Rhine)') >= 0.60 && share(bwSub, 'Northern Gallic & Gallo-Roman') >= 0.10);
+    assert.ok(share(nrwSub, 'West Germanic (Elbe)', 'West Germanic (North Sea)', 'West Germanic (Weser-Rhine)') >= 0.70);
+    assert.ok(share(engSub, 'West Germanic (Weser-Rhine)', 'West Germanic (North Sea)', 'Brythonic (Britain & Wales)', 'Northern Gallic & Gallo-Roman') >= 0.90);
 
-    // Unpinned world-map biogeographic barrier checks (zero false Western Hemisphere masking on Polynesia, Greenland Norse, Tonga Lapita, or canonical Athabaskan)
+    // Unpinned world-map biogeographic barrier checks (Polynesia, Greenland Norse, Tonga Lapita, canonical Athabaskan, and 1900 composites)
     const worldMod = g25.computeMapAncestryPies('modern', 'modern', 'world', {
       granularity: 'parent',
       worldScope: 'global',
@@ -348,8 +441,32 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       extraModern: [...euSh.modernPopulations, ...loadedShards.southeast_asia.modernPopulations],
     });
     const wmById = new Map(worldMod.map(p => [p.id, p]));
+    assert.equal(wmById.get('mod_samoan')?.appliedPins, undefined);
+    assert.equal(wmById.get('mod_athabaskan')?.appliedPins, undefined);
     assert.ok(share(wmById.get('mod_samoan'), 'Oceanian & Papuan', 'Austronesian & Island SEA') >= 0.90, 'World mod_samoan must stay Oceanian/Austronesian, never Mesoamerican');
     assert.ok(share(wmById.get('mod_athabaskan'), 'North American & Arctic') >= 0.90, 'World mod_athabaskan must match canonical North American & Arctic');
+
+    // Demographic composites on world map: post-1492 m1900_mx_central retains Romance, while Indigenous Americas constituents in m1900_ca_prairies emit 0% Late Antique Siberia
+    const m1900Pops = g25.buildAlternativeModernPopulations('modern_1900', g25.MODERN_POPULATIONS);
+    const world1900Mod = g25.computeMapAncestryPies('modern', 'modern', 'world', {
+      granularity: 'parent',
+      worldScope: 'global',
+      knownGroupPinning: false,
+      extraModern: m1900Pops,
+    });
+    const mx1900 = world1900Mod.find(p => p.id === 'm1900_mx_central');
+    assert.ok(mx1900 && share(mx1900, 'Romance') >= 0.30, 'World modern_1900 m1900_mx_central must retain Romance >= 30%');
+    const world1900Mig = g25.computeMapAncestryPies('modern', 'migration', 'world', {
+      granularity: 'parent',
+      worldScope: 'global',
+      knownGroupPinning: false,
+      extraModern: m1900Pops,
+    });
+    const caPrairies1900 = world1900Mig.find(p => p.id === 'm1900_ca_prairies');
+    assert.ok(
+      caPrairies1900 && share(caPrairies1900, 'Late Antique Siberia') === 0,
+      `World modern_1900 m1900_ca_prairies must emit 0% Late Antique Siberia (got ${share(caPrairies1900, 'Late Antique Siberia')})`,
+    );
 
     const worldMed = g25.computeMapAncestryPies('medieval', 'medieval', 'world', {
       granularity: 'parent',
@@ -358,6 +475,7 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       extraAncient: [...euSh.ancientCohorts, ...loadedShards.southeast_asia.ancientCohorts],
     });
     const wMedById = new Map(worldMed.map(p => [p.id, p]));
+    assert.equal(wMedById.get('med_vik_gl_eastern')?.appliedPins, undefined);
     assert.ok(share(wMedById.get('med_vik_gl_eastern'), 'Viking / Norse', 'Medieval Insular') >= 0.90, 'World med_vik_gl_eastern must stay Viking/Insular, never Native American');
 
     const worldIa = g25.computeMapAncestryPies('iron_age', 'iron_age', 'world', {
@@ -368,6 +486,7 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
     });
     const wIaById = new Map(worldIa.map(p => [p.id, p]));
     const lapita = wIaById.get('sea_ia_to_lapita');
+    assert.equal(lapita?.appliedPins, undefined);
     assert.ok(
       lapita &&
         share(lapita, 'Taiwan & Southern Coastal IA', 'Oceanian & Lapita Ancient', 'Island SEA & Taiwan Ancient', 'Mainland SEA Ancient') >= 0.90 &&

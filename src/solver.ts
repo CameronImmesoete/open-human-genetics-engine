@@ -3637,6 +3637,7 @@ export function computeMapAncestryPies(
                     country: ref.country,
                     macroGroup: ref.macroGroup,
                     subgroup: ref.subgroup,
+                    worldScope: ref.worldScope,
                     isDemographicComposite: false,
                   }
                 : undefined,
