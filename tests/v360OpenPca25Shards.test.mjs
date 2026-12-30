@@ -401,7 +401,7 @@ describe('v4.6.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       assert.equal(loaded.modernCentroids.has('c:thailand|mlabri'), true, 'Valid modern record must populate modernCentroids');
       assert.equal(loaded.byCid.has('imd002'), true, 'Merged ancient ID must index constituent imd002');
       assert.equal(loaded.byCid.has('imd003'), true, 'Merged ancient ID must index constituent imd003');
-      // DOM-01: preserve uppercase _LC (Late Chalcolithic) while rejecting _cont/_contam and lowercase _lc per field
+      // Preserve uppercase _LC (Late Chalcolithic) while rejecting _cont/_contam and lowercase _lc per field
       assert.equal(builder.hasContamOrLowCovTag('Anatolia_LC', 'Turkey Barcin LC (3800 BCE)'), false);
       assert.equal(builder.hasContamOrLowCovTag('Turkey_Barcin_LC_i1584', 'Barcin_LC'), false);
       assert.equal(builder.hasContamOrLowCovTag('Italy_IA_cont', 'Italy Rome (300 BCE)'), true);

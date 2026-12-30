@@ -7394,10 +7394,10 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     assert.equal(customMtDiv.cols, 48);
     assert.equal(customMtDiv.rows, 24);
 
-    // DOM-02 / CODE-01 / SEC-03: TERRITORY_BARRIER_SIG_CACHE must be epoch-invariant — warm a fresh 218x109 grid with copper_bronze FIRST
+    // Territory barrier cache epoch-invariance regression: warm a fresh 218x109 grid with copper_bronze FIRST
     // (where Iceland is masked out by applyPreSettlementIslandMask), then verify:
-    // (a) an Americas-side East Greenland pop (lat 68.27, lon -33.7, atl=+1, ~11.4 deg <= 13.5 from West Iceland) CANNOT bleed into Iceland (kills epoch-masked 0x555555 cache!),
-    // (b) normal modern populations still shade Iceland land cells cleanly (kills 0x000000 zero-init cache!).
+    // (a) an Americas-side East Greenland pop (lat 68.27, lon -33.7, atl=+1, ~11.4 deg <= 13.5 from West Iceland) CANNOT bleed into Iceland,
+    // (b) normal modern populations still shade Iceland land cells cleanly.
     const eastGreenlandNearPop = {
       ...g25.MODERN_POPULATIONS[0],
       id: 'synth_egreenland_near',
@@ -7439,7 +7439,7 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     }
     assert.ok(icelandLand >= 4, `Expected >= 4 Iceland land cells on 218x109, got ${icelandLand}`);
 
-    // DOM-R3-02: World subgroup (sigmaDeg=1.75) must preserve full maxReachDeg=13.5 annulus without underflowing totalScore
+    // World subgroup (sigmaDeg=1.75) must preserve full maxReachDeg=13.5 annulus without underflowing totalScore
     const singleSaharaAnchor = {
       ...g25.MODERN_POPULATIONS[0],
       id: 'synth_reach_test',
@@ -7457,7 +7457,7 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     const cntSub = reachSub.groupIndexGrid.reduce((acc, v) => acc + (v >= 0 ? 1 : 0), 0);
     assert.equal(cntSub, cntPar, `World subgroup sigmaDeg=1.75 must shade identical reach cells (${cntSub}) as parent (${cntPar})`);
 
-    // DOM-03: Single-hemisphere world territories must enforce the Atlantic/Bering barrier on verified ON-LAND East Greenland cells within 13.5 deg of Iceland
+    // Single-hemisphere world territories must enforce the Atlantic/Bering barrier on verified ON-LAND East Greenland cells within 13.5 deg of Iceland
     const euOnlyWorld = g25.computePeopleGroupTerritories('modern', 'parent', 'world', {
       worldScope: 'europe',
       gridSize: { cols: 220, rows: 110 },
@@ -7488,12 +7488,13 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     }
     assert.ok(eastGreenlandOnLandNearIceland >= 3, `Expected >= 3 verified East Greenland land cells within 13.5 deg of Iceland, got ${eastGreenlandOnLandNearIceland}`);
 
-    // SEC-02: Fail-closed RangeError validation on malformed or oversized options.gridSize across all map solvers
+    // Fail-closed RangeError validation on malformed or oversized options.gridSize across all map solvers
     for (const badGrid of [
       { cols: Number.NaN, rows: 10 },
       { cols: 0, rows: 10 },
       { cols: 10.5, rows: 10 },
       { cols: -4, rows: -4 },
+      { cols: 1025, rows: 1 },
       { cols: 1024, rows: 1024 },
       { cols: 2048, rows: 2048 },
     ]) {

@@ -2537,7 +2537,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       mk('t2p_hi0', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 65_000, alphaLsq: 0.994 }),
       mk('t2p_hi1', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 62_000, alphaLsq: 0.994, coords: nearVec(0.002) }),
       mk('t2p_lo0', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 22_000, coords: nearVec(-0.001) }),
-      // DOM-04: Named-culture Pass-1 Tier-1 + 3 co-located unspecified 22k burials must NOT duplicate Tier-1
+      // Named-culture Pass-1 Tier-1 + 3 co-located unspecified 22k burials must NOT duplicate Tier-1
       mk('ov_hi0', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: 'Regional_Med', snpCount: 140_000, alphaLsq: 0.996 }),
       mk('ov_hi1', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: 'Regional_Med', snpCount: 150_000, alphaLsq: 0.996, coords: nearVec(0.001) }),
       mk('ov_hi2', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: 'Regional_Med', snpCount: 145_000, alphaLsq: 0.996, coords: nearVec(-0.001) }),
@@ -2580,7 +2580,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       mk('kin_0', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 25_000, kinshipEdges: [{ targetId: 'kin_1', degree: 1.0 }] }),
       mk('kin_1', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 24_000, kinshipEdges: [{ targetId: 'kin_0', degree: 1.0 }] }),
       mk('kin_2', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 23_000 }),
-      // Unspecified low-cov burials overlapping OverlapNamedT1Site (DOM-04)
+      // Unspecified low-cov burials overlapping OverlapNamedT1Site
       mk('ov_lo0', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: null, snpCount: 22_000, coords: nearVec(0.002) }),
       mk('ov_lo1', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: null, snpCount: 22_000, coords: nearVec(-0.002) }),
       mk('ov_lo2', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: null, snpCount: 22_000, coords: nearVec(0.0) }),
@@ -2627,7 +2627,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.equal(activeBySite('Tier2PromoteSite').length, 1);
     assert.equal(activeBySite('Tier2PromoteSite')[0].anchorTier, 'tier1_site_pool');
     assert.equal(activeBySite('Tier2PromoteSite')[0].n, 3);
-    assert.equal(activeBySite('OverlapNamedT1Site').length, 1, 'DOM-04: unspecified Pass-3 burials must not duplicate named-culture Tier-1 anchor');
+    assert.equal(activeBySite('OverlapNamedT1Site').length, 1, 'Unspecified Pass-3 burials must not duplicate named-culture Tier-1 anchor');
     assert.equal(activeBySite('PairSum65kSite').length, 0, 'n=2 with sum>=60k must still fail n>=3 gate');
     assert.equal(activeBySite('PairOnlySite').length, 0);
     assert.equal(activeBySite('LowSumSite').length, 0);
@@ -2668,7 +2668,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMaxMedDist25d: 0.09 }), RangeError);
     assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinAlphaLsq: 0.85 }), RangeError);
 
-    // DOM-R2-01 & TQ-05: SNP-coverage & alphaLsq monotonicity when allowPooledLowCoverageTier1=true without allowTier2CoverageInTier1Pools
+    // SNP-coverage & alphaLsq monotonicity when allowPooledLowCoverageTier1=true without allowTier2CoverageInTier1Pools
     const mono35 = [
       ...refs,
       mk('m35_0', { site: 'Mono35Site', lat: 26.5, lon: 74.8, snpCount: 35_000, alphaLsq: 0.995 }),
@@ -2681,11 +2681,11 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     ];
     const monoOnly = pool.compileSiteStratumPools(mono35, { allowPooledLowCoverageTier1: true, calibrateDeepDivergenceScopes: true });
     const monoOnlySite = monoOnly.siteAnchors.filter(a => a.site === 'Mono35Site' && !a.excludeFromKde);
-    assert.equal(monoOnlySite.length, 1, 'DOM-R2-01: 3x35k must form tier1_site_pool under standalone allowPooledLowCoverageTier1');
+    assert.equal(monoOnlySite.length, 1, '3x35k must form tier1_site_pool under standalone allowPooledLowCoverageTier1');
     assert.equal(monoOnlySite[0].anchorTier, 'tier1_site_pool');
     assert.equal(monoOnlySite[0].n, 3);
     const monoAlphaSite = monoOnly.siteAnchors.filter(a => a.site === 'MonoAlphaSite' && !a.excludeFromKde);
-    assert.equal(monoAlphaSite.length, 1, 'TQ-05: 3x100k with alphaLsq=0.987 must form tier1_site_pool under standalone allowPooledLowCoverageTier1');
+    assert.equal(monoAlphaSite.length, 1, '3x100k with alphaLsq=0.987 must form tier1_site_pool under standalone allowPooledLowCoverageTier1');
     assert.equal(monoAlphaSite[0].anchorTier, 'tier1_site_pool');
     assert.equal(monoOnly.siteAnchors.filter(a => a.site === 'Mono35SingleSite' && !a.excludeFromKde).length, 0);
     const monoWithT2 = pool.compileSiteStratumPools(mono35, {
@@ -2696,15 +2696,15 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       calibrateDeepDivergenceScopes: true,
     });
     const monoWithT2Site = monoWithT2.siteAnchors.filter(a => a.site === 'Mono35Site' && !a.excludeFromKde);
-    assert.equal(monoWithT2Site.length, 1, 'DOM-R2-01: 3x35k must promote to tier1_site_pool even when allowTier2CoverageInTier2Pairs=true');
+    assert.equal(monoWithT2Site.length, 1, '3x35k must promote to tier1_site_pool even when allowTier2CoverageInTier2Pairs=true');
     assert.equal(monoWithT2Site[0].anchorTier, 'tier1_site_pool');
     assert.equal(monoWithT2Site[0].n, 3);
 
-    // TQ-03 positive control: relaxing pooledLowCovMaxMedDist25d=0.065 admits HighMadSite (medD=0.048, mad25d=0)
+    // Positive control: relaxing pooledLowCovMaxMedDist25d=0.065 admits HighMadSite (medD=0.048, mad25d=0)
     const relaxedMedRes = pool.compileSiteStratumPools(inputs, { ...poolOpts, pooledLowCovMaxMedDist25d: 0.065 });
     assert.equal(relaxedMedRes.siteAnchors.filter(a => a.site === 'HighMadSite' && !a.excludeFromKde).length, 1);
 
-    // CODE-R2-01, CODE-R3-01, DOM-R3-01, & TQ-02: Pass 3 protects non-superseded active Tier-2 members (both kin-pruned & MAD-trimmed),
+    // Pass 3 protects non-superseded active Tier-2 members (both kin-pruned & MAD-trimmed),
     // drops kin-pruned Tier-3 candidates from tier3CandidatesByCell, and allowTier3SubStratumSplit never splits 2-burial kin pairs.
     const kinT2Inputs = [
       ...refs,
@@ -2731,7 +2731,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       mk('p3_tr0', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1090, cal14cMinCe: 1050, cal14cMaxCe: 1130, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(0.0) }),
       mk('p3_tr1', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1095, cal14cMinCe: 1055, cal14cMaxCe: 1135, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(0.0005) }),
       mk('p3_tr2', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1100, cal14cMinCe: 1060, cal14cMaxCe: 1140, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(-0.0005) }),
-      // CODE-R3-01: Cross-site Tier-3 candidate (>=200k SNPs) with direct kinship edge to Pass-1 Tier-1 member ref_a0 must be pruned out of tier3CandidatesByCell
+      // Cross-site Tier-3 candidate (>=200k SNPs) with direct kinship edge to Pass-1 Tier-1 member ref_a0 must be pruned out of tier3CandidatesByCell
       mk('t3_kin_bad', {
         site: 'T3KinDropSite',
         lat: 25.4,
@@ -2743,7 +2743,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
         alphaLsq: 0.996,
         kinshipEdges: [{ targetId: 'ref_a0', degree: 1.0 }],
       }),
-      // DOM-R3-01: 2-burial 1st-degree kin pair (>=200k SNPs) separated by 120 yr must NEVER split into 2 active Tier-3 anchors under allowTier3SubStratumSplit
+      // 2-burial 1st-degree kin pair (>=200k SNPs) separated by 120 yr must NEVER split into 2 active Tier-3 anchors under allowTier3SubStratumSplit
       mk('kp_0', { site: 'KinPairSplitSite', lat: 26.6, lon: 76.4, dateMeanCe: 1000, cal14cMinCe: 960, cal14cMaxCe: 1040, snpCount: 220_000, alphaLsq: 0.996 }),
       mk('kp_1', {
         site: 'KinPairSplitSite',
@@ -2757,7 +2757,7 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
         kinshipEdges: [{ targetId: 'kp_0', degree: 1.0 }],
       }),
     ];
-    const kinT2Res = pool.compileSiteStratumPools(kinT2Inputs, {
+    const kinT2Opts = {
       enableThreeTier: true,
       maxSiteRadiusKm: 1.0,
       maxTemporalSpanYears: 200,
@@ -2768,21 +2768,47 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       allowTier3SubStratumSplit: true,
       allowPooledLowCoverageTier1: true,
       calibrateDeepDivergenceScopes: true,
-    });
+    };
+    const kinT2Res = pool.compileSiteStratumPools(kinT2Inputs, kinT2Opts);
     const t2aState = kinT2Res.burials.find(b => b.id === 't2_a');
-    assert.equal(t2aState?.excludeFromKde, false, 'CODE-R2-01: surviving Tier-2 member t2_a must remain active');
-    assert.equal(t2aState?.kinPrunedFromAnchor, false, 'CODE-R2-01/TQ-02: surviving Tier-2 member t2_a must not be mutated to kinPrunedFromAnchor=true');
-    assert.equal(t2aState?.localTrimOutlier, false, 'CODE-R2-01/TQ-02: surviving Tier-2 member t2_a must not be mutated to localTrimOutlier=true');
+    assert.equal(t2aState?.excludeFromKde, false, 'Surviving Tier-2 member t2_a must remain active');
+    assert.equal(t2aState?.kinPrunedFromAnchor, false, 'Surviving Tier-2 member t2_a must not be mutated to kinPrunedFromAnchor=true');
+    assert.equal(t2aState?.localTrimOutlier, false, 'Surviving Tier-2 member t2_a must not be mutated to localTrimOutlier=true');
     const kinSiteT1 = kinT2Res.siteAnchors.filter(a => a.site === 'KinT2Site' && !a.excludeFromKde && a.anchorTier === 'tier1_site_pool');
-    assert.equal(kinSiteT1.length, 1, 'TQ-02: KinT2Site emits Pass-3 Tier-1 [p3_kin1..3] while dropping p3_kin0 via Q-06');
+    assert.equal(kinSiteT1.length, 1, 'KinT2Site emits Pass-3 Tier-1 [p3_kin1..3] while dropping p3_kin0 via Q-06');
     assert.equal(kinSiteT1[0].memberIds.includes('p3_kin0'), false, 'Q-06: p3_kin0 must be excluded from Pass-3 Tier-1');
     const trimT2aState = kinT2Res.burials.find(b => b.id === 'trim_t2a');
-    assert.equal(trimT2aState?.excludeFromKde, false, 'TQ-02: surviving Tier-2 member trim_t2a must remain active');
-    assert.equal(trimT2aState?.localTrimOutlier, false, 'TQ-02: surviving Tier-2 member trim_t2a must not be mutated to localTrimOutlier=true');
+    assert.equal(trimT2aState?.excludeFromKde, false, 'Surviving Tier-2 member trim_t2a must remain active');
+    assert.equal(trimT2aState?.localTrimOutlier, false, 'Surviving Tier-2 member trim_t2a must not be mutated to localTrimOutlier=true');
     assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'TrimT2Site' && !a.excludeFromKde && a.anchorTier === 'tier1_site_pool').length, 1);
-    assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'T3KinDropSite' && !a.excludeFromKde).length, 0, 'CODE-R3-01: kinToT1 Tier-3 candidate must be purged from tier3CandidatesByCell');
-    assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'KinPairSplitSite' && !a.excludeFromKde).length, 1, 'DOM-R3-01: 2-burial 1st-degree kin pair separated by >100 yr must never split into 2 active Tier-3 anchors');
-    assert.equal(kinT2Res.burials.find(b => b.id === 'kp_1')?.kinPrunedFromAnchor, true, 'DOM-R3-01: lower-SNP kin kp_1 must be kin-pruned');
+    assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'T3KinDropSite' && !a.excludeFromKde).length, 0, 'kinToT1 Tier-3 candidate must be purged from tier3CandidatesByCell');
+    assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'KinPairSplitSite' && !a.excludeFromKde).length, 1, '2-burial 1st-degree kin pair separated by >100 yr must never split into 2 active Tier-3 anchors');
+    assert.equal(kinT2Res.burials.find(b => b.id === 'kp_1')?.kinPrunedFromAnchor, true, 'Lower-SNP kin kp_1 must be kin-pruned');
+
+    // Isolate tier3CandidatesByCell cleanup when Pass 3 triggers (pass3TriggerBurials > 0) with zero admitted Pass-3 pools
+    const zeroAdmitT3DropRes = pool.compileSiteStratumPools(
+      [
+        ...refs,
+        mk('unqual_lo', { site: 'UnqualSoloSite', lat: 24.2, lon: 75.6, snpCount: 22_000, alphaLsq: 0.965 }),
+        mk('t3_kin_bad_solo', {
+          site: 'T3KinDropSoloSite',
+          lat: 25.4,
+          lon: 74.2,
+          dateMeanCe: 1120,
+          cal14cMinCe: 1080,
+          cal14cMaxCe: 1160,
+          snpCount: 220_000,
+          alphaLsq: 0.996,
+          kinshipEdges: [{ targetId: 'ref_a0', degree: 1.0 }],
+        }),
+      ],
+      kinT2Opts,
+    );
+    assert.equal(
+      zeroAdmitT3DropRes.siteAnchors.filter(a => a.site === 'T3KinDropSoloSite' && !a.excludeFromKde).length,
+      0,
+      'kinToT1 Tier-3 candidate must be purged from tier3CandidatesByCell even when admittedPass3Ids is empty',
+    );
   });
 });
 
