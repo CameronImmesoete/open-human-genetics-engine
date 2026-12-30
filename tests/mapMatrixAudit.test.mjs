@@ -3192,6 +3192,7 @@ describe('v1.12.3 Pass-3 Blind Visual Cartographic & Scientific Fixes (MENA Euro
       const overMed = solver.computeMapAncestryPies(targetEp, 'medieval', 'world', {
         granularity: 'parent',
         worldScope: 'global',
+        knownGroupPinning: true,
         extraAncient: allAnc,
       });
       const pt = overMed.find(p => p.id === cohortId);

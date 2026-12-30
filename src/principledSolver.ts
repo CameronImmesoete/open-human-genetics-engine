@@ -3,12 +3,10 @@ import { G25_DIMENSIONS } from './types.js';
 import { ANCIENT_COHORTS } from './datasets.js';
 import { G25_ENGINE_MANIFEST } from './manifest.js';
 import { bytesToHex, sha256BytesSync } from './ohgeCrypto.js';
+import { epochToPresetIdForScope } from './worldScopes.js';
 
 /** Default sample-size square-root cap for stratified centroid weighting (`n = 4` saturation). */
 export const DEFAULT_CENTROID_WEIGHT_CAP = 2;
-
-/** Default per-cohort precision weight cap (`min(sqrt(n), 4)` saturation inside subgroup M-estimators). */
-export const DEFAULT_COHORT_PRECISION_CAP = 4;
 
 /** Default cross-parent medoid silhouette ratio threshold for universal core-prototype purity (`dRival < 0.45 * ownRef`, i.e. `>2.22x` closer to a rival parent). */
 export const DEFAULT_PROTOTYPE_SILHOUETTE_ALPHA = 0.45;
@@ -1448,6 +1446,7 @@ export function solveHierarchicalParsimoniousFit(
   ): RegularizedSimplexSolution => {
     let sol = startSol;
     const baseDist = sol.distance;
+    const baseObjRoot = Math.sqrt(Math.max(0, sol.objective));
     const regretEps = baseDist > 0.035 ? Math.min(rawRegretEps, 0.0014) : rawRegretEps;
 
     let activeCount = 0;
@@ -1639,13 +1638,16 @@ export function solveHierarchicalParsimoniousFit(
           excludedMask: activeExclMask,
           reuseTargetPrecomp,
         });
-        if (trial.distance - baseDist <= regretEps) {
+        if (
+          trial.distance - baseDist <= regretEps &&
+          Math.sqrt(Math.max(0, trial.objective)) - baseObjRoot <= regretEps
+        ) {
           if (!bestTrialNoise || trial.objective < bestTrialNoise.objective) {
             bestTrialNoise = trial;
             bestDropNoise = grp;
           }
         }
-        if (!bestTrialCap || trial.distance < bestTrialCap.distance) {
+        if (!bestTrialCap || trial.objective < bestTrialCap.objective) {
           bestTrialCap = trial;
           bestDropCap = grp;
         }
@@ -1686,24 +1688,27 @@ export function solveHierarchicalParsimoniousFit(
     const farCutSq = farCut * farCut;
     const extremeDustCut = Math.max(0.28, panelMinDist * 8);
     const extremeDustCutSq = extremeDustCut * extremeDustCut;
-    let hasPotentialFar = false;
+    const minDistByGroup = new Map<string, number>();
+    const groupTotalsInit = new Map<string, number>();
     for (let i = 0; i < k; i++) {
+      if (excludedMask && excludedMask[i]) continue;
+      const g = groupBySourceIndex[i];
+      const prev = minDistByGroup.get(g);
+      if (prev === undefined || wsDistsSq[i] < prev) minDistByGroup.set(g, wsDistsSq[i]);
+      if (cur.weights[i] > 0) groupTotalsInit.set(g, (groupTotalsInit.get(g) ?? 0) + cur.weights[i]);
+    }
+    let hasPotentialFar = false;
+    for (const [g, gTotal] of groupTotalsInit.entries()) {
+      const gdSq = minDistByGroup.get(g) ?? Infinity;
       if (
-        (cur.weights[i] >= 0.05 && wsDistsSq[i] >= farCutSq) ||
-        (cur.weights[i] >= 0.005 && cur.weights[i] < 0.02 && wsDistsSq[i] >= extremeDustCutSq)
+        (gTotal >= 0.05 && gdSq >= farCutSq) ||
+        (gTotal >= 0.005 && gTotal < 0.02 && gdSq >= extremeDustCutSq)
       ) {
         hasPotentialFar = true;
         break;
       }
     }
     if (hasPotentialFar) {
-      const minDistByGroup = new Map<string, number>();
-      for (let i = 0; i < k; i++) {
-        if (excludedMask && excludedMask[i]) continue;
-        const g = groupBySourceIndex[i];
-        const prev = minDistByGroup.get(g);
-        if (prev === undefined || wsDistsSq[i] < prev) minDistByGroup.set(g, wsDistsSq[i]);
-      }
       const farMask = excludedMask ? excludedMask.slice() : new Uint8Array(k);
       for (let pass = 0; pass < 3; pass++) {
         let anyFar = false;
@@ -1810,6 +1815,7 @@ export function detectTwoSidedPincerPrune(
   lowerBounds: Readonly<Record<string, number>> | undefined,
   strictUnpinned: boolean,
   precomputedDistsSq?: Float64Array,
+  callerExcludedMask?: Uint8Array,
 ): TwoSidedPincerCandidate | null {
   const k = groups.length;
   if (k <= 4) return null;
@@ -1822,6 +1828,7 @@ export function detectTwoSidedPincerPrune(
     const minFarFloorSq = minFarFloor * minFarFloor;
     let quickFar = false;
     for (let i = 0; i < k; i++) {
+      if (callerExcludedMask && callerExcludedMask[i]) continue;
       if (weights[i] >= 0.005 && precomputedDistsSq[i] > minFarFloorSq && !hasLb(groups[i])) {
         quickFar = true;
         break;
@@ -1849,6 +1856,7 @@ export function detectTwoSidedPincerPrune(
       dist = Math.sqrt(Math.max(0, normSq[i] + ySq - 2 * dot));
     }
     dists[i] = dist;
+    if (callerExcludedMask && callerExcludedMask[i]) continue;
     if (dist < minDist) minDist = dist;
     if (dist <= 0.095) localCount += 1;
     if (weights[i] >= 0.005 && dist > minFarFloor && !hasLb(groups[i])) {
@@ -1868,6 +1876,7 @@ export function detectTwoSidedPincerPrune(
   let anyFlagged = false;
   let minFlaggedDist = Infinity;
   for (let j = 0; j < k; j++) {
+    if (callerExcludedMask && callerExcludedMask[j]) continue;
     if (weights[j] < 0.005 || dists[j] <= farCut) continue;
     if (hasLb(groups[j])) continue;
     if (weights[j] < 0.02 && dists[j] >= Math.max(0.28, minDist * 8)) {
@@ -1880,7 +1889,7 @@ export function detectTwoSidedPincerPrune(
     const extremeRatio = dj >= Math.max(0.145, minDist * 4.5);
     const offJ = j * G25_DIMENSIONS;
     for (let p = 0; p < k; p++) {
-      if (p === j) continue;
+      if (p === j || (callerExcludedMask && callerExcludedMask[p])) continue;
       const standardPartner = weights[p] >= partnerMinWeight && dists[p] >= partnerMinDist;
       const dominantAnchor = extremeRatio && weights[p] >= 0.45 && dists[p] >= 0.015;
       if (!standardPartner && !dominantAnchor) continue;
@@ -2020,7 +2029,8 @@ export function refineWithPincerGuard(
     target,
     options.lowerBounds,
     options.strictUnpinned,
-    prepared.workspace.distsSq,
+    undefined,
+    options.excludedMask,
   );
   if (!cand) return solved;
   const baseKept = options.excludedMask
@@ -2096,9 +2106,9 @@ export interface PrototypeCohortLike {
 }
 
 export interface PrototypePurityOptions {
-  /** Minimum `dRival / dOwn` ratio required for a cohort to stay in its labeled parent (`default: 0.80`). */
+  /** Minimum `dRival / ownRef` ratio required for a cohort to stay in its labeled parent (`default: 0.45`). */
   readonly silhouetteAlpha?: number;
-  /** Radial MAD outlier cutoff within subgroups with `>= minSubgroupSizeForFilter` cohorts (`default: 2.5`). */
+  /** Opt-in within-subgroup radial MAD multiplier (`disabled when omitted`; valid positive finite values activate MAD trimming). */
   readonly madMultiplier?: number;
   /** Minimum subgroup cohort count before silhouette/MAD pruning activates (`default: 4`). */
   readonly minSubgroupSizeForFilter?: number;
@@ -2138,10 +2148,8 @@ export function filterPurePrototypeCohorts<T extends PrototypeCohortLike>(
       ? rawAlpha
       : DEFAULT_PROTOTYPE_SILHOUETTE_ALPHA;
   const rawMad = options.madMultiplier;
-  const madK =
-    rawMad !== undefined && Number.isFinite(rawMad) && rawMad > 0
-      ? rawMad
-      : DEFAULT_PROTOTYPE_MAD_K;
+  const enableRadTrim = rawMad !== undefined && Number.isFinite(rawMad) && rawMad > 0;
+  const madK = enableRadTrim ? rawMad : DEFAULT_PROTOTYPE_MAD_K;
   const rawMinSub = options.minSubgroupSizeForFilter;
   const minSubSize =
     rawMinSub !== undefined && Number.isFinite(rawMinSub) && rawMinSub >= 2
@@ -2244,11 +2252,12 @@ export function filterPurePrototypeCohorts<T extends PrototypeCohortLike>(
           }
         }
         const ownRef = Math.min(dOwn, subDists[i]);
-        const ratio = dRival > 1e-9 ? ownRef / dRival : 0;
+        const ratio =
+          dRival > 1e-9 ? ownRef / dRival : ownRef > 1e-9 ? ownRef / 1e-9 : 1;
         const silFail = dRival < alphaSil * ownRef;
-        // Only apply radial MAD trim when explicitly enabled with a tight multiplier;
+        // Only apply radial MAD trim when explicitly enabled with a valid positive finite multiplier;
         // default mode preserves legitimate geographic spread inside own-parent strata.
-        const radFail = options.madMultiplier !== undefined && subDists[i] > radCut;
+        const radFail = enableRadTrim && subDists[i] > radCut;
         scored.push({ cohort: c, dOwn, dRival, rivalName, ratio, silFail, radFail });
       }
 
@@ -2273,11 +2282,16 @@ export function filterPurePrototypeCohorts<T extends PrototypeCohortLike>(
           }
         }
       } else {
-        const ordered = scored
-          .map((s, idx) => ({ s, idx }))
-          .sort((a, b) => a.s.ratio - b.s.ratio || a.s.dOwn - b.s.dOwn);
         const keepIdx = new Set<number>();
-        for (let i = 0; i < minKeep; i++) keepIdx.add(ordered[i].idx);
+        const failing: { readonly s: (typeof scored)[number]; readonly idx: number }[] = [];
+        for (let i = 0; i < scored.length; i++) {
+          if (!scored[i].silFail && !scored[i].radFail) keepIdx.add(i);
+          else failing.push({ s: scored[i], idx: i });
+        }
+        failing.sort((a, b) => a.s.ratio - b.s.ratio || a.s.dOwn - b.s.dOwn);
+        for (let i = 0; i < failing.length && keepIdx.size < minKeep; i++) {
+          keepIdx.add(failing[i].idx);
+        }
         for (let i = 0; i < scored.length; i++) {
           const s = scored[i];
           if (keepIdx.has(i)) {
@@ -2347,21 +2361,100 @@ export function buildFilteredSourceCentroids(
 }
 
 const WESTERN_HEMISPHERE_INDIGENOUS_GROUPS = new Set<string>([
+  // Canonical ancient Americas parent groups
   'North American & Arctic Ancient',
   'Mesoamerican & Caribbean Ancient',
   'Andean Ancient',
   'South American Lowland & Cone',
-  'Arctic & Subarctic',
-  'North American Indigenous',
+  // Canonical ancient Americas subgroups
+  'Alaska Athabaskan & Beringian',
+  'Western North America (California / Great Basin)',
+  'Southwest & Northeast (Chaco / Wendat)',
+  'Ancient Maya & Mesoamerica',
+  'Caribbean Ceramic (Taino)',
+  'Northern Andes (Colombia / Muisca)',
+  'Pre-Inca & Moche/Tiwanaku Andes',
+  'Late Intermediate & Inca Horizon',
+  'Brazil Coastal & Amazonian',
+  'Pampas & Patagonian Cone',
+  // Canonical modern Indigenous Americas parent groups
+  'North American & Arctic',
   'Mesoamerican',
   'Andean & South American',
-  'Americas Post-1492 Admixed',
+  // Canonical modern Indigenous Americas subgroups
+  'North American & Beringian',
+  'Mesoamerican & Caribbean',
+  'Andean',
+  'Amazonian & Southern Cone',
 ]);
+
+/**
+ * Filter a global epoch's ancient cohorts per regional `worldScope` using universal medoid-silhouette
+ * purity (`filterPurePrototypeCohorts`) and emit ordered stratified centroids matching regional parity.
+ */
+export function buildGlobalFilteredAncientCentroids(
+  cohorts: readonly {
+    readonly id: string;
+    readonly worldScope: WorldScopeId;
+    readonly parentGroup: string;
+    readonly subgroup: string;
+    readonly groupKey: string;
+    readonly coords: G25Vector;
+    readonly n?: number;
+    readonly lat?: number;
+    readonly lon?: number;
+  }[],
+  canonicalOrder: readonly string[],
+  options: PrototypePurityOptions = {},
+): readonly SourceSample[] {
+  const byScope = new Map<string, (typeof cohorts)[number][]>();
+  for (let i = 0; i < cohorts.length; i++) {
+    const c = cohorts[i];
+    const sk = c.worldScope;
+    let arr = byScope.get(sk);
+    if (!arr) {
+      arr = [];
+      byScope.set(sk, arr);
+    }
+    arr.push(c);
+  }
+  const grouped = new Map<string, Map<string, WeightedCoordItem[]>>();
+  for (const list of byScope.values()) {
+    const kept = filterPurePrototypeCohorts(list, options).kept;
+    for (let i = 0; i < kept.length; i++) {
+      const c = kept[i];
+      let subMap = grouped.get(c.groupKey);
+      if (!subMap) {
+        subMap = new Map<string, WeightedCoordItem[]>();
+        grouped.set(c.groupKey, subMap);
+      }
+      const subList = subMap.get(c.subgroup);
+      const item: WeightedCoordItem = { coords: c.coords, n: c.n, lat: c.lat, lon: c.lon };
+      if (subList) subList.push(item);
+      else subMap.set(c.subgroup, [item]);
+    }
+  }
+  const out: SourceSample[] = [];
+  const emitted = new Set<string>();
+  for (let i = 0; i < canonicalOrder.length; i++) {
+    const group = canonicalOrder[i];
+    const subMap = grouped.get(group);
+    if (!subMap || subMap.size === 0 || emitted.has(group)) continue;
+    emitted.add(group);
+    out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
+  }
+  for (const [group, subMap] of grouped.entries()) {
+    if (emitted.has(group) || subMap.size === 0) continue;
+    emitted.add(group);
+    out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
+  }
+  return out;
+}
 
 /**
  * Build an optional pre-1492 Western Hemisphere biogeographic barrier mask so Old World
  * Eurasian prototypes (e.g. Siberia, Avar Steppe) do not bleed across the Bering Strait onto
- * Indigenous Americas grids when `worldScope === 'global'` and `knownGroupPinning === false`.
+ * Indigenous Americas targets (`worldScope === 'americas'`, regional layer) when `knownGroupPinning === false`.
  */
 export function buildWesternHemisphereBeringMask(
   fitGroupLabels: readonly string[],
@@ -2466,9 +2559,9 @@ function encodeUtf8Bytes(str: string): Uint8Array {
 
 /**
  * Deterministically export purified curated subgroup-level epoch centroids across all 28
- * `(worldScope, epoch)` cells (`7` scopes x `4` ancient epochs), paired with an exact pure-TS
- * SHA-256 parity digest bound to `ENGINE_VERSION` so downstream consumers can verify exact
- * engine-version parity and never drift stale.
+ * `(worldScope, epoch)` presets (`7` scopes x `4` ancient epochs), paired with an exact pure-TS
+ * SHA-256 parity digest bound to `G25_ENGINE_MANIFEST.version` so downstream consumers can verify
+ * exact engine-version parity and never drift stale.
  */
 export function exportCuratedEpochCentroids(
   cohorts: readonly AncientCohort[] = ANCIENT_COHORTS,
@@ -2481,9 +2574,8 @@ export function exportCuratedEpochCentroids(
     const scope = PLANETARY_AUDIT_SCOPES[s];
     for (let e = 0; e < PLANETARY_AUDIT_EPOCHS.length; e++) {
       const epoch = PLANETARY_AUDIT_EPOCHS[e];
-      const cellCohorts = cohorts.filter(
-        c => c.worldScope === scope && c.epoch === epoch && c.models.length > 0,
-      );
+      const presetId = epochToPresetIdForScope(epoch, scope);
+      const cellCohorts = cohorts.filter(c => c.models.includes(presetId));
       const filtered = filterPurePrototypeCohorts(cellCohorts, options);
       totalQuarantined += filtered.quarantined.length;
 
@@ -2517,7 +2609,8 @@ export function exportCuratedEpochCentroids(
         let nInd = 0;
         for (let j = 0; j < list.length; j++) {
           citSet.add(list[j].citationId);
-          nInd += Math.max(1, list[j].n);
+          const nj = list[j].n;
+          nInd += Number.isFinite(nj) ? Math.max(1, nj) : 1;
           for (let m = 0; m < list[j].models.length; m++) modelSet.add(list[j].models[m]);
         }
         const slug = `${scope}_${epoch}_${first.parentGroup}_${first.subgroup}`
@@ -2532,8 +2625,8 @@ export function exportCuratedEpochCentroids(
           subgroup: first.subgroup,
           nCohorts: list.length,
           nIndividuals: nInd,
-          lat: round6(geo ? geo.lat : first.lat),
-          lon: round6(geo ? geo.lon : first.lon),
+          lat: round6(geo ? geo.lat : Number.isFinite(first.lat) ? first.lat : 0),
+          lon: round6(geo ? geo.lon : Number.isFinite(first.lon) ? first.lon : 0),
           citationIds: Array.from(citSet).sort(),
           models: Array.from(modelSet).sort(),
           coords,
@@ -2606,9 +2699,8 @@ export function auditPrototypePurityAndSeparation(
     const scope = PLANETARY_AUDIT_SCOPES[s];
     for (let e = 0; e < PLANETARY_AUDIT_EPOCHS.length; e++) {
       const epoch = PLANETARY_AUDIT_EPOCHS[e];
-      const cellCohorts = cohorts.filter(
-        c => c.worldScope === scope && c.epoch === epoch && c.models.length > 0,
-      );
+      const presetId = epochToPresetIdForScope(epoch, scope);
+      const cellCohorts = cohorts.filter(c => c.models.includes(presetId));
       totalCohortsAudited += cellCohorts.length;
       const filtered = filterPurePrototypeCohorts(cellCohorts, options);
       totalQuarantined += filtered.quarantined.length;

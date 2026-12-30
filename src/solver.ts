@@ -45,6 +45,7 @@ import { averageVectors, foldSearchText, formatG25Line } from './parser.js';
 import {
   acceptPrunedPincerSolution,
   buildFilteredSourceCentroids,
+  buildGlobalFilteredAncientCentroids,
   buildHierarchicalFitPanel,
   buildWesternHemisphereBeringMask,
   DEFAULT_PARSIMONY_MAX_SOURCES,
@@ -79,7 +80,48 @@ import {
   NON_TERRITORIAL_DIASPORA_SUBGROUPS,
 } from './worldScopes.js';
 
-export * from './principledSolver.js';
+export {
+  auditPrototypePurityAndSeparation,
+  DEFAULT_CENTROID_WEIGHT_CAP,
+  DEFAULT_DISTANCE_PRIOR_LAMBDA,
+  DEFAULT_DISTANCE_PRIOR_SCALE,
+  DEFAULT_GEODESIC_PRIOR_LAMBDA,
+  DEFAULT_GEODESIC_SCALE_KM,
+  DEFAULT_PARSIMONY_MAX_SOURCES,
+  DEFAULT_PARSIMONY_REGRET_EPS,
+  DEFAULT_PROTOTYPE_MAD_K,
+  DEFAULT_PROTOTYPE_SILHOUETTE_ALPHA,
+  DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES,
+  DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS,
+  DEFAULT_TIKHONOV_LAMBDA,
+  exportCuratedEpochCentroids,
+  filterPurePrototypeCohorts,
+  geodesicSaturationPenalty,
+  haversineDistanceKm,
+  PLANETARY_AUDIT_EPOCHS,
+  PLANETARY_AUDIT_SCOPES,
+  prepareRegularizedSimplex,
+  rationalDistancePriorCost,
+  solveHierarchicalParsimoniousFit,
+  solveRegularizedSimplex,
+  weightedStratifiedCentroid,
+  weightedStratifiedGeoCentroid,
+  weightedSubgroupCentroid,
+  type CuratedEpochCentroidEntry,
+  type CuratedEpochCentroidExport,
+  type HierarchicalParsimoniousOptions,
+  type HierarchicalParsimoniousResult,
+  type PreparedRegularizedSimplex,
+  type PrototypeCellAudit,
+  type PrototypeCohortLike,
+  type PrototypePurityAuditReport,
+  type PrototypePurityFilterResult,
+  type PrototypePurityOptions,
+  type QuarantinedPrototypeRecord,
+  type RegularizedSimplexOptions,
+  type RegularizedSimplexSolution,
+  type WeightedCoordItem,
+} from './principledSolver.js';
 export { listModernGroups };
 
 const SLOT_COUNT = 500;
@@ -2669,18 +2711,32 @@ export function buildGroupCentroids(
       }
     }
 
-    const grouped = new Map<string, Map<string, WeightedCoordItem[]>>();
+    const globalItems: {
+      readonly id: string;
+      readonly worldScope: WorldScopeId;
+      readonly parentGroup: string;
+      readonly subgroup: string;
+      readonly groupKey: string;
+      readonly coords: G25Vector;
+      readonly n?: number;
+      readonly lat?: number;
+      readonly lon?: number;
+    }[] = [];
     const seenCohortIds = new Set<string>();
+    const seenGroupKeys = new Set<string>();
     const pushAncientItem = (gk: string, c: AncientCohort): void => {
-      let subMap = grouped.get(gk);
-      if (!subMap) {
-        subMap = new Map<string, WeightedCoordItem[]>();
-        grouped.set(gk, subMap);
-      }
-      const list = subMap.get(c.subgroup);
-      const item: WeightedCoordItem = { coords: c.coords, n: c.n, lat: c.lat, lon: c.lon };
-      if (list) list.push(item);
-      else subMap.set(c.subgroup, [item]);
+      seenGroupKeys.add(gk);
+      globalItems.push({
+        id: c.id,
+        worldScope: c.worldScope ?? 'global',
+        parentGroup: c.parentGroup,
+        subgroup: c.subgroup,
+        groupKey: gk,
+        coords: c.coords,
+        n: c.n,
+        lat: c.lat,
+        lon: c.lon,
+      });
     };
     for (let i = 0; i < combinedAncient.length; i++) {
       const c = combinedAncient[i];
@@ -2698,7 +2754,7 @@ export function buildGroupCentroids(
 
     if (addedSet.size > 0) {
       for (const addedGroup of addedSet) {
-        if (excludedSet.has(addedGroup) || grouped.has(addedGroup)) continue;
+        if (excludedSet.has(addedGroup) || seenGroupKeys.has(addedGroup)) continue;
         for (let i = 0; i < combinedAncient.length; i++) {
           const c = combinedAncient[i];
           if (seenCohortIds.has(c.id) || c.models.length === 0) continue;
@@ -2710,21 +2766,7 @@ export function buildGroupCentroids(
       }
     }
 
-    const out: SourceSample[] = [];
-    const emitted = new Set<string>();
-    for (let i = 0; i < canonicalOrder.length; i++) {
-      const group = canonicalOrder[i];
-      const subMap = grouped.get(group);
-      if (!subMap || subMap.size === 0 || emitted.has(group)) continue;
-      emitted.add(group);
-      out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
-    }
-    for (const [group, subMap] of grouped.entries()) {
-      if (emitted.has(group) || subMap.size === 0) continue;
-      emitted.add(group);
-      out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
-    }
-    return out;
+    return buildGlobalFilteredAncientCentroids(globalItems, canonicalOrder);
   }
 
   const presetId = options.presetId ?? epochToPresetId(sourceEpoch, effectiveScope);
@@ -3091,9 +3133,13 @@ function cloneMapAncestryPiePoints(
       slices[j] = { key: s.key, share: s.share };
     }
     const coords = p.coords.slice() as unknown as G25Vector;
-    out[i] = p.yHaplogroups
-      ? { ...p, coords, yHaplogroups: p.yHaplogroups.slice(), slices }
-      : { ...p, coords, slices };
+    out[i] = {
+      ...p,
+      coords,
+      ...(p.yHaplogroups ? { yHaplogroups: p.yHaplogroups.slice() } : {}),
+      ...(p.appliedPins ? { appliedPins: p.appliedPins.map(pin => ({ ...pin })) } : {}),
+      slices,
+    };
   }
   return out;
 }
@@ -3358,6 +3404,7 @@ export function computeMapAncestryPies(
       readonly macroGroup?: string;
       readonly subgroup?: string;
       readonly parentGroup?: string;
+      readonly worldScope?: WorldScopeId;
       readonly isDemographicComposite?: boolean;
       readonly constituents?: readonly KnownPinConstituent[];
     },
@@ -3397,11 +3444,13 @@ export function computeMapAncestryPies(
     }
     if (
       safeRegion === 'world' &&
-      ptLon !== undefined &&
-      ptLon < -30 &&
-      !pinDescriptor?.isDemographicComposite &&
-      pinDescriptor?.macroGroup !== 'Americas Post-1492 Admixed' &&
-      pinDescriptor?.subgroup !== 'Americas Post-1492 Admixed'
+      mapEpoch === 'modern' &&
+      popLayer === 'regional' &&
+      (!options.addedGroups || options.addedGroups.length === 0) &&
+      pinDescriptor?.worldScope === 'americas' &&
+      !pinDescriptor.isDemographicComposite &&
+      pinDescriptor.macroGroup !== 'Americas Post-1492 Admixed' &&
+      pinDescriptor.subgroup !== 'Americas Post-1492 Admixed'
     ) {
       excludedMask = buildWesternHemisphereBeringMask(fitGroupLabels, fitSources, excludedMask) ?? undefined;
     }
@@ -3672,6 +3721,7 @@ export function computeMapAncestryPies(
           country: m.country,
           macroGroup: m.macroGroup,
           subgroup: m.subgroup,
+          worldScope: m.worldScope,
           isDemographicComposite: isComposite,
           constituents,
         },
@@ -3691,6 +3741,7 @@ export function computeMapAncestryPies(
         groupLabel: granularity === 'subgroup' ? (m.subgroup ?? m.macroGroup) : m.macroGroup,
         distance: res.distance,
         slices: res.slices,
+        ...(res.appliedPins ? { appliedPins: res.appliedPins } : {}),
       });
     }
   } else {
@@ -3714,6 +3765,7 @@ export function computeMapAncestryPies(
           country: c.region,
           parentGroup: c.parentGroup,
           subgroup: c.subgroup,
+          worldScope: c.worldScope,
         },
         panelOverride,
         c.lat,
@@ -3734,6 +3786,7 @@ export function computeMapAncestryPies(
         yHaplogroups: c.yHaplogroups,
         distance: res.distance,
         slices: res.slices,
+        ...(res.appliedPins ? { appliedPins: res.appliedPins } : {}),
       });
     }
   }

@@ -39,25 +39,26 @@ As a result, an unregularized or pure-Tikhonov 25D simplex fit on European and n
 5. **Default Retirement of Legacy Per-Population Pinning, Universal Core-Prototype Purity, and Deterministic Curated Centroid Export (`src/knownGroupPinning.ts`, `src/principledSolver.ts`, `src/solver.ts`, `tests/literaturePlausibilityAudit.test.mjs`):**
    - Sets `DEFAULT_KNOWN_GROUP_PINNING = false` across `computeMapAncestryPies` and downstream map surfaces so all default fits rely purely on universal convex geometry with zero hardcoded floors or blocklists (`knownGroupPinning: true` remains available as an explicit opt-in).
    - Decouples pure biogeographic barriers (Black Sea / Greater Caucasus, Darien Gap trans-isthmus, and pre-1492 Western Hemisphere Bering Strait via `buildWesternHemisphereBeringMask`) from `knownGroupPinning`.
-   - Adds `filterPurePrototypeCohorts` (`DEFAULT_PROTOTYPE_SILHOUETTE_ALPHA = 0.45`, zero population/region/epoch hardcoding), `buildFilteredSourceCentroids`, `exportCuratedEpochCentroids` (deterministic 28-cell curated subgroup centroids with pure-TS FIPS 180-4 SHA-256 parity digest bound to `G25_ENGINE_MANIFEST.version`), and `auditPrototypePurityAndSeparation` (Gate A across all 28 `(worldScope, epoch)` cells) paired with `tests/literaturePlausibilityAudit.test.mjs` (Gate B: `117` strictly unpinned peer-reviewed global benchmarks across all seven world scopes and all five epochs).
+   - Adds `filterPurePrototypeCohorts` (`DEFAULT_PROTOTYPE_SILHOUETTE_ALPHA = 0.45`, zero population/region/epoch hardcoding), `buildFilteredSourceCentroids`, `buildGlobalFilteredAncientCentroids`, `exportCuratedEpochCentroids` (deterministic 28-preset curated subgroup centroids with pure-TS FIPS 180-4 SHA-256 parity digest bound to `G25_ENGINE_MANIFEST.version`), and `auditPrototypePurityAndSeparation` (Gate A across all 28 `(worldScope, epoch)` presets) paired with `tests/literaturePlausibilityAudit.test.mjs` (Gate B: `120` strictly unpinned peer-reviewed global benchmarks across all seven world scopes and all five epochs plus unpinned subgroup and world-map regressions).
 
 ## Seven-Continent Before vs After Verification Summary
 
-| Scope / Target (`modern -> migration`, pinned) | `v4.7.0` Baseline (`W2 = 0`, `subReg = 0`) | `v4.7.1` Rational-W2 (`W2 = 0.078`, `tau = 0.168`, `geo = 3.5e-5`) |
-|---|---|---|
-| Europe `mod_german` (parent) | Germanic `72.4%`, Balkan `14.9%`, Baltic `12.6%` | Germanic `79.8%`, Slavic `20.2%` (`0%` Baltic, `0%` Balkan, `0%` Alpine, `0%` Insular Celtic) |
-| Europe `mod_german` (subgroup) | Elbe `40.0%`, Brythonic `14.8%`, Daco-Roman `13.6%`, Baltic IA `13.4%`, North Sea `12.7%`, North Germanic `5.6%` | Elbe `62.3%`, Sclaveni `20.2%`, North Sea `17.5%` (`0%` Baltic IA, `0%` Alpine, `0%` Daco-Roman, `0%` Brythonic) |
-| Europe `mod_de_bw` (subgroup) | Elbe `40.0%`, Alpine Roman `27.8%`, Brythonic `13.5%`, North Germanic `10.3%`, Baltic IA `7.2%` | Elbe `64.9%`, Northern Gallic `23.8%`, Sclaveni `11.3%` (`0%` Baltic IA, `0%` Alpine, `0%` Brythonic) |
-| Europe `mod_de_nrw` (parent) | Germanic `94.8%`, Baltic `5.2%` | Germanic `100.0%` (`0%` Baltic, `0%` Balkan, `0%` Slavic) |
-| Europe `mod_de_sn` (parent) | Germanic `56.3%`, Baltic `26.9%`, Balkan `16.8%`, Slavic `0%` | Germanic `51.8%`, Slavic `48.2%` (`0%` Baltic, `0%` Balkan) |
-| Europe `mod_english` (subgroup) | North Sea `49.3%`, Brythonic `25.0%`, Weser-Rhine `14.0%`, Daco-Roman `7.3%`, S. Gallo-Romance `4.1%` | North Sea `55.4%`, Brythonic `25.0%`, Northern Gallic `19.6%` (`0%` Daco-Roman) |
-| Europe `mod_polish` (subgroup) | Venethi `60.0%`, Baltic IA `27.1%`, Balkan Roman `8.1%`, Daco-Roman `3.6%`, Antes `1.2%` | Venethi `60.0%`, Antes `30.8%`, Baltic IA `9.2%` (`0%` Balkan Roman, `0%` Daco-Roman) |
-| MENA `mod_persian` (parent) | Sasanian `55.0%`, Caucasus `21.4%`, Levant `16.3%`, North Africa `7.3%` | Sasanian `55.0%`, Caucasus `22.5%`, Levant `17.2%`, North Africa `5.2%` |
-| MENA `mod_syrian` (subgroup, `adc=0.25`) | Fit distance `d < 0.01` | Fit distance `d = 0.00991 < 0.01` (genuine distant admixture preserved) |
-| South Asia `mod_tamil` (parent) | Late Antique South Asia `94.6%`, Himalayan IA `5.4%` | Late Antique South Asia `95.0%`, Himalayan IA `5.0%` |
-| East Asia `mod_tibetan` (parent) | Sixteen Kingdoms `95.8%`, Steppe `4.2%` | Sixteen Kingdoms `96.7%`, Steppe `3.3%` |
-| SE Asia `mod_thai` (parent) | Mainland SEA `78.8%`, Island SEA `16.6%`, Oceanian/Lapita `4.5%` | Mainland SEA `87.5%`, Island SEA `12.5%` (`0%` Oceanian/Lapita) |
-| Africa `mod_san` (parent) | Southern African Forager `100.0%` | Southern African Forager `100.0%` |
-| Americas `mod_maya` & `xmod_pima` | Maya `100.0%` (`xmod_pima` global Oceanian `0.0%`) | Maya `100.0%`, `xmod_pima` global Oceanian `0.000000` |
-| Synthetic `75/25 Spanish + Polish` | Iberian `53.8%`, Gallic `34.9%`, Baltic `11.2%`, Slavic `0%` | Iberian `71.6%`, Slavic `28.4%` (`0%` Baltic) |
-| Synthetic `50/50 Spanish + Yoruba` (Global) | Romance + Vasconic `48.7%`, West African `51.3%` | Romance + Vasconic `48.7%`, West African `51.3%` |
+| Scope / Target (`modern -> migration`) | `v4.7.0` Baseline (`W2 = 0`, `subReg = 0`, pinned) | `v4.7.1` Default Unpinned (`knownGroupPinning = false`) | `v4.7.1` Opt-In Pinned (`knownGroupPinning = true`) |
+|---|---|---|---|
+| Europe `mod_german` (parent) | Germanic `72.4%`, Balkan `14.9%`, Baltic `12.6%` | Germanic `79.7%`, Slavic `20.3%` (`0%` Baltic/Balkan/Alpine/Insular) | Germanic `80.5%`, Slavic `19.5%` |
+| Europe `mod_german` (subgroup) | Elbe `40.0%`, Brythonic `14.8%`, Daco-Roman `13.6%`, Baltic IA `13.4%`, North Sea `12.7%`, North Germanic `5.6%` | East Germanic `57.6%`, North Sea `22.0%`, Sclaveni `20.3%` (`0%` Baltic/Alpine/Daco-Roman/Brythonic) | Elbe `47.9%`, North Sea `23.3%`, Sclaveni `23.1%`, Northern Gallic `5.7%` |
+| Europe `mod_de_bw` (subgroup) | Elbe `40.0%`, Alpine Roman `27.8%`, Brythonic `13.5%`, North Germanic `10.3%`, Baltic IA `7.2%` | East Germanic `72.4%`, Northern Gallic `18.7%`, Sclaveni `8.8%` (`0%` Baltic/Alpine/Brythonic) | Elbe `62.9%`, Northern Gallic `25.3%`, Sclaveni `11.8%` |
+| Europe `mod_de_by` (subgroup) | Elbe `40.0%`, Brythonic `15.0%`, Alpine Roman, Baltic IA | East Germanic `57.9%`, Sclaveni `23.6%`, Brythonic `9.9%`, Northern Gallic `8.7%` | Elbe `47.1%`, Sclaveni `26.9%`, Northern Gallic `14.8%`, Brythonic `11.2%` |
+| Europe `mod_de_nrw` (parent) | Germanic `94.8%`, Baltic `5.2%` | Germanic `100.0%` (`0%` Baltic/Balkan/Slavic) | Germanic `100.0%` |
+| Europe `mod_de_sn` (parent) | Germanic `56.3%`, Baltic `26.9%`, Balkan `16.8%`, Slavic `0%` | Slavic `59.3%`, Germanic `40.7%` (`0%` Baltic/Balkan) | Germanic `50.8%`, Slavic `49.2%` |
+| Europe `mod_english` (subgroup) | North Sea `49.3%`, Brythonic `25.0%`, Weser-Rhine `14.0%`, Daco-Roman `7.3%`, S. Gallo-Romance `4.1%` | Weser-Rhine `53.7%`, Brythonic `38.2%`, Northern Gallic `8.1%` (`0%` Daco-Roman) | North Sea `54.8%`, Brythonic `25.0%`, Northern Gallic `20.2%` |
+| Europe `mod_polish` (subgroup) | Venethi `60.0%`, Baltic IA `27.1%`, Balkan Roman `8.1%`, Daco-Roman `3.6%`, Antes `1.2%` | Sclaveni `54.7%`, Venethi `30.2%`, Baltic IA `15.1%` (`0%` Balkan/Daco-Roman) | Venethi `60.0%`, Antes `30.3%`, Baltic IA `9.7%` |
+| MENA `mod_persian` (parent) | Sasanian `55.0%`, Caucasus `21.4%`, Levant `16.3%`, North Africa `7.3%` | Sasanian `38.0%`, Caucasus `36.5%`, Levant `25.5%` (`0%` North Africa) | Sasanian `55.0%`, Caucasus `22.5%`, Levant `17.1%`, North Africa `5.4%` |
+| MENA `mod_syrian` (subgroup, `adc=0.25`) | Fit distance `d < 0.01` | Fit distance `d = 0.00998 < 0.01` | Fit distance `d = 0.00998 < 0.01` |
+| South Asia `mod_tamil` (parent) | Late Antique South Asia `94.6%`, Himalayan IA `5.4%` | Late Antique South Asia `95.0%`, Himalayan IA `5.0%` | Late Antique South Asia `95.0%`, Himalayan IA `5.0%` |
+| East Asia `mod_tibetan` (parent) | Sixteen Kingdoms `95.8%`, Steppe `4.2%` | Sixteen Kingdoms `96.7%`, Steppe `3.3%` | Sixteen Kingdoms `96.7%`, Steppe `3.3%` |
+| SE Asia `mod_thai` (parent) | Mainland SEA `78.8%`, Island SEA `16.6%`, Oceanian/Lapita `4.5%` | Mainland SEA `81.7%`, Island SEA `15.8%`, Sahul `2.5%` (`0%` Oceanian/Lapita) | Mainland SEA `81.7%`, Island SEA `15.8%`, Sahul `2.5%` |
+| Africa `mod_san` (parent) | Southern African Forager `100.0%` | Southern African Forager `100.0%` | Southern African Forager `100.0%` |
+| Americas `mod_maya` & `xmod_pima` | Maya `100.0%` (`xmod_pima` global Oceanian `0.0%`) | Maya `100.0%`, `xmod_pima` global Oceanian `0.000000` | Maya `100.0%`, `xmod_pima` global Oceanian `0.000000` |
+| Synthetic `75/25 Spanish + Polish` | Iberian `53.8%`, Gallic `34.9%`, Baltic `11.2%`, Slavic `0%` | Iberian `71.1%`, Slavic `28.9%` (`0%` Baltic) | Iberian `71.1%`, Slavic `28.9%` |
+| Synthetic `50/50 Spanish + Yoruba` (Global) | Romance + Vasconic `48.7%`, West African `51.3%` | Romance + Vasconic `48.7%`, West African `51.3%` | Romance + Vasconic `48.7%`, West African `51.3%` |
