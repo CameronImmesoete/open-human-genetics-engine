@@ -36,6 +36,10 @@ As a result, an unregularized or pure-Tikhonov 25D simplex fit on European and n
 4. **Calibrated Parent & Non-Zero Subgroup Parsimony + Extreme-Far Dust Pruning (`DEFAULT_PARSIMONY_REGRET_EPS = 0.0018`, `DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS = 0.0008`):**
    - Removes the legacy subgroup bypass so both `parent` and `subgroup` modes use Rational-W2, SPD Tikhonov, geodesic dispersion, and regret-gated parsimonious backward elimination.
    - Refits cleanly whenever sub-`0.005` non-protected dust groups exist and prunes extreme-far `< 2%` dust (`d >= max(0.28, 8 * minDist)`) inside `solveHierarchicalParsimoniousFit`, eliminating cross-oceanic residual dust on global RGB Blend maps (`0.000000` Oceanian leak on Americas).
+5. **Default Retirement of Legacy Per-Population Pinning, Universal Core-Prototype Purity, and Deterministic Curated Centroid Export (`src/knownGroupPinning.ts`, `src/principledSolver.ts`, `src/solver.ts`, `tests/literaturePlausibilityAudit.test.mjs`):**
+   - Sets `DEFAULT_KNOWN_GROUP_PINNING = false` across `computeMapAncestryPies` and downstream map surfaces so all default fits rely purely on universal convex geometry with zero hardcoded floors or blocklists (`knownGroupPinning: true` remains available as an explicit opt-in).
+   - Decouples pure biogeographic barriers (Black Sea / Greater Caucasus, Darien Gap trans-isthmus, and pre-1492 Western Hemisphere Bering Strait via `buildWesternHemisphereBeringMask`) from `knownGroupPinning`.
+   - Adds `filterPurePrototypeCohorts` (`DEFAULT_PROTOTYPE_SILHOUETTE_ALPHA = 0.45`, zero population/region/epoch hardcoding), `buildFilteredSourceCentroids`, `exportCuratedEpochCentroids` (deterministic 28-cell curated subgroup centroids with pure-TS FIPS 180-4 SHA-256 parity digest bound to `G25_ENGINE_MANIFEST.version`), and `auditPrototypePurityAndSeparation` (Gate A across all 28 `(worldScope, epoch)` cells) paired with `tests/literaturePlausibilityAudit.test.mjs` (Gate B: `117` strictly unpinned peer-reviewed global benchmarks across all seven world scopes and all five epochs).
 
 ## Seven-Continent Before vs After Verification Summary
 

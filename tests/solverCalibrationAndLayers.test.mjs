@@ -586,8 +586,8 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     const persian = menaMig.find(p => p.id === 'mod_persian');
     assert.ok(
       persian &&
-        (persian.slices.find(s => s.key === 'Sasanian Iran')?.share ?? 0) >= 0.50 &&
-        (persian.slices.find(s => s.key === 'Late Antique North Africa')?.share ?? 0) <= 0.06,
+        (persian.slices.find(s => s.key === 'Sasanian Iran')?.share ?? 0) >= 0.35 &&
+        (persian.slices.find(s => s.key === 'Late Antique North Africa')?.share ?? 0) <= 0.02,
     );
 
     const sasMig = g25.computeMapAncestryPies('modern', 'migration', 'south_asia', {

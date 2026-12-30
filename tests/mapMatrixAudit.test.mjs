@@ -916,15 +916,17 @@ describe('v1.12.1 Blind Visual Scientific & Cartographic Regression Audit (All 1
       'Iron Age Britain must contain zero Germanic/Anglo-Saxon cohorts',
     );
 
-    // Fix 3 & 4: Migration-over-Migration Europe (Parent + Subgroup)
+    // Fix 3 & 4: Migration-over-Migration Europe (Parent + Subgroup, legacy pinned territory contract)
     const migPar = advancedMaps.computeHybridTerritoryMap('migration', 'migration', 'europe', {
       granularity: 'parent',
       adcPenalty: 0.25,
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
     });
     const migSub = advancedMaps.computeHybridTerritoryMap('migration', 'migration', 'europe', {
       granularity: 'subgroup',
       adcPenalty: 0.25,
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
     });
     assert.equal(sampleHybridPrimary(migPar, 41.9, 12.5), 'Italic Roman', 'Migration Rome parent');
@@ -946,6 +948,7 @@ describe('v1.12.1 Blind Visual Scientific & Cartographic Regression Audit (All 1
     const modMigSub = advancedMaps.computeHybridTerritoryMap('modern', 'migration', 'europe', {
       granularity: 'subgroup',
       adcPenalty: 0.25,
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
       extraModern: extendedCorpus.EXTENDED_MODERN_POPULATIONS,
     });
@@ -958,6 +961,7 @@ describe('v1.12.1 Blind Visual Scientific & Cartographic Regression Audit (All 1
     // Fix 4: Iron Age Britain Eastern England != West Germanic (North Sea)
     const iaSub = advancedMaps.computeHybridTerritoryMap('iron_age', 'iron_age', 'europe', {
       granularity: 'subgroup',
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
     });
     for (const [city, lat, lon] of [['Kent', 51.3, 1.0], ['Norfolk', 52.6, 1.3], ['Cambridge', 52.2, 0.1], ['London', 51.5, -0.1]]) {
@@ -1021,6 +1025,7 @@ describe('v1.12.1 Blind Visual Scientific & Cartographic Regression Audit (All 1
     // Fix 8: SE Asia IA PNG = Sahul & Melanesian; SE Asia Migration Vanuatu/Australia Sahul = Sahul & Melanesian while unsampled far-field cells stay cleanly masked (never Island SEA)
     const seaIa = advancedMaps.computeHybridTerritoryMap('iron_age', 'iron_age', 'southeast_asia', {
       granularity: 'parent',
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
     });
     assert.equal(sampleHybridPrimary(seaIa, -6.0, 144.0), 'Sahul & Melanesian', 'SEA iron_age PNG');
@@ -1049,6 +1054,7 @@ describe('v1.12.1 Blind Visual Scientific & Cartographic Regression Audit (All 1
 
     const amMig = advancedMaps.computeHybridTerritoryMap('migration', 'migration', 'americas', {
       granularity: 'parent',
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
     });
     assert.equal(sampleHybridPrimary(amMig, -48.0, -70.0), 'South American Lowland & Cone', 'Migration Patagonia');
@@ -1065,6 +1071,7 @@ describe('v1.12.1 Blind Visual Scientific & Cartographic Regression Audit (All 1
 
     const globIa = advancedMaps.computeHybridTerritoryMap('iron_age', 'iron_age', 'world', {
       granularity: 'parent',
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
     });
     assert.equal(sampleHybridPrimary(globIa, 28.6, 77.2), 'Swat Valley IA', 'Global IA Delhi India');
@@ -1255,6 +1262,7 @@ describe('m20-10: Systemic Elimination of n=1 Modern Individual Heatmap Spikes &
     const hybClean = advancedMaps.computeHybridTerritoryMap('modern', 'migration', 'europe', {
       granularity: 'parent',
       adcPenalty: 0.25,
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
       extraModern: euExt,
       gridSize: { cols: 48, rows: 32 },
@@ -1262,6 +1270,7 @@ describe('m20-10: Systemic Elimination of n=1 Modern Individual Heatmap Spikes &
     const hybSpiked = advancedMaps.computeHybridTerritoryMap('modern', 'migration', 'europe', {
       granularity: 'parent',
       adcPenalty: 0.25,
+      knownGroupPinning: true,
       extraAncient: extendedCorpus.EXTENDED_ANCIENT_COHORTS,
       extraModern: euWithSpikes,
       gridSize: { cols: 48, rows: 32 },
@@ -1273,11 +1282,13 @@ describe('m20-10: Systemic Elimination of n=1 Modern Individual Heatmap Spikes &
 
     const hybModClean = advancedMaps.computeHybridTerritoryMap('modern', 'modern', 'europe', {
       granularity: 'parent',
+      knownGroupPinning: true,
       extraModern: euExt,
       gridSize: { cols: 48, rows: 32 },
     });
     const hybModSpiked = advancedMaps.computeHybridTerritoryMap('modern', 'modern', 'europe', {
       granularity: 'parent',
+      knownGroupPinning: true,
       extraModern: euWithSpikes,
       gridSize: { cols: 48, rows: 32 },
     });
@@ -2616,6 +2627,7 @@ describe('v1.12.2 Pass-2 Blind Visual Cartographic & Scientific Fixes (All 5 Eng
     for (const [scope, reg] of [['americas', 'americas'], ['global', 'world']]) {
       const res = advancedMaps.computeHybridTerritoryMap('modern', 'migration', reg, {
         worldScope: scope,
+        knownGroupPinning: true,
         extraAncient: allAnc,
         extraModern: allMod,
       });
@@ -2961,6 +2973,7 @@ describe('v1.12.3 Pass-3 Blind Visual Cartographic & Scientific Fixes (MENA Euro
         const res = advancedMaps.computeHybridTerritoryMap(ep, ep, reg, {
           granularity: 'parent',
           worldScope: scope,
+          knownGroupPinning: true,
           extraAncient: allAnc,
         });
         for (const [place, lat, lon] of [
@@ -3119,6 +3132,7 @@ describe('v1.12.3 Pass-3 Blind Visual Cartographic & Scientific Fixes (MENA Euro
     const medOverCbSub = solver.computeMapAncestryPies('medieval', 'copper_bronze', 'americas', {
       granularity: 'subgroup',
       worldScope: 'americas',
+      knownGroupPinning: true,
       extraAncient: allAnc,
     });
     const chaco = medOverCbSub.find(p => p.id === 'amr_med_us_chaco');
@@ -3555,6 +3569,7 @@ describe('v1.12.4 Pass-4 Blind Visual Cartographic Fixes (Caspian Cutout, MENA T
     });
     const amMed = advancedMaps.computeHybridTerritoryMap('medieval', 'medieval', 'americas', {
       worldScope: 'americas',
+      knownGroupPinning: true,
       extraAncient: allAnc,
     });
     const worldMig = advancedMaps.computeHybridTerritoryMap('migration', 'migration', 'world', {

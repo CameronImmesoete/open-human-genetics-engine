@@ -6632,15 +6632,17 @@ describe('v1.11.0 Cartographic Truth, Known Group Pinning, Migration Default, Ce
     assert.equal(gi >= 0 ? terrEu.groups[gi].key : 'NONE', 'Germanic', 'Munich must shade Germanic, not Italo-Romance');
   });
 
-  it('m12-6 & m12-7 & m12-11 & m12-18: Known Group Pinning (default ON), Migration default, Gallic & Gallo-Roman parent, and Continental vs Insular Celtic / Brythonic vs Gaelic split', async () => {
+  it('m12-6 & m12-7 & m12-11 & m12-18: Known Group Pinning (default OFF in v4.7.1, opt-in ON), Migration default, Gallic & Gallo-Roman parent, and Continental vs Insular Celtic / Brythonic vs Gaelic split', async () => {
     assert.equal(g25.DEFAULT_SOURCE_BASIS, 'migration');
     assert.equal(g25.DEFAULT_ADMIXTURE_PRESET_ID, 'migration_period_europe');
+    assert.equal(g25.DEFAULT_KNOWN_GROUP_PINNING, false);
     assert.ok(g25.getKnownGroupPinRuleCount() >= 20);
 
     const eu = await corpusShards.loadRegionShard('europe');
     const piesPinned = g25.computeMapAncestryPies('modern', 'migration', 'europe', {
       granularity: 'subgroup',
       adcPenalty: 0.25,
+      knownGroupPinning: true,
       extraModern: eu.modernPopulations,
       extraAncient: eu.ancientCohorts,
     });

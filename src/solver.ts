@@ -31,6 +31,7 @@ import {
 } from './alternativeModernEras.js';
 import { ANCIENT_COHORTS, G25_MODEL_PRESETS, MODERN_POPULATIONS } from './datasets.js';
 import {
+  DEFAULT_KNOWN_GROUP_PINNING,
   DEFAULT_SOURCE_BASIS,
   isTransIsthmusNorthOfPanama,
   resolveKnownGroupPins,
@@ -43,7 +44,9 @@ import {
 import { averageVectors, foldSearchText, formatG25Line } from './parser.js';
 import {
   acceptPrunedPincerSolution,
+  buildFilteredSourceCentroids,
   buildHierarchicalFitPanel,
+  buildWesternHemisphereBeringMask,
   DEFAULT_PARSIMONY_MAX_SOURCES,
   DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES,
   detectTwoSidedPincerPrune,
@@ -76,33 +79,7 @@ import {
   NON_TERRITORIAL_DIASPORA_SUBGROUPS,
 } from './worldScopes.js';
 
-export {
-  DEFAULT_CENTROID_WEIGHT_CAP,
-  DEFAULT_DISTANCE_PRIOR_LAMBDA,
-  DEFAULT_DISTANCE_PRIOR_SCALE,
-  DEFAULT_GEODESIC_PRIOR_LAMBDA,
-  DEFAULT_GEODESIC_SCALE_KM,
-  DEFAULT_PARSIMONY_MAX_SOURCES,
-  DEFAULT_PARSIMONY_REGRET_EPS,
-  DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES,
-  DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS,
-  DEFAULT_TIKHONOV_LAMBDA,
-  geodesicSaturationPenalty,
-  haversineDistanceKm,
-  prepareRegularizedSimplex,
-  rationalDistancePriorCost,
-  solveHierarchicalParsimoniousFit,
-  solveRegularizedSimplex,
-  weightedStratifiedCentroid,
-  weightedStratifiedGeoCentroid,
-  weightedSubgroupCentroid,
-  type HierarchicalParsimoniousOptions,
-  type HierarchicalParsimoniousResult,
-  type PreparedRegularizedSimplex,
-  type RegularizedSimplexOptions,
-  type RegularizedSimplexSolution,
-  type WeightedCoordItem,
-} from './principledSolver.js';
+export * from './principledSolver.js';
 export { listModernGroups };
 
 const SLOT_COUNT = 500;
@@ -2784,32 +2761,7 @@ export function buildGroupCentroids(
     },
     combinedAncient,
   );
-  const grouped = new Map<string, Map<string, WeightedCoordItem[]>>();
-  for (let i = 0; i < bundle.sources.length; i++) {
-    const s = bundle.sources[i];
-    const subKey = s.cohort?.subgroup ?? s.group;
-    let subMap = grouped.get(s.group);
-    if (!subMap) {
-      subMap = new Map<string, WeightedCoordItem[]>();
-      grouped.set(s.group, subMap);
-    }
-    const list = subMap.get(subKey);
-    const item: WeightedCoordItem = {
-      coords: s.coords,
-      n: s.cohort?.n,
-      lat: s.lat ?? s.cohort?.lat,
-      lon: s.lon ?? s.cohort?.lon,
-    };
-    if (list) list.push(item);
-    else subMap.set(subKey, [item]);
-  }
-  const out: SourceSample[] = [];
-  for (const group of bundle.activeGroups) {
-    const subMap = grouped.get(group);
-    if (!subMap || subMap.size === 0) continue;
-    out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
-  }
-  return out;
+  return buildFilteredSourceCentroids(bundle.sources, bundle.activeGroups);
 }
 
 /**
@@ -3175,7 +3127,7 @@ export function computeMapAncestryPies(
     readonly excludedGroups?: ReadonlySet<string> | readonly string[];
     readonly addedGroups?: readonly string[];
     readonly adcPenalty?: AdcPenalty;
-    /** Enable conservative Known Group Pinning lower bounds (m12-6). Default: true. */
+    /** Opt-in legacy Known Group Pinning lower bounds. Default: `false` (v4.7.1 unpinned universal solver). */
     readonly knownGroupPinning?: boolean;
     readonly extraModern?: readonly ModernPopulation[];
     readonly extraAncient?: readonly AncientCohort[];
@@ -3188,7 +3140,7 @@ export function computeMapAncestryPies(
   const bounds = MAP_REGION_BOUNDS[safeRegion];
   const granularity = options.granularity ?? 'parent';
   const adcPenalty = options.adcPenalty ?? 0;
-  const knownGroupPinning = options.knownGroupPinning ?? true;
+  const knownGroupPinning = options.knownGroupPinning ?? DEFAULT_KNOWN_GROUP_PINNING;
   const popLayer = resolveSafePopulationLayer(options.populationLayer);
   const resolvedScope = options.worldScope ?? inferRegionalScopeFromMapRegion(safeRegion);
   const includePeriphery = Boolean(options.includePeriphery);
@@ -3427,7 +3379,6 @@ export function computeMapAncestryPies(
       return c;
     };
     const dropAnatolia =
-      knownGroupPinning &&
       safeRegion === 'europe' &&
       sourceBasis === 'modern' &&
       !includePeriphery &&
@@ -3443,6 +3394,16 @@ export function computeMapAncestryPies(
         else if (!nextMask[i]) kept += 1;
       }
       if (kept >= 4) excludedMask = nextMask;
+    }
+    if (
+      safeRegion === 'world' &&
+      ptLon !== undefined &&
+      ptLon < -30 &&
+      !pinDescriptor?.isDemographicComposite &&
+      pinDescriptor?.macroGroup !== 'Americas Post-1492 Admixed' &&
+      pinDescriptor?.subgroup !== 'Americas Post-1492 Admixed'
+    ) {
+      excludedMask = buildWesternHemisphereBeringMask(fitGroupLabels, fitSources, excludedMask) ?? undefined;
     }
     if (knownGroupPinning && pinDescriptor && countKept(excludedMask) > 4) {
       const barred = getExcludedSourceGroups({ ...pinDescriptor, targetEpoch: mapEpoch }, sourceBasis, granularity);
@@ -3536,8 +3497,7 @@ export function computeMapAncestryPies(
           lat <= bounds.maxLat);
 
   const out: MapAncestryPiePoint[] = [];
-  const restrictSouthAmericaNorthOfPanama =
-    knownGroupPinning && (sourceBasis !== 'modern' || mapEpoch !== 'modern');
+  const restrictSouthAmericaNorthOfPanama = sourceBasis !== 'modern' || mapEpoch !== 'modern';
   if (mapEpoch === 'modern') {
     const ensureModernLookup = (): Map<string, ModernPopulation> => {
       if (!modernById) {
