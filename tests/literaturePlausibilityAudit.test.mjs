@@ -63,6 +63,7 @@ describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation
       worldScope: 'europe',
       knownGroupPinning: true,
     });
+    assert.ok(ancUnpinned.length > 0, 'Expected >= 1 ancient unpinned pie point');
     assert.ok(ancUnpinned.every(p => p.appliedPins === undefined), 'Ancient unpinned pies must omit appliedPins');
     assert.ok(ancPinned.some(p => Array.isArray(p.appliedPins) && p.appliedPins.length > 0), 'Ancient pinned pies must populate appliedPins');
   });
@@ -116,14 +117,15 @@ describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation
     assert.ok(colCell.minParentDistance < 0.010);
     assert.deepEqual(colCell.closestParentPair, ['ColA', 'ColB']);
 
-    // Single-parent passthrough + opt-in madMultiplier radial trim + NaN coordinate rejection
+    // Single-parent passthrough + opt-in madMultiplier radial trim + NaN/short-vector rejection
     const singleParent = [
       { id: 'sp_0', parentGroup: 'Only', subgroup: 'OnlySub', coords: [0.10, ...new Array(24).fill(0)] },
       { id: 'sp_1', parentGroup: 'Only', subgroup: 'OnlySub', coords: [0.11, ...new Array(24).fill(0)] },
       { id: 'sp_nan', parentGroup: 'Only', subgroup: 'OnlySub', coords: [Number.NaN, ...new Array(24).fill(0)] },
+      { id: 'sp_short', parentGroup: 'Only', subgroup: 'OnlySub', coords: [0.1, 0.2] },
     ];
     const spRes = g25.filterPurePrototypeCohorts(singleParent);
-    assert.equal(spRes.kept.length, 2, 'Single-parent passthrough must keep valid cohorts and drop NaN vectors');
+    assert.equal(spRes.kept.length, 2, 'Single-parent passthrough must keep valid 25D cohorts and drop NaN/short vectors');
     assert.equal(spRes.quarantined.length, 0);
 
     const madSynth = [
@@ -141,6 +143,10 @@ describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation
         coords: [0.50 + i * 0.0005, ...new Array(24).fill(0)],
       })),
     ];
+    assert.ok(
+      g25.filterPurePrototypeCohorts(madSynth).kept.some(c => c.id === 'm_rad_outlier'),
+      'Default filterPurePrototypeCohorts without madMultiplier must not trigger opt-in radial MAD trim',
+    );
     const madRes = g25.filterPurePrototypeCohorts(madSynth, { madMultiplier: 2.0 });
     assert.ok(
       madRes.quarantined.some(q => q.id === 'm_rad_outlier' && q.reason === 'radial_mad_outlier'),
@@ -200,6 +206,37 @@ describe('v4.7.1 Gate A: Planetary Prototype Purity, 28-Cell Pairwise Separation
     );
     const expPerturbed = g25.exportCuratedEpochCentroids(perturbedCohorts);
     assert.notEqual(expPerturbed.sha256, exp1.sha256, 'Perturbing a cohort coordinate must change curated centroid SHA-256');
+
+    // Non-ASCII 2/3/4-byte UTF-8, lone UTF-16 surrogates, and out-of-range WGS84 lat/lon fallback clamping to 0
+    const unicodeEdge = [
+      {
+        ...g25.ANCIENT_COHORTS[0],
+        id: 'utf8_edge_0',
+        worldScope: 'europe',
+        epoch: 'migration',
+        parentGroup: 'Caf\u00e9_\u2603_\u{1F9EC}_\uD800',
+        subgroup: 'Sub_\u03A9_\uDC00',
+        models: ['migration_period_europe'],
+        lat: 999,
+        lon: -999,
+      },
+    ];
+    const expEdge = g25.exportCuratedEpochCentroids(unicodeEdge);
+    assert.equal(expEdge.entries.length, 1);
+    assert.equal(expEdge.entries[0].lat, 0, 'Out-of-range fallback lat must clamp to 0');
+    assert.equal(expEdge.entries[0].lon, 0, 'Out-of-range fallback lon must clamp to 0');
+    const expectedEdgeHash = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          schemaVersion: expEdge.schemaVersion,
+          engineVersion: expEdge.engineVersion,
+          entries: expEdge.entries,
+        }),
+        'utf8',
+      )
+      .digest('hex');
+    assert.equal(expEdge.sha256, expectedEdgeHash, 'Pure-TS SHA-256 must match node:crypto on multi-byte UTF-8 and surrogate-escaped JSON');
   });
 });
 
@@ -441,32 +478,63 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       extraModern: [...euSh.modernPopulations, ...loadedShards.southeast_asia.modernPopulations],
     });
     const wmById = new Map(worldMod.map(p => [p.id, p]));
-    assert.equal(wmById.get('mod_samoan')?.appliedPins, undefined);
-    assert.equal(wmById.get('mod_athabaskan')?.appliedPins, undefined);
-    assert.ok(share(wmById.get('mod_samoan'), 'Oceanian & Papuan', 'Austronesian & Island SEA') >= 0.90, 'World mod_samoan must stay Oceanian/Austronesian, never Mesoamerican');
-    assert.ok(share(wmById.get('mod_athabaskan'), 'North American & Arctic') >= 0.90, 'World mod_athabaskan must match canonical North American & Arctic');
+    const samoanMod = wmById.get('mod_samoan');
+    const athabaskanMod = wmById.get('mod_athabaskan');
+    assert.ok(samoanMod, 'Missing mod_samoan on world modern map');
+    assert.ok(athabaskanMod, 'Missing mod_athabaskan on world modern map');
+    assert.equal(samoanMod.appliedPins, undefined);
+    assert.equal(athabaskanMod.appliedPins, undefined);
+    assert.ok(share(samoanMod, 'Oceanian & Papuan', 'Austronesian & Island SEA') >= 0.90, 'World mod_samoan must stay Oceanian/Austronesian, never Mesoamerican');
+    assert.ok(share(athabaskanMod, 'North American & Arctic') >= 0.90, 'World mod_athabaskan must match canonical North American & Arctic');
 
-    // Demographic composites on world map: post-1492 m1900_mx_central retains Romance, while Indigenous Americas constituents in m1900_ca_prairies emit 0% Late Antique Siberia
+    // Demographic composites & Post-1492 Admixed bypass checks through fastFit on world modern->migration (knownGroupPinning: false)
     const m1900Pops = g25.buildAlternativeModernPopulations('modern_1900', g25.MODERN_POPULATIONS);
-    const world1900Mod = g25.computeMapAncestryPies('modern', 'modern', 'world', {
-      granularity: 'parent',
-      worldScope: 'global',
-      knownGroupPinning: false,
-      extraModern: m1900Pops,
-    });
-    const mx1900 = world1900Mod.find(p => p.id === 'm1900_mx_central');
-    assert.ok(mx1900 && share(mx1900, 'Romance') >= 0.30, 'World modern_1900 m1900_mx_central must retain Romance >= 30%');
     const world1900Mig = g25.computeMapAncestryPies('modern', 'migration', 'world', {
       granularity: 'parent',
       worldScope: 'global',
       knownGroupPinning: false,
       extraModern: m1900Pops,
     });
+    const mx1900Mig = world1900Mig.find(p => p.id === 'm1900_mx_central');
+    assert.ok(mx1900Mig, 'Missing m1900_mx_central in world1900Mig');
+    assert.ok(share(mx1900Mig, 'Iberian') >= 0.30, 'World modern_1900 m1900_mx_central must retain Old World Iberian >= 30% via constituent fastFit');
     const caPrairies1900 = world1900Mig.find(p => p.id === 'm1900_ca_prairies');
-    assert.ok(
-      caPrairies1900 && share(caPrairies1900, 'Late Antique Siberia') === 0,
+    assert.ok(caPrairies1900, 'Missing m1900_ca_prairies in world1900Mig');
+    assert.equal(
+      share(caPrairies1900, 'Late Antique Siberia'),
+      0,
       `World modern_1900 m1900_ca_prairies must emit 0% Late Antique Siberia (got ${share(caPrairies1900, 'Late Antique Siberia')})`,
     );
+
+    // Non-constituent Americas Post-1492 Admixed & synthetic isDemographicComposite: true targets bypass the Bering barrier on world modern->migration
+    const spanishRef = g25.MODERN_POPULATIONS.find(p => p.id === 'mod_spanish');
+    const mayaRef = g25.MODERN_POPULATIONS.find(p => p.id === 'mod_maya');
+    const mestizoCoords = spanishRef.coords.map((v, d) => 0.6 * v + 0.4 * mayaRef.coords[d]);
+    const synthAdmixed = {
+      ...mayaRef,
+      id: 'syn_post1492_admixed',
+      macroGroup: 'Americas Post-1492 Admixed',
+      subgroup: 'Americas Post-1492 Admixed',
+      coords: mestizoCoords,
+    };
+    const synthCompNoConst = {
+      ...mayaRef,
+      id: 'syn_comp_no_constituents',
+      isDemographicComposite: true,
+      coords: mestizoCoords,
+    };
+    const worldBypassMig = g25.computeMapAncestryPies('modern', 'migration', 'world', {
+      granularity: 'parent',
+      worldScope: 'global',
+      knownGroupPinning: false,
+      extraModern: [synthAdmixed, synthCompNoConst],
+    });
+    const byAdmixed = worldBypassMig.find(p => p.id === 'syn_post1492_admixed');
+    const byComp = worldBypassMig.find(p => p.id === 'syn_comp_no_constituents');
+    assert.ok(byAdmixed, 'Missing syn_post1492_admixed in worldBypassMig');
+    assert.ok(byComp, 'Missing syn_comp_no_constituents in worldBypassMig');
+    assert.ok(share(byAdmixed, 'Iberian', 'Gallic & Gallo-Roman', 'Italic Roman') >= 0.30, 'Americas Post-1492 Admixed must bypass Bering mask and retain Old World ancestry >= 30%');
+    assert.ok(share(byComp, 'Iberian', 'Gallic & Gallo-Roman', 'Italic Roman') >= 0.30, 'Non-constituent isDemographicComposite Americas target must bypass Bering mask and retain Old World ancestry >= 30%');
 
     const worldMed = g25.computeMapAncestryPies('medieval', 'medieval', 'world', {
       granularity: 'parent',
@@ -475,8 +543,10 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       extraAncient: [...euSh.ancientCohorts, ...loadedShards.southeast_asia.ancientCohorts],
     });
     const wMedById = new Map(worldMed.map(p => [p.id, p]));
-    assert.equal(wMedById.get('med_vik_gl_eastern')?.appliedPins, undefined);
-    assert.ok(share(wMedById.get('med_vik_gl_eastern'), 'Viking / Norse', 'Medieval Insular') >= 0.90, 'World med_vik_gl_eastern must stay Viking/Insular, never Native American');
+    const glVik = wMedById.get('med_vik_gl_eastern');
+    assert.ok(glVik, 'Missing med_vik_gl_eastern on world medieval map');
+    assert.equal(glVik.appliedPins, undefined);
+    assert.ok(share(glVik, 'Viking / Norse', 'Medieval Insular') >= 0.90, 'World med_vik_gl_eastern must stay Viking/Insular, never Native American');
 
     const worldIa = g25.computeMapAncestryPies('iron_age', 'iron_age', 'world', {
       granularity: 'parent',
