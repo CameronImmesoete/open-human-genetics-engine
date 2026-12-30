@@ -406,6 +406,10 @@ export interface SourceSample {
   readonly group: string;
   readonly coords: G25Vector;
   readonly cohort?: AncientCohort;
+  /** Optional WGS84 centroid latitude (degrees) for smooth universal geodesic dispersion regularization. */
+  readonly lat?: number;
+  /** Optional WGS84 centroid longitude (degrees) for smooth universal geodesic dispersion regularization. */
+  readonly lon?: number;
 }
 
 export interface GroupShare {
@@ -634,6 +638,13 @@ export interface MapAncestryPiePoint {
   readonly yHaplogroups?: readonly string[];
   readonly distance: number;
   readonly slices: readonly MapPieSlice[];
+  readonly appliedPins?: readonly {
+    readonly group: string;
+    readonly minShare: number;
+    readonly rationale: string;
+    readonly citation?: string;
+    readonly doi?: string;
+  }[];
   readonly isMultiOrigin?: boolean;
   readonly pluralityShare?: number;
 }

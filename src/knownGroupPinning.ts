@@ -8,6 +8,13 @@ import { decodeUtf8Bytes, inflateRawBase64 } from './inflateRaw.js';
 export const DEFAULT_SOURCE_BASIS: MapEpoch = 'migration';
 
 /**
+ * Default Known Group Pinning posture (`v4.7.1`, P0 m109-46): retired (`false`) so all default
+ * fits rely purely on universal regularized simplex geometry without per-population floors or
+ * blocklists. Callers may still opt in explicitly via `knownGroupPinning: true`.
+ */
+export const DEFAULT_KNOWN_GROUP_PINNING = false;
+
+/**
  * Default ModelPresetId for the G25 Admixture Calculator (Migration Period Europe, m12-7).
  */
 export const DEFAULT_ADMIXTURE_PRESET_ID = 'migration_period_europe' as const;

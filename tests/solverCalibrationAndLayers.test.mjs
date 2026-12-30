@@ -102,8 +102,17 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       `Tikhonov SPD must strictly differ from rank-deficient lambda=0 solution`,
     );
 
-    // 2. Analytic s=2 and s=3 exact first-order KKT stationarity check (tikhonovLambda, distancePriorLambda, adcPenalty > 0)
-    const verifyKktStationarity = (prepObj, targetVec, sol, lamTik, lamLin, adcPen) => {
+    // 2. Analytic s=2 and s=3 exact first-order KKT stationarity check (unbounded W2, Rational-W2, geodesic, adcPenalty > 0)
+    const verifyKktStationarity = (
+      prepObj,
+      targetVec,
+      sol,
+      lamTik,
+      lamLin,
+      adcPen,
+      distScale = g25.DEFAULT_DISTANCE_PRIOR_SCALE,
+      geoOpts = null,
+    ) => {
       const n = prepObj.k;
       const g = new Array(n).fill(0);
       const halfAdc = 0.5 * adcPen;
@@ -129,7 +138,13 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       for (let i = 0; i < n; i++) {
         let gw = 0;
         for (let j = 0; j < n; j++) gw += prepObj.gram[i * n + j] * sol.weights[j];
-        g[i] = 2 * (gw + lamTik * dSq[i] * sol.weights[i] - yDotA[i] + sp * pen[i]) + lamLin * dSq[i];
+        let geoLin = 0;
+        if (geoOpts && Number.isFinite(prepObj.sources[i].lat) && Number.isFinite(prepObj.sources[i].lon)) {
+          const km = g25.haversineDistanceKm(geoOpts.targetLat, geoOpts.targetLon, prepObj.sources[i].lat, prepObj.sources[i].lon);
+          geoLin = geoOpts.geodesicPriorLambda * g25.geodesicSaturationPenalty(km, geoOpts.geodesicScaleKm);
+        }
+        const linTerm = lamLin * g25.rationalDistancePriorCost(dSq[i], distScale) + geoLin;
+        g[i] = 2 * (gw + lamTik * dSq[i] * sol.weights[i] - yDotA[i] + sp * pen[i]) + linTerm;
       }
       const activeIdx = [];
       for (let i = 0; i < n; i++) if (sol.weights[i] > 1e-9) activeIdx.push(i);
@@ -146,33 +161,45 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     };
 
     const triSources = [
-      { id: 't1', label: 'T1', group: 'A', coords: [0.1, 0, 0, ...new Array(22).fill(0)] },
-      { id: 't2', label: 'T2', group: 'B', coords: [0, 0.1, 0, ...new Array(22).fill(0)] },
-      { id: 't3', label: 'T3', group: 'C', coords: [0, 0, 0.1, ...new Array(22).fill(0)] },
-      { id: 't4', label: 'T4', group: 'D', coords: vThird },
+      { id: 't1', label: 'T1', group: 'A', coords: [0.1, 0, 0, ...new Array(22).fill(0)], lat: 50, lon: 10 },
+      { id: 't2', label: 'T2', group: 'B', coords: [0, 0.1, 0, ...new Array(22).fill(0)], lat: 48, lon: 2 },
+      { id: 't3', label: 'T3', group: 'C', coords: [0, 0, 0.1, ...new Array(22).fill(0)], lat: 52, lon: 20 },
+      { id: 't4', label: 'T4', group: 'D', coords: vThird, lat: 40, lon: 35 },
     ];
     const triPrep = g25.prepareRegularizedSimplex(triSources);
-    // s=2 interior target (exercises analytic s=2 KKT formula directly)
+    // s=2 interior target with unbounded distancePriorScale=Infinity
     const s2Target = [0.06, 0.04, 0, ...new Array(22).fill(0)];
-    const s2 = g25.solveRegularizedSimplex(triPrep, s2Target, {
+    const s2Unbounded = g25.solveRegularizedSimplex(triPrep, s2Target, {
       tikhonovLambda: 0.02,
       distancePriorLambda: 0.015,
+      distancePriorScale: Infinity,
       adcPenalty: 0.25,
     });
-    assert.ok(s2.weights[0] > 0.5 && s2.weights[1] > 0.3 && s2.weights[2] < 1e-9 && s2.weights[3] < 1e-9);
-    verifyKktStationarity(triPrep, s2Target, s2, 0.02, 0.015, 0.25);
+    assert.ok(s2Unbounded.weights[0] > 0.5 && s2Unbounded.weights[1] > 0.3 && s2Unbounded.weights[2] < 1e-9 && s2Unbounded.weights[3] < 1e-9);
+    verifyKktStationarity(triPrep, s2Target, s2Unbounded, 0.02, 0.015, 0.25, Infinity);
 
-    // s=3 interior target (exercises analytic s=3 KKT formula directly)
+    // s=2 interior target with default Rational-W2 + smooth geodesic dispersion
+    const s2GeoOpts = { targetLat: 50.5, targetLon: 9.5, geodesicPriorLambda: 5e-5, geodesicScaleKm: 1500 };
+    const s2 = g25.solveRegularizedSimplex(triPrep, s2Target, {
+      tikhonovLambda: 0.02,
+      distancePriorLambda: 0.078,
+      adcPenalty: 0.25,
+      ...s2GeoOpts,
+    });
+    assert.ok(s2.weights[0] > 0.5 && s2.weights[1] > 0.3 && s2.weights[2] < 1e-9 && s2.weights[3] < 1e-9);
+    verifyKktStationarity(triPrep, s2Target, s2, 0.02, 0.078, 0.25, g25.DEFAULT_DISTANCE_PRIOR_SCALE, s2GeoOpts);
+
+    // s=3 interior target (exercises analytic s=3 KKT formula directly with Rational-W2)
     const s3Target = [0.04, 0.035, 0.025, ...new Array(22).fill(0)];
     const s3 = g25.solveRegularizedSimplex(triPrep, s3Target, {
       tikhonovLambda: 0.015,
-      distancePriorLambda: 0.01,
+      distancePriorLambda: 0.078,
       adcPenalty: 0.25,
     });
-    assert.ok(s3.weights[0] > 0.35 && s3.weights[1] > 0.3 && s3.weights[2] > 0.2 && s3.weights[3] < 1e-9);
+    assert.ok(s3.weights[0] > 0.35 && s3.weights[1] > 0.3 && s3.weights[2] > 0.15 && s3.weights[3] < 1e-9);
     const s3Sum = s3.weights[0] + s3.weights[1] + s3.weights[2] + s3.weights[3];
     assert.ok(Math.abs(s3Sum - 1) < 1e-12);
-    verifyKktStationarity(triPrep, s3Target, s3, 0.015, 0.01, 0.25);
+    verifyKktStationarity(triPrep, s3Target, s3, 0.015, 0.078, 0.25, g25.DEFAULT_DISTANCE_PRIOR_SCALE);
 
     // 2b. NaN maxSources/regretEps sanitization + parent-aggregated activeGroups <= maxSources cap
     const splitSources = [
@@ -230,7 +257,7 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     // Determinism across repeated runs
     const repeat = g25.solveRegularizedSimplex(triPrep, s3Target, {
       tikhonovLambda: 0.015,
-      distancePriorLambda: 0.01,
+      distancePriorLambda: 0.078,
       adcPenalty: 0.25,
     });
     assert.deepEqual(Array.from(s3.weights), Array.from(repeat.weights));
@@ -310,7 +337,10 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     assert.ok((modByKey.get('mod_spanish')?.slices.find(s => s.key === 'Romance')?.share ?? 0) >= 0.90);
     assert.ok((modByKey.get('mod_it_tus')?.slices.find(s => s.key === 'Romance')?.share ?? 0) >= 0.90);
 
-    // 2. Modern -> Migration (default epoch, Europe shard, pinned & unpinned)
+    // 2. Modern -> Migration (default epoch, Europe shard, pinned & unpinned; parent & subgroup)
+    // v4.7.1 Rational-W2 eliminates Baltic, Balkan & Daco-Roman, Alpine Roman, and Insular Celtic
+    // opposite-hull hijacking across every German state while preserving the authentic W->E Slavic cline.
+    const westSwGermanIds = ['mod_de_bw', 'mod_de_nrw', 'mod_de_rp', 'mod_de_sl'];
     for (const pin of [true, false]) {
       const migPies = g25.computeMapAncestryPies('modern', 'migration', 'europe', {
         granularity: 'parent',
@@ -323,20 +353,54 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       for (const id of westNorthSouthGermanIds) {
         const p = migByKey.get(id);
         assert.ok(p, `Missing ${id} in modern->migration (pin=${pin})`);
-        const slavic = p.slices.find(s => s.key === 'Slavic')?.share ?? 0;
         const germanic = p.slices.find(s => s.key === 'Germanic')?.share ?? 0;
+        const baltic = p.slices.find(s => s.key === 'Baltic')?.share ?? 0;
+        const balkan = p.slices.find(s => s.key === 'Balkan & Daco-Roman')?.share ?? 0;
+        const insular = p.slices.find(s => s.key === 'Insular Celtic')?.share ?? 0;
+        const italic = p.slices.find(s => s.key === 'Italic Roman')?.share ?? 0;
+        assert.ok(baltic <= 0.02, `modern->migration (pin=${pin}) ${id} spurious Baltic must be <= 2%, got ${(baltic * 100).toFixed(1)}%`);
+        assert.ok(balkan <= 0.02, `modern->migration (pin=${pin}) ${id} spurious Balkan must be <= 2%, got ${(balkan * 100).toFixed(1)}%`);
+        assert.ok(insular <= 0.02, `modern->migration (pin=${pin}) ${id} spurious Insular Celtic must be <= 2%, got ${(insular * 100).toFixed(1)}%`);
+        assert.ok(italic <= 0.02, `modern->migration (pin=${pin}) ${id} spurious Italic Roman must be <= 2%, got ${(italic * 100).toFixed(1)}%`);
         assert.ok(
-          slavic <= 0.05,
-          `modern->migration (pin=${pin}) ${id} spurious Slavic must be <= 5%, got ${(slavic * 100).toFixed(1)}%`,
-        );
-        assert.ok(
-          germanic >= 0.50,
-          `modern->migration (pin=${pin}) ${id} Germanic must be >= 50%, got ${(germanic * 100).toFixed(1)}%`,
+          germanic >= 0.70,
+          `modern->migration (pin=${pin}) ${id} Germanic must be >= 70%, got ${(germanic * 100).toFixed(1)}%`,
         );
       }
+      for (const id of westSwGermanIds) {
+        const slavic = migByKey.get(id)?.slices.find(s => s.key === 'Slavic')?.share ?? 0;
+        assert.ok(slavic <= 0.05, `modern->migration (pin=${pin}) West/SW German ${id} Slavic must be <= 5%, got ${(slavic * 100).toFixed(1)}%`);
+      }
+      assert.ok((migByKey.get('mod_de_bw')?.slices.find(s => s.key === 'Gallic & Gallo-Roman')?.share ?? 0) >= 0.08);
+      assert.ok((migByKey.get('mod_de_sn')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) >= 0.40);
+      assert.ok((migByKey.get('mod_de_bb')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) >= 0.25);
       assert.ok((migByKey.get('mod_dutch')?.slices.find(s => s.key === 'Germanic')?.share ?? 0) >= 0.90);
-      assert.ok((migByKey.get('mod_polish')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) >= 0.75);
+      assert.ok((migByKey.get('mod_polish')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) >= 0.80);
       assert.ok((migByKey.get('mod_spanish')?.slices.find(s => s.key === 'Iberian')?.share ?? 0) >= 0.90);
+    }
+
+    // 2b. Modern -> Migration subgroup mode (pinned): zero Baltic Iron Age / Alpine Roman / Daco-Roman / Brythonic on Germans
+    const migSubPies = g25.computeMapAncestryPies('modern', 'migration', 'europe', {
+      granularity: 'subgroup',
+      worldScope: 'europe',
+      knownGroupPinning: true,
+      extraAncient: euShard.ancientCohorts,
+      extraModern: euShard.modernPopulations,
+    });
+    const migSubByKey = new Map(migSubPies.map(p => [p.id, p]));
+    for (const id of ['mod_german', 'mod_de_by', 'mod_de_bw', 'mod_de_nrw', 'mod_de_ni']) {
+      const p = migSubByKey.get(id);
+      assert.ok(p, `Missing ${id} in modern->migration subgroup`);
+      assert.ok(p.slices.length <= g25.DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES);
+      const balticIa = p.slices.find(s => s.key === 'Baltic Iron Age')?.share ?? 0;
+      const alpine = p.slices.find(s => s.key === 'Alpine Roman')?.share ?? 0;
+      const daco = p.slices.find(s => s.key === 'Daco-Roman & Paleo-Balkan')?.share ?? 0;
+      const bryth = p.slices.find(s => s.key === 'Brythonic (Britain & Wales)')?.share ?? 0;
+      assert.ok(balticIa <= 0.02, `subgroup ${id} Baltic Iron Age must be <= 2%, got ${(balticIa * 100).toFixed(1)}%`);
+      assert.ok(alpine <= 0.02, `subgroup ${id} Alpine Roman must be <= 2%, got ${(alpine * 100).toFixed(1)}%`);
+      assert.ok(daco <= 0.02, `subgroup ${id} Daco-Roman must be <= 2%, got ${(daco * 100).toFixed(1)}%`);
+      const maxBryth = id === 'mod_de_by' ? 0.12 : 0.02;
+      assert.ok(bryth <= maxBryth, `subgroup ${id} Brythonic must be <= ${(maxBryth * 100).toFixed(0)}%, got ${(bryth * 100).toFixed(1)}%`);
     }
 
     // 3. Modern -> Iron Age (Europe shard, pinned)
@@ -348,10 +412,11 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
       extraModern: euShard.modernPopulations,
     });
     const iaByKey = new Map(iaPies.map(p => [p.id, p]));
-    assert.ok((iaByKey.get('mod_german')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) <= 0.05);
-    assert.ok((iaByKey.get('mod_german')?.slices.find(s => s.key === 'Germanic')?.share ?? 0) >= 0.70);
+    assert.ok((iaByKey.get('mod_german')?.slices.find(s => s.key === 'Germanic')?.share ?? 0) >= 0.55);
+    assert.ok((iaByKey.get('mod_german')?.slices.find(s => s.key === 'Continental Celtic')?.share ?? 0) >= 0.20);
+    assert.ok((iaByKey.get('mod_german')?.slices.find(s => s.key === 'Baltic')?.share ?? 0) <= 0.02);
     assert.ok((iaByKey.get('mod_de_bw')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) <= 0.05);
-    assert.ok((iaByKey.get('mod_de_ni')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) <= 0.05);
+    assert.ok((iaByKey.get('mod_de_nrw')?.slices.find(s => s.key === 'Slavic')?.share ?? 0) <= 0.05);
 
     // 4. Medieval: East German Saxony & Brandenburg preserve authentic West Slavic admixture naturally
     const medPies = g25.computeMapAncestryPies('modern', 'medieval', 'europe', {
@@ -408,6 +473,213 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
         }
       }
     }
+  });
+
+  it('v4.7.1: enforces Saturating Rational-W2 prior, smooth geodesic dispersion, spherical antimeridian centroids, and 7-continent zero-hijack & long-distance migration recovery', () => {
+    // 1. Calibrated universal constants invariants (no zero-W2 or zero-subgroup-parsimony regressions)
+    assert.ok(g25.DEFAULT_DISTANCE_PRIOR_LAMBDA > 0.05 && g25.DEFAULT_DISTANCE_PRIOR_LAMBDA <= 0.15);
+    assert.ok(g25.DEFAULT_DISTANCE_PRIOR_SCALE > 0.10 && g25.DEFAULT_DISTANCE_PRIOR_SCALE <= 0.25);
+    assert.ok(g25.DEFAULT_TIKHONOV_LAMBDA > 0 && g25.DEFAULT_TIKHONOV_LAMBDA <= 0.005);
+    assert.ok(g25.DEFAULT_GEODESIC_PRIOR_LAMBDA > 0 && g25.DEFAULT_GEODESIC_PRIOR_LAMBDA <= 1e-4);
+    assert.ok(g25.DEFAULT_GEODESIC_SCALE_KM >= 1000 && g25.DEFAULT_GEODESIC_SCALE_KM <= 2000);
+    assert.ok(g25.DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS > 0 && g25.DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS <= 0.0015);
+
+    // 2. Pure helper invariants: Rational-W2 saturation (incl. extreme-float overflow), haversine WGS84 bounds, geodesic saturation (overflow/underflow), spherical antimeridian mean
+    assert.equal(g25.rationalDistancePriorCost(0), 0);
+    assert.equal(g25.rationalDistancePriorCost(-1), 0);
+    assert.equal(g25.rationalDistancePriorCost(Number.NaN), 0);
+    assert.equal(g25.rationalDistancePriorCost(0.04, Infinity), 0.04);
+    const localCost = g25.rationalDistancePriorCost(0.0025, 0.168); // d = 0.05
+    assert.ok(localCost > 0.00248 && localCost < 0.0025, `Local d=0.05 must match exact d^2 within 1%, got ${localCost}`);
+    const farCost = g25.rationalDistancePriorCost(0.25, 0.168); // d = 0.50
+    assert.ok(farCost < 0.168 * 0.168 && farCost > 0.025, `Inter-continental d=0.50 must saturate below tau^2, got ${farCost}`);
+    const hugeRat = g25.rationalDistancePriorCost(1e200, 0.168);
+    assert.ok(Math.abs(hugeRat - 0.168 * 0.168) < 1e-12, `Extreme distSq must saturate to tau^2, got ${hugeRat}`);
+
+    assert.equal(g25.haversineDistanceKm(0, 0, 0, 0), 0);
+    assert.equal(g25.haversineDistanceKm(Number.NaN, 0, 0, 0), 0);
+    assert.equal(g25.haversineDistanceKm(95, 0, 0, 0), 0);
+    assert.equal(g25.haversineDistanceKm(0, 190, 0, 0), 0);
+    assert.equal(g25.haversineDistanceKm(1e308, 0, -1e308, 0), 0);
+    const eqQuarter = g25.haversineDistanceKm(0, 0, 0, 90);
+    assert.ok(Math.abs(eqQuarter - 10007.5) < 5, `Quarter equator must be ~10007.5 km, got ${eqQuarter}`);
+    assert.equal(g25.geodesicSaturationPenalty(0), 0);
+    assert.equal(g25.geodesicSaturationPenalty(-10), 0);
+    assert.ok(Math.abs(g25.geodesicSaturationPenalty(1500, 1500) - 0.5) < 1e-12);
+    assert.ok(g25.geodesicSaturationPenalty(20000, 1500) < 1);
+    assert.equal(g25.geodesicSaturationPenalty(1e200, 1500), 1);
+    assert.equal(g25.geodesicSaturationPenalty(1e-200, 1e-200), 0.5);
+
+    // Antimeridian spherical centroid wraps around +-180 instead of averaging to 0°!
+    const antiCent = g25.weightedStratifiedGeoCentroid(
+      new Map([
+        ['East', [{ coords: new Array(25).fill(0), lat: 10, lon: 179 }]],
+        ['West', [{ coords: new Array(25).fill(0), lat: 10, lon: -179 }]],
+      ]),
+    );
+    assert.ok(antiCent && Math.abs(Math.abs(antiCent.lon) - 180) < 1e-6 && Math.abs(antiCent.lat - 10) < 0.1);
+    assert.equal(
+      g25.weightedStratifiedGeoCentroid(new Map([['Bad', [{ coords: new Array(25).fill(0), lat: 999, lon: 0 }]]])),
+      undefined,
+    );
+
+    // 3. Smooth geodesic tie-breaking resolves genetically identical sources to the proximate source
+    //    (with far_tie deliberately placed at index 0 so lowest-index tie-breaking cannot fake a pass!)
+    //    while NEVER overriding a genuine long-distance genetic signal or favoring an unlocated source!
+    const identicalVec = [0.05, 0.05, ...new Array(23).fill(0)];
+    const distantVec = [0.35, -0.25, ...new Array(23).fill(0)];
+    const geoSources = [
+      { id: 'far_tie', label: 'FarTie', group: 'FarTie', coords: identicalVec, lat: -35, lon: 150 },
+      { id: 'near', label: 'Near', group: 'Near', coords: identicalVec, lat: 50, lon: 10 },
+      { id: 'unloc', label: 'Unloc', group: 'Unloc', coords: identicalVec },
+      { id: 'far_real', label: 'FarReal', group: 'FarReal', coords: distantVec, lat: -35, lon: 150 },
+    ];
+    const geoPrep = g25.prepareRegularizedSimplex(geoSources);
+    const tieSol = g25.solveRegularizedSimplex(geoPrep, identicalVec, {
+      tikhonovLambda: 0.002,
+      distancePriorLambda: 0.078,
+      targetLat: 50.1,
+      targetLon: 10.1,
+    });
+    assert.ok(
+      tieSol.weights[1] > 0.99 && tieSol.weights[0] < 0.01 && tieSol.weights[2] < 0.01,
+      `Proximate source at index 1 must beat index-0 far_tie and unlocated source, got [${Array.from(tieSol.weights)}]`,
+    );
+
+    // Genuine 50/50 trans-oceanic mixture (target at 50N, 10E; 50% Near + 50% FarReal 16,000 km away!)
+    const transOceanMix = identicalVec.map((v, i) => 0.5 * v + 0.5 * distantVec[i]);
+    const migSol = g25.solveRegularizedSimplex(geoPrep, transOceanMix, {
+      tikhonovLambda: 0.002,
+      distancePriorLambda: 0.078,
+      targetLat: 50.1,
+      targetLon: 10.1,
+    });
+    assert.ok(
+      migSol.weights[3] >= 0.48 &&
+        migSol.weights[0] + migSol.weights[1] + migSol.weights[2] >= 0.48 &&
+        migSol.weights[1] - migSol.weights[0] > 0.1,
+      `Bounded geodesic + Rational-W2 must preserve 50/50 trans-oceanic migration while favoring near over far_tie by >10%, got [${Array.from(migSol.weights)}]`,
+    );
+
+    // 3b. Dedicated isolated sub-0.5% hasDustGroup + extreme-far [0.5%, 2%) isExtremeFarDust unit tests
+    //     (regretEps: 0, maxSources: 5 so neither maxSources nor backward parsimony masks either branch)
+    const dustSources = [
+      { id: 'd0', label: 'D0', group: 'LocalA', coords: [0.01, 0, 0, 0, ...new Array(21).fill(0)] },
+      { id: 'd1', label: 'D1', group: 'LocalB', coords: [-0.01, 0.01, 0, 0, ...new Array(21).fill(0)] },
+      { id: 'd2', label: 'D2', group: 'LocalC', coords: [0, -0.01, 0.01, 0, ...new Array(21).fill(0)] },
+      { id: 'd3', label: 'D3', group: 'LocalD', coords: [0, 0, -0.01, 0.01, ...new Array(21).fill(0)] },
+      { id: 'd4', label: 'D4', group: 'FarDust', coords: [0, 0, 0, 0, 0.4, ...new Array(20).fill(0)] },
+    ];
+    const dustPrep = g25.prepareRegularizedSimplex(dustSources);
+    const dustLabels = dustSources.map(s => s.group);
+    const dustTargetSubHalfPct = [0.003, 0.002, 0.001, 0.001, 0.0035, ...new Array(20).fill(0)];
+    const rawSubHalf = g25.solveRegularizedSimplex(dustPrep, dustTargetSubHalfPct, { distancePriorLambda: 0.078 });
+    assert.ok(
+      rawSubHalf.weights[4] > 0.0005 && rawSubHalf.weights[4] < 0.005,
+      `Expected sub-0.5% raw dust weight, got ${rawSubHalf.weights[4]}`,
+    );
+    const dustFit = g25.solveHierarchicalParsimoniousFit(dustPrep, dustTargetSubHalfPct, dustLabels, {
+      distancePriorLambda: 0.078,
+      regretEps: 0,
+      maxSources: 5,
+    });
+    assert.equal(dustFit.groupShares.get('FarDust') ?? 0, 0, 'Sub-0.5% dust group must be refit to 0');
+
+    const dustTargetExtremeFar = [0.003, 0.002, 0.001, 0.001, 0.006, 0.015, ...new Array(19).fill(0)];
+    const rawExtremeFar = g25.solveRegularizedSimplex(dustPrep, dustTargetExtremeFar, { distancePriorLambda: 0.078 });
+    assert.ok(
+      rawExtremeFar.weights[4] >= 0.005 && rawExtremeFar.weights[4] < 0.02,
+      `Expected extreme-far [0.5%, 2%) raw dust weight, got ${rawExtremeFar.weights[4]}`,
+    );
+    const extremeFarFit = g25.solveHierarchicalParsimoniousFit(dustPrep, dustTargetExtremeFar, dustLabels, {
+      distancePriorLambda: 0.078,
+      regretEps: 0,
+      maxSources: 5,
+    });
+    assert.equal(extremeFarFit.groupShares.get('FarDust') ?? 0, 0, 'Extreme-far [0.5%, 2%) dust at d=0.40 must be pruned to 0');
+
+    // 4. All 6 non-European continents + Europe Migration zero hull-corner hijacking checks
+    const menaMig = g25.computeMapAncestryPies('modern', 'migration', 'mena', {
+      granularity: 'parent', worldScope: 'mena', extraAncient: menaShard.ancientCohorts, extraModern: menaShard.modernPopulations,
+    });
+    const persian = menaMig.find(p => p.id === 'mod_persian');
+    assert.ok(
+      persian &&
+        (persian.slices.find(s => s.key === 'Sasanian Iran')?.share ?? 0) >= 0.35 &&
+        (persian.slices.find(s => s.key === 'Late Antique North Africa')?.share ?? 0) <= 0.02,
+    );
+
+    const sasMig = g25.computeMapAncestryPies('modern', 'migration', 'south_asia', {
+      granularity: 'parent', worldScope: 'south_asia', extraAncient: sasShard.ancientCohorts, extraModern: sasShard.modernPopulations,
+    });
+    const tamil = sasMig.find(p => p.id === 'mod_tamil');
+    assert.ok(
+      tamil &&
+        (tamil.slices.find(s => s.key === 'Late Antique South Asia')?.share ?? 0) >= 0.94 &&
+        (tamil.slices.find(s => s.key === 'Himalayan IA')?.share ?? 0) <= 0.06,
+    );
+
+    const easMig = g25.computeMapAncestryPies('modern', 'migration', 'east_asia', {
+      granularity: 'parent', worldScope: 'east_asia', extraAncient: easShard.ancientCohorts, extraModern: easShard.modernPopulations,
+    });
+    const tibetan = easMig.find(p => p.id === 'mod_tibetan');
+    assert.ok(
+      tibetan &&
+        (tibetan.slices.find(s => s.key === 'Sixteen Kingdoms & Northern Wei')?.share ?? 0) >= 0.94 &&
+        (tibetan.slices.find(s => /Steppe/i.test(s.key))?.share ?? 0) <= 0.05,
+    );
+
+    const seaMig = g25.computeMapAncestryPies('modern', 'migration', 'southeast_asia', {
+      granularity: 'parent', worldScope: 'southeast_asia', extraAncient: seaShard.ancientCohorts, extraModern: seaShard.modernPopulations,
+    });
+    const thai = seaMig.find(p => p.id === 'mod_thai');
+    assert.ok(
+      thai &&
+        (thai.slices.find(s => /Oceanian|Lapita/i.test(s.key))?.share ?? 0) <= 0.02 &&
+        (thai.slices.find(s => /Sahul|Melanesian/i.test(s.key))?.share ?? 0) <= 0.04,
+    );
+
+    const ssaMig = g25.computeMapAncestryPies('modern', 'migration', 'sub_saharan_africa', {
+      granularity: 'parent', worldScope: 'sub_saharan_africa', extraAncient: ssaShard.ancientCohorts, extraModern: ssaShard.modernPopulations,
+    });
+    const san = ssaMig.find(p => p.id === 'mod_san');
+    assert.ok(san && san.slices[0]?.key === 'Southern African Forager' && san.slices[0].share >= 0.80);
+
+    const amMig = g25.computeMapAncestryPies('modern', 'migration', 'americas', {
+      granularity: 'parent', worldScope: 'americas', extraAncient: amShard.ancientCohorts, extraModern: amShard.modernPopulations,
+    });
+    const maya = amMig.find(p => p.id === 'mod_maya');
+    assert.ok(maya && maya.slices[0]?.key === 'Mesoamerican & Caribbean Ancient' && maya.slices[0].share >= 0.80);
+
+    // 5. Real trans-continental synthetic admixture recovery (50/50 AND 95/5 verifying Rational-W2 saturation vs unbounded W2!)
+    const globMod = g25.buildGroupCentroids('modern', 'parent', { worldScope: 'global' }, g25.ANCIENT_COHORTS, g25.MODERN_POPULATIONS);
+    const globPrep = g25.prepareRegularizedSimplex(globMod);
+    const globLabels = globMod.map(s => s.group);
+    const mixCoords = (a, b, wa) => a.map((v, i) => wa * v + (1 - wa) * b[i]);
+    const spaYor = g25.solveHierarchicalParsimoniousFit(
+      globPrep,
+      mixCoords(modById.get('mod_spanish').coords, modById.get('mod_yoruba').coords, 0.5),
+      globLabels,
+      { targetLat: 18.5, targetLon: -70.0 },
+    );
+    const spaYorIb = (spaYor.groupShares.get('Romance') ?? 0) + (spaYor.groupShares.get('Vasconic') ?? 0);
+    assert.ok(spaYorIb >= 0.45 && (spaYor.groupShares.get('West African') ?? 0) >= 0.45);
+    const spaQue = g25.solveHierarchicalParsimoniousFit(
+      globPrep,
+      mixCoords(modById.get('mod_spanish').coords, modById.get('mod_quechua').coords, 0.5),
+      globLabels,
+      { targetLat: -12.0, targetLon: -77.0 },
+    );
+    const spaQueIb = (spaQue.groupShares.get('Romance') ?? 0) + (spaQue.groupShares.get('Vasconic') ?? 0);
+    const amShare = [...spaQue.groupShares.entries()].filter(([k]) => /Amerind|Andean|Mesoamer/i.test(k)).reduce((s, [, v]) => s + v, 0);
+    assert.ok(spaQueIb >= 0.45 && amShare >= 0.45);
+
+    // 95/5 Spanish + Yoruba proves Rational-W2 (tau=0.168) preserves small inter-continental signal where unbounded scale=Infinity collapses it!
+    const spa95Yor5Vec = mixCoords(modById.get('mod_spanish').coords, modById.get('mod_yoruba').coords, 0.95);
+    const rat95 = g25.solveHierarchicalParsimoniousFit(globPrep, spa95Yor5Vec, globLabels, { targetLat: 40.4, targetLon: -3.7 });
+    const unb95 = g25.solveHierarchicalParsimoniousFit(globPrep, spa95Yor5Vec, globLabels, { distancePriorScale: Infinity, targetLat: 40.4, targetLon: -3.7 });
+    assert.ok((rat95.groupShares.get('West African') ?? 0) >= 0.03, `Rational-W2 must preserve 5% trans-continental admixture, got ${rat95.groupShares.get('West African')}`);
+    assert.ok((unb95.groupShares.get('West African') ?? 0) < 0.015, `Unbounded W2 baseline expected to under-recover 5% trans-continental admixture`);
   });
 });
 

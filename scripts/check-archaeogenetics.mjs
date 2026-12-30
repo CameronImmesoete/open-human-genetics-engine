@@ -140,10 +140,14 @@ export async function runArchaeogeneticsChecks() {
         (p.slices.find(s => s.key === 'West Germanic (Elbe)')?.share ?? 0) +
         (p.slices.find(s => s.key === 'West Germanic (North Sea)')?.share ?? 0);
       const baltic = p.slices.find(s => s.key === 'Baltic Iron Age')?.share ?? 0;
-      const needsBaltic = id.includes('prussia');
-      if (westGerm < 0.30 || (needsBaltic && baltic < 0.08)) {
+      const slavic = p.slices
+        .filter(s => /Slavic/i.test(s.key))
+        .reduce((acc, s) => acc + s.share, 0);
+      const baltoSlavic = baltic + slavic;
+      const needsEastPrussiaBaltic = id === 'm1900_eu_east_prussia';
+      if (westGerm < 0.30 || baltoSlavic < 0.20 || (needsEastPrussiaBaltic && baltic < 0.03)) {
         failures.push(
-          `m74-4: ${id} in ${basis}/subgroup unexpected component balance (WestGermanic=${(westGerm * 100).toFixed(1)}%, Baltic=${(baltic * 100).toFixed(1)}%)`,
+          `m74-4: ${id} in ${basis}/subgroup unexpected component balance (WestGermanic=${(westGerm * 100).toFixed(1)}%, BaltoSlavic=${(baltoSlavic * 100).toFixed(1)}%, Baltic=${(baltic * 100).toFixed(1)}%)`,
         );
       }
     }

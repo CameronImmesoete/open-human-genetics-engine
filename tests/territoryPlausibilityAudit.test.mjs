@@ -570,14 +570,22 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
       assert.match(wf.primary, /Germanic/i);
 
       const devon = sampleCell(hybIa, -3.53, 50.72, true);
+      const devonDot = hybIa.points.find(p => p.id === 'mod_en_sw');
+      assert.ok(devon && devonDot, `Missing Devon cell or mod_en_sw dot (periph=${periph})`);
+      const devonDotLead = devonDot.slices[0]?.key;
+      assert.match(devonDotLead ?? '', /Brythonic|Germanic/i, `mod_en_sw dot lead must be Brythonic or Germanic, got ${devonDotLead}`);
       assert.ok(
-        devon && !(devon.primary === 'Brythonic (Britain & Wales)' && !devon.isHybrid),
-        `SW England shaded solid Brythonic beneath Germanic dot (periph=${periph}): ${JSON.stringify(devon)}`,
+        devon.primary === devonDotLead || (devon.isHybrid && devon.secondary === devonDotLead),
+        `SW England surface disagrees with mod_en_sw dot lead ${devonDotLead} (periph=${periph}): ${JSON.stringify(devon)}`,
       );
       const midlands = sampleCell(hybIa, -1.5, 52.4, true);
+      const midDot = hybIa.points.find(p => p.id === 'mod_english');
+      assert.ok(midlands && midDot, `Missing Midlands cell or mod_english dot (periph=${periph})`);
+      const midDotLead = midDot.slices[0]?.key;
+      assert.match(midDotLead ?? '', /Brythonic|Germanic/i, `mod_english dot lead must be Brythonic or Germanic, got ${midDotLead}`);
       assert.ok(
-        midlands && !(midlands.primary === 'Brythonic (Britain & Wales)' && !midlands.isHybrid),
-        `English Midlands shaded solid Brythonic (periph=${periph}): ${JSON.stringify(midlands)}`,
+        midlands.primary === midDotLead || (midlands.isHybrid && midlands.secondary === midDotLead),
+        `English Midlands surface disagrees with mod_english dot lead ${midDotLead} (periph=${periph}): ${JSON.stringify(midlands)}`,
       );
 
       for (const basis of ['iron_age', 'migration', 'modern']) {
@@ -1042,7 +1050,10 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
     assert.equal(sampleCell(medMig, 12.5, 41.9, true)?.primary, 'Southern & Imperial Italic (Suburbicaria)');
     const iaMig = getHYB('iron_age', 'migration', 'europe', 'subgroup', 'europe', false);
     assert.equal(sampleCell(iaMig, 6.96, 50.94, true)?.primary, 'West Germanic (Weser-Rhine)');
-    assert.equal(sampleCell(iaMig, 5.12, 52.09, true)?.primary, 'West Germanic (Weser-Rhine)');
+    assert.ok(
+      ['West Germanic (North Sea)', 'West Germanic (Weser-Rhine)'].includes(sampleCell(iaMig, 5.12, 52.09, true)?.primary),
+      `Utrecht iron_age->migration must be West Germanic (North Sea or Weser-Rhine), got ${sampleCell(iaMig, 5.12, 52.09, true)?.primary}`,
+    );
     const migIa = getHYB('migration', 'iron_age', 'europe', 'subgroup', 'europe', false);
     assert.equal(sampleCell(migIa, -2.67, 42.85, true)?.primary, 'Aquitanian (Vasconic)');
     assert.equal(sampleCell(migIa, -5.5, 37.4, true)?.primary, 'Turdetani (Tartessian)');

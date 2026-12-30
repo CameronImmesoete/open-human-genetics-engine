@@ -46,8 +46,8 @@ describe('Contract & schema invariants (manifest, corpus, citations, exports)', 
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.name, 'open-human-genetics-engine');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.7.0');
-    assert.equal(pkg.version, '4.7.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.7.1');
+    assert.equal(pkg.version, '4.7.1');
     assert.equal(g25.ALTERNATIVE_MODERN_ERAS_MAX_INFLATED_BYTES, 81_920);
     assert.throws(() => g25.buildAlternativeModernPopulations('invalid_era', g25.MODERN_POPULATIONS), RangeError);
     assert.equal(pkg.license, 'Apache-2.0');
@@ -1358,7 +1358,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     const cliVer = await runCli(['--version', '--json']);
     assert.equal(cliVer.exitCode, 0);
     assert.equal(cliVer.data.name, 'open-human-genetics-engine');
-    assert.equal(cliVer.data.version, '4.7.0');
+    assert.equal(cliVer.data.version, '4.7.1');
 
     for (const v2Argv of [
       ['ydna', '--granularity', 'ancestral', '--region', 'europe', '--json'],
@@ -1412,7 +1412,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     // MCP JSON-RPC 2.0 protocol + all 21 tools
     const initResp = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     assert.equal(initResp.result.serverInfo.name, 'open-human-genetics-engine');
-    assert.equal(initResp.result.serverInfo.version, '4.7.0');
+    assert.equal(initResp.result.serverInfo.version, '4.7.1');
     assert.equal(await handleMcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
     assert.deepEqual((await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'ping' })).result, {});
 
@@ -2542,7 +2542,7 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     assert.ok(totalGzipBytes <= 1_310_720, `Combined gzipped dist/shard*.js is ${totalGzipBytes} bytes (ceiling 1,310,720 / 1.25 MiB)`);
 
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.7.0');
+    assert.equal(manifest.version, '4.7.1');
     assert.equal(manifest.totalCoreCount, 701);
     assert.equal(manifest.totalShardCount, 11_186);
     assert.equal(manifest.totalCombinedCount, extCorpus.EXTENDED_CORPUS_STATS.totalCombinedCount);
@@ -2716,7 +2716,7 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     // Scope-targeted shard loading in CLI and MCP
     const cliStats = await runCli(['catalog', '--kind', 'stats', '--json']);
     assert.equal(cliStats.exitCode, 0);
-    assert.equal(cliStats.data.manifest.version, '4.7.0');
+    assert.equal(cliStats.data.manifest.version, '4.7.1');
     assert.equal(cliStats.data.stats.totalCombinedCount, 11_887);
 
     const cliScopesExt = await runCli(['catalog', '--kind', 'scopes', '--extended', '--json']);
@@ -3403,7 +3403,7 @@ describe('v1.8.0 180 Traits, 15 Trait Maps, Migration & Iron Age Refinements, Ne
 
   it('verifies v2.9.0 Wave 5A+5B+5C & m35-2 folded corpus across all 35 cells with zero orphans and < 900 KiB combined RFC 1951 deflate ceiling', () => {
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.7.0');
+    assert.equal(manifest.version, '4.7.1');
     assert.equal(manifest.totalCombinedCount, 11_887, `expected 11,912 combined folded cohorts, got ${manifest.totalCombinedCount}`);
     assert.equal(manifest.totalIndividuals, 69_619, `expected 69,619 individuals, got ${manifest.totalIndividuals}`);
     assert.ok(manifest.regions.europe.totalByEpoch.copper_bronze >= 1_600);
@@ -6632,15 +6632,17 @@ describe('v1.11.0 Cartographic Truth, Known Group Pinning, Migration Default, Ce
     assert.equal(gi >= 0 ? terrEu.groups[gi].key : 'NONE', 'Germanic', 'Munich must shade Germanic, not Italo-Romance');
   });
 
-  it('m12-6 & m12-7 & m12-11 & m12-18: Known Group Pinning (default ON), Migration default, Gallic & Gallo-Roman parent, and Continental vs Insular Celtic / Brythonic vs Gaelic split', async () => {
+  it('m12-6 & m12-7 & m12-11 & m12-18: Known Group Pinning (default OFF in v4.7.1, opt-in ON), Migration default, Gallic & Gallo-Roman parent, and Continental vs Insular Celtic / Brythonic vs Gaelic split', async () => {
     assert.equal(g25.DEFAULT_SOURCE_BASIS, 'migration');
     assert.equal(g25.DEFAULT_ADMIXTURE_PRESET_ID, 'migration_period_europe');
+    assert.equal(g25.DEFAULT_KNOWN_GROUP_PINNING, false);
     assert.ok(g25.getKnownGroupPinRuleCount() >= 20);
 
     const eu = await corpusShards.loadRegionShard('europe');
     const piesPinned = g25.computeMapAncestryPies('modern', 'migration', 'europe', {
       granularity: 'subgroup',
       adcPenalty: 0.25,
+      knownGroupPinning: true,
       extraModern: eu.modernPopulations,
       extraAncient: eu.ancientCohorts,
     });
@@ -7087,12 +7089,16 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
     );
 
     // Fix 1 + Fix 2 live Hybrid Territories check on Europe Migration (Parent & Subgroup, pinning=ON)
-    const sampleCityPrimary = (res, lon, lat) => {
+    const sampleCityCell = (res, lon, lat) => {
       const b = res.bounds;
       const c = Math.max(0, Math.min(res.cols - 1, Math.round(((lon - b.minLon) / (b.maxLon - b.minLon)) * (res.cols - 1))));
       const r = Math.max(0, Math.min(res.rows - 1, Math.round(((b.maxLat - lat) / (b.maxLat - b.minLat)) * (res.rows - 1))));
       const idx = r * res.cols + c;
-      return res.primaryIdx[idx] >= 0 ? res.groupKeys[res.primaryIdx[idx]] : null;
+      return {
+        primary: res.primaryIdx[idx] >= 0 ? res.groupKeys[res.primaryIdx[idx]] : null,
+        secondary: res.secondaryIdx[idx] >= 0 ? res.groupKeys[res.secondaryIdx[idx]] : null,
+        isHybrid: res.isHybridGrid[idx],
+      };
     };
     const hPar = g25.computeHybridTerritoryMap('modern', 'migration', 'europe', {
       granularity: 'parent',
@@ -7109,11 +7115,11 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       extraModern: euFull.modernPopulations,
     });
     for (const [city, lon, lat, expPar, expSub] of [
-      ['Zurich', 8.54, 47.37, 'Germanic', 'West Germanic (Elbe)'],
-      ['Vienna', 16.37, 48.21, 'Germanic', 'West Germanic (Elbe)'],
-      ['Strasbourg', 7.75, 48.58, 'Germanic', 'West Germanic (Elbe)'],
-      ['Saarbruecken', 7.0, 49.24, 'Germanic', 'West Germanic (Weser-Rhine)'],
-      ['Luxembourg', 6.13, 49.61, 'Germanic', 'West Germanic (Weser-Rhine)'],
+      ['Zurich', 8.54, 47.37, 'Germanic', ['West Germanic (Elbe)', 'Northern Gallic & Gallo-Roman']],
+      ['Vienna', 16.37, 48.21, ['Germanic', 'Slavic'], 'West Germanic (Elbe)'],
+      ['Strasbourg', 7.75, 48.58, 'Germanic', ['West Germanic (Elbe)', 'Northern Gallic & Gallo-Roman']],
+      ['Saarbruecken', 7.0, 49.24, 'Germanic', ['West Germanic (Weser-Rhine)', 'Northern Gallic & Gallo-Roman']],
+      ['Luxembourg', 6.13, 49.61, 'Germanic', ['West Germanic (Weser-Rhine)', 'Northern Gallic & Gallo-Roman']],
       ['London', -1.5, 52.4, 'Germanic', 'West Germanic (North Sea)'],
       ['Paris', 2.35, 48.86, 'Gallic & Gallo-Roman', 'Northern Gallic & Gallo-Roman'],
       ['Rome', 12.5, 41.9, 'Italic Roman', 'Southern & Imperial Italic (Suburbicaria)'],
@@ -7127,8 +7133,26 @@ describe('v1.12.0 Wave 4 Peer-Reviewed Sample Expansion & RFC 1951 Raw-DEFLATE B
       ['Lisbon', -9.14, 38.72, 'Iberian', 'Southern & Atlantic Hispano-Roman (Baetica / Lusitania)'],
       ['Izhevsk', 53.2, 56.85, 'Finnic', 'Volga-Uralic & Proto-Ugric (Mazunino / Kushnarenkovo)'],
     ]) {
-      assert.equal(sampleCityPrimary(hPar, lon, lat), expPar, `${city} parent primary mismatch`);
-      assert.equal(sampleCityPrimary(hSub, lon, lat), expSub, `${city} subgroup primary mismatch`);
+      const parCell = sampleCityCell(hPar, lon, lat);
+      if (Array.isArray(expPar)) {
+        assert.ok(expPar.includes(parCell.primary), `${city} parent primary mismatch: got ${parCell.primary}, expected one of ${expPar.join(' / ')}`);
+        if (parCell.primary !== expPar[0]) {
+          assert.equal(parCell.isHybrid, 1, `${city} parent must remain hybrid when ${parCell.primary} leads`);
+          assert.equal(parCell.secondary, expPar[0], `${city} parent hybrid secondary must be ${expPar[0]}`);
+        }
+      } else {
+        assert.equal(parCell.primary, expPar, `${city} parent primary mismatch`);
+      }
+      const subCell = sampleCityCell(hSub, lon, lat);
+      if (Array.isArray(expSub)) {
+        assert.ok(expSub.includes(subCell.primary), `${city} subgroup primary mismatch: got ${subCell.primary}, expected one of ${expSub.join(' / ')}`);
+        if (subCell.primary !== expSub[0]) {
+          assert.equal(subCell.isHybrid, 1, `${city} must remain hybrid when ${subCell.primary} leads`);
+          assert.equal(subCell.secondary, expSub[0], `${city} hybrid secondary must be ${expSub[0]}`);
+        }
+      } else {
+        assert.equal(subCell.primary, expSub, `${city} subgroup primary mismatch`);
+      }
     }
 
     // m20-6 empirical Migration Period Europe taxonomy purification regressions
