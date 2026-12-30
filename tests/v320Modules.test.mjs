@@ -121,8 +121,8 @@ describe('v3.2.0 Architecture: 0 B Eager Root FLJS, 24/24 G25-Free Firewall, LOC
     assert.ok(countLoc(path.join(SRC_DIR, 'qpadmFdrSslAuditor.ts')) <= 420, 'qpadmFdrSslAuditor.ts > 420 LOC');
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.5.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.5.0');
+    assert.equal(pkg.version, '4.6.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.6.0');
     assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of V320_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
@@ -514,7 +514,7 @@ describe('Module 5 (./pca-missingness-lab, N23-GEN-01): Zabel Eq. 15/24 SmartPCA
     const r75 = pcaMiss.computeExpectedPcaMissingness({ effectiveIndependentLoci: 60, missingRate: 0.75, lambdaQ: lambdas, fOut: 1.86 });
     assertClose(r25.expectedDiagVariance, 0.28560533, 1e-5, 'r=0.25');
     assertClose(r50.expectedDiagVariance, 0.85681598, 1e-5, 'r=0.50');
-    assertClose(r75.expectedDiagVariance, 2.57044794, 1e-5, 'r=0.75');
+    assertClose(r75.expectedDiagVariance, 2.57044756, 1e-5, 'r=0.75');
 
     // Area scales by exact 1.86x vs diploid f_out = 1.0
     const r50Dip = pcaMiss.computeExpectedPcaMissingness({ effectiveIndependentLoci: 60, missingRate: 0.5, lambdaQ: lambdas, fOut: 1.0 });

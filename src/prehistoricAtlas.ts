@@ -38,6 +38,7 @@ import {
   getUnsettledIslandBoxesForEpoch,
   isPreSettlementUninhabitedIsland,
   MAP_REGION_BOUNDS,
+  resolveValidatedGridSize,
   wrapLonDelta,
   type SettlementEpochId,
 } from './worldGeo.js';
@@ -924,7 +925,7 @@ function defaultSupportParams(regionName: PrehistoricAtlasRegionId | 'custom'): 
   readonly sigmaKm: number;
   readonly declusterDeg: number;
 } {
-  if (regionName === 'world') return { cols: 144, rows: 72, sigmaKm: 480, declusterDeg: 1.2 };
+  if (regionName === 'world') return { cols: 360, rows: 180, sigmaKm: 420, declusterDeg: 0.9 };
   if (regionName === 'eurasia') return { cols: 120, rows: 72, sigmaKm: 340, declusterDeg: 0.9 };
   return { cols: 96, rows: 64, sigmaKm: 260, declusterDeg: 0.5 };
 }
@@ -1230,11 +1231,13 @@ export function computeEmpiricalSupportMask(
   const t0 = nowMs();
   const { regionName, mapRegion, bounds } = resolvePrehistoricRegionBounds(regionOrBounds);
   const defs = defaultSupportParams(regionName);
-  const cols = options.cols ?? defs.cols;
-  const rows = options.rows ?? defs.rows;
-  if (!Number.isInteger(cols) || cols < 2 || !Number.isInteger(rows) || rows < 2) {
-    throw new RangeError(`Invalid support mask grid dimensions ${cols}x${rows}`);
-  }
+  const { cols, rows } = resolveValidatedGridSize(
+    options.cols !== undefined || options.rows !== undefined
+      ? { cols: options.cols ?? defs.cols, rows: options.rows ?? defs.rows }
+      : undefined,
+    { cols: defs.cols, rows: defs.rows },
+    2,
+  );
   const sigmaKm = options.sigmaKm ?? defs.sigmaKm;
   const minSupport = options.minSupport ?? 0.28;
   const featherTop = options.featherTop ?? minSupport * 1.65;
@@ -1800,11 +1803,13 @@ export function computePrehistoricContactGrid(
   const t0 = nowMs();
   const { regionName, mapRegion, bounds } = resolvePrehistoricRegionBounds(regionOrBounds);
   const defs = defaultSupportParams(regionName);
-  const cols = options.cols ?? defs.cols;
-  const rows = options.rows ?? defs.rows;
-  if (!Number.isInteger(cols) || cols < 2 || !Number.isInteger(rows) || rows < 2) {
-    throw new RangeError(`Invalid support mask grid dimensions ${cols}x${rows}`);
-  }
+  const { cols, rows } = resolveValidatedGridSize(
+    options.cols !== undefined || options.rows !== undefined
+      ? { cols: options.cols ?? defs.cols, rows: options.rows ?? defs.rows }
+      : undefined,
+    { cols: defs.cols, rows: defs.rows },
+    2,
+  );
   const sigmaKm = options.sigmaKm ?? defs.sigmaKm;
   const minSupport = options.minSupport ?? 0.28;
   const featherTop = options.featherTop ?? minSupport * 1.65;

@@ -20,7 +20,7 @@
 
 ## Mandatory Local Verification Gates
 
-GitHub Actions is disabled for this personal repository; all 9 local gates in `npm run check:all` on Node `>=22.18.0` are authoritative and must pass cleanly before merge:
+SHA-pinned `.github/workflows/ci.yml` runs `npm ci && npm run check:all` on pushes and pull requests to `main`, and all 9 local gates in `npm run check:all` on Node `>=22.18.0` remain mandatory before pushing and merging:
 
 - [ ] `npm run lint` (`scripts/check-code-hygiene.mjs`: zero framework/DOM/network/eval/any/cycle violations, valid `.js` ESM specifiers)
 - [ ] `npm run typecheck` (`tsc --noEmit` clean in strict `NodeNext` mode)

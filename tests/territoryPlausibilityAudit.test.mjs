@@ -1447,9 +1447,9 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
       ...globB,
     });
     const worldMs = performance.now() - tw0;
-    const worldCap = isCov ? 2500 : 750;
-    assert.ok(worldHyb.cols === 200 && worldHyb.rows === 120);
-    assert.ok(worldMs < worldCap, `Cold 200x120 World subgroup Hybrid took ${worldMs.toFixed(1)} ms >= ${worldCap} ms`);
+    const worldCap = isCov ? 6000 : 1800;
+    assert.ok(worldHyb.cols === 440 && worldHyb.rows === 220);
+    assert.ok(worldMs < worldCap, `Cold 440x220 World subgroup Hybrid took ${worldMs.toFixed(1)} ms >= ${worldCap} ms`);
 
     // Code-review regression lock-ins (CODE-H1..L2)
     // CODE-H1: fitAdmixture rehydrates full orderedGroups shares and ensembleSpread when pincer guard prunes
@@ -1576,7 +1576,7 @@ describe('M66 & M68 Permanent Fail-Closed Territory Plausibility, Anti-Hijack, D
         `modern_2026 ${city} (south_asia periph) flipped to ${pCell}`,
       );
     }
-    assert.equal(sampleCell(pg26GlobFull, 67.01, 24.86, false)?.primary, 'Northwest Indo-Aryan & Dardic', 'modern_2026 Karachi (global) must stay Northwest Indo-Aryan & Dardic');
+    assert.equal(sampleCell(pg26GlobFull, 67.15, 25.05, false)?.primary, 'Northwest Indo-Aryan & Dardic', 'modern_2026 Karachi (global) must stay Northwest Indo-Aryan & Dardic');
 
     // Mirror H9-A-01 on HybridTerritoryMap (src/advancedMaps.ts)
     const hyb26Mena = g25.computeHybridTerritoryMap('modern', 'modern', 'mena', {

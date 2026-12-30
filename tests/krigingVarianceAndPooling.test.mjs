@@ -2314,9 +2314,12 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       mk('keep_t1_0', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 }),
       mk('keep_t1_1', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 455, cal14cMinCe: 425, cal14cMaxCe: 485 }),
       mk('keep_t1_2', { site: 'KeepT1', lat: 48.0, lon: 11.0, dateMeanCe: 600, cal14cMinCe: 570, cal14cMaxCe: 630 }),
-      // 2-burial Tier-2 pair spanning 150 yr ([450, 600] -> guards minSplitClusterLen >= 3)
+      // 2-burial Tier-2 pair spanning 150 yr ([450, 600] -> kept intact as Tier-2 by unsplitFormsT2)
       mk('keep_t2_0', { site: 'KeepT2', lat: 47.4, lon: 10.6, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480 }),
       mk('keep_t2_1', { site: 'KeepT2', lat: 47.4, lon: 10.6, dateMeanCe: 600, cal14cMinCe: 570, cal14cMaxCe: 630 }),
+      // 2-burial non-Tier-2 pair (d_25=0.070 in (0.065, 0.075] pairwise, 0.035 from local refs, spanning 150 yr -> proves minSplitClusterLen === 2!)
+      mk('split2_0', { site: 'Split2NonT2', lat: 47.6, lon: 10.1, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480, coords: baseVec.map((v, d) => (d === 0 ? v + 0.035 : v)) }),
+      mk('split2_1', { site: 'Split2NonT2', lat: 47.6, lon: 10.1, dateMeanCe: 600, cal14cMinCe: 570, cal14cMaxCe: 630, coords: baseVec.map((v, d) => (d === 0 ? v - 0.035 : v)) }),
       // 3-burial kinship-reduced Tier-2 site ([450, 455(kin->450), 600] -> unsplit MIS forms T2 [450,600], split would yield two T3s; only unsplitFormsT2 keeps T2!)
       mk('keep_t2kin_0', { site: 'KeepT2Kin', lat: 47.1, lon: 11.4, dateMeanCe: 450, cal14cMinCe: 420, cal14cMaxCe: 480, snpCount: 220_000 }),
       mk('keep_t2kin_1', {
@@ -2376,6 +2379,12 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
     const kt2 = onRes.siteAnchors.filter(a => a.site === 'KeepT2' && !a.excludeFromKde);
     assert.equal(kt2.length, 1, 'KeepT2 (n=2) must emit exactly 1 active Tier-2 anchor');
     assert.equal(kt2[0].anchorTier, 'tier2_concordant_pair');
+
+    const sp2Off = offRes.siteAnchors.filter(a => a.site === 'Split2NonT2' && !a.excludeFromKde);
+    const sp2On = onRes.siteAnchors.filter(a => a.site === 'Split2NonT2' && !a.excludeFromKde);
+    assert.equal(sp2Off.length, 1, 'Split2NonT2 stays 1 Tier-3 anchor when allowTier3SubStratumSplit=false');
+    assert.equal(sp2On.length, 2, 'Split2NonT2 (n=2, d_25=0.070 > 0.065, >100 yr apart) must split into 2 Tier-3 anchors under minSplitClusterLen=2');
+    assert.equal(sp2On.every(a => a.anchorTier === 'tier3_regional_concordant_fill'), true);
 
     const kt2Kin = onRes.siteAnchors.filter(a => a.site === 'KeepT2Kin' && !a.excludeFromKde);
     assert.equal(kt2Kin.length, 1, 'KeepT2Kin (n=3 kinship-reduced Tier-2) must stay intact as 1 Tier-2 anchor');
@@ -2483,6 +2492,322 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       bpWithLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
       bpNoLow.map(a => [a.anchorTier, a.n, a.dateMeanCe]),
       'pass1SplitTier3Ids must preserve Pass-1 split Tier-3 boundary site (580 CE <= 500 + 100) identically in two-pass mode',
+    );
+  });
+
+  it('v4.6.0 allowPooledLowCoverageTier1 rescues clean n>=3 same-site same-century 15k-30k pools (>=60k sum, MAD<=0.012) with zero single-burial noise', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const baseVec = Array.from({ length: 25 }, (_, d) => (d === 0 ? 0.02 : d === 1 ? -0.01 : 0));
+    const nearVec = (delta0, delta1 = 0) => baseVec.map((v, d) => (d === 0 ? v + delta0 : d === 1 ? v + delta1 : v));
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'medieval',
+      worldScope: 'south_asia',
+      country: 'India',
+      site: 'CleanLowCovSite',
+      groupId: `India_Med_${id}`,
+      lat: 26.8,
+      lon: 75.8,
+      dateMeanCe: 1120,
+      cal14cMinCe: 1080,
+      cal14cMaxCe: 1160,
+      snpCount: 22_000,
+      alphaLsq: 0.965,
+      coords: baseVec,
+      ...overrides,
+    });
+
+    const refs = [
+      mk('ref_a0', { site: 'RefA', lat: 25.2, lon: 74.0, snpCount: 180_000, alphaLsq: 0.996 }),
+      mk('ref_a1', { site: 'RefA', lat: 25.2, lon: 74.0, snpCount: 190_000, alphaLsq: 0.997, coords: nearVec(0.002) }),
+      mk('ref_a2', { site: 'RefA', lat: 25.2, lon: 74.0, snpCount: 170_000, alphaLsq: 0.996, coords: nearVec(-0.002) }),
+      mk('ref_b0', { site: 'RefB', lat: 28.0, lon: 77.2, snpCount: 180_000, alphaLsq: 0.996, coords: nearVec(0.003) }),
+      mk('ref_b1', { site: 'RefB', lat: 28.0, lon: 77.2, snpCount: 175_000, alphaLsq: 0.996, coords: nearVec(0.001) }),
+      mk('ref_b2', { site: 'RefB', lat: 28.0, lon: 77.2, snpCount: 185_000, alphaLsq: 0.997, coords: nearVec(0.004) }),
+    ];
+
+    const qualifyingOnly = [
+      ...refs,
+      mk('ok_0', { coords: nearVec(0.001) }),
+      mk('ok_1', { dateMeanCe: 1150, cal14cMinCe: 1110, cal14cMaxCe: 1190, coords: nearVec(-0.001) }),
+      mk('ok_2', { dateMeanCe: 1195, cal14cMinCe: 1155, cal14cMaxCe: 1235, coords: nearVec(0.002) }),
+      mk('mix_hi', { site: 'MixedPromoteSite', lat: 27.5, lon: 73.0, snpCount: 35_000, alphaLsq: 0.990 }),
+      mk('mix_lo0', { site: 'MixedPromoteSite', lat: 27.5, lon: 73.0, snpCount: 22_000, coords: nearVec(0.001) }),
+      mk('mix_lo1', { site: 'MixedPromoteSite', lat: 27.5, lon: 73.0, snpCount: 22_000, coords: nearVec(-0.001) }),
+      mk('t2p_hi0', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 65_000, alphaLsq: 0.994 }),
+      mk('t2p_hi1', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 62_000, alphaLsq: 0.994, coords: nearVec(0.002) }),
+      mk('t2p_lo0', { site: 'Tier2PromoteSite', lat: 26.0, lon: 73.5, snpCount: 22_000, coords: nearVec(-0.001) }),
+      // Named-culture Pass-1 Tier-1 + 3 co-located unspecified 22k burials must NOT duplicate Tier-1
+      mk('ov_hi0', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: 'Regional_Med', snpCount: 140_000, alphaLsq: 0.996 }),
+      mk('ov_hi1', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: 'Regional_Med', snpCount: 150_000, alphaLsq: 0.996, coords: nearVec(0.001) }),
+      mk('ov_hi2', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: 'Regional_Med', snpCount: 145_000, alphaLsq: 0.996, coords: nearVec(-0.001) }),
+    ];
+
+    const unqualifiedLowCov = [
+      // n=2 with sum >= 60k (40k + 25k = 65k) and alphaLsq=0.965 isolates Pass-3 n >= 3 independently of sumSnps
+      mk('pair65_0', { site: 'PairSum65kSite', lat: 24.0, lon: 76.5, snpCount: 40_000, alphaLsq: 0.965 }),
+      mk('pair65_1', { site: 'PairSum65kSite', lat: 24.0, lon: 76.5, snpCount: 25_000, coords: nearVec(0.001) }),
+      mk('pair_0', { site: 'PairOnlySite', lat: 23.6, lon: 76.8, snpCount: 25_000 }),
+      mk('pair_1', { site: 'PairOnlySite', lat: 23.6, lon: 76.8, snpCount: 25_000, coords: nearVec(0.001) }),
+      mk('lowsum_0', { site: 'LowSumSite', lat: 23.0, lon: 78.0, snpCount: 18_000 }),
+      mk('lowsum_1', { site: 'LowSumSite', lat: 23.0, lon: 78.0, snpCount: 18_000, coords: nearVec(0.001) }),
+      mk('lowsum_2', { site: 'LowSumSite', lat: 23.0, lon: 78.0, snpCount: 18_000, coords: nearVec(-0.001) }),
+      mk('mad_0', { site: 'HighMadSite', lat: 22.0, lon: 79.0, snpCount: 25_000, coords: baseVec.map((v, d) => (d === 0 ? v + 0.048 : v)) }),
+      mk('mad_1', { site: 'HighMadSite', lat: 22.0, lon: 79.0, snpCount: 25_000, coords: baseVec.map((v, d) => (d === 1 ? v + 0.048 : v)) }),
+      mk('mad_2', { site: 'HighMadSite', lat: 22.0, lon: 79.0, snpCount: 25_000, coords: baseVec.map((v, d) => (d === 2 ? v + 0.048 : v)) }),
+      mk('asym_0', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(0.0) }),
+      mk('asym_1', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(0.002) }),
+      mk('asym_2', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(0.026) }),
+      mk('asym_3', { site: 'HighAsymMadSite', lat: 22.3, lon: 79.3, snpCount: 25_000, coords: nearVec(-0.026) }),
+      // 130 yr span (> 100 yr pooledLowCovMaxTemporalSpanYears, <= 200 yr maxTemporalSpanYears)
+      mk('span_0', { site: 'WideSpanSite', lat: 21.0, lon: 80.0, dateMeanCe: 1050, cal14cMinCe: 1010, cal14cMaxCe: 1090, snpCount: 25_000 }),
+      mk('span_1', { site: 'WideSpanSite', lat: 21.0, lon: 80.0, dateMeanCe: 1110, cal14cMinCe: 1070, cal14cMaxCe: 1150, snpCount: 25_000 }),
+      mk('span_2', { site: 'WideSpanSite', lat: 21.0, lon: 80.0, dateMeanCe: 1180, cal14cMinCe: 1140, cal14cMaxCe: 1220, snpCount: 25_000 }),
+      // >1 km spatial separation (~2.2 km apart) isolates pooledLowCovMaxSiteRadiusKm = 1.0 under maxSiteRadiusKm = 10.0
+      mk('far_0', { site: 'FarApartSite', lat: 24.50, lon: 75.0, snpCount: 25_000 }),
+      mk('far_1', { site: 'FarApartSite', lat: 24.52, lon: 75.0, snpCount: 25_000, coords: nearVec(0.001) }),
+      mk('far_2', { site: 'FarApartSite', lat: 24.54, lon: 75.0, snpCount: 25_000, coords: nearVec(-0.001) }),
+      // alphaLsq < 0.94 hard reject
+      mk('loalpha_0', { site: 'LowAlphaSite', lat: 20.5, lon: 77.5, snpCount: 25_000, alphaLsq: 0.91 }),
+      mk('loalpha_1', { site: 'LowAlphaSite', lat: 20.5, lon: 77.5, snpCount: 25_000, alphaLsq: 0.91, coords: nearVec(0.001) }),
+      mk('loalpha_2', { site: 'LowAlphaSite', lat: 20.5, lon: 77.5, snpCount: 25_000, alphaLsq: 0.91, coords: nearVec(-0.001) }),
+      // snpCount < 15_000 hard reject
+      mk('sub15k_0', { site: 'Sub15kSite', lat: 19.8, lon: 78.5, snpCount: 14_000, alphaLsq: 0.97 }),
+      mk('sub15k_1', { site: 'Sub15kSite', lat: 19.8, lon: 78.5, snpCount: 14_000, alphaLsq: 0.97, coords: nearVec(0.001) }),
+      mk('sub15k_2', { site: 'Sub15kSite', lat: 19.8, lon: 78.5, snpCount: 14_000, alphaLsq: 0.97, coords: nearVec(-0.001) }),
+      // Clean isolated single low-coverage burial (n=1, isOutlier=false) must NEVER enter KDE
+      mk('single_clean', { site: 'CleanSingletonSite', lat: 19.2, lon: 76.0, snpCount: 22_000, alphaLsq: 0.97 }),
+      mk('kin_0', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 25_000, kinshipEdges: [{ targetId: 'kin_1', degree: 1.0 }] }),
+      mk('kin_1', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 24_000, kinshipEdges: [{ targetId: 'kin_0', degree: 1.0 }] }),
+      mk('kin_2', { site: 'KinDropSite', lat: 20.0, lon: 81.0, snpCount: 23_000 }),
+      // Unspecified low-cov burials overlapping OverlapNamedT1Site
+      mk('ov_lo0', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: null, snpCount: 22_000, coords: nearVec(0.002) }),
+      mk('ov_lo1', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: null, snpCount: 22_000, coords: nearVec(-0.002) }),
+      mk('ov_lo2', { site: 'OverlapNamedT1Site', lat: 27.1, lon: 76.2, cultureTag: null, snpCount: 22_000, coords: nearVec(0.0) }),
+      mk('ok_traveler', { snpCount: 25_000, isOutlier: true, coords: nearVec(0.25) }),
+    ];
+    const inputs = [...qualifyingOnly, ...unqualifiedLowCov];
+
+    const defRes = pool.compileSiteStratumPools(inputs, {
+      enableThreeTier: true,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+      tier3MinGapKm: 0,
+    });
+    assert.equal(defRes.burials.find(b => b.id === 'ok_0')?.rejected, true);
+    assert.equal(defRes.siteAnchors.some(a => a.site === 'CleanLowCovSite' && !a.excludeFromKde), false);
+
+    // Deliberately use maxSiteRadiusKm=10.0 and omit subStratumSpanYears so Pass 3's own 1.0 km / 100 yr guards are isolated
+    const poolOpts = {
+      enableThreeTier: true,
+      maxSiteRadiusKm: 10.0,
+      maxTemporalSpanYears: 200,
+      tier2MinSnps: 30_000,
+      tier3MinSnps: 30_000,
+      allowTier2CoverageInTier1Pools: true,
+      allowTier2CoverageInTier2Pairs: true,
+      allowTier2CoverageInTier3GapFill: true,
+      allowDistinctTemporalStrataAtSameSite: true,
+      allowTier3SubStratumSplit: true,
+      tier3MinGapKm: 0,
+      calibrateDeepDivergenceScopes: true,
+      allowPooledLowCoverageTier1: true,
+    };
+    const res = pool.compileSiteStratumPools(inputs, poolOpts);
+    const resQualOnly = pool.compileSiteStratumPools(qualifyingOnly, poolOpts);
+    const activeBySite = s => res.siteAnchors.filter(a => a.site === s && !a.excludeFromKde);
+    assert.equal(activeBySite('CleanLowCovSite').length, 1);
+    assert.equal(activeBySite('CleanLowCovSite')[0].anchorTier, 'tier1_site_pool');
+    assert.equal(activeBySite('CleanLowCovSite')[0].n, 3);
+    assert.equal(activeBySite('MixedPromoteSite').length, 1);
+    assert.equal(activeBySite('MixedPromoteSite')[0].anchorTier, 'tier1_site_pool');
+    assert.equal(activeBySite('MixedPromoteSite')[0].n, 3);
+    assert.equal(activeBySite('Tier2PromoteSite').length, 1);
+    assert.equal(activeBySite('Tier2PromoteSite')[0].anchorTier, 'tier1_site_pool');
+    assert.equal(activeBySite('Tier2PromoteSite')[0].n, 3);
+    assert.equal(activeBySite('OverlapNamedT1Site').length, 1, 'Unspecified Pass-3 burials must not duplicate named-culture Tier-1 anchor');
+    assert.equal(activeBySite('PairSum65kSite').length, 0, 'n=2 with sum>=60k must still fail n>=3 gate');
+    assert.equal(activeBySite('PairOnlySite').length, 0);
+    assert.equal(activeBySite('LowSumSite').length, 0);
+    assert.equal(activeBySite('HighMadSite').length, 0);
+    assert.equal(activeBySite('HighAsymMadSite').length, 0);
+    assert.equal(activeBySite('WideSpanSite').length, 0, '130 yr span must fail 100 yr pooledLowCovMaxTemporalSpanYears');
+    assert.equal(activeBySite('FarApartSite').length, 0, '>1 km separation must fail 1.0 km pooledLowCovMaxSiteRadiusKm');
+    assert.equal(activeBySite('LowAlphaSite').length, 0, 'alphaLsq=0.91 < 0.94 must be rejected');
+    assert.equal(activeBySite('Sub15kSite').length, 0, 'snpCount=14000 < 15000 must be rejected');
+    assert.equal(activeBySite('CleanSingletonSite').length, 0, 'clean isolated n=1 22k burial must never enter KDE');
+    assert.equal(activeBySite('KinDropSite').length, 0);
+    assert.equal(res.burials.find(b => b.id === 'loalpha_0')?.rejected, true);
+    assert.equal(res.burials.find(b => b.id === 'sub15k_0')?.rejected, true);
+    assert.equal(res.burials.find(b => b.id === 'single_clean')?.excludeFromKde, true);
+    assert.equal(res.burials.find(b => b.id === 'ok_traveler')?.excludeFromKde, true);
+    assert.equal(res.burials.find(b => b.id === 'pair_0')?.exclusionReasons.includes('pooled_low_coverage_unqualified'), true);
+
+    // Exact 0.000000 KDE delta when injecting unqualified low-coverage pools/singletons alongside qualifying sites
+    const toScalar = out =>
+      out.siteAnchors
+        .filter(a => !a.excludeFromKde)
+        .map(a => ({ id: a.id, lat: a.lat, lon: a.lon, value: a.coords[0] + 0.05, n: a.n }));
+    g25.clearKrigingCache();
+    const kWith = g25.solveScalarKrigingGrid(toScalar(res), 'south_asia', { gridSize: { cols: 40, rows: 28 }, skipContours: true });
+    g25.clearKrigingCache();
+    const kWithout = g25.solveScalarKrigingGrid(toScalar(resQualOnly), 'south_asia', { gridSize: { cols: 40, rows: 28 }, skipContours: true });
+    let maxDelta = 0;
+    for (let i = 0; i < kWith.values.length; i++) {
+      const a = kWith.values[i], b = kWithout.values[i];
+      if (Number.isNaN(a) && Number.isNaN(b)) continue;
+      maxDelta = Math.max(maxDelta, Math.abs(a - b));
+    }
+    assert.equal(maxDelta, 0, `Expected exact 0.000000 KDE delta from unqualified low-coverage burials, got ${maxDelta}`);
+
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinBurialSnps: 5_000 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinSumSnps: 30_000 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMaxMad25d: 0.05 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMaxMedDist25d: 0.09 }), RangeError);
+    assert.throws(() => pool.compileSiteStratumPools(inputs, { allowPooledLowCoverageTier1: true, pooledLowCovMinAlphaLsq: 0.85 }), RangeError);
+
+    // SNP-coverage & alphaLsq monotonicity when allowPooledLowCoverageTier1=true without allowTier2CoverageInTier1Pools
+    const mono35 = [
+      ...refs,
+      mk('m35_0', { site: 'Mono35Site', lat: 26.5, lon: 74.8, snpCount: 35_000, alphaLsq: 0.995 }),
+      mk('m35_1', { site: 'Mono35Site', lat: 26.5, lon: 74.8, snpCount: 35_000, alphaLsq: 0.995, coords: nearVec(0.001) }),
+      mk('m35_2', { site: 'Mono35Site', lat: 26.5, lon: 74.8, snpCount: 35_000, alphaLsq: 0.995, coords: nearVec(-0.001) }),
+      mk('ma_0', { site: 'MonoAlphaSite', lat: 26.9, lon: 74.4, snpCount: 100_000, alphaLsq: 0.987 }),
+      mk('ma_1', { site: 'MonoAlphaSite', lat: 26.9, lon: 74.4, snpCount: 100_000, alphaLsq: 0.987, coords: nearVec(0.001) }),
+      mk('ma_2', { site: 'MonoAlphaSite', lat: 26.9, lon: 74.4, snpCount: 100_000, alphaLsq: 0.987, coords: nearVec(-0.001) }),
+      mk('m35_single', { site: 'Mono35SingleSite', lat: 24.8, lon: 75.2, snpCount: 35_000, alphaLsq: 0.995 }),
+    ];
+    const monoOnly = pool.compileSiteStratumPools(mono35, { allowPooledLowCoverageTier1: true, calibrateDeepDivergenceScopes: true });
+    const monoOnlySite = monoOnly.siteAnchors.filter(a => a.site === 'Mono35Site' && !a.excludeFromKde);
+    assert.equal(monoOnlySite.length, 1, '3x35k must form tier1_site_pool under standalone allowPooledLowCoverageTier1');
+    assert.equal(monoOnlySite[0].anchorTier, 'tier1_site_pool');
+    assert.equal(monoOnlySite[0].n, 3);
+    const monoAlphaSite = monoOnly.siteAnchors.filter(a => a.site === 'MonoAlphaSite' && !a.excludeFromKde);
+    assert.equal(monoAlphaSite.length, 1, '3x100k with alphaLsq=0.987 must form tier1_site_pool under standalone allowPooledLowCoverageTier1');
+    assert.equal(monoAlphaSite[0].anchorTier, 'tier1_site_pool');
+    assert.equal(monoOnly.siteAnchors.filter(a => a.site === 'Mono35SingleSite' && !a.excludeFromKde).length, 0);
+    const monoWithT2 = pool.compileSiteStratumPools(mono35, {
+      enableThreeTier: true,
+      allowPooledLowCoverageTier1: true,
+      allowTier2CoverageInTier2Pairs: true,
+      tier2MinSnps: 30_000,
+      calibrateDeepDivergenceScopes: true,
+    });
+    const monoWithT2Site = monoWithT2.siteAnchors.filter(a => a.site === 'Mono35Site' && !a.excludeFromKde);
+    assert.equal(monoWithT2Site.length, 1, '3x35k must promote to tier1_site_pool even when allowTier2CoverageInTier2Pairs=true');
+    assert.equal(monoWithT2Site[0].anchorTier, 'tier1_site_pool');
+    assert.equal(monoWithT2Site[0].n, 3);
+
+    // Positive control: relaxing pooledLowCovMaxMedDist25d=0.065 admits HighMadSite (medD=0.048, mad25d=0)
+    const relaxedMedRes = pool.compileSiteStratumPools(inputs, { ...poolOpts, pooledLowCovMaxMedDist25d: 0.065 });
+    assert.equal(relaxedMedRes.siteAnchors.filter(a => a.site === 'HighMadSite' && !a.excludeFromKde).length, 1);
+
+    // Pass 3 protects non-superseded active Tier-2 members (both kin-pruned & MAD-trimmed),
+    // drops kin-pruned Tier-3 candidates from tier3CandidatesByCell, and allowTier3SubStratumSplit never splits 2-burial kin pairs.
+    const kinT2Inputs = [
+      ...refs,
+      // KinT2Site: Pass-1 Tier-2 pair [t2_a, t2_b] + 4 Pass-3 burials (p3_kin0 kin to t2_a -> Pass 3 admits [p3_kin1..3] while t2_a stays untouched!)
+      mk('t2_a', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1100, cal14cMinCe: 1060, cal14cMaxCe: 1140, snpCount: 65_000, alphaLsq: 0.994 }),
+      mk('t2_b', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1195, cal14cMinCe: 1155, cal14cMaxCe: 1235, snpCount: 65_000, alphaLsq: 0.994, coords: nearVec(0.001) }),
+      mk('p3_kin0', {
+        site: 'KinT2Site',
+        lat: 26.2,
+        lon: 75.0,
+        dateMeanCe: 1090,
+        cal14cMinCe: 1050,
+        cal14cMaxCe: 1130,
+        snpCount: 200_000,
+        alphaLsq: 0.96,
+        kinshipEdges: [{ targetId: 't2_a', degree: 1.0 }],
+      }),
+      mk('p3_kin1', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1095, cal14cMinCe: 1055, cal14cMaxCe: 1135, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(0.001) }),
+      mk('p3_kin2', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1105, cal14cMinCe: 1065, cal14cMaxCe: 1145, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(-0.001) }),
+      mk('p3_kin3', { site: 'KinT2Site', lat: 26.2, lon: 75.0, dateMeanCe: 1100, cal14cMinCe: 1060, cal14cMaxCe: 1140, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(0.002) }),
+      // TrimT2Site: surviving Tier-2 pair [trim_t2a, trim_t2b] at nearVec(0.03) + 3 tight Pass-3 burials at nearVec(0) -> trim_t2a is in trimmedIds yet stays untouched!
+      mk('trim_t2a', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1100, cal14cMinCe: 1060, cal14cMaxCe: 1140, snpCount: 65_000, alphaLsq: 0.994, coords: nearVec(0.03) }),
+      mk('trim_t2b', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1195, cal14cMinCe: 1155, cal14cMaxCe: 1235, snpCount: 65_000, alphaLsq: 0.994, coords: nearVec(0.031) }),
+      mk('p3_tr0', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1090, cal14cMinCe: 1050, cal14cMaxCe: 1130, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(0.0) }),
+      mk('p3_tr1', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1095, cal14cMinCe: 1055, cal14cMaxCe: 1135, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(0.0005) }),
+      mk('p3_tr2', { site: 'TrimT2Site', lat: 25.8, lon: 75.4, dateMeanCe: 1100, cal14cMinCe: 1060, cal14cMaxCe: 1140, snpCount: 25_000, alphaLsq: 0.965, coords: nearVec(-0.0005) }),
+      // Cross-site Tier-3 candidate (>=200k SNPs) with direct kinship edge to Pass-1 Tier-1 member ref_a0 must be pruned out of tier3CandidatesByCell
+      mk('t3_kin_bad', {
+        site: 'T3KinDropSite',
+        lat: 25.4,
+        lon: 74.2,
+        dateMeanCe: 1120,
+        cal14cMinCe: 1080,
+        cal14cMaxCe: 1160,
+        snpCount: 220_000,
+        alphaLsq: 0.996,
+        kinshipEdges: [{ targetId: 'ref_a0', degree: 1.0 }],
+      }),
+      // 2-burial 1st-degree kin pair (>=200k SNPs) separated by 120 yr must NEVER split into 2 active Tier-3 anchors under allowTier3SubStratumSplit
+      mk('kp_0', { site: 'KinPairSplitSite', lat: 26.6, lon: 76.4, dateMeanCe: 1000, cal14cMinCe: 960, cal14cMaxCe: 1040, snpCount: 220_000, alphaLsq: 0.996 }),
+      mk('kp_1', {
+        site: 'KinPairSplitSite',
+        lat: 26.6,
+        lon: 76.4,
+        dateMeanCe: 1120,
+        cal14cMinCe: 1080,
+        cal14cMaxCe: 1160,
+        snpCount: 210_000,
+        alphaLsq: 0.996,
+        kinshipEdges: [{ targetId: 'kp_0', degree: 1.0 }],
+      }),
+    ];
+    const kinT2Opts = {
+      enableThreeTier: true,
+      maxSiteRadiusKm: 1.0,
+      maxTemporalSpanYears: 200,
+      subStratumSpanYears: 100,
+      tier2MinSnps: 50_000,
+      tier3MinGapKm: 0,
+      allowDistinctTemporalStrataAtSameSite: true,
+      allowTier3SubStratumSplit: true,
+      allowPooledLowCoverageTier1: true,
+      calibrateDeepDivergenceScopes: true,
+    };
+    const kinT2Res = pool.compileSiteStratumPools(kinT2Inputs, kinT2Opts);
+    const t2aState = kinT2Res.burials.find(b => b.id === 't2_a');
+    assert.equal(t2aState?.excludeFromKde, false, 'Surviving Tier-2 member t2_a must remain active');
+    assert.equal(t2aState?.kinPrunedFromAnchor, false, 'Surviving Tier-2 member t2_a must not be mutated to kinPrunedFromAnchor=true');
+    assert.equal(t2aState?.localTrimOutlier, false, 'Surviving Tier-2 member t2_a must not be mutated to localTrimOutlier=true');
+    const kinSiteT1 = kinT2Res.siteAnchors.filter(a => a.site === 'KinT2Site' && !a.excludeFromKde && a.anchorTier === 'tier1_site_pool');
+    assert.equal(kinSiteT1.length, 1, 'KinT2Site emits Pass-3 Tier-1 [p3_kin1..3] while dropping p3_kin0 via Q-06');
+    assert.equal(kinSiteT1[0].memberIds.includes('p3_kin0'), false, 'Q-06: p3_kin0 must be excluded from Pass-3 Tier-1');
+    const trimT2aState = kinT2Res.burials.find(b => b.id === 'trim_t2a');
+    assert.equal(trimT2aState?.excludeFromKde, false, 'Surviving Tier-2 member trim_t2a must remain active');
+    assert.equal(trimT2aState?.localTrimOutlier, false, 'Surviving Tier-2 member trim_t2a must not be mutated to localTrimOutlier=true');
+    assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'TrimT2Site' && !a.excludeFromKde && a.anchorTier === 'tier1_site_pool').length, 1);
+    assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'T3KinDropSite' && !a.excludeFromKde).length, 0, 'kinToT1 Tier-3 candidate must be purged from tier3CandidatesByCell');
+    assert.equal(kinT2Res.siteAnchors.filter(a => a.site === 'KinPairSplitSite' && !a.excludeFromKde).length, 1, '2-burial 1st-degree kin pair separated by >100 yr must never split into 2 active Tier-3 anchors');
+    assert.equal(kinT2Res.burials.find(b => b.id === 'kp_1')?.kinPrunedFromAnchor, true, 'Lower-SNP kin kp_1 must be kin-pruned');
+
+    // Isolate tier3CandidatesByCell cleanup when Pass 3 triggers (pass3TriggerBurials > 0) with zero admitted Pass-3 pools
+    const zeroAdmitT3DropRes = pool.compileSiteStratumPools(
+      [
+        ...refs,
+        mk('unqual_lo', { site: 'UnqualSoloSite', lat: 24.2, lon: 75.6, snpCount: 22_000, alphaLsq: 0.965 }),
+        mk('t3_kin_bad_solo', {
+          site: 'T3KinDropSoloSite',
+          lat: 25.4,
+          lon: 74.2,
+          dateMeanCe: 1120,
+          cal14cMinCe: 1080,
+          cal14cMaxCe: 1160,
+          snpCount: 220_000,
+          alphaLsq: 0.996,
+          kinshipEdges: [{ targetId: 'ref_a0', degree: 1.0 }],
+        }),
+      ],
+      kinT2Opts,
+    );
+    assert.equal(
+      zeroAdmitT3DropRes.siteAnchors.filter(a => a.site === 'T3KinDropSoloSite' && !a.excludeFromKde).length,
+      0,
+      'kinToT1 Tier-3 candidate must be purged from tier3CandidatesByCell even when admittedPass3Ids is empty',
     );
   });
 });
