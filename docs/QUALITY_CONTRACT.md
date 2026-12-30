@@ -1,7 +1,7 @@
 ---
 title: Quality, Security, and Performance Contract
 audience: both
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 review_cadence_days: 90
 owner: CameronImmesoete
 ---

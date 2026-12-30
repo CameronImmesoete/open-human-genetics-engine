@@ -44,26 +44,15 @@ import { averageVectors, foldSearchText, formatG25Line } from './parser.js';
 import {
   acceptPrunedPincerSolution,
   buildHierarchicalFitPanel,
-  DEFAULT_CENTROID_WEIGHT_CAP,
-  DEFAULT_DISTANCE_PRIOR_LAMBDA,
   DEFAULT_PARSIMONY_MAX_SOURCES,
-  DEFAULT_PARSIMONY_REGRET_EPS,
   DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES,
-  DEFAULT_TIKHONOV_LAMBDA,
   detectTwoSidedPincerPrune,
   extractSortedPieSlices,
   isAdmixedOrDiasporaPincerTarget,
+  makeStratifiedCentroidSample,
   prepareRegularizedSimplex,
   refineWithPincerGuard,
   solveHierarchicalParsimoniousFit,
-  solveRegularizedSimplex,
-  weightedStratifiedCentroid,
-  weightedSubgroupCentroid,
-  type HierarchicalParsimoniousOptions,
-  type HierarchicalParsimoniousResult,
-  type PreparedRegularizedSimplex,
-  type RegularizedSimplexOptions,
-  type RegularizedSimplexSolution,
   type TwoSidedPincerCandidate,
   type WeightedCoordItem,
 } from './principledSolver.js';
@@ -90,15 +79,22 @@ import {
 export {
   DEFAULT_CENTROID_WEIGHT_CAP,
   DEFAULT_DISTANCE_PRIOR_LAMBDA,
+  DEFAULT_DISTANCE_PRIOR_SCALE,
+  DEFAULT_GEODESIC_PRIOR_LAMBDA,
+  DEFAULT_GEODESIC_SCALE_KM,
   DEFAULT_PARSIMONY_MAX_SOURCES,
   DEFAULT_PARSIMONY_REGRET_EPS,
   DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES,
+  DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS,
   DEFAULT_TIKHONOV_LAMBDA,
-  listModernGroups,
+  geodesicSaturationPenalty,
+  haversineDistanceKm,
   prepareRegularizedSimplex,
+  rationalDistancePriorCost,
   solveHierarchicalParsimoniousFit,
   solveRegularizedSimplex,
   weightedStratifiedCentroid,
+  weightedStratifiedGeoCentroid,
   weightedSubgroupCentroid,
   type HierarchicalParsimoniousOptions,
   type HierarchicalParsimoniousResult,
@@ -106,7 +102,8 @@ export {
   type RegularizedSimplexOptions,
   type RegularizedSimplexSolution,
   type WeightedCoordItem,
-};
+} from './principledSolver.js';
+export { listModernGroups };
 
 const SLOT_COUNT = 500;
 const ENSEMBLE_RUNS = 16;
@@ -2648,7 +2645,7 @@ export function buildGroupCentroids(
         grouped.set(groupKey, subMap);
       }
       const list = subMap.get(subKey);
-      const item: WeightedCoordItem = { coords: m.coords, n: m.n };
+      const item: WeightedCoordItem = { coords: m.coords, n: m.n, lat: m.lat, lon: m.lon };
       if (list) list.push(item);
       else subMap.set(subKey, [item]);
     }
@@ -2661,21 +2658,11 @@ export function buildGroupCentroids(
       const subMap = grouped.get(group);
       if (!subMap || subMap.size === 0) continue;
       seen.add(group);
-      out.push({
-        id: `mod_centroid_${group}`,
-        label: `${group}:Centroid`,
-        group,
-        coords: weightedStratifiedCentroid(subMap),
-      });
+      out.push(makeStratifiedCentroidSample(`mod_centroid_${group}`, group, subMap));
     }
     for (const [group, subMap] of grouped.entries()) {
       if (seen.has(group) || subMap.size === 0) continue;
-      out.push({
-        id: `mod_centroid_${group}`,
-        label: `${group}:Centroid`,
-        group,
-        coords: weightedStratifiedCentroid(subMap),
-      });
+      out.push(makeStratifiedCentroidSample(`mod_centroid_${group}`, group, subMap));
     }
     return out;
   }
@@ -2714,7 +2701,7 @@ export function buildGroupCentroids(
         grouped.set(gk, subMap);
       }
       const list = subMap.get(c.subgroup);
-      const item: WeightedCoordItem = { coords: c.coords, n: c.n };
+      const item: WeightedCoordItem = { coords: c.coords, n: c.n, lat: c.lat, lon: c.lon };
       if (list) list.push(item);
       else subMap.set(c.subgroup, [item]);
     };
@@ -2753,22 +2740,12 @@ export function buildGroupCentroids(
       const subMap = grouped.get(group);
       if (!subMap || subMap.size === 0 || emitted.has(group)) continue;
       emitted.add(group);
-      out.push({
-        id: `anc_centroid_${group}`,
-        label: `${group}:Centroid`,
-        group,
-        coords: weightedStratifiedCentroid(subMap),
-      });
+      out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
     }
     for (const [group, subMap] of grouped.entries()) {
       if (emitted.has(group) || subMap.size === 0) continue;
       emitted.add(group);
-      out.push({
-        id: `anc_centroid_${group}`,
-        label: `${group}:Centroid`,
-        group,
-        coords: weightedStratifiedCentroid(subMap),
-      });
+      out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
     }
     return out;
   }
@@ -2817,7 +2794,12 @@ export function buildGroupCentroids(
       grouped.set(s.group, subMap);
     }
     const list = subMap.get(subKey);
-    const item: WeightedCoordItem = { coords: s.coords, n: s.cohort?.n };
+    const item: WeightedCoordItem = {
+      coords: s.coords,
+      n: s.cohort?.n,
+      lat: s.lat ?? s.cohort?.lat,
+      lon: s.lon ?? s.cohort?.lon,
+    };
     if (list) list.push(item);
     else subMap.set(subKey, [item]);
   }
@@ -2825,12 +2807,7 @@ export function buildGroupCentroids(
   for (const group of bundle.activeGroups) {
     const subMap = grouped.get(group);
     if (!subMap || subMap.size === 0) continue;
-    out.push({
-      id: `anc_centroid_${group}`,
-      label: `${group}:Centroid`,
-      group,
-      coords: weightedStratifiedCentroid(subMap),
-    });
+    out.push(makeStratifiedCentroidSample(`anc_centroid_${group}`, group, subMap));
   }
   return out;
 }
@@ -3513,6 +3490,8 @@ export function computeMapAncestryPies(
       maxSources: maxSourcesCap,
       lowerBounds,
       excludedMask,
+      targetLat: ptLat,
+      targetLon: ptLon,
     });
 
     const hasPins = knownGroupPinning && appliedPins.length > 0;
@@ -3532,6 +3511,8 @@ export function computeMapAncestryPies(
         lowerBounds,
         excludedMask,
         strictUnpinned: !hasPins,
+        targetLat: ptLat,
+        targetLon: ptLon,
       });
     }
 
@@ -3651,6 +3632,8 @@ export function computeMapAncestryPies(
                   }
                 : undefined,
               useNopPanel ? getNorthOfPanamaMask() : null,
+              ref.lat,
+              ref.lon,
             );
             cachedFit = { distance: refFit.distance, slices: refFit.fullSlices };
             constituentFitCache.set(cKey, cachedFit);

@@ -406,6 +406,10 @@ export interface SourceSample {
   readonly group: string;
   readonly coords: G25Vector;
   readonly cohort?: AncientCohort;
+  /** Optional WGS84 centroid latitude (degrees) for smooth universal geodesic dispersion regularization. */
+  readonly lat?: number;
+  /** Optional WGS84 centroid longitude (degrees) for smooth universal geodesic dispersion regularization. */
+  readonly lon?: number;
 }
 
 export interface GroupShare {

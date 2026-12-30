@@ -4,23 +4,98 @@ import { G25_DIMENSIONS } from './types.js';
 /** Default sample-size square-root cap for stratified centroid weighting (`n = 4` saturation). */
 export const DEFAULT_CENTROID_WEIGHT_CAP = 2;
 
-/** Default full-rank distance-weighted Tikhonov regularization parameter (`lambda * sum(d_i^2 * w_i^2)`). */
-export const DEFAULT_TIKHONOV_LAMBDA = 0.015;
+/** Default full-rank distance-weighted Tikhonov SPD conditioning parameter (`lambda * sum(d_i^2 * w_i^2)`). */
+export const DEFAULT_TIKHONOV_LAMBDA = 0.002;
 
-/** Default linear distance-squared prior weight (0 = pure full-rank Tikhonov SPD conditioning). */
-export const DEFAULT_DISTANCE_PRIOR_LAMBDA = 0;
+/**
+ * Default Wasserstein-2 linear proximal-source prior weight (`lambda_w2 * sum(psi_tau(d_i^2) * w_i)`).
+ * By the Euclidean bias-variance identity, `sum(w_i ||a_i - y||^2) = ||Aw - y||^2 + sum(w_i ||a_i - Aw||^2)`,
+ * directly penalizing within-mixture genetic dispersion variance without rewarding hull-corner splitting.
+ */
+export const DEFAULT_DISTANCE_PRIOR_LAMBDA = 0.078;
 
-/** Empirical G25 25D Euclidean residual noise floor for regret-gated parsimonious elimination. */
-export const DEFAULT_PARSIMONY_REGRET_EPS = 0.0028;
+/**
+ * Rational saturation scale `tau` (in 25D G25 units) for the bounded Wasserstein-2 prior
+ * `psi_tau(d^2) = d^2 / sqrt(1 + (d^2 / tau^2)^2)`. Preserves ~95%+ exact quadratic `d^2`
+ * throughout intra-continental hull-corner noise (`d <= 0.14`) while smoothly saturating at `tau^2`
+ * for genuine inter-continental migrations (`d >= 0.30`) so real 5-15% distant admixtures are preserved.
+ */
+export const DEFAULT_DISTANCE_PRIOR_SCALE = 0.168;
 
-/** Tighter noise floor for subgroup-granularity parsimonious dust pruning (cardinality + far-corner gated). */
-export const DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS = 0;
+/**
+ * Default smooth saturating universal geodesic dispersion tie-breaker weight (in squared-G25 units).
+ * Bounded strictly below `(0.006)^2` so genetically demanded long-distance migrations still win cleanly
+ * while pure-noise near-collinear ties resolve to geographically proximate sources.
+ */
+export const DEFAULT_GEODESIC_PRIOR_LAMBDA = 3.5e-5;
+
+/** Characteristic geodesic half-saturation radius in kilometers (`phi(g) = g^2 / (g^2 + g_0^2)`). */
+export const DEFAULT_GEODESIC_SCALE_KM = 1500;
+
+/** Empirical G25 25D Euclidean residual noise floor for parent-mode regret-gated parsimonious elimination. */
+export const DEFAULT_PARSIMONY_REGRET_EPS = 0.0018;
+
+/** Calibrated residual noise floor for subgroup-granularity regret-gated parsimonious elimination. */
+export const DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS = 0.0008;
+
+/** Smooth saturating Rational-W2 distance-squared cost: `d^2 / sqrt(1 + (d^2 / tau^2)^2)` (exact `d^2` when `tau = Infinity`). */
+export function rationalDistancePriorCost(
+  distSq: number,
+  scale: number = DEFAULT_DISTANCE_PRIOR_SCALE,
+): number {
+  if (!Number.isFinite(distSq) || distSq <= 0) return 0;
+  if (scale === Infinity) return distSq;
+  const effScale = Number.isFinite(scale) && scale > 0 ? scale : DEFAULT_DISTANCE_PRIOR_SCALE;
+  const ratio = distSq / (effScale * effScale);
+  return distSq / Math.sqrt(1 + ratio * ratio);
+}
 
 /** Default maximum retained source groups in parent granularity mode. */
 export const DEFAULT_PARSIMONY_MAX_SOURCES = 4;
 
 /** Default maximum retained source groups in subgroup granularity mode. */
 export const DEFAULT_SUBGROUP_PARSIMONY_MAX_SOURCES = 6;
+
+const EARTH_RADIUS_KM = 6371.0088;
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+
+/** Great-circle WGS84 haversine distance in kilometers between two `(lat, lon)` coordinates. */
+export function haversineDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  if (
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lon2)
+  ) {
+    return 0;
+  }
+  const dLat = (lat2 - lat1) * DEG_TO_RAD;
+  const dLon = (lon2 - lon1) * DEG_TO_RAD;
+  const sinLat = Math.sin(0.5 * dLat);
+  const sinLon = Math.sin(0.5 * dLon);
+  const a =
+    sinLat * sinLat +
+    Math.cos(lat1 * DEG_TO_RAD) * Math.cos(lat2 * DEG_TO_RAD) * sinLon * sinLon;
+  const clamped = a <= 0 ? 0 : a >= 1 ? 1 : a;
+  return 2 * EARTH_RADIUS_KM * Math.atan2(Math.sqrt(clamped), Math.sqrt(1 - clamped));
+}
+
+/** Smooth saturating geodesic dispersion penalty in `[0, 1)`: `g^2 / (g^2 + g_0^2)`. */
+export function geodesicSaturationPenalty(
+  distanceKm: number,
+  scaleKm: number = DEFAULT_GEODESIC_SCALE_KM,
+): number {
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) return 0;
+  const effScale = Number.isFinite(scaleKm) && scaleKm > 0 ? scaleKm : DEFAULT_GEODESIC_SCALE_KM;
+  const gSq = distanceKm * distanceKm;
+  return gSq / (gSq + effScale * effScale);
+}
 
 const WEIGHT_DUST_EPS = 1e-5;
 const FW_TOL = 1e-12;
@@ -153,6 +228,8 @@ function solveSmallKkt(
 export interface WeightedCoordItem {
   readonly coords: G25Vector;
   readonly n?: number;
+  readonly lat?: number;
+  readonly lon?: number;
 }
 
 /**
@@ -204,12 +281,91 @@ export function weightedStratifiedCentroid(
   return out as unknown as G25Vector;
 }
 
+/**
+ * Compute a subgroup-stratified spherical geographic centroid (`min(sqrt(count_s), cap)`-weighted)
+ * using 3D unit-sphere vectors so antimeridian crossings wrap cleanly without longitudinal distortion.
+ */
+export function weightedStratifiedGeoCentroid(
+  subgroups: ReadonlyMap<string, readonly WeightedCoordItem[]>,
+  cap: number = DEFAULT_CENTROID_WEIGHT_CAP,
+): { readonly lat: number; readonly lon: number } | undefined {
+  const effCap = Number.isFinite(cap) && cap > 0 ? cap : DEFAULT_CENTROID_WEIGHT_CAP;
+  let gx = 0;
+  let gy = 0;
+  let gz = 0;
+  let wSum = 0;
+  for (const list of subgroups.values()) {
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    let validCount = 0;
+    for (let i = 0; i < list.length; i++) {
+      const lat = list[i].lat;
+      const lon = list[i].lon;
+      if (
+        lat === undefined ||
+        lon === undefined ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        lat < -90 ||
+        lat > 90 ||
+        lon < -180 ||
+        lon > 180
+      ) {
+        continue;
+      }
+      const la = lat * DEG_TO_RAD;
+      const lo = lon * DEG_TO_RAD;
+      const cosLa = Math.cos(la);
+      sx += cosLa * Math.cos(lo);
+      sy += cosLa * Math.sin(lo);
+      sz += Math.sin(la);
+      validCount += 1;
+    }
+    if (validCount === 0) continue;
+    const mag = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    if (mag <= 1e-12) continue;
+    const w = Math.min(Math.sqrt(validCount), effCap);
+    const invM = w / mag;
+    gx += sx * invM;
+    gy += sy * invM;
+    gz += sz * invM;
+    wSum += w;
+  }
+  if (wSum <= 0) return undefined;
+  const norm = Math.sqrt(gx * gx + gy * gy + gz * gz);
+  if (norm <= 1e-12) return undefined;
+  const lat = Math.atan2(gz, Math.sqrt(gx * gx + gy * gy)) * RAD_TO_DEG;
+  const lon = Math.atan2(gy, gx) * RAD_TO_DEG;
+  return { lat: Object.is(lat, -0) ? 0 : lat, lon: Object.is(lon, -0) ? 0 : lon };
+}
+
+/** Build a stratified `SourceSample` centroid carrying both 25D G25 coordinates and spherical `(lat, lon)`. */
+export function makeStratifiedCentroidSample(
+  id: string,
+  group: string,
+  subgroups: ReadonlyMap<string, readonly WeightedCoordItem[]>,
+  cap: number = DEFAULT_CENTROID_WEIGHT_CAP,
+): SourceSample {
+  const geo = weightedStratifiedGeoCentroid(subgroups, cap);
+  return {
+    id,
+    label: `${group}:Centroid`,
+    group,
+    coords: weightedStratifiedCentroid(subgroups, cap),
+    ...(geo ? { lat: geo.lat, lon: geo.lon } : {}),
+  };
+}
+
 export interface PreparedRegularizedSimplex {
   readonly sources: readonly SourceSample[];
   readonly k: number;
   readonly coordsFlat: Float64Array;
   readonly gram: Float64Array;
   readonly normSq: Float64Array;
+  readonly sourceLats: Float64Array;
+  readonly sourceLons: Float64Array;
+  readonly hasGeoCoords: boolean;
   /** O(1) lookup from unique source group name to its index (populated when source groups are unique). */
   readonly uniqueGroupIndex: ReadonlyMap<string, number> | null;
   readonly workspace: {
@@ -241,6 +397,11 @@ export interface PreparedRegularizedSimplex {
 export interface RegularizedSimplexOptions {
   readonly tikhonovLambda?: number;
   readonly distancePriorLambda?: number;
+  readonly distancePriorScale?: number;
+  readonly geodesicPriorLambda?: number;
+  readonly geodesicScaleKm?: number;
+  readonly targetLat?: number;
+  readonly targetLon?: number;
   readonly adcPenalty?: AdcPenalty;
   readonly lowerBounds?: Readonly<Record<string, number>> | Float64Array;
   readonly allowedMask?: Uint8Array;
@@ -264,12 +425,35 @@ export function prepareRegularizedSimplex(
   const coordsFlat = new Float64Array(k * G25_DIMENSIONS);
   const gram = new Float64Array(k * k);
   const normSq = new Float64Array(k);
+  const sourceLats = new Float64Array(k);
+  const sourceLons = new Float64Array(k);
+  let hasGeoCoords = false;
 
   for (let i = 0; i < k; i++) {
-    const c = sources[i].coords;
+    const src = sources[i];
+    const c = src.coords;
     const off = i * G25_DIMENSIONS;
     for (let d = 0; d < G25_DIMENSIONS; d++) {
       coordsFlat[off + d] = c[d];
+    }
+    const rawLat = src.lat ?? src.cohort?.lat;
+    const rawLon = src.lon ?? src.cohort?.lon;
+    if (
+      rawLat !== undefined &&
+      rawLon !== undefined &&
+      Number.isFinite(rawLat) &&
+      Number.isFinite(rawLon) &&
+      rawLat >= -90 &&
+      rawLat <= 90 &&
+      rawLon >= -180 &&
+      rawLon <= 180
+    ) {
+      sourceLats[i] = rawLat;
+      sourceLons[i] = rawLon;
+      hasGeoCoords = true;
+    } else {
+      sourceLats[i] = Number.NaN;
+      sourceLons[i] = Number.NaN;
     }
   }
   for (let i = 0; i < k; i++) {
@@ -304,6 +488,9 @@ export function prepareRegularizedSimplex(
     coordsFlat,
     gram,
     normSq,
+    sourceLats,
+    sourceLons,
+    hasGeoCoords,
     uniqueGroupIndex: allUnique ? grpIdx : null,
     workspace: {
       yDotA: new Float64Array(k),
@@ -791,6 +978,11 @@ export function solveRegularizedSimplex(
       : Number.isFinite(rawTik) && rawTik >= 0
         ? rawTik
         : DEFAULT_TIKHONOV_LAMBDA;
+  const rawAdc = options.adcPenalty;
+  const adcPenalty =
+    rawAdc !== undefined && Number.isFinite(rawAdc) && rawAdc >= 0 ? rawAdc : 0;
+  const hasAdc = adcPenalty > 0;
+  const halfAdc = 0.5 * adcPenalty;
   const rawLin = options.distancePriorLambda;
   const lambdaLin =
     rawLin === undefined
@@ -798,11 +990,38 @@ export function solveRegularizedSimplex(
       : Number.isFinite(rawLin) && rawLin >= 0
         ? rawLin
         : DEFAULT_DISTANCE_PRIOR_LAMBDA;
-  const rawAdc = options.adcPenalty;
-  const adcPenalty =
-    rawAdc !== undefined && Number.isFinite(rawAdc) && rawAdc >= 0 ? rawAdc : 0;
-  const hasAdc = adcPenalty > 0;
-  const halfAdc = 0.5 * adcPenalty;
+  const rawDistScale = options.distancePriorScale;
+  const distPriorScale =
+    rawDistScale === undefined
+      ? DEFAULT_DISTANCE_PRIOR_SCALE
+      : rawDistScale === Infinity || (Number.isFinite(rawDistScale) && rawDistScale > 0)
+        ? rawDistScale
+        : DEFAULT_DISTANCE_PRIOR_SCALE;
+  const rawGeo = options.geodesicPriorLambda;
+  const lambdaGeo =
+    rawGeo === undefined
+      ? DEFAULT_GEODESIC_PRIOR_LAMBDA
+      : Number.isFinite(rawGeo) && rawGeo >= 0
+        ? rawGeo
+        : DEFAULT_GEODESIC_PRIOR_LAMBDA;
+  const rawGeoScale = options.geodesicScaleKm;
+  const geoScaleKm =
+    rawGeoScale !== undefined && Number.isFinite(rawGeoScale) && rawGeoScale > 0
+      ? rawGeoScale
+      : DEFAULT_GEODESIC_SCALE_KM;
+  const targetLat = options.targetLat;
+  const targetLon = options.targetLon;
+  const useGeo =
+    lambdaGeo > 0 &&
+    prepared.hasGeoCoords &&
+    targetLat !== undefined &&
+    targetLon !== undefined &&
+    Number.isFinite(targetLat) &&
+    Number.isFinite(targetLon) &&
+    targetLat >= -90 &&
+    targetLat <= 90 &&
+    targetLon >= -180 &&
+    targetLon <= 180;
 
   const { yDotA, distsSq, penVec, diagReg, linCost, wCur } = workspace;
   let ySq: number;
@@ -821,6 +1040,7 @@ export function solveRegularizedSimplex(
       t15 * t15 + t16 * t16 + t17 * t17 + t18 * t18 + t19 * t19 +
       t20 * t20 + t21 * t21 + t22 * t22 + t23 * t23 + t24 * t24;
     workspace.lastYSq = ySq;
+    const { sourceLats, sourceLons } = prepared;
     for (let i = 0; i < k; i++) {
       const o = i * G25_DIMENSIONS;
       const dot =
@@ -833,7 +1053,15 @@ export function solveRegularizedSimplex(
       const dSq = Math.max(0, normSq[i] + ySq - 2 * dot);
       distsSq[i] = dSq;
       diagReg[i] = lambdaTik * dSq;
-      linCost[i] = lambdaLin * dSq;
+      let geoTerm = 0;
+      if (useGeo) {
+        const sLat = sourceLats[i];
+        const sLon = sourceLons[i];
+        if (Number.isFinite(sLat) && Number.isFinite(sLon)) {
+          geoTerm = lambdaGeo * geodesicSaturationPenalty(haversineDistanceKm(targetLat, targetLon, sLat, sLon), geoScaleKm);
+        }
+      }
+      linCost[i] = lambdaLin * rationalDistancePriorCost(dSq, distPriorScale) + geoTerm;
       penVec[i] = hasAdc ? halfAdc * Math.sqrt(dSq) : 0;
     }
   }
@@ -1006,6 +1234,11 @@ export interface HierarchicalParsimoniousOptions {
   readonly isSubgroupMode?: boolean;
   readonly tikhonovLambda?: number;
   readonly distancePriorLambda?: number;
+  readonly distancePriorScale?: number;
+  readonly geodesicPriorLambda?: number;
+  readonly geodesicScaleKm?: number;
+  readonly targetLat?: number;
+  readonly targetLon?: number;
   readonly adcPenalty?: AdcPenalty;
   readonly regretEps?: number;
   readonly maxSources?: number;
@@ -1038,12 +1271,13 @@ export function solveHierarchicalParsimoniousFit(
 
   const isSubgroupMode = Boolean(options.isSubgroupMode);
   const effAdc: AdcPenalty = options.adcPenalty ?? 0;
-  const tikhonovLambda =
-    options.tikhonovLambda ??
-    (isSubgroupMode ? 0.0001 : DEFAULT_TIKHONOV_LAMBDA);
-  const distancePriorLambda =
-    options.distancePriorLambda ??
-    (isSubgroupMode ? 0 : DEFAULT_DISTANCE_PRIOR_LAMBDA);
+  const tikhonovLambda = options.tikhonovLambda ?? DEFAULT_TIKHONOV_LAMBDA;
+  const distancePriorLambda = options.distancePriorLambda ?? DEFAULT_DISTANCE_PRIOR_LAMBDA;
+  const distancePriorScale = options.distancePriorScale;
+  const geodesicPriorLambda = options.geodesicPriorLambda;
+  const geodesicScaleKm = options.geodesicScaleKm;
+  const targetLat = options.targetLat;
+  const targetLon = options.targetLon;
   const defaultRegretEps = isSubgroupMode
     ? DEFAULT_SUBGROUP_PARSIMONY_REGRET_EPS
     : DEFAULT_PARSIMONY_REGRET_EPS;
@@ -1134,6 +1368,11 @@ export function solveHierarchicalParsimoniousFit(
   let cur = solveRegularizedSimplex(prepared, targetCoords, {
     tikhonovLambda,
     distancePriorLambda,
+    distancePriorScale,
+    geodesicPriorLambda,
+    geodesicScaleKm,
+    targetLat,
+    targetLon,
     adcPenalty: effAdc,
     lowerBounds: subLowerBounds,
     excludedMask,
@@ -1146,7 +1385,7 @@ export function solveHierarchicalParsimoniousFit(
   ): RegularizedSimplexSolution => {
     let sol = startSol;
     const baseDist = sol.distance;
-    const regretEps = baseDist > 0.025 ? Math.min(rawRegretEps, 0.0012) : rawRegretEps;
+    const regretEps = baseDist > 0.035 ? Math.min(rawRegretEps, 0.0014) : rawRegretEps;
 
     let activeCount = 0;
     for (let i = 0; i < k; i++) {
@@ -1205,8 +1444,10 @@ export function solveHierarchicalParsimoniousFit(
       }
     }
     const activeGroups = new Set<string>();
+    let hasDustGroup = false;
     for (const [g, sumW] of aggByGroup.entries()) {
       if (sumW >= 0.005) activeGroups.add(g);
+      else if (sumW > 1e-6 && !protectedGroups.has(g)) hasDustGroup = true;
     }
     for (const pg of protectedGroups) activeGroups.add(pg);
     if (activeGroups.size === 0) {
@@ -1215,6 +1456,36 @@ export function solveHierarchicalParsimoniousFit(
         if (sol.weights[i] > sol.weights[bestI]) bestI = i;
       }
       activeGroups.add(groupBySourceIndex[bestI]);
+    }
+    if (hasDustGroup) {
+      const dustAllowed = prepared.workspace.trialAllowed;
+      let anyAllowed = false;
+      for (let i = 0; i < k; i++) {
+        const keep =
+          activeGroups.has(groupBySourceIndex[i]) &&
+          !(activeExclMask && activeExclMask[i]);
+        dustAllowed[i] = keep ? 1 : 0;
+        if (keep) anyAllowed = true;
+      }
+      if (anyAllowed) {
+        const cleaned = solveRegularizedSimplex(prepared, targetCoords, {
+          tikhonovLambda,
+          distancePriorLambda,
+          distancePriorScale,
+          geodesicPriorLambda,
+          geodesicScaleKm,
+          targetLat,
+          targetLon,
+          adcPenalty: effAdc,
+          lowerBounds: subLowerBounds,
+          allowedMask: dustAllowed,
+          excludedMask: activeExclMask,
+          reuseTargetPrecomp,
+        });
+        if (cleaned.distance - baseDist <= Math.max(regretEps, 0.0012)) {
+          sol = cleaned;
+        }
+      }
     }
     if (regretEps <= 0 && activeGroups.size <= maxSources) return sol;
 
@@ -1335,9 +1606,14 @@ export function solveHierarchicalParsimoniousFit(
     const panelMinDist = Math.sqrt(panelMinDistSq);
     const farCut = Math.max(0.145, panelMinDist * 4.5);
     const farCutSq = farCut * farCut;
+    const extremeDustCut = Math.max(0.28, panelMinDist * 8);
+    const extremeDustCutSq = extremeDustCut * extremeDustCut;
     let hasPotentialFar = false;
     for (let i = 0; i < k; i++) {
-      if (cur.weights[i] >= 0.05 && wsDistsSq[i] >= farCutSq) {
+      if (
+        (cur.weights[i] >= 0.05 && wsDistsSq[i] >= farCutSq) ||
+        (cur.weights[i] >= 0.005 && cur.weights[i] < 0.02 && wsDistsSq[i] >= extremeDustCutSq)
+      ) {
         hasPotentialFar = true;
         break;
       }
@@ -1365,12 +1641,14 @@ export function solveHierarchicalParsimoniousFit(
         for (let i = 0; i < k; i++) {
           const g = groupBySourceIndex[i];
           const gdSq = minDistByGroup.get(g) ?? 0;
+          const gTotal = groupTotalsPre.get(g) ?? 0;
+          const isFarCorner = gdSq >= farCutSq && gTotal >= 0.05;
+          const isExtremeFarDust = gdSq >= extremeDustCutSq && gTotal >= 0.005 && gTotal < 0.02;
           if (
             !nextFarMask[i] &&
             !(hasAnyProtected && protectedIdx[i]) &&
             !protectedGroups.has(g) &&
-            gdSq >= farCutSq &&
-            (groupTotalsPre.get(g) ?? 0) >= 0.095
+            (isFarCorner || isExtremeFarDust)
           ) {
             nextFarMask[i] = 1;
             anyFar = true;
@@ -1388,8 +1666,8 @@ export function solveHierarchicalParsimoniousFit(
         });
         const farPars = applyParsimony(rawFarTrial, nextFarMask);
         if (
-          farPars.distance - cur.distance <= 0.0045 &&
-          farPars.distance - postParsimonyDist <= 0.006
+          farPars.distance - cur.distance <= 0.002 &&
+          farPars.distance - postParsimonyDist <= 0.0035
         ) {
           cur = farPars;
           farMask.set(nextFarMask);
@@ -1640,6 +1918,13 @@ export function refineWithPincerGuard(
     readonly lowerBounds?: Readonly<Record<string, number>>;
     readonly excludedMask?: Uint8Array;
     readonly strictUnpinned: boolean;
+    readonly targetLat?: number;
+    readonly targetLon?: number;
+    readonly distancePriorLambda?: number;
+    readonly distancePriorScale?: number;
+    readonly geodesicPriorLambda?: number;
+    readonly geodesicScaleKm?: number;
+    readonly regretEps?: number;
   },
 ): HierarchicalParsimoniousResult {
   const k = prepared.k;
@@ -1671,6 +1956,13 @@ export function refineWithPincerGuard(
       maxSources: options.maxSources,
       lowerBounds: options.lowerBounds,
       excludedMask: mergedMask,
+      targetLat: options.targetLat,
+      targetLon: options.targetLon,
+      distancePriorLambda: options.distancePriorLambda,
+      distancePriorScale: options.distancePriorScale,
+      geodesicPriorLambda: options.geodesicPriorLambda,
+      geodesicScaleKm: options.geodesicScaleKm,
+      regretEps: options.regretEps,
     });
     return acceptPrunedPincerSolution(
       { ...cand, excludedMask: mergedMask, keptIdx: keptArr },

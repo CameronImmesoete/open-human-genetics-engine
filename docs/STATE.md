@@ -1,7 +1,7 @@
 ---
 title: Repository State and Operations Ledger
 audience: both
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 review_cadence_days: 90
 owner: CameronImmesoete
 ---
@@ -18,7 +18,7 @@ flowchart LR
       types["types.ts, manifest.ts, worldScopes.ts & populationLayers.ts (8 WorldScopeIds, closed-union taxonomy, inclusive PopulationLayerId API & sparse network-pins helpers)"]
       corpus["citations.ts (raw-DEFLATE 376 zero-preprint zero-embargo DOIs), datasets.ts (701 raw-DEFLATE core <=140KiB, 35 presets), vectorCodec.ts (Int16 + Delta-ZigZag Varint), inflateRaw.ts (bounded), shardDecode.ts (y + mt), prehistoricAtlasDecode.ts & prehistoricAtlasShard.ts (lazy 6-slice M26-2 raw-DEFLATE 130.7KiB, 1,326 cohorts) & corpusShards.ts (14 RFC 1951 raw-DEFLATE binary TSV + ZigZag Int16 leaf sub-shards <=112.6KiB each / 846.1KB total, +11,186)"]
       parser["parser.ts & ancestryEstimator.ts (Linear CSV / BOM / Euro comma / ancestry mix estimator)"]
-      solver["solver.ts, principledSolver.ts & identifiability.ts (16-run simplex MAX_SOLVER_SOURCES=1000 + precomputed-Gram exact simplex QP + v4.4.1 subgroup-stratified centroids, hierarchical sub-centroid full-rank Tikhonov & regret-gated parsimonious Map-Explore solver & Pies LRU + exact composite shares + ensembleSpread + ADC + Ghost + Gram kappa + Frank-Wolfe + qpAdm R export)"]
+      solver["solver.ts, principledSolver.ts & identifiability.ts (16-run simplex MAX_SOLVER_SOURCES=1000 + precomputed-Gram exact simplex QP + v4.7.1 universal Saturating Rational Wasserstein-2 prior, smooth geodesic dispersion, spherical antimeridian centroids, non-zero subgroup parsimony, hierarchical sub-centroid Tikhonov & regret-gated Map-Explore solver & Pies LRU + exact composite shares + ensembleSpread + ADC + Ghost + Gram kappa + Frank-Wolfe + qpAdm R export)"]
       pca["pca.ts (10-axis 25D cyclic Jacobi eigensolver + Stress-1/Spearman/dHidden + Prim MST)"]
       kriging["kriging.ts & worldGeo.ts (Delta-ZigZag Varint 1:50m 9-region Geo + Red/Black/Caspian 24-bit Barriers + Net Greater Huber declustered Shared-LU Dual Kriging + LRU Caches)"]
       haplo["haplogroups.ts, yCladeNormalizer.ts & mtdna.ts + mtdnaBaselinesRegistry.ts + lazy mtdnaBaselines.ts (Canonical ISOGG-to-SNP Y-DNA normalizer + Y-DNA 22/39 zero-Other firewall + Maternal mtDNA 30/74/15, 0B eager FLJS via ./mtdna-baselines, 10,758 AADR PASS burials + 190 modern baselines mapped to 44 active regional profiles, 5 mirror modes + Fixed-Alphabet Diversity H + Sex-Bias)"]
