@@ -2,6 +2,19 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.8.0] - 2026-12-30
+
+### Added
+
+- **Pure-Python EBI ENA `.bam.bai` Range-Fetch OpenPCA-25 Projector (`scripts/bam-pileup-project-openpca25.py`):**
+  - Streams CRC32-verified RFC 1952 BGZF blocks over HTTPS directly from allowlisted public INSDC hosts (`ftp.sra.ebi.ac.uk`, `ftp-trace.ncbi.nlm.nih.gov`, `www.ebi.ac.uk`) using exact SAMv1 `.bai` virtual-offset spans `(min_coffset, min_uoffset, max_coffset)` covering only GRCh37 autosomes `chr1..chr22`.
+  - Stages temporary `.bai` files strictly inside an operator-supplied external `--stage-dir` outside the git repository with immediate cleanup in `finally`, calls strict damage-trimmed (`2 bp` end-trim, `BQ >= 30`, `MQ >= 30`, non-duplicate primary alignments) deterministic reservoir pseudo-haploid alleles at the frozen `250,856` `OpenPCA-25` SNP coordinates, enforces non-preprint/non-embargoed DOI rejection, and live-calibrated to `25D RMSE = 0.002804` on AADR control `I17449` (`PRJEB42975`).
+- **Wave 1 Peer-Reviewed ENA BAM Harvest (`shards/m89/`, `src/m89Manifest.ts`, `src/m89Citations.ts`, `scripts/build-m89-site-averages.mjs`):**
+  - Projects `41` verified peer-reviewed ENA BAM genomes (`0` errors, `0` raw genome files in repo) including Salem et al. 2025 *Nature* (`10.1038/s41586-025-08793-7`, `PRJEB84057` Green Sahara Takarkori Libya `TKH001`, `1,016,364` 1240K SNPs, `alpha = 0.99993`), Brielle et al. 2023 *Nature* (`10.1038/s41586-023-05754-w`, `PRJEB58698` Medieval Swahili Coast Tanzania `I19551`), and `39` Medieval Denmark and Sweden burials (`PRJEB66169` *Genome Biology* 2025 and `PRJEB87513` *Science Advances* 2026).
+  - Rebuilds all `86` `.ohge v2` M89 shards + `shared-dict.ohge` (`1,507,565 B <= 2,600,000 B`, `49.09 B/row`, `25D RMSE = 0.0000261`): `30,710` total rows / `70,982` unique individuals (zero double-counting), `18,536` native `OpenPCA-25` ancient burials, `4,787` active zero-embargo 3-Tier `SitePool_T1/T2/T3` anchors (`1,365` T1 / `812` T2 / `2,610` T3; `4,267` `OpenPCA-25` + `520` segregated `Legacy G25`), `447` zero-orphan zero-preprint DOIs, and exact `0.000000` KDE delta.
+- **HYDE 3.3 Population-Weighted Spatial Coverage Deficit Matrix & Public Engineering Standards (`scripts/check-spatial-coverage.mjs`, `docs/QUALITY_CONTRACT.md`, `tests/v360OpenPca25Shards.test.mjs`):**
+  - Reports per-cell `HYDE%` historical population share and `deficitRatio` across all `42` ancient `(epoch x worldScope)` cells in `npm run check:spatial-coverage`, adds Section 8 (atomic PR sizing, deterministic fast pre-review checks, contention-proof performance verification, and HYDE 3.3 deficit governance) to `docs/QUALITY_CONTRACT.md`, and adds automated `v4.8.0` unit assertions in `tests/v360OpenPca25Shards.test.mjs` (`476` tests across `35` test files).
+
 ## [4.7.2] - 2026-12-30
 
 ### Changed

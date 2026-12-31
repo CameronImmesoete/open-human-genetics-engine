@@ -47,6 +47,7 @@ const ARCHIVE_PRIORITY = new Map([
   ['minotaur-archive', 3],
   ['community-archive', 2],
   ['poseidon-2026-pr', 2],
+  ['ena-bam-v480', 2],
   ['figshare-v470-ccby', 2],
   ['zenodo-v470-ccby', 2],
   ['zenodo-v450-ccby', 2],
@@ -60,6 +61,7 @@ const ARCHIVE_PRIORITY = new Map([
   ['metu-zenodo-2026', 1],
 ]);
 const V440_EXTERNAL_ARCHIVES = new Set([
+  'ena-bam-v480',
   'figshare-v470-ccby',
   'zenodo-v470-ccby',
   'zenodo-v450-ccby',
@@ -70,6 +72,13 @@ const V440_EXTERNAL_ARCHIVES = new Set([
   'zenodo-v440-cc0',
 ]);
 const PACKAGE_VERIFIED_DOI = new Map([
+  ['Salem2025_Takarkori_ENA', '10.1038/s41586-025-08793-7'],
+  ['Brielle2023_SwahiliCoast_ENA', '10.1038/s41586-023-05754-w'],
+  ['Wang2021_EastAsia_ENA', '10.1038/s41586-021-03336-2'],
+  ['LeprosyMedieval2025_ENA', '10.1186/s13059-025-03925-8'],
+  ['EqualInDeath2026_ENA', '10.1126/sciadv.aeb8588'],
+  ['Stolarek2023_Poland_ENA', '10.1186/s13059-023-03013-9'],
+  ['Patterson2022_BritainBA_ENA', '10.1038/s41586-021-04287-4'],
   ['portugal_roca_rada_2025', '10.1186/s13059-025-03707-2'],
   ['cerny_france_2026', '10.1002/ajpa.70351'],
   ['coorg_india_2025', '10.1038/s42003-025-08073-0'],
@@ -244,6 +253,7 @@ const V440_POOL_OPTIONS = V460_POOL_OPTIONS;
 
 /** Crossref HTTP-200 live-verified peer-reviewed journal DOIs available for v4.5.0 external & archive harvests (emitted only when cited -> zero orphans). */
 const EXTRA_VERIFIED_CITATIONS = Object.freeze([
+  ['10.1038/s41586-025-08793-7', 'Salem et al.', 2025, 'Ancient DNA from the Green Sahara reveals ancestral North African lineage', 'Nature'],
   ['10.1186/s13059-025-03707-2', 'Roca-Rada et al.', 2025, 'The genetic history of Portugal over the past 5,000 years', 'Genome Biology'],
   ['10.1002/ajpa.70351', 'Sauvage et al.', 2026, 'Ancient DNA Reveals Limited Hunter-Gatherer Ancestry in the Cerny Culture (Middle Neolithic, France) Despite Hunting-Associated Practices', 'American Journal of Biological Anthropology'],
   ['10.1038/s42003-025-08073-0', 'Mukhopadhyay et al.', 2025, 'Unique demographic history and population substructure among the Coorgs of Southern India', 'Communications Biology'],
@@ -3274,8 +3284,8 @@ export async function buildOpenPca25M89Shards({
   writeFileSync(path.join(REPO_ROOT, 'src', 'm89Citations.ts'), emitM89CitationsTs(usedCitRows), 'utf8');
 
   const manifestObj = {
-    schemaVersion: '4.7.0',
-    version: '4.7.0',
+    schemaVersion: '4.8.0',
+    version: '4.8.0',
     formatVersion: 2,
     deliveryTier: 'wave4_openpca25_3tier_ohge_v2',
     totalShards: entries.length,
