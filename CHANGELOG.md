@@ -2,6 +2,17 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.7.2] - 2026-12-30
+
+### Changed
+
+- **Smooth Sample-Size-Aware Ancient Efron-Morris Hierarchical Pooling (`src/principledSolver.ts`, `src/types.ts`):**
+  - Adds smooth sample-size-aware Efron-Morris Empirical Bayes pooling (`DEFAULT_JAMES_STEIN_SIGMA = 0.015`, `SourceSample.sampleCount` populated by `makeStratifiedCentroidSample`) inside `buildHierarchicalFitPanel` strictly for ancient parent-mode panels (with explicit optional `isAncientPanelOverride` and `anc_centroid_*` fallback): `sigma_s^2 = sigma_ind^2 / max(1, n_s)`, `B_s = sigma_s^2 / (sigma_s^2 + tau_p^2)`. Smoothly stabilizes sparse (`n = 1..10`) noisy ancient subgroups toward their stratified parent prototype with no sample-count step thresholds (applying a `B_s > 0.02` deadband) while preserving well-sampled (`n >= 50`) regional clines, modern-epoch `mod_centroid_*` panels, subgroup-granularity maps, and 100% of strict `v4.7.1` scientific benchmarks across all seven world scopes.
+- **Universal Regional Surface Local-Neighborhood Huber Damping and Local Multi-Sample Gross-Error Screening (`src/principledSolver.ts`, `src/advancedMaps.ts`, `src/kriging.ts`):**
+  - Hardens `filterModernSurfaceAnchors` in `src/kriging.ts` by isolating `nonM17Anchors` / `isMultiAvg` from `m17_*` cohorts, guarding nullish/non-string `id` entries, retaining solo `n <= 1` `K = 6` MAD screening, and adding a tight local gross-error screen (`<= 2.2 deg`, same `macroGroup`, `dSelf > 0.22`, `> 4.5 MAD`) for multi-sample `m17_*` cohorts so zero authentic regional or indigenous populations are dropped across all seven continents (`2` mis-geocoded cross-continental outliers screened).
+  - Adds hardened `O(N log N)` `dampRegionalSurfaceOutliers` in `src/principledSolver.ts` (pole-safe `maxLonDelta`, upfront finite non-negative row validation, hard DoS caps `neighborK <= 64`, `numKeys <= 512`, `maxRadiusKm <= 2500`, `Object.hasOwn` option reads, `localMedDev <= 0.18` border guard, and closest-neighbor unanimity `minNeighborSelfTv >= threshold`) wired into `computeHybridTerritoryMap` (`src/advancedMaps.ts`) strictly for secondary `m17_*` sub-town anchors on `epoch === 'modern' && populationLayer === 'regional' && !hasModern2026Composites`, eliminating sub-town bullseye islands (`Ellwangen` matches `Stuttgart` with `isHybrid = false` across `modern`, `migration`, `iron_age`, and `medieval`) while leaving canonical `mod_*` regional averages, primary `xmod_*` indigenous/ethnic cohorts, islands, and sharp borders untouched.
+  - Expands Gate B (`tests/literaturePlausibilityAudit.test.mjs`) to `123` strictly unpinned global benchmarks (zero weakened thresholds) plus a 4-epoch Hybrid Territories regional continuity gate (`Ellwangen`, `Stuttgart`, `Lower Saxony`), and adds adversarial polar, DoS, NaN/Infinity, indigenous-preservation, and sample-size pooling unit tests in `tests/solverCalibrationAndLayers.test.mjs`.
+
 ## [4.7.1] - 2026-12-30
 
 ### Changed

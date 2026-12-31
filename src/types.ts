@@ -410,6 +410,8 @@ export interface SourceSample {
   readonly lat?: number;
   /** Optional WGS84 centroid longitude (degrees) for smooth universal geodesic dispersion regularization. */
   readonly lon?: number;
+  /** Optional total contributing individual sample count for Empirical Bayes hierarchical pooling. */
+  readonly sampleCount?: number;
 }
 
 export interface GroupShare {

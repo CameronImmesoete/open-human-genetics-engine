@@ -3450,14 +3450,10 @@ function coLocatedDistanceDeg(lon1: number, lat1: number, lon2: number, lat2: nu
 }
 
 /**
- * Modern surface singleton suppression and geographic-neighbor robust MAD screen (m20-10).
- * 1. Excludes any solo n=1 modern individual (`id.startsWith('m17_')` and `(n ?? 1) === 1`)
- *    sitting within `proximityDeg` (default 1.0 deg, ~80-110 km) of a multi-sample modern
- *    population average (`mod_*`, `xmod_*`, or cohort with `n >= 3`) in the same macroGroup
- *    or country.
- * 2. Applies a K-nearest geographic-neighbor (K = 6) robust MAD screen to any remaining solo
- *    n=1 modern individual: excludes it when it deviates > 3.5 MAD and > 0.045 G25 distance
- *    (or > 0.045 scalar value) from its 6 nearest geographic neighbors.
+ * Modern surface singleton suppression and geographic-neighbor MAD outlier screen (m20-10, v4.7.2).
+ * Excludes solo `n <= 1` `m17_*` individuals near multi-sample averages or exceeding `K = 6` MAD,
+ * and screens extreme local gross-error multi-sample `m17_*` outliers (`<= 2.2 deg`, same group,
+ * `> 0.22` and `> 4.5 MAD`) against non-`m17_*` trusted reference neighbors.
  */
 export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
   anchors: readonly T[],
@@ -3471,18 +3467,13 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
   const count = anchors.length;
   if (count === 0) return anchors;
 
-  const isSolo = (a: ModernSurfaceFilterAnchor): boolean =>
-    a.id.startsWith('m17_') &&
-    (typeof a.n !== 'number' || !Number.isFinite(a.n) || a.n <= 1);
-
-  let hasSolo = false;
-  for (let i = 0; i < count; i++) {
-    if (isSolo(anchors[i])) {
-      hasSolo = true;
-      break;
-    }
-  }
-  if (!hasSolo) return anchors;
+  const grpKey = (x: ModernSurfaceFilterAnchor): string =>
+    (x.macroGroup ?? x.parentGroup ?? x.group ?? x.groupLabel ?? '').toLowerCase();
+  const isM17 = (a: ModernSurfaceFilterAnchor | null | undefined): boolean =>
+    Boolean(a && typeof a.id === 'string' && a.id.startsWith('m17_'));
+  const isSolo = (a: ModernSurfaceFilterAnchor | null | undefined): boolean =>
+    isM17(a) && (typeof a!.n !== 'number' || !Number.isFinite(a!.n) || a!.n <= 1);
+  if (!anchors.some(isM17)) return anchors;
 
   const proximityDeg = options.proximityDeg ?? 1.0;
   const neighborK = Math.max(3, Math.floor(options.neighborK ?? 6));
@@ -3490,22 +3481,23 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
   const minDelta = options.minDistanceDelta ?? 0.045;
 
   const isMultiAvg = (a: ModernSurfaceFilterAnchor): boolean =>
-    a.id.startsWith('mod_') ||
-    a.id.startsWith('m1900_') ||
-    a.id.startsWith('m2026_') ||
-    (a.id.startsWith('xmod_') && (typeof a.n !== 'number' || !Number.isFinite(a.n) || a.n >= 3)) ||
-    (typeof a.n === 'number' && Number.isFinite(a.n) && a.n >= 3);
+    !isM17(a) &&
+    (a.id.startsWith('mod_') ||
+      a.id.startsWith('m1900_') ||
+      a.id.startsWith('m2026_') ||
+      (a.id.startsWith('xmod_') && (typeof a.n !== 'number' || !Number.isFinite(a.n) || a.n >= 3)) ||
+      (typeof a.n === 'number' && Number.isFinite(a.n) && a.n >= 3));
 
   const multiByCountry = new Map<string, number[]>();
   const multiByGroup = new Map<string, number[]>();
   const multiLats: number[] = [];
   const multiLons: number[] = [];
-  const nonSoloAnchors: T[] = [];
+  const nonM17Anchors: T[] = [];
 
   for (let i = 0; i < count; i++) {
     const a = anchors[i];
-    if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue;
-    if (!isSolo(a)) nonSoloAnchors.push(a);
+    if (!a || typeof a.id !== 'string' || !Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue;
+    if (!isM17(a)) nonM17Anchors.push(a);
     if (isMultiAvg(a)) {
       const mIdx = multiLats.length;
       multiLats.push(a.lat);
@@ -3516,7 +3508,7 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
         if (list) list.push(mIdx);
         else multiByCountry.set(ctry, [mIdx]);
       }
-      const grp = (a.macroGroup ?? a.parentGroup ?? a.group ?? a.groupLabel ?? '').toLowerCase();
+      const grp = grpKey(a);
       if (grp.length > 0) {
         const list = multiByGroup.get(grp);
         if (list) list.push(mIdx);
@@ -3526,11 +3518,11 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
   }
 
   const neighborPoolRaw: readonly T[] =
-    nonSoloAnchors.length >= neighborK ? nonSoloAnchors : anchors;
+    nonM17Anchors.length >= neighborK ? nonM17Anchors : anchors;
   const nbValidItems: T[] = [];
   for (let i = 0; i < neighborPoolRaw.length; i++) {
     const nb = neighborPoolRaw[i];
-    if (Number.isFinite(nb.lat) && Number.isFinite(nb.lon)) nbValidItems.push(nb);
+    if (nb && Number.isFinite(nb.lat) && Number.isFinite(nb.lon)) nbValidItems.push(nb);
   }
   const nbLen = nbValidItems.length;
   const nbOrder = new Int32Array(nbLen);
@@ -3546,45 +3538,34 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
     nbSortedLons[i] = item.lon;
   }
 
+  const hasNearby = (list: readonly number[] | undefined, lat: number, lon: number): boolean => {
+    if (!list) return false;
+    for (let j = 0; j < list.length; j++) {
+      const m = list[j];
+      if (Math.abs(lat - multiLats[m]) <= proximityDeg && coLocatedDistanceDeg(lon, lat, multiLons[m], multiLats[m]) <= proximityDeg) return true;
+    }
+    return false;
+  };
   const kept: T[] = [];
   for (let i = 0; i < count; i++) {
     const a = anchors[i];
-    if (!isSolo(a)) {
+    if (!a || typeof a.id !== 'string') continue;
+    if (!isM17(a)) {
       kept.push(a);
       continue;
     }
     if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue;
     const aLat = a.lat;
     const aLon = a.lon;
-
-    const aCountry = normalizeBaseCountry(a.country);
-    const aGroup = (a.macroGroup ?? a.parentGroup ?? a.group ?? a.groupLabel ?? '').toLowerCase();
-    let suppressed = false;
-    const grpList = aGroup.length > 0 ? multiByGroup.get(aGroup) : undefined;
-    if (grpList) {
-      for (let j = 0; j < grpList.length; j++) {
-        const mIdx = grpList[j];
-        if (Math.abs(aLat - multiLats[mIdx]) > proximityDeg) continue;
-        if (coLocatedDistanceDeg(aLon, aLat, multiLons[mIdx], multiLats[mIdx]) <= proximityDeg) {
-          suppressed = true;
-          break;
-        }
-      }
+    const solo = isSolo(a);
+    const aGroup = grpKey(a);
+    if (solo) {
+      const aCountry = normalizeBaseCountry(a.country);
+      if (
+        (aGroup.length > 0 && hasNearby(multiByGroup.get(aGroup), aLat, aLon)) ||
+        (aCountry.length > 0 && hasNearby(multiByCountry.get(aCountry), aLat, aLon))
+      ) continue;
     }
-    if (!suppressed && aCountry.length > 0) {
-      const ctryList = multiByCountry.get(aCountry);
-      if (ctryList) {
-        for (let j = 0; j < ctryList.length; j++) {
-          const mIdx = ctryList[j];
-          if (Math.abs(aLat - multiLats[mIdx]) > proximityDeg) continue;
-          if (coLocatedDistanceDeg(aLon, aLat, multiLons[mIdx], multiLats[mIdx]) <= proximityDeg) {
-            suppressed = true;
-            break;
-          }
-        }
-      }
-    }
-    if (suppressed) continue;
 
     if (nbLen >= neighborK) {
       let loIdx = 0;
@@ -3597,12 +3578,13 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
       let left = loIdx - 1;
       let right = loIdx;
       const nearest: { readonly item: T; readonly d: number }[] = [];
-      let cutoff = Number.POSITIVE_INFINITY;
+      let cutoff = solo ? Number.POSITIVE_INFINITY : 2.200001;
 
       const considerCandidate = (idx: number): void => {
         const nb = nbSortedItems[idx];
         if (nb === a) return;
         const gd = coLocatedDistanceDeg(aLon, aLat, nbSortedLons[idx], nbSortedLats[idx]);
+        if (gd > cutoff) return;
         if (nearest.length < neighborK) {
           nearest.push({ item: nb, d: gd });
           if (nearest.length === neighborK) {
@@ -3661,7 +3643,14 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
           const mad = medianOfNumbers(nbDists.map(v => Math.abs(v - medD)));
           const scale = Math.max(HUBER_MAD_SCALE * mad, 0.005);
           const dSelf = euclideanDistance(aCoords, medVec);
-          if (dSelf > minDelta && dSelf > medD + madZ * scale) {
+          if (solo) {
+            if (dSelf > minDelta && dSelf > medD + madZ * scale) continue;
+          } else if (
+            nearest[neighborK - 1].d <= 2.2 &&
+            dSelf > Math.max(minDelta, 0.22) &&
+            dSelf > medD + Math.max(madZ, 4.5) * scale &&
+            (aGroup.length === 0 || nearest.every(nb => grpKey(nb.item) === aGroup))
+          ) {
             continue;
           }
         } else {
@@ -3678,7 +3667,7 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
             const medV = medianOfNumbers(nbVals);
             const madV = medianOfNumbers(nbVals.map(v => Math.abs(v - medV)));
             const scaleV = Math.max(HUBER_MAD_SCALE * madV, 0.005);
-            if (Math.abs(selfScalar - medV) > Math.max(minDelta, madZ * scaleV)) {
+            if (solo && Math.abs(selfScalar - medV) > Math.max(minDelta, madZ * scaleV)) {
               continue;
             }
           }
@@ -3690,7 +3679,7 @@ export function filterModernSurfaceAnchors<T extends ModernSurfaceFilterAnchor>(
   }
 
   if (kept.length === count) return anchors;
-  return kept.length > 0 && (nonSoloAnchors.length > 0 || kept.length >= Math.min(4, count))
+  return kept.length > 0 && (nonM17Anchors.length > 0 || kept.length >= Math.min(4, count))
     ? kept
     : anchors;
 }

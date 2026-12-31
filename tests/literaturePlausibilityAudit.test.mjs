@@ -290,7 +290,7 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       { sc: 'europe', ep: 'migration', sh: false, id: 'mod_fr_paca', label: 'French Provence (Mig core)', check: p => share(p, 'Gallic & Gallo-Roman', 'Italic Roman') >= 0.80 && share(p, 'Balkan & Daco-Roman') <= 0.08 },
       { sc: 'europe', ep: 'migration', sh: false, id: 'mod_at_tyr', label: 'Austrian Tyrol (Mig core)', check: p => share(p, 'Gallic & Gallo-Roman', 'Germanic', 'Italic Roman') >= 0.75 && share(p, 'Iberian') <= 0.05 },
       { sc: 'europe', ep: 'migration', sh: false, id: 'mod_de_bw', label: 'German BW (Mig core)', check: p => share(p, 'Germanic') >= 0.50 && share(p, 'Gallic & Gallo-Roman', 'Italic Roman') >= 0.15 && share(p, 'Slavic') <= 0.10 },
-      { sc: 'europe', ep: 'migration', sh: false, id: 'mod_de_bb', label: 'German BB (Mig core)', check: p => share(p, 'Germanic') >= 0.50 && share(p, 'Slavic') >= 0.20 },
+      { sc: 'europe', ep: 'migration', sh: false, id: 'mod_de_bb', label: 'German BB (Mig core)', check: p => share(p, 'Germanic') >= 0.50 && share(p, 'Slavic') >= 0.20 && share(p, 'Slavic') <= 0.38 },
       { sc: 'europe', ep: 'migration', sh: false, id: 'mod_de_sn', label: 'German SN (Mig core)', check: p => share(p, 'Slavic') >= 0.30 && share(p, 'Germanic') >= 0.25 && share(p, 'Insular Celtic') <= 0.10 },
       { sc: 'europe', ep: 'migration', sh: false, id: 'mod_english', label: 'English (Mig core)', check: p => share(p, 'Germanic', 'Insular Celtic', 'Gallic & Gallo-Roman') >= 0.90 },
       { sc: 'europe', ep: 'migration', sh: false, id: 'mod_irish', label: 'Irish (Mig core)', check: p => share(p, 'Insular Celtic') >= 0.50 },
@@ -302,6 +302,7 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       { sc: 'europe', ep: 'migration', sh: true, id: 'mod_danish', label: 'Danish (Mig shard)', check: p => share(p, 'Germanic') >= 0.90 && share(p, 'Slavic') <= 0.03 },
       { sc: 'europe', ep: 'migration', sh: true, id: 'mod_norwegian', label: 'Norwegian (Mig shard)', check: p => share(p, 'Germanic') >= 0.85 && share(p, 'Slavic') <= 0.03 },
       { sc: 'europe', ep: 'migration', sh: true, id: 'mod_de_nrw', label: 'German NRW (Mig shard)', check: p => share(p, 'Germanic') >= 0.70 && share(p, 'Slavic') <= 0.05 },
+      { sc: 'europe', ep: 'migration', sh: true, id: 'mod_de_ni', label: 'German Lower Saxony (Mig shard)', check: p => share(p, 'Germanic') >= 0.72 && share(p, 'Baltic') <= 0.02 && share(p, 'Balkan & Daco-Roman') <= 0.02 },
       { sc: 'europe', ep: 'migration', sh: true, id: 'mod_belgian', label: 'Belgian (Mig shard)', check: p => share(p, 'Gallic & Gallo-Roman', 'Germanic') >= 0.85 && share(p, 'Iberian') <= 0.05 },
       { sc: 'europe', ep: 'migration', sh: true, id: 'mod_fr_paca', label: 'French Provence (Mig shard)', check: p => share(p, 'Gallic & Gallo-Roman', 'Italic Roman') >= 0.80 && share(p, 'Balkan & Daco-Roman') <= 0.08 },
       { sc: 'europe', ep: 'migration', sh: true, id: 'mod_polish', label: 'Polish (Mig shard)', check: p => share(p, 'Slavic') >= 0.75 },
@@ -313,12 +314,14 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
       { sc: 'europe', ep: 'iron_age', sh: true, id: 'mod_swedish', label: 'Swedish (IA)', check: p => share(p, 'Germanic') >= 0.85 && share(p, 'Slavic') <= 0.03 && share(p, 'Finnic', 'Baltic') <= 0.12 },
       { sc: 'europe', ep: 'iron_age', sh: true, id: 'mod_danish', label: 'Danish (IA)', check: p => share(p, 'Germanic') >= 0.90 && share(p, 'Slavic') <= 0.03 },
       { sc: 'europe', ep: 'iron_age', sh: true, id: 'mod_german', label: 'German (IA)', check: p => share(p, 'Germanic') >= 0.50 && share(p, 'Continental Celtic') >= 0.15 && share(p, 'Slavic') <= 0.18 },
+      { sc: 'europe', ep: 'iron_age', sh: true, id: 'mod_de_bw', label: 'German BW (IA)', check: p => share(p, 'Germanic') <= 0.75 && share(p, 'Germanic') >= 0.45 && share(p, 'Slavic') <= 0.05 },
       { sc: 'europe', ep: 'medieval', sh: true, id: 'mod_swedish', label: 'Swedish (Med)', check: p => share(p, 'Viking / Norse') >= 0.85 && share(p, 'Medieval Slavic & Rus') <= 0.05 },
       { sc: 'europe', ep: 'medieval', sh: true, id: 'mod_danish', label: 'Danish (Med)', check: p => share(p, 'Viking / Norse') >= 0.90 },
       { sc: 'europe', ep: 'medieval', sh: true, id: 'mod_belgian', label: 'Belgian (Med)', check: p => share(p, 'Medieval Western Euro') >= 0.80 },
       { sc: 'europe', ep: 'medieval', sh: true, id: 'mod_de_sn', label: 'German SN (Med)', check: p => share(p, 'Medieval Slavic & Rus') >= 0.40 },
       { sc: 'europe', ep: 'modern', sh: true, id: 'mod_swedish', label: 'Swedish (Mod)', check: p => share(p, 'Germanic') >= 0.85 && share(p, 'Slavic') <= 0.03 },
       { sc: 'europe', ep: 'modern', sh: true, id: 'mod_german', label: 'German (Mod)', check: p => share(p, 'Germanic') >= 0.85 && share(p, 'Slavic') <= 0.05 },
+      { sc: 'europe', ep: 'modern', sh: true, id: 'mod_de_ni', label: 'German Lower Saxony (Mod)', check: p => share(p, 'Germanic') >= 0.85 && share(p, 'Slavic') <= 0.05 },
       { sc: 'europe', ep: 'modern', sh: true, id: 'mod_belgian', label: 'Belgian (Mod)', check: p => share(p, 'Romance', 'Germanic') >= 0.90 },
 
       // ===================== MENA (17 cases across all 5 epochs) =====================
@@ -563,5 +566,42 @@ describe('v4.7.1 Gate B: Planetary Peer-Reviewed Literature Plausibility Benchma
         share(lapita, 'North American & Arctic Ancient', 'Mesoamerican & Caribbean Ancient', 'Andean Ancient', 'South American Lowland & Cone') === 0,
       'World sea_ia_to_lapita must stay Austronesian/Oceanian/SEA with 0% Native American',
     );
+
+    // v4.7.2 Hybrid Territories Regional Continuity Gate (strictly unpinned, audit-only):
+    // verifies universal local-neighborhood Huber damping eliminates sub-town bullseye islands
+    // (Ellwangen 48.96, 10.13 vs Stuttgart 48.78, 9.18) and preserves clean Lower Saxony continuity.
+    for (const ep of ['modern', 'migration', 'iron_age', 'medieval']) {
+      const hyb = g25.computeHybridTerritoryMap('modern', ep, 'europe', {
+        granularity: 'parent',
+        worldScope: 'europe',
+        knownGroupPinning: false,
+        extraAncient: euSh.ancientCohorts,
+        extraModern: euSh.modernPopulations,
+      });
+      const sampleCell = (lat, lon) => {
+        const col = Math.round(((lon - hyb.bounds.minLon) / (hyb.bounds.maxLon - hyb.bounds.minLon)) * (hyb.cols - 1));
+        const row = Math.round(((hyb.bounds.maxLat - lat) / (hyb.bounds.maxLat - hyb.bounds.minLat)) * (hyb.rows - 1));
+        const idx = row * hyb.cols + col;
+        return {
+          primary: hyb.primaryIdx[idx] >= 0 ? hyb.groupKeys[hyb.primaryIdx[idx]] : 'none',
+          primaryShare: hyb.primaryShare[idx],
+          isHybrid: Boolean(hyb.isHybridGrid[idx]),
+        };
+      };
+      const ell = sampleCell(48.96, 10.13);
+      const stu = sampleCell(48.78, 9.18);
+      const lsx = sampleCell(52.60, 9.80);
+      assert.notEqual(ell.primary, 'none', `Hybrid ${ep}: Ellwangen must sample a valid land cell`);
+      assert.equal(
+        ell.primary,
+        stu.primary,
+        `Hybrid ${ep}: Ellwangen (${ell.primary}) must match regional Stuttgart (${stu.primary}) with zero bullseye island`,
+      );
+      assert.equal(ell.isHybrid, false, `Hybrid ${ep}: Ellwangen must not form an anomalous hybrid bullseye`);
+      if (ep !== 'medieval') {
+        assert.equal(lsx.primary, 'Germanic', `Hybrid ${ep}: Lower Saxony must be Germanic, got ${lsx.primary}`);
+        assert.ok(lsx.primaryShare >= 0.72, `Hybrid ${ep}: Lower Saxony Germanic must be >= 72%, got ${(lsx.primaryShare * 100).toFixed(1)}%`);
+      }
+    }
   });
 });

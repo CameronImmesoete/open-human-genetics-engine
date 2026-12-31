@@ -11,6 +11,7 @@ const DIST_DIR = path.join(REPO_ROOT, 'dist');
 const imp = f => import(pathToFileURL(path.join(DIST_DIR, f)).href);
 
 const g25 = await imp('index.js');
+const { DEFAULT_JAMES_STEIN_SIGMA, buildHierarchicalFitPanel, dampRegionalSurfaceOutliers } = await imp('principledSolver.js');
 const shards = await imp('corpusShards.js');
 
 const euShard = await shards.loadRegionShard('europe');
@@ -680,6 +681,154 @@ describe('v4.4.1 Part A: Universal Principled Ancestry-Model & Map-Explore Solve
     const unb95 = g25.solveHierarchicalParsimoniousFit(globPrep, spa95Yor5Vec, globLabels, { distancePriorScale: Infinity, targetLat: 40.4, targetLon: -3.7 });
     assert.ok((rat95.groupShares.get('West African') ?? 0) >= 0.03, `Rational-W2 must preserve 5% trans-continental admixture, got ${rat95.groupShares.get('West African')}`);
     assert.ok((unb95.groupShares.get('West African') ?? 0) < 0.015, `Unbounded W2 baseline expected to under-recover 5% trans-continental admixture`);
+  });
+
+  it('v4.7.2: enforces sample-size-aware Efron-Morris pooling, hardened m17_* Huber damping, polar bounds, DoS guards, and local multi-sample m17_* gross-error screening', () => {
+    assert.ok(DEFAULT_JAMES_STEIN_SIGMA > 0 && DEFAULT_JAMES_STEIN_SIGMA <= 0.05);
+    assert.ok(g25.DEFAULT_PARSIMONY_REGRET_EPS >= 0.0010 && g25.DEFAULT_PARSIMONY_REGRET_EPS <= 0.0020);
+
+    // 1. Synthetic m17_* sub-town bullseye surrounded by consistent regional neighbors gets smoothly Huber-damped,
+    //    while canonical mod_* averages, primary xmod_* ethnic cohorts, isolated anchors, and borders are preserved!
+    const pts = [
+      { id: 'mod_center', lat: 48.6, lon: 9.0 },
+      { id: 'mod_east', lat: 48.8, lon: 11.5 },
+      { id: 'xmod_n1', lat: 49.4, lon: 9.8 },
+      { id: 'xmod_n2', lat: 48.2, lon: 10.2 },
+      { id: 'm17_town_spike', lat: 48.96, lon: 10.13 },
+      { id: 'xmod_indigenous', lat: 49.0, lon: 10.0 },
+      { id: 'mod_island', lat: 42.1, lon: 9.1 },
+    ];
+    const shares = [
+      new Float32Array([0.75, 0.25]),
+      new Float32Array([0.70, 0.30]),
+      new Float32Array([0.78, 0.22]),
+      new Float32Array([0.72, 0.28]),
+      new Float32Array([0.20, 0.80]),
+      new Float32Array([0.15, 0.85]),
+      new Float32Array([0.05, 0.95]),
+    ];
+    const dampedClean = dampRegionalSurfaceOutliers(pts.slice(0, 5).concat([pts[6]]), shares.slice(0, 5).concat([shares[6]]));
+    assert.strictEqual(dampedClean[0], shares[0]);
+    assert.strictEqual(dampedClean[5], shares[6]);
+    assert.ok(dampedClean[4][0] > 0.50 && dampedClean[4][0] < 0.68, `Expected smooth Huber-damped share in (0.50, 0.68) below median 0.735, got ${dampedClean[4][0]}`);
+    assert.ok(Math.abs(dampedClean[4][0] + dampedClean[4][1] - 1) < 1e-5);
+    assert.ok(Math.abs(shares[4][0] - 0.20) < 1e-6, 'Input shareMatrix must remain immutable');
+
+    // Mutation-sensitive prefix guard checks: isolated mod_* and xmod_* outliers surrounded ONLY by
+    // discordant [0.70..0.78] neighbors (no agreeing m17_* neighbor) must remain strictly untouched (===)!
+    const isolatedModOut = dampRegionalSurfaceOutliers(
+      pts.slice(0, 4).concat([{ id: 'mod_isolated_outlier', lat: 48.96, lon: 10.13 }]),
+      shares.slice(0, 4).concat([shares[5]]),
+    );
+    assert.strictEqual(isolatedModOut[4], shares[5], 'Isolated canonical mod_* anchor must never be damped');
+    const isolatedXmodOut = dampRegionalSurfaceOutliers(
+      pts.slice(0, 4).concat([pts[5]]),
+      shares.slice(0, 4).concat([shares[5]]),
+    );
+    assert.strictEqual(isolatedXmodOut[4], shares[5], 'Isolated primary xmod_* cohort must never be damped');
+
+    // Closest-neighbor unanimity guard: when even ONE local neighbor agrees with m17_*, preserve border cline!
+    const dampedWithIndig = dampRegionalSurfaceOutliers(pts, shares);
+    assert.strictEqual(dampedWithIndig[5], shares[5], 'Primary xmod_* indigenous cohort must never be damped');
+    assert.strictEqual(dampedWithIndig[4], shares[4], 'Closest-neighbor agreement must preserve minority cline');
+
+    // Polar latitude (|lat| = 88.5 deg) must find true haversine neighbors across wide longitude differences
+    const polarPts = [
+      { id: 'mod_p1', lat: 88.5, lon: 0 },
+      { id: 'mod_p2', lat: 88.5, lon: 90 },
+      { id: 'mod_p3', lat: 88.5, lon: 180 },
+      { id: 'mod_p4', lat: 88.5, lon: -90 },
+      { id: 'm17_pole_spike', lat: 88.8, lon: 45 },
+    ];
+    const polarShares = [
+      new Float32Array([0.85, 0.15]),
+      new Float32Array([0.82, 0.18]),
+      new Float32Array([0.86, 0.14]),
+      new Float32Array([0.84, 0.16]),
+      new Float32Array([0.10, 0.90]),
+    ];
+    const polarOut = dampRegionalSurfaceOutliers(polarPts, polarShares);
+    assert.ok(polarOut[4][0] > 0.55, `Polar spike at 88.8N must be damped via pole-safe maxLonDelta, got ${polarOut[4][0]}`);
+
+    // Hostile DoS / null / NaN / Infinity / short-row / non-string-id guards with vLen >= 5 valid anchors
+    // so the DoS-capped neighbor allocation and damping loop actually execute and damp the valid m17_* outlier!
+    assert.doesNotThrow(() => {
+      const hostilePts = [
+        null,
+        { id: 123, lat: 48.6, lon: 9.0 },
+        { id: 'm17_nan_coord', lat: Number.NaN, lon: 9.0 },
+        { id: 'mod_a', lat: 48.6, lon: 9.0 },
+        { id: 'mod_b', lat: 48.8, lon: 10.5 },
+        { id: 'xmod_c', lat: 49.4, lon: 9.8 },
+        { id: 'xmod_d', lat: 48.2, lon: 10.2 },
+        { id: 'm17_valid_spike', lat: 48.96, lon: 10.13 },
+        { id: 'mod_short', lat: 48.7, lon: 9.2 },
+        { id: 'm17_inf', lat: 48.65, lon: 9.05 },
+        { id: 'm17_nan_share', lat: 48.75, lon: 9.15 },
+      ];
+      const hostileShares = [
+        new Float32Array([1, 0]),
+        new Float32Array([1, 0]),
+        new Float32Array([0.1, 0.9]),
+        new Float32Array([0.75, 0.25]),
+        new Float32Array([0.72, 0.28]),
+        new Float32Array([0.78, 0.22]),
+        new Float32Array([0.74, 0.26]),
+        new Float32Array([0.15, 0.85]),
+        new Float32Array([0.8]),
+        new Float32Array([Infinity, 0]),
+        new Float32Array([Number.NaN, 0.5]),
+      ];
+      const hostileOut = dampRegionalSurfaceOutliers(hostilePts, hostileShares, {
+        neighborK: 1e9,
+        maxRadiusKm: 1e6,
+        minNeighbors: Number.NaN,
+      });
+      assert.equal(hostileOut.length, hostileShares.length);
+      assert.notStrictEqual(hostileOut, hostileShares, 'DoS-capped loop must execute on vLen >= 5 valid anchors');
+      assert.ok(Number.isFinite(hostileOut[7][0]) && hostileOut[7][0] > 0.50 && hostileOut[7][0] < 0.68, `Valid m17_* outlier must be damped cleanly under hostile peers, got ${hostileOut[7][0]}`);
+      assert.strictEqual(hostileOut[9], hostileShares[9], 'Invalid Infinity row must be skipped rather than rewritten');
+      assert.strictEqual(hostileOut[10], hostileShares[10], 'Invalid NaN row must be skipped rather than rewritten');
+    });
+    const nullOptsOut = dampRegionalSurfaceOutliers(polarPts, polarShares, null);
+    assert.ok(Number.isFinite(nullOptsOut[4][0]) && nullOptsOut[4][0] > 0.55, 'Null options must fall back to defaults and damp polar spike');
+
+    // 2. Multi-sample (n = 22) m17_* extreme gross local 25D outlier (> 0.22, <= 2.2 deg, same group) is screened,
+    //    while clean cohorts and distinct-group indigenous populations are retained!
+    const baseVec = [0.13, 0.13, 0.06, ...new Array(22).fill(0)];
+    const outlierVec = [-0.20, -0.20, -0.10, ...new Array(22).fill(0)];
+    const surfacePool = [
+      { id: 'mod_nb1', lat: 48.6, lon: 9.0, n: 30, country: 'Germany', macroGroup: 'Germanic', coords: baseVec },
+      { id: 'mod_nb2', lat: 48.8, lon: 11.5, n: 30, country: 'Germany', macroGroup: 'Germanic', coords: baseVec },
+      { id: 'mod_nb3', lat: 49.4, lon: 9.8, n: 30, country: 'Germany', macroGroup: 'Germanic', coords: baseVec },
+      { id: 'mod_nb4', lat: 48.2, lon: 10.2, n: 30, country: 'Germany', macroGroup: 'Germanic', coords: baseVec },
+      { id: 'mod_nb5', lat: 49.8, lon: 8.8, n: 30, country: 'Germany', macroGroup: 'Germanic', coords: baseVec },
+      { id: 'mod_nb6', lat: 47.9, lon: 9.5, n: 30, country: 'Germany', macroGroup: 'Germanic', coords: baseVec },
+      { id: 'm17_multi_outlier', lat: 48.96, lon: 10.13, n: 22, country: 'Germany', macroGroup: 'Germanic', coords: outlierVec },
+      { id: 'm17_distinct_group', lat: 48.96, lon: 10.13, n: 15, country: 'Germany', macroGroup: 'Distinct', coords: outlierVec },
+      { id: 'm17_multi_clean', lat: 49.05, lon: 10.25, n: 22, country: 'Germany', macroGroup: 'Germanic', coords: baseVec },
+    ];
+    const screened = g25.filterModernSurfaceAnchors(surfacePool);
+    assert.equal(screened.some(a => a.id === 'm17_multi_outlier'), false, 'Multi-sample m17_* gross local outlier must be screened');
+    assert.equal(screened.some(a => a.id === 'm17_distinct_group'), true, 'Distinct-group multi-sample m17_* must be retained');
+    assert.equal(screened.some(a => a.id === 'm17_multi_clean'), true, 'Clean multi-sample m17_* cohort must be retained');
+
+    // 3. Smooth sample-size-aware Efron-Morris pooling pools sparse n=1 ancient subgroups strongly while
+    //    leaving well-sampled n=200 subgroups virtually untouched, and honors explicit isAncientPanelOverride!
+    const parCustom = [{ id: 'custom_par', label: 'P', group: 'P', coords: [0.10, ...new Array(24).fill(0)] }];
+    const parAnc = [{ id: 'anc_centroid_P', label: 'P', group: 'P', coords: [0.10, ...new Array(24).fill(0)] }];
+    const subC = [
+      { id: 's_tiny', label: 'S1', group: 'S1', coords: [0.12, ...new Array(24).fill(0)], sampleCount: 1 },
+      { id: 's_big', label: 'S2', group: 'S2', coords: [0.08, ...new Array(24).fill(0)], sampleCount: 200 },
+    ];
+    const s2p = new Map([['S1', 'P'], ['S2', 'P']]);
+    const ancExplicit = buildHierarchicalFitPanel(parCustom, subC, s2p, true);
+    const ancByPrefix = buildHierarchicalFitPanel(parAnc, subC, s2p);
+    const modExplicitOff = buildHierarchicalFitPanel(parAnc, subC, s2p, false);
+    assert.ok(ancExplicit.fitSources[0].coords[0] < 0.115 && ancExplicit.fitSources[0].coords[0] > 0.105, 'Explicit true override must pool sparse n=1 ancient subgroup toward parent');
+    assert.ok(ancByPrefix.fitSources[0].coords[0] < 0.115 && ancByPrefix.fitSources[0].coords[0] > 0.105, 'Default anc_centroid_* fallback must pool sparse n=1 subgroup toward parent');
+    assert.equal(ancExplicit.fitSources[1].coords[0], 0.08, 'Well-sampled n=200 subgroup must remain untouched');
+    assert.equal(modExplicitOff.fitSources[0].coords[0], 0.12, 'Explicit false override must disable pooling even on anc_centroid_* parent IDs');
   });
 });
 
