@@ -11,8 +11,18 @@ export const DEFAULT_CENTROID_WEIGHT_CAP = 2;
 /** Default cross-parent medoid silhouette ratio threshold for universal core-prototype purity (`dRival < 0.45 * ownRef`, i.e. `>2.22x` closer to a rival parent). */
 export const DEFAULT_PROTOTYPE_SILHOUETTE_ALPHA = 0.45;
 
-/** Default within-subgroup radial MAD multiplier for universal outlier trimming (`>= 4` cohorts). */
+/** Recommended opt-in within-subgroup radial MAD multiplier (inactive unless `options.madMultiplier` is supplied). */
 export const DEFAULT_PROTOTYPE_MAD_K = 3.0;
+
+/**
+ * Default per-individual sampling noise scale `sigma_ind` (in 25D G25 units) for smooth
+ * sample-size-aware Efron-Morris Empirical Bayes hierarchical pooling inside `buildHierarchicalFitPanel`
+ * (`sigma_s^2 = sigma_ind^2 / max(1, n_s)`, `B_s = sigma_s^2 / (sigma_s^2 + tau_p^2)`):
+ * smoothly pools small-sample (`n = 1..10`) noisy ancient subgroups toward their parent prototype
+ * with no sample-count step thresholds (applying a `B_s > 0.02` deadband) while leaving well-sampled
+ * (`n >= 50`) regional clines, modern-epoch `mod_centroid_*` panels, and subgroup-granularity maps untouched.
+ */
+export const DEFAULT_JAMES_STEIN_SIGMA = 0.015;
 
 /** Default full-rank distance-weighted Tikhonov SPD conditioning parameter (`lambda * sum(d_i^2 * w_i^2)`). */
 export const DEFAULT_TIKHONOV_LAMBDA = 0.002;
@@ -26,10 +36,7 @@ export const DEFAULT_DISTANCE_PRIOR_LAMBDA = 0.078;
 
 /**
  * Rational saturation scale `tau` (in 25D G25 units) for the bounded Wasserstein-2 prior
- * `psi_tau(d^2) = d^2 / sqrt(1 + (d^2 / tau^2)^2)`. Retains >= 95% exact quadratic `d^2` for
- * `d <= 0.096` and >= 82% through intra-continental hull-corner noise (`d <= 0.14`), while smoothly
- * saturating toward `tau^2` (`95.4%` of `tau^2` by `d = 0.30`) so genuine inter-continental migrations
- * and 5-15% distant admixtures are preserved without residual blow-up.
+ * `psi_tau(d^2) = d^2 / sqrt(1 + (d^2 / tau^2)^2)`.
  */
 export const DEFAULT_DISTANCE_PRIOR_SCALE = 0.168;
 
@@ -406,11 +413,25 @@ export function makeStratifiedCentroidSample(
   cap: number = DEFAULT_CENTROID_WEIGHT_CAP,
 ): SourceSample {
   const geo = weightedStratifiedGeoCentroid(subgroups, cap);
+  let sampleCount = 0;
+  let hasExplicitN = false;
+  for (const list of subgroups.values()) {
+    for (let i = 0; i < list.length; i++) {
+      const nVal = list[i].n;
+      if (nVal !== undefined && Number.isFinite(nVal) && nVal > 0) {
+        hasExplicitN = true;
+        sampleCount += nVal;
+      } else {
+        sampleCount += 1;
+      }
+    }
+  }
   return {
     id,
     label: `${group}:Centroid`,
     group,
     coords: weightedStratifiedCentroid(subgroups, cap),
+    ...(hasExplicitN && Number.isFinite(sampleCount) ? { sampleCount } : {}),
     ...(geo ? { lat: geo.lat, lon: geo.lon } : {}),
   };
 }
@@ -2804,16 +2825,71 @@ export function buildHierarchicalFitPanel(
   centroids: readonly SourceSample[],
   subCentroids: readonly SourceSample[],
   subToParent: ReadonlyMap<string, string>,
+  isAncientPanelOverride?: boolean,
 ): { readonly fitSources: readonly SourceSample[]; readonly fitGroupLabels: readonly string[] } {
-  const parentGroupSet = new Set<string>(centroids.map(c => c.group));
+  const parentCoordMap = new Map<string, G25Vector>();
+  for (let i = 0; i < centroids.length; i++) {
+    parentCoordMap.set(centroids[i].group, centroids[i].coords);
+  }
+  const isAncientPanel =
+    isAncientPanelOverride !== undefined
+      ? Boolean(isAncientPanelOverride)
+      : centroids.length > 0 && centroids.every(c => c.id.startsWith('anc_centroid_'));
+  const sigmaIndSq = DEFAULT_JAMES_STEIN_SIGMA * DEFAULT_JAMES_STEIN_SIGMA;
+  const parentVarSum = new Map<string, number>();
+  const parentSubCount = new Map<string, number>();
+  if (isAncientPanel && sigmaIndSq > 0) {
+    for (let i = 0; i < subCentroids.length; i++) {
+      const sc = subCentroids[i];
+      const par = subToParent.get(sc.group) ?? sc.group;
+      const parVec = parentCoordMap.get(par);
+      if (!parVec) continue;
+      let devSq = 0;
+      for (let d = 0; d < G25_DIMENSIONS; d++) {
+        const diff = sc.coords[d] - parVec[d];
+        devSq += diff * diff;
+      }
+      parentVarSum.set(par, (parentVarSum.get(par) ?? 0) + devSq);
+      parentSubCount.set(par, (parentSubCount.get(par) ?? 0) + 1);
+    }
+  }
   const hierSources: SourceSample[] = [];
   const hierParents: string[] = [];
   const coveredParents = new Set<string>();
   for (let i = 0; i < subCentroids.length; i++) {
     const sc = subCentroids[i];
     const par = subToParent.get(sc.group) ?? sc.group;
-    if (!parentGroupSet.has(par)) continue;
-    hierSources.push(sc);
+    const parVec = parentCoordMap.get(par);
+    if (!parVec) continue;
+    let effectiveSource = sc;
+    // Smooth sample-size-aware Efron-Morris Empirical Bayes pooling (ancient parent-mode only):
+    // `sigma_s^2 = sigma_ind^2 / max(1, n_s)`, `B_s = sigma_s^2 / (sigma_s^2 + tau_p^2)`.
+    // Stabilizes sparse (`n = 1..10`) noisy ancient subgroups smoothly without shrinking
+    // well-sampled (`n >= 50`) regional clines or introducing step discontinuities.
+    if (
+      isAncientPanel &&
+      sigmaIndSq > 0 &&
+      sc.sampleCount !== undefined &&
+      Number.isFinite(sc.sampleCount) &&
+      sc.sampleCount > 0
+    ) {
+      const subCnt = parentSubCount.get(par) ?? 1;
+      if (subCnt >= 2) {
+        const tauSq = (parentVarSum.get(par) ?? 0) / subCnt;
+        const sampleVarSq = sigmaIndSq / Math.max(1, sc.sampleCount);
+        const denom = sampleVarSq + tauSq;
+        const bShrink = denom > 1e-12 ? sampleVarSq / denom : 0;
+        if (bShrink > 0.02) {
+          const keep = 1 - bShrink;
+          const blended = new Array<number>(G25_DIMENSIONS);
+          for (let d = 0; d < G25_DIMENSIONS; d++) {
+            blended[d] = keep * sc.coords[d] + bShrink * parVec[d];
+          }
+          effectiveSource = { ...sc, coords: blended as unknown as G25Vector };
+        }
+      }
+    }
+    hierSources.push(effectiveSource);
     hierParents.push(par);
     coveredParents.add(par);
   }
@@ -2846,4 +2922,275 @@ export function extractSortedPieSlices(
   }
   slices.sort((a, b) => b.share - a.share || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return { slices, fullSlices };
+}
+
+export interface RegionalSurfaceAnchorLike {
+  readonly id: string;
+  readonly lat: number;
+  readonly lon: number;
+}
+
+export interface RegionalSurfaceDampingOptions {
+  /** Maximum geographic neighborhood radius in km (`default: 350`). */
+  readonly maxRadiusKm?: number;
+  /** Number of nearest local geographic neighbors to compare (`default: 6`). */
+  readonly neighborK?: number;
+  /** Minimum local neighbors required before damping activates (`default: 3`). */
+  readonly minNeighbors?: number;
+}
+
+const MAX_DAMPING_NEIGHBOR_K = 64;
+const MAX_DAMPING_KEYS = 512;
+const MAX_DAMPING_RADIUS_KM = 2500;
+
+/**
+ * 100% Universal Local-Neighborhood Huber Damping for regional modern Hybrid Territory surfaces
+ * (zero population, country, or region hardcoding). Smoothly damps secondary `m17_*` sub-town
+ * share spikes toward their geographic `K=6` neighbor median when surrounded by consistent local
+ * neighbors (`localMedDev <= 0.18`) and discordant with every local neighbor (`minNeighborSelfTv >= threshold`),
+ * preventing skewed sub-town cohorts from punching bullseye islands into Kriging surfaces while
+ * leaving canonical `mod_*` averages, primary `xmod_*` ethnic cohorts, islands, and sharp borders untouched.
+ */
+export function dampRegionalSurfaceOutliers(
+  points: readonly RegionalSurfaceAnchorLike[],
+  shareMatrix: readonly Float32Array[],
+  options: RegionalSurfaceDampingOptions = {},
+): readonly Float32Array[] {
+  if (!Array.isArray(points) || !Array.isArray(shareMatrix)) return shareMatrix;
+  const n = points.length;
+  if (n < 4 || shareMatrix.length !== n) return shareMatrix;
+  const rawNumKeys = shareMatrix[0]?.length;
+  if (
+    typeof rawNumKeys !== 'number' ||
+    !Number.isSafeInteger(rawNumKeys) ||
+    rawNumKeys <= 0 ||
+    rawNumKeys > MAX_DAMPING_KEYS
+  ) {
+    return shareMatrix;
+  }
+  const numKeys = rawNumKeys;
+
+  const opts: Record<string, unknown> =
+    options !== null && typeof options === 'object' ? (options as Record<string, unknown>) : {};
+  const rawMaxRad = Object.hasOwn(opts, 'maxRadiusKm') ? opts.maxRadiusKm : undefined;
+  const maxRadiusKm =
+    typeof rawMaxRad === 'number' && Number.isFinite(rawMaxRad) && rawMaxRad > 0
+      ? Math.min(MAX_DAMPING_RADIUS_KM, rawMaxRad)
+      : 350;
+  const rawK = Object.hasOwn(opts, 'neighborK') ? opts.neighborK : undefined;
+  const parsedK =
+    typeof rawK === 'number' && Number.isFinite(rawK) && rawK >= 3
+      ? Math.min(MAX_DAMPING_NEIGHBOR_K, Math.floor(rawK))
+      : 6;
+  const rawMinNb = Object.hasOwn(opts, 'minNeighbors') ? opts.minNeighbors : undefined;
+  const parsedMinNb =
+    typeof rawMinNb === 'number' && Number.isFinite(rawMinNb) && rawMinNb >= 2
+      ? Math.floor(rawMinNb)
+      : 3;
+
+  // Validate points and shareMatrix rows upfront (exact length, finite non-negative shares, positive sum).
+  const validIndices: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = points[i];
+    const row = shareMatrix[i];
+    if (
+      !p ||
+      typeof p !== 'object' ||
+      typeof p.id !== 'string' ||
+      !Number.isFinite(p.lat) ||
+      !Number.isFinite(p.lon) ||
+      p.lat < -90 ||
+      p.lat > 90 ||
+      p.lon < -180 ||
+      p.lon > 180 ||
+      !row ||
+      row.length !== numKeys
+    ) {
+      continue;
+    }
+    let rowOk = true;
+    let rowSum = 0;
+    for (let k = 0; k < numKeys; k++) {
+      const v = row[k];
+      if (!Number.isFinite(v) || v < 0) {
+        rowOk = false;
+        break;
+      }
+      rowSum += v;
+    }
+    if (rowOk && Number.isFinite(rowSum) && rowSum > 1e-6) {
+      validIndices.push(i);
+    }
+  }
+  const vLen = validIndices.length;
+  if (vLen < 4) return shareMatrix;
+  const neighborK = Math.min(parsedK, vLen - 1);
+  const minNeighbors = Math.min(neighborK, parsedMinNb);
+  if (vLen < minNeighbors + 1) return shareMatrix;
+
+  validIndices.sort((a, b) => points[a].lat - points[b].lat || a - b);
+  const sortedLats = new Float64Array(vLen);
+  const sortedLons = new Float64Array(vLen);
+  const isCanonicalMod = new Uint8Array(n);
+  for (let i = 0; i < vLen; i++) {
+    const idx = validIndices[i];
+    sortedLats[i] = points[idx].lat;
+    sortedLons[i] = points[idx].lon;
+    const id = points[idx].id;
+    if (id.startsWith('mod_') || id.startsWith('m1900_') || id.startsWith('m2026_')) {
+      isCanonicalMod[idx] = 1;
+    }
+  }
+
+  const maxLatDelta = maxRadiusKm / 111.0 + 0.25;
+  const tvDist = (a: Float32Array, b: Float32Array): number => {
+    let sum = 0;
+    for (let k = 0; k < numKeys; k++) sum += Math.abs(a[k] - b[k]);
+    return 0.5 * sum;
+  };
+  const medianFloat = (vals: Float64Array, len: number): number => {
+    for (let a = 1; a < len; a++) {
+      const key = vals[a];
+      let b = a - 1;
+      while (b >= 0 && vals[b] > key) {
+        vals[b + 1] = vals[b];
+        b--;
+      }
+      vals[b + 1] = key;
+    }
+    const mid = len >> 1;
+    return (len & 1) === 1 ? vals[mid] : 0.5 * (vals[mid - 1] + vals[mid]);
+  };
+
+  const out: Float32Array[] = new Array(n);
+  const colBuf = new Float64Array(neighborK);
+  const nbDevs = new Float64Array(neighborK);
+  const absDevs = new Float64Array(neighborK);
+  const medVec = new Float32Array(numKeys);
+  const topIdx = new Int32Array(neighborK);
+  const topKm = new Float64Array(neighborK);
+
+  for (let i = 0; i < n; i++) {
+    out[i] = shareMatrix[i];
+  }
+
+  for (let vi = 0; vi < vLen; vi++) {
+    const i = validIndices[vi];
+    // Strictly restrict surface Huber damping to secondary m17_* sub-town anchors;
+    // canonical mod_* regional averages and primary xmod_* ethnic/indigenous cohorts stay untouched.
+    if (!points[i].id.startsWith('m17_')) continue;
+
+    const aLat = sortedLats[vi];
+    const aLon = sortedLons[vi];
+    // Pole-safe upper-bound longitude window evaluated at the poleward edge of the latitude band.
+    const poleLat = Math.min(90, Math.abs(aLat) + maxLatDelta);
+    const cosPole = Math.cos(poleLat * (Math.PI / 180));
+    const maxLonDelta = cosPole <= 1e-6 ? 180 : Math.min(180, maxLatDelta / cosPole);
+    let topCount = 0;
+    let cutoff = maxRadiusKm;
+    let hasNearbyCanonicalMod = false;
+
+    for (let dir = -1; dir <= 1; dir += 2) {
+      let cur = vi + dir;
+      while (cur >= 0 && cur < vLen) {
+        const dLat = Math.abs(sortedLats[cur] - aLat);
+        const curLatLimit =
+          topCount === neighborK
+            ? Math.min(maxLatDelta, Math.max(hasNearbyCanonicalMod ? 0 : 150, cutoff) / 111.0 + 0.05)
+            : maxLatDelta;
+        if (dLat > curLatLimit) break;
+        const rawDLon = Math.abs(sortedLons[cur] - aLon);
+        if (rawDLon > maxLonDelta && 360 - rawDLon > maxLonDelta) {
+          cur += dir;
+          continue;
+        }
+        const j = validIndices[cur];
+        const km = haversineDistanceKm(aLat, aLon, sortedLats[cur], sortedLons[cur]);
+        if (km <= maxRadiusKm) {
+          if (isCanonicalMod[j] && km <= 150) hasNearbyCanonicalMod = true;
+          if (topCount < neighborK) {
+            topIdx[topCount] = j;
+            topKm[topCount] = km;
+            topCount += 1;
+            if (topCount === neighborK) {
+              let maxK = 0;
+              for (let t = 1; t < topCount; t++) if (topKm[t] > topKm[maxK]) maxK = t;
+              cutoff = topKm[maxK];
+            }
+          } else if (km < cutoff) {
+            let maxK = 0;
+            for (let t = 1; t < topCount; t++) if (topKm[t] > topKm[maxK]) maxK = t;
+            topIdx[maxK] = j;
+            topKm[maxK] = km;
+            let nextMax = 0;
+            for (let t = 1; t < topCount; t++) if (topKm[t] > topKm[nextMax]) nextMax = t;
+            cutoff = topKm[nextMax];
+          }
+        }
+        cur += dir;
+      }
+    }
+
+    if (topCount < minNeighbors) continue;
+
+    let medSum = 0;
+    for (let k = 0; k < numKeys; k++) {
+      for (let t = 0; t < topCount; t++) colBuf[t] = shareMatrix[topIdx[t]][k];
+      const m = medianFloat(colBuf, topCount);
+      medVec[k] = m;
+      medSum += m;
+    }
+    if (!Number.isFinite(medSum) || medSum <= 1e-6) continue;
+    const invMed = 1 / medSum;
+    for (let k = 0; k < numKeys; k++) medVec[k] *= invMed;
+
+    let minNeighborSelfTv = Number.POSITIVE_INFINITY;
+    for (let t = 0; t < topCount; t++) {
+      const nbRow = shareMatrix[topIdx[t]];
+      nbDevs[t] = tvDist(nbRow, medVec);
+      const selfNb = tvDist(shareMatrix[i], nbRow);
+      if (selfNb < minNeighborSelfTv) minNeighborSelfTv = selfNb;
+    }
+    const localMedDev = medianFloat(nbDevs, topCount);
+    // Border-preservation guard: never damp when surrounding local neighbors themselves disagree.
+    if (!Number.isFinite(localMedDev) || localMedDev > 0.18) continue;
+    for (let t = 0; t < topCount; t++) {
+      absDevs[t] = Math.abs(nbDevs[t] - localMedDev);
+    }
+    const localMad = Math.max(0.04, 1.4826 * medianFloat(absDevs, topCount));
+    const devSelf = tvDist(shareMatrix[i], medVec);
+
+    const threshold = hasNearbyCanonicalMod
+      ? Math.max(0.14, localMedDev + 1.5 * localMad)
+      : topCount >= 4
+        ? Math.max(0.28, localMedDev + 2.8 * localMad)
+        : Number.POSITIVE_INFINITY;
+
+    // Require discordance against both the neighborhood median and the closest concordant neighbor
+    // so genuine minority/border clines with even one agreeing neighbor are never overwritten.
+    if (
+      Number.isFinite(devSelf) &&
+      devSelf > threshold &&
+      Number.isFinite(minNeighborSelfTv) &&
+      minNeighborSelfTv >= threshold
+    ) {
+      const alpha = threshold / devSelf;
+      const oneMinusA = 1 - alpha;
+      const src = shareMatrix[i];
+      const damped = new Float32Array(numKeys);
+      let dSum = 0;
+      for (let k = 0; k < numKeys; k++) {
+        const v = alpha * src[k] + oneMinusA * medVec[k];
+        damped[k] = Number.isFinite(v) && v > 0 ? v : 0;
+        dSum += damped[k];
+      }
+      if (Number.isFinite(dSum) && dSum > 1e-6) {
+        const invD = 1 / dSum;
+        for (let k = 0; k < numKeys; k++) damped[k] *= invD;
+        out[i] = damped;
+      }
+    }
+  }
+
+  return out;
 }

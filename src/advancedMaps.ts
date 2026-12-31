@@ -64,6 +64,7 @@ import {
   resolveSafePopulationLayer,
   selectPaddedPointsForLayer,
 } from './populationLayers.js';
+import { dampRegionalSurfaceOutliers } from './principledSolver.js';
 import {
   classifyPopulationLayer,
   filterAncientByScope,
@@ -2090,7 +2091,7 @@ export function computeHybridTerritoryMap(
   const keyToIdx = new Map<string, number>();
   for (let k = 0; k < activeKeys.length; k++) keyToIdx.set(activeKeys[k], k);
 
-  const shareMatrix = pies.map(p => {
+  const rawShareMatrix = pies.map(p => {
     const arr = new Float32Array(activeKeys.length);
     for (let j = 0; j < p.slices.length; j++) {
       const idx = keyToIdx.get(p.slices[j].key);
@@ -2098,6 +2099,10 @@ export function computeHybridTerritoryMap(
     }
     return arr;
   });
+  const shareMatrix =
+    epoch === 'modern' && populationLayer === 'regional' && !hasModern2026Composites
+      ? dampRegionalSurfaceOutliers(pies, rawShareMatrix)
+      : rawShareMatrix;
 
   const solvedMulti = interpolateChannelsSharedKriging(
     pies,

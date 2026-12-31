@@ -396,7 +396,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.7.1');
+    assert.equal(pkg.version, '4.7.2');
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(Object.keys(pkg.exports).length, 175);
     for (const sp of [
@@ -420,7 +420,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./genui/codec')?.datasetId, 'genuiRuntime');
 
     assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.priority, 100);
-    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '4.7.1');
+    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '4.7.2');
     assert.equal(genui.GENUI_NODE_TYPES.length, 14);
   });
 });
