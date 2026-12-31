@@ -23,6 +23,11 @@ import { V310_LEGACY_ALIASES, V310_MCP_TOOLS, executeV310McpTool, isV310Tool } f
 import { V320_LEGACY_ALIASES, V320_MCP_TOOLS, executeV320McpTool, isV320Tool } from './v320-mcp.mjs';
 import { V330_LEGACY_ALIASES, V330_MCP_TOOLS, executeV330McpTool, isV330Tool } from './v330-mcp.mjs';
 import {
+  attachMcpProvenanceEnvelope,
+  attachProvenanceSchema,
+  extractMcpProvenanceOptions,
+} from './provenance-io.mjs';
+import {
   ensureMtDnaBaselinesLoaded,
   foldOpenBasisSourcesByGroup,
   loadExtendedCorpus,
@@ -1685,7 +1690,7 @@ export const MCP_TOOLS = Object.freeze([
   ...V310_MCP_TOOLS,
   ...V320_MCP_TOOLS,
   ...V330_MCP_TOOLS,
-]);
+].map(attachProvenanceSchema));
 
 const TOOL_BY_NAME = new Map(MCP_TOOLS.map(t => [t.name, t]));
 const TOOL_ALIASES = new Map([
@@ -2104,7 +2109,14 @@ async function executeTool(rawName, rawArgs) {
       throw new Error(`Inline ${key} exceeds 2 MB cap.`);
     }
   }
+  const provOpts = await extractMcpProvenanceOptions(args);
+  const toolResult = await executeToolCore(name, provOpts.cleanArgs);
+  return provOpts.includeProvenance
+    ? attachMcpProvenanceEnvelope(toolResult, name, provOpts.cleanArgs, provOpts)
+    : toolResult;
+}
 
+async function executeToolCore(name, args) {
   switch (name) {
     case 'g25_catalog': {
       const kind = validateEnum(

@@ -141,7 +141,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
       'qpadmFdrSslAuditor.js',
       'structuredCoalescentIicr.js',
       'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
-      'principledSolver.js', 'populationLayers.js',
+      'principledSolver.js', 'populationLayers.js', 'provenance.js',
     ]);
     const allDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = allDistJs.filter(f => !nonPriorSet.has(f));
@@ -162,9 +162,9 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     assert.ok(m64Bytes <= 110_000, `m64 (${m64Bytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.2');
+    assert.equal(pkg.version, '4.8.3');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 175, 'Expected exact 175 subpath exports');
+    assert.equal(Object.keys(pkg.exports).length, 176, 'Expected exact 176 subpath exports');
     for (const sp of STUDIO_12_13_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }

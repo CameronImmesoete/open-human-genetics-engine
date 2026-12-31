@@ -24,6 +24,7 @@ import {
 import { V310_COMMAND_FLAGS, V310_COMMAND_NAMES, V310_HELP_LINES, dispatchV310Cli } from './v310-cli.mjs';
 import { V320_COMMAND_FLAGS, V320_COMMAND_NAMES, V320_HELP_LINES, dispatchV320Cli } from './v320-cli.mjs';
 import { V330_COMMAND_FLAGS, V330_COMMAND_NAMES, V330_HELP_LINES, dispatchV330Cli } from './v330-cli.mjs';
+import { validateCliProvenanceFlags, writeCliProvenanceArtifacts } from './provenance-io.mjs';
 import {
   ensureMtDnaBaselinesLoaded,
   foldOpenBasisSourcesByGroup,
@@ -211,7 +212,7 @@ const BOOLEAN_FLAGS = new Set([
   'include-edges',
 ]);
 
-const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'v', 'allowed-root']);
+const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'v', 'allowed-root', 'prov-out', 'prov-format', 'prov-timestamp']);
 
 const COMMAND_ALLOWED_FLAGS = Object.freeze({
   'help': new Set([]),
@@ -1011,7 +1012,10 @@ function buildUsageText() {
     '',
     'Global flags:',
     '  --json                            Emit structured JSON output',
-    '  --allowed-root <dir>              Restrict local file reads to canonical directory via native realpath (overrides OHGE_ALLOWED_ROOT / G25_ALLOWED_ROOT)',
+    '  --allowed-root <dir>              Restrict local file reads and --prov-out writes to canonical directory via native realpath (overrides OHGE_ALLOWED_ROOT / G25_ALLOWED_ROOT)',
+    '  --prov-out <path>                 Write deterministic W3C PROV-DM (prov.jsonld) and RO-Crate 1.1 (ro-crate-metadata.json) reproducibility envelopes',
+    '  --prov-format both|prov|rocrate   Select provenance output format when --prov-out is set (default: both)',
+    '  --prov-timestamp <rfc3339-utc>    Explicit UTC timestamp for provenance envelopes (omit for deterministic epoch)',
     '  --scope <worldScope>              Filter or default region/preset to a WorldScopeId (europe|mena|south_asia|east_asia|southeast_asia|sub_saharan_africa|americas|global)',
     '  --include-periphery               Include adjacent regional periphery groups/clades/anchors where supported',
     `  --extended                        Load optional regional shard or full extended corpus (${FMT_TOTAL_COHORTS} cohorts / ${FMT_TOTAL_INDIVS} individuals) for catalog/closest/kriging/territories/ydna/mtdna/trait-map`,
@@ -4560,13 +4564,17 @@ export async function runCli(argv = []) {
       );
     }
 
+    const provCfg = await validateCliProvenanceFlags(flags, CliError);
+
     if (flags.version && !command) {
       const data = { name: PACKAGE_NAME, version: CLI_VERSION };
+      const provenance = provCfg ? await writeCliProvenanceArtifacts(provCfg, flags, 'version', data, CliError) : undefined;
       return {
         exitCode: 0,
         stdout: wantsJson ? JSON.stringify(data, null, 2) : `${PACKAGE_NAME} v${CLI_VERSION}`,
         stderr: '',
         data,
+        ...(provenance ? { provenance } : {}),
       };
     }
 
@@ -4626,11 +4634,13 @@ export async function runCli(argv = []) {
           ...V330_COMMAND_NAMES,
         ],
       };
+      const provenance = provCfg ? await writeCliProvenanceArtifacts(provCfg, flags, 'help', data, CliError) : undefined;
       return {
         exitCode: 0,
         stdout: wantsJson ? JSON.stringify(data, null, 2) : text,
         stderr: '',
         data,
+        ...(provenance ? { provenance } : {}),
       };
     }
 
@@ -4789,11 +4799,16 @@ export async function runCli(argv = []) {
         );
     }
 
+    const provenance = provCfg
+      ? await writeCliProvenanceArtifacts(provCfg, flags, command, result.data, CliError)
+      : undefined;
+
     return {
       exitCode: 0,
       stdout: wantsJson ? JSON.stringify(result.data, null, 2) : result.text,
       stderr: '',
       data: result.data,
+      ...(provenance ? { provenance } : {}),
     };
   } catch (err) {
     const code = err instanceof CliError ? err.code : 'RUNTIME_ERROR';

@@ -23,7 +23,13 @@ export class PathJailError extends Error {
 }
 
 function isWin32DevicePath(rawPath) {
-  return process.platform === 'win32' && /^[\\/]{2}\.[\\/]/.test(rawPath);
+  if (process.platform !== 'win32') return false;
+  if (/^[\\/]{2}\.[\\/]/.test(rawPath)) return true;
+  if (/^[\\/]{2}\?[\\/]/.test(rawPath)) {
+    const rest = rawPath.slice(4);
+    if (!/^UNC[\\/]/i.test(rest) && !/^[A-Za-z]:[\\/]/.test(rest)) return true;
+  }
+  return false;
 }
 
 function hasNtfsAlternateDataStream(rawPath) {
@@ -65,6 +71,9 @@ export function isPathWithinRoot(candidatePath, canonicalRoot) {
   }
   const normRoot = normalizeForComparison(canonicalRoot);
   const normCand = normalizeForComparison(candidatePath);
+  if (!path.isAbsolute(normRoot) || !path.isAbsolute(normCand)) {
+    return false;
+  }
   const rel = path.relative(normRoot, normCand);
   if (rel === '') return true;
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || rel.startsWith('../') || path.isAbsolute(rel)) {
@@ -73,7 +82,7 @@ export function isPathWithinRoot(candidatePath, canonicalRoot) {
   return true;
 }
 
-function resolveCanonicalRoot(rawRoot) {
+export function resolveCanonicalRoot(rawRoot) {
   if (typeof rawRoot !== 'string' || !rawRoot.trim() || rawRoot.includes('\0')) {
     throw new PathJailError(
       'Access denied [PATH_OUTSIDE_ALLOWED_ROOT]: allowed root directory is invalid or unavailable.',
@@ -100,7 +109,7 @@ function resolveCanonicalRoot(rawRoot) {
   return canonical;
 }
 
-function resolveWithNearestNativeAncestor(absPath) {
+export function resolveWithNearestNativeAncestor(absPath) {
   const tail = [];
   let current = absPath;
   for (let depth = 0; depth < 256; depth++) {

@@ -23,41 +23,41 @@ export const REGIONAL_SCOPE_SET = new Set([
   'americas',
 ]);
 
-let cachedShardsModule = null;
-let cachedRsidExplorerModule = null;
-let cachedNonClinicalRsidModule = null;
-let cachedLicenseMetaModule = null;
-let cachedOpenBasisPaneModule = null;
-let cachedFrameMigrationModule = null;
-let cachedSexBiasedMobilityModule = null;
-let cachedPhylotreeAuditorModule = null;
-let cachedOhgeDecodeModule = null;
-let cachedM64ManifestModule = null;
-let cachedM64CitationsModule = null;
-let cachedM64LoaderModule = null;
-let cachedAncientPathogensModule = null;
-let cachedGeneLanguageEntropyModule = null;
-let cachedGhostAncestorsModule = null;
-let cachedPaleodietCnvModule = null;
-let cachedRecombinationAtlasModule = null;
-let cachedPangenomeBiasModule = null;
-let cachedDomesticateComigrationModule = null;
-let cachedAdnaTaphonomyModule = null;
-let cachedLanguageAtlasModule = null;
-let cachedGenUiModule = null;
-let cachedArgTreeExplorerModule = null;
-let cachedArchaicDesertsModule = null;
-let cachedSelectionSvLabModule = null;
+const createLazyLoader = specifier => {
+  let cached = null;
+  return async () => (cached ??= await import(specifier));
+};
+
 let cachedPrehistoricShard = null;
 let cachedMtDnaLoaded = false;
 const cachedExtendedByKey = new Map();
 
-export async function loadShardsModule() {
-  if (!cachedShardsModule) {
-    cachedShardsModule = await import('../dist/corpusShards.js');
-  }
-  return cachedShardsModule;
-}
+export const loadShardsModule = createLazyLoader('../dist/corpusShards.js');
+export const loadRsidExplorerModule = createLazyLoader('../dist/rsidExplorer.js');
+export const loadNonClinicalRsidModule = createLazyLoader('../dist/rsidExplorerNonClinical.js');
+export const loadLicenseMetaModule = createLazyLoader('../dist/licenseMeta.js');
+export const loadOpenBasisPaneModule = createLazyLoader('../dist/openBasisPane.js');
+export const loadFrameMigrationModule = createLazyLoader('../dist/frameMigration.js');
+export const loadSexBiasedMobilityModule = createLazyLoader('../dist/sexBiasedMobility.js');
+export const loadPhylotreeAuditorModule = createLazyLoader('../dist/phylotreeAuditor.js');
+export const loadOhgeDecodeModule = createLazyLoader('../dist/ohgeDecode.js');
+export const loadM64ManifestModule = createLazyLoader('../dist/m64Manifest.js');
+export const loadM64CitationsModule = createLazyLoader('../dist/m64Citations.js');
+export const loadM64LoaderModule = createLazyLoader('../dist/m64Loader.js');
+export const loadAncientPathogensModule = createLazyLoader('../dist/ancientPathogens.js');
+export const loadGeneLanguageEntropyModule = createLazyLoader('../dist/geneLanguageEntropy.js');
+export const loadGhostAncestorsModule = createLazyLoader('../dist/ghostAncestors.js');
+export const loadPaleodietCnvModule = createLazyLoader('../dist/paleodietCnv.js');
+export const loadRecombinationAtlasModule = createLazyLoader('../dist/recombinationAtlas.js');
+export const loadPangenomeBiasModule = createLazyLoader('../dist/pangenomeBias.js');
+export const loadDomesticateComigrationModule = createLazyLoader('../dist/domesticateComigration.js');
+export const loadAdnaTaphonomyModule = createLazyLoader('../dist/adnaTaphonomy.js');
+export const loadLanguageAtlasModule = createLazyLoader('../dist/languageAtlas.js');
+export const loadGenUiModule = createLazyLoader('../dist/genui/index.js');
+export const loadArgTreeExplorerModule = createLazyLoader('../dist/argTreeExplorer.js');
+export const loadArchaicDesertsModule = createLazyLoader('../dist/archaicDeserts.js');
+export const loadSelectionSvLabModule = createLazyLoader('../dist/selectionSvLab.js');
+export const loadProvenanceModule = createLazyLoader('../dist/provenance.js');
 
 export async function ensureMtDnaBaselinesLoaded() {
   if (!cachedMtDnaLoaded) {
@@ -71,27 +71,6 @@ export async function loadPrehistoricAtlasOnce() {
     cachedPrehistoricShard = await g25.loadPrehistoricAtlasShard();
   }
   return cachedPrehistoricShard;
-}
-
-export async function loadRsidExplorerModule() {
-  if (!cachedRsidExplorerModule) {
-    cachedRsidExplorerModule = await import('../dist/rsidExplorer.js');
-  }
-  return cachedRsidExplorerModule;
-}
-
-export async function loadNonClinicalRsidModule() {
-  if (!cachedNonClinicalRsidModule) {
-    cachedNonClinicalRsidModule = await import('../dist/rsidExplorerNonClinical.js');
-  }
-  return cachedNonClinicalRsidModule;
-}
-
-export async function loadLicenseMetaModule() {
-  if (!cachedLicenseMetaModule) {
-    cachedLicenseMetaModule = await import('../dist/licenseMeta.js');
-  }
-  return cachedLicenseMetaModule;
 }
 
 /**
@@ -122,153 +101,6 @@ export function foldOpenBasisSourcesByGroup(samples, maxSources = 1_000) {
     centroids.push({ id: b.group, label: `${b.group} (n=${b.count})`, group: b.group, coords });
   }
   return { sources: centroids, foldedByGroup: true };
-}
-
-export async function loadOpenBasisPaneModule() {
-  if (!cachedOpenBasisPaneModule) {
-    cachedOpenBasisPaneModule = await import('../dist/openBasisPane.js');
-  }
-  return cachedOpenBasisPaneModule;
-}
-
-export async function loadFrameMigrationModule() {
-  if (!cachedFrameMigrationModule) {
-    cachedFrameMigrationModule = await import('../dist/frameMigration.js');
-  }
-  return cachedFrameMigrationModule;
-}
-
-export async function loadSexBiasedMobilityModule() {
-  if (!cachedSexBiasedMobilityModule) {
-    cachedSexBiasedMobilityModule = await import('../dist/sexBiasedMobility.js');
-  }
-  return cachedSexBiasedMobilityModule;
-}
-
-export async function loadPhylotreeAuditorModule() {
-  if (!cachedPhylotreeAuditorModule) {
-    cachedPhylotreeAuditorModule = await import('../dist/phylotreeAuditor.js');
-  }
-  return cachedPhylotreeAuditorModule;
-}
-
-export async function loadOhgeDecodeModule() {
-  if (!cachedOhgeDecodeModule) {
-    cachedOhgeDecodeModule = await import('../dist/ohgeDecode.js');
-  }
-  return cachedOhgeDecodeModule;
-}
-
-export async function loadM64ManifestModule() {
-  if (!cachedM64ManifestModule) {
-    cachedM64ManifestModule = await import('../dist/m64Manifest.js');
-  }
-  return cachedM64ManifestModule;
-}
-
-export async function loadM64CitationsModule() {
-  if (!cachedM64CitationsModule) {
-    cachedM64CitationsModule = await import('../dist/m64Citations.js');
-  }
-  return cachedM64CitationsModule;
-}
-
-export async function loadM64LoaderModule() {
-  if (!cachedM64LoaderModule) {
-    cachedM64LoaderModule = await import('../dist/m64Loader.js');
-  }
-  return cachedM64LoaderModule;
-}
-
-export async function loadAncientPathogensModule() {
-  if (!cachedAncientPathogensModule) {
-    cachedAncientPathogensModule = await import('../dist/ancientPathogens.js');
-  }
-  return cachedAncientPathogensModule;
-}
-
-export async function loadGeneLanguageEntropyModule() {
-  if (!cachedGeneLanguageEntropyModule) {
-    cachedGeneLanguageEntropyModule = await import('../dist/geneLanguageEntropy.js');
-  }
-  return cachedGeneLanguageEntropyModule;
-}
-
-export async function loadGhostAncestorsModule() {
-  if (!cachedGhostAncestorsModule) {
-    cachedGhostAncestorsModule = await import('../dist/ghostAncestors.js');
-  }
-  return cachedGhostAncestorsModule;
-}
-
-export async function loadPaleodietCnvModule() {
-  if (!cachedPaleodietCnvModule) {
-    cachedPaleodietCnvModule = await import('../dist/paleodietCnv.js');
-  }
-  return cachedPaleodietCnvModule;
-}
-
-export async function loadRecombinationAtlasModule() {
-  if (!cachedRecombinationAtlasModule) {
-    cachedRecombinationAtlasModule = await import('../dist/recombinationAtlas.js');
-  }
-  return cachedRecombinationAtlasModule;
-}
-
-export async function loadPangenomeBiasModule() {
-  if (!cachedPangenomeBiasModule) {
-    cachedPangenomeBiasModule = await import('../dist/pangenomeBias.js');
-  }
-  return cachedPangenomeBiasModule;
-}
-
-export async function loadDomesticateComigrationModule() {
-  if (!cachedDomesticateComigrationModule) {
-    cachedDomesticateComigrationModule = await import('../dist/domesticateComigration.js');
-  }
-  return cachedDomesticateComigrationModule;
-}
-
-export async function loadAdnaTaphonomyModule() {
-  if (!cachedAdnaTaphonomyModule) {
-    cachedAdnaTaphonomyModule = await import('../dist/adnaTaphonomy.js');
-  }
-  return cachedAdnaTaphonomyModule;
-}
-
-export async function loadLanguageAtlasModule() {
-  if (!cachedLanguageAtlasModule) {
-    cachedLanguageAtlasModule = await import('../dist/languageAtlas.js');
-  }
-  return cachedLanguageAtlasModule;
-}
-
-export async function loadGenUiModule() {
-  if (!cachedGenUiModule) {
-    cachedGenUiModule = await import('../dist/genui/index.js');
-  }
-  return cachedGenUiModule;
-}
-
-export async function loadArgTreeExplorerModule() {
-  if (!cachedArgTreeExplorerModule) {
-    cachedArgTreeExplorerModule = await import('../dist/argTreeExplorer.js');
-  }
-  return cachedArgTreeExplorerModule;
-}
-
-export async function loadArchaicDesertsModule() {
-  if (!cachedArchaicDesertsModule) {
-    cachedArchaicDesertsModule = await import('../dist/archaicDeserts.js');
-  }
-  return cachedArchaicDesertsModule;
-}
-
-export async function loadSelectionSvLabModule() {
-  if (!cachedSelectionSvLabModule) {
-    cachedSelectionSvLabModule = await import('../dist/selectionSvLab.js');
-  }
-  return cachedSelectionSvLabModule;
 }
 
 export async function loadM64ShardFromDisk(track, epoch, worldScope) {
