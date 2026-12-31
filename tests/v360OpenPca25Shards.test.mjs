@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.2');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.2');
+    assert.equal(pkg.version, '4.8.3');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.3');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {

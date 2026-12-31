@@ -119,9 +119,9 @@ describe('v3.1.0 Architecture: 0 B Eager Root FLJS, 18/18 G25-Free Firewall, Sub
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.2');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.2');
-    assert.equal(Object.keys(pkg.exports).length, 175);
+    assert.equal(pkg.version, '4.8.3');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.3');
+    assert.equal(Object.keys(pkg.exports).length, 176);
     for (const sp of V310_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }

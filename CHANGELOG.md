@@ -2,6 +2,15 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.8.3] - 2026-12-31
+
+### Added
+
+- **Deterministic W3C PROV-DM JSON-LD & RO-Crate 1.1 Reproducibility Envelopes (`src/provenance.ts`, `./provenance`, `bin/provenance-io.mjs`, `tests/provenance.test.mjs`):**
+  - Implemented pure zero-dependency G25-free TypeScript provenance engine `src/provenance.ts` exported lazily via `./provenance` (`176` total subpath exports, `0 B` eager root FLJS delta) producing self-contained W3C PROV-DM JSON-LD (`prov.jsonld`) and RO-Crate 1.1 (`ro-crate-metadata.json`) reproducibility envelopes capturing exact engine semver, corpus SHA-256 manifest (AADR MD5/DOI, `OpenPCA-25` basis SHA-256, `shared-dict.ohge`, and all `86` `M89` shard digests), extracted solver parameters, deterministic UTC timestamp, canonicalized `inputSha256`/`outputSha256`, deterministic `runId`, and independent cross-link tamper verification (`verifyProvenanceEnvelope`).
+  - Added fail-closed public Apache-2.0 hygiene and genomic privacy redaction (`sanitizeProvenanceParameters`) replacing local OS paths, emails, secrets, oversized blobs, and raw file/target/genotype parameters with deterministic SHA-256 digests, while stripping provenance meta-flags so opting in never alters `inputSha256`.
+  - Wired opt-in `--prov-out` / `--prov-format` / `--prov-timestamp` with native-realpath path-jail + symlink protection across all `58` CLI commands and opt-in `includeProvenance: true` / `provenanceFormat` / `provenanceTimestamp` across all `52` STDIO MCP tools (`bin/g25-cli.mjs`, `bin/g25-mcp.mjs`, `bin/provenance-io.mjs`, and deduplicated lazy loaders in `bin/shard-loader.mjs` staying strictly within the `check:bin-loc` ratchet).
+
 ## [4.8.2] - 2026-12-31
 
 ### Added
