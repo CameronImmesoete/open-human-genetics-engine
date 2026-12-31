@@ -92,21 +92,44 @@ def assert_safe_stage_dir(stage_dir: Path) -> Path:
 
 
 def validate_primary_doi(raw_doi: str) -> str:
-    doi = str(raw_doi or "").strip().lower()
-    if not doi or not VALID_DOI_RE.match(doi) or doi in EMBARGOED_DOIS or PREPRINT_DOI_RE.match(doi):
+    raw = str(raw_doi or "").strip()
+    if "%" in raw:
+        raise ValueError(f"Rejected percent-encoded DOI: {raw_doi}")
+    doi = re.sub(r"^(?:doi:[ \t]*|https?://(?:dx\.)?doi\.org/)", "", raw, flags=re.IGNORECASE).strip().lower()
+    trimmed = doi.rstrip(".,;:/")
+    if (
+        not doi
+        or not VALID_DOI_RE.match(doi)
+        or PREPRINT_DOI_RE.match(doi)
+        or any(
+            doi == emb or trimmed == emb or doi.startswith(emb + "/")
+            for emb in EMBARGOED_DOIS
+        )
+    ):
         raise ValueError(f"Rejected invalid, preprint, or embargoed DOI: {raw_doi}")
     return doi
 
 
 def normalize_ena_https_url(raw_url: str, *, allow_ftp_upgrade: bool = True) -> str:
     s = raw_url.strip()
-    if allow_ftp_upgrade and s.startswith("ftp://"):
+    if not s or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in s):
+        raise ValueError(f"Control or whitespace characters forbidden in URL: {raw_url}")
+    low = s.lower()
+    if allow_ftp_upgrade and low.startswith("ftp://"):
         s = "https://" + s[6:]
-    elif allow_ftp_upgrade and not s.startswith("https://") and not s.startswith("http://"):
+    elif allow_ftp_upgrade and not low.startswith("https://") and not low.startswith("http://"):
         s = "https://" + s.lstrip("/")
     parsed = urllib.parse.urlparse(s)
     if parsed.scheme != "https":
         raise ValueError(f"Only HTTPS remote BAM/BAI URLs are permitted: {raw_url}")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"Userinfo forbidden in remote URL: {raw_url}")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"Malformed port in remote URL: {raw_url}") from exc
+    if port not in (None, 443):
+        raise ValueError(f"Only default HTTPS port 443 is permitted: {port}")
     if (parsed.hostname or "").lower() not in ALLOWED_REMOTE_HOSTS:
         raise ValueError(f"Host not on allowlist: {parsed.hostname}")
     return s
@@ -437,29 +460,227 @@ def pileup_bam_stream_into_genotypes(
     return {"readsScanned": n_reads, "readsOverlappingBasis": n_passed, "alleleObservations": n_obs}
 
 
+RANGE_CHUNK_BYTES = 2 * 1024 * 1024
+_CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
+
+
 def _http_open(url: str, byte_range: Optional[Tuple[int, int]] = None, timeout: int = 120):
     safe = normalize_ena_https_url(url)
-    cur_range = byte_range
     last_exc: Optional[Exception] = None
     for attempt in range(4):
-        headers = {"User-Agent": "ohge-bam-pileup/4.8.0"}
-        if cur_range is not None:
-            headers["Range"] = f"bytes={cur_range[0]}-{cur_range[1]}" if cur_range[1] >= 0 else f"bytes={cur_range[0]}-"
+        headers = {"User-Agent": "ohge-bam-pileup/4.8.1"}
+        if byte_range is not None:
+            headers["Range"] = f"bytes={byte_range[0]}-{byte_range[1]}" if byte_range[1] >= 0 else f"bytes={byte_range[0]}-"
         try:
             return _HTTPS_OPENER.open(urllib.request.Request(safe, headers=headers), timeout=timeout)
         except urllib.error.HTTPError as exc:
             last_exc = exc
-            if exc.code == 416 and cur_range is not None:
-                cur_range = (cur_range[0], -1) if cur_range[0] > 0 else None
-                continue
+            exc.close()
+            if exc.code == 416:
+                raise
             if attempt < 3:
                 time.sleep(1.5 * (attempt + 1))
-        except (urllib.error.URLError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
             last_exc = exc
             if attempt < 3:
                 time.sleep(1.5 * (attempt + 1))
     assert last_exc is not None
     raise last_exc
+
+
+class _ResumableRangeStream:
+    """Fetches a remote byte span in bounded Range chunks, retrying transient TLS/HTTP EOFs per chunk."""
+
+    def __init__(
+        self,
+        url: str,
+        start: int,
+        end: Optional[int],
+        chunk_bytes: int = RANGE_CHUNK_BYTES,
+        timeout: int = 120,
+        opener=_http_open,
+        retry_base_sec: float = 1.0,
+    ) -> None:
+        self._url = url
+        self._start = max(0, int(start))
+        self._pos = self._start
+        self._end = int(end) if end is not None and end >= 0 else None
+        self._chunk_bytes = max(4096, int(chunk_bytes))
+        self._timeout = timeout
+        self._opener = opener
+        self._retry_base_sec = max(0.0, float(retry_base_sec))
+        self._buf = b""
+        self._off = 0
+        self._eof = False
+        self._fallback_resp = None
+        self.is_partial = False
+        try:
+            self._fill()
+        except Exception:
+            self.close()
+            raise
+
+    def _read_fallback_chunk(self, resp, pos: Optional[int] = None) -> bytes:
+        cur_pos = self._pos if pos is None else pos
+        max_take = self._chunk_bytes
+        if self._end is not None:
+            rem_span = self._end - cur_pos + 1
+            if rem_span <= 0:
+                return b""
+            max_take = min(max_take, rem_span)
+        data = resp.read(max_take)
+        if not data:
+            _check_premature_http_eof(resp)
+        return data
+
+    def _fill(self) -> None:
+        if self._eof:
+            return
+        if self._fallback_resp is not None:
+            if self._end is not None and self._pos > self._end:
+                self._eof = True
+                self.close()
+                self._buf, self._off = b"", 0
+                return
+            data = self._read_fallback_chunk(self._fallback_resp)
+            if not data:
+                self._eof = True
+                self.close()
+            else:
+                self._pos += len(data)
+                if self._end is not None and self._pos > self._end:
+                    self._eof = True
+                    self.close()
+            self._buf, self._off = data, 0
+            return
+        if self._end is not None and self._pos > self._end:
+            self._eof = True
+            self._buf, self._off = b"", 0
+            return
+        req_end = self._pos + self._chunk_bytes - 1
+        if self._end is not None:
+            req_end = min(req_end, self._end)
+        last_exc: Optional[Exception] = None
+        for attempt in range(6):
+            try:
+                resp = self._opener(self._url, (self._pos, req_end), timeout=self._timeout)
+                status = getattr(resp, "status", 206)
+                if status != 206:
+                    if status == 200 and self._pos == self._start:
+                        try:
+                            data = self._read_fallback_chunk(resp, pos=0)
+                        except Exception:
+                            try:
+                                resp.close()
+                            except OSError:
+                                pass
+                            raise
+                        self.is_partial = False
+                        if not data:
+                            try:
+                                resp.close()
+                            except OSError:
+                                pass
+                            self._pos = 0
+                            self._eof = True
+                        else:
+                            self._pos = len(data)
+                            if self._end is not None and self._pos > self._end:
+                                try:
+                                    resp.close()
+                                except OSError:
+                                    pass
+                                self._eof = True
+                            else:
+                                self._fallback_resp = resp
+                        self._buf, self._off = data, 0
+                        return
+                    try:
+                        resp.close()
+                    except OSError:
+                        pass
+                    raise EOFError(f"Expected HTTP 206 for range chunk, got {status}")
+                with resp:
+                    self.is_partial = True
+                    hdrs = getattr(resp, "headers", None)
+                    cr = hdrs.get("Content-Range", "") if hdrs is not None else ""
+                    m = _CONTENT_RANGE_RE.match(cr.strip()) if cr else None
+                    if not m:
+                        raise EOFError(f"Missing or malformed Content-Range on HTTP 206: {cr!r}")
+                    cr_start, cr_end, cr_tot = int(m.group(1)), int(m.group(2)), m.group(3)
+                    if cr_start != self._pos or cr_end < cr_start or cr_end > req_end:
+                        raise EOFError(
+                            f"Invalid Content-Range bounds {cr_start}-{cr_end} for requested {self._pos}-{req_end}"
+                        )
+                    tot_end: Optional[int] = None
+                    if cr_tot != "*":
+                        tot = int(cr_tot)
+                        if tot <= cr_end:
+                            raise EOFError(f"Invalid Content-Range total {tot} <= end {cr_end}")
+                        tot_end = tot - 1
+                    expected_len = cr_end - cr_start + 1
+                    data = _read_exact(resp, expected_len)
+                    _check_premature_http_eof(resp)
+                    if len(data) != expected_len:
+                        raise EOFError(f"Short HTTP 206 chunk: expected {expected_len}, got {len(data)}")
+                if tot_end is not None:
+                    self._end = tot_end if self._end is None else min(self._end, tot_end)
+                self._pos += len(data)
+                if self._end is not None and self._pos > self._end:
+                    self._eof = True
+                self._buf, self._off = data, 0
+                return
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                if exc.code == 416:
+                    if self._pos > self._start:
+                        self._eof = True
+                        self._buf, self._off = b"", 0
+                        return
+                    raise
+                last_exc = exc
+                if attempt < 5 and self._retry_base_sec > 0:
+                    time.sleep(self._retry_base_sec * (attempt + 1))
+            except (urllib.error.URLError, http.client.HTTPException, OSError, EOFError) as exc:
+                last_exc = exc
+                if attempt < 5 and self._retry_base_sec > 0:
+                    time.sleep(self._retry_base_sec * (attempt + 1))
+        assert last_exc is not None
+        raise last_exc
+
+    def read(self, n: int) -> bytes:
+        if n <= 0:
+            return b""
+        out: List[bytes] = []
+        rem = n
+        while rem > 0:
+            avail = len(self._buf) - self._off
+            if avail == 0:
+                if self._eof:
+                    break
+                self._fill()
+                avail = len(self._buf) - self._off
+                if avail == 0:
+                    break
+            take = min(rem, avail)
+            out.append(self._buf[self._off : self._off + take])
+            self._off += take
+            rem -= take
+        return b"".join(out)
+
+    def close(self) -> None:
+        if self._fallback_resp is not None:
+            try:
+                self._fallback_resp.close()
+            except OSError:
+                pass
+            self._fallback_resp = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
 
 
 def stream_remote_bam_into_genotypes(
@@ -475,54 +696,41 @@ def stream_remote_bam_into_genotypes(
     end_trim: int = DEFAULT_END_TRIM,
     timeout: int = 120,
 ) -> Dict[str, object]:
-    safe_stage = assert_safe_stage_dir(stage_dir)
+    assert_safe_stage_dir(stage_dir)
     safe_bam = normalize_ena_https_url(bam_url)
     safe_bai = normalize_ena_https_url(bai_url) if bai_url else None
-    tmp_files: List[Path] = []
     t0 = time.time()
-    try:
-        with _http_open(safe_bam, (0, MAX_BAM_HEADER_FETCH_BYTES - 1), timeout=timeout) as r:
-            hdr_chunk = r.read(MAX_BAM_HEADER_FETCH_BYTES)
-        ref_to_chr = parse_bam_header(
-            BufferedUncompressedReader(iter_bgzf_blocks_from_stream(io.BytesIO(hdr_chunk), allow_tail_eof=True))
+    with _http_open(safe_bam, (0, MAX_BAM_HEADER_FETCH_BYTES - 1), timeout=timeout) as r:
+        hdr_chunk = r.read(MAX_BAM_HEADER_FETCH_BYTES)
+    ref_to_chr = parse_bam_header(
+        BufferedUncompressedReader(iter_bgzf_blocks_from_stream(io.BytesIO(hdr_chunk), allow_tail_eof=True))
+    )
+    if not ref_to_chr:
+        raise ValueError(f"No GRCh37 autosomes in BAM header: {safe_bam}")
+    span: Optional[Tuple[int, int, int]] = None
+    if safe_bai:
+        with _ResumableRangeStream(safe_bai, 0, MAX_BAI_BYTES, timeout=timeout) as br:
+            bai_bytes = _read_exact(br, MAX_BAI_BYTES + 1)
+            if len(bai_bytes) > MAX_BAI_BYTES:
+                raise ValueError(f"BAI index exceeds {MAX_BAI_BYTES} B cap: {safe_bai}")
+        span = parse_bai_autosome_span(bai_bytes, list(ref_to_chr.keys()))
+    r_start = span[0] if span else 0
+    r_end = span[2] if span else None
+    with _ResumableRangeStream(safe_bam, r_start, r_end, timeout=timeout) as resp:
+        is_partial = span is not None and resp.is_partial
+        reader = BufferedUncompressedReader(
+            iter_bgzf_blocks_from_stream(resp, allow_tail_eof=(r_end is not None))
         )
-        if not ref_to_chr:
-            raise ValueError(f"No GRCh37 autosomes in BAM header: {safe_bam}")
-        span: Optional[Tuple[int, int, int]] = None
-        if safe_bai:
-            bai_tmp = safe_stage / f"tmp_{hashlib.sha256(safe_bai.encode()).hexdigest()[:16]}.bai"
-            tmp_files.append(bai_tmp)
-            with _http_open(safe_bai, None, timeout=timeout) as br:
-                bai_bytes = _read_exact(br, MAX_BAI_BYTES + 1)
-                if len(bai_bytes) > MAX_BAI_BYTES:
-                    raise ValueError(f"BAI index exceeds {MAX_BAI_BYTES} B cap: {safe_bai}")
-                _check_premature_http_eof(br)
-            bai_tmp.write_bytes(bai_bytes)
-            span = parse_bai_autosome_span(bai_bytes, list(ref_to_chr.keys()))
-        byte_range = (span[0], span[2]) if span else None
-        with _http_open(safe_bam, byte_range, timeout=timeout) as resp:
-            status = getattr(resp, "status", 206 if byte_range is not None else 200)
-            is_partial = byte_range is not None and status == 206
-            reader = BufferedUncompressedReader(
-                iter_bgzf_blocks_from_stream(resp, allow_tail_eof=is_partial)
-            )
-            if is_partial and span is not None and span[0] > 0:
-                if span[1] > 0:
-                    _ = reader.read(span[1])
-            else:
-                ref_to_chr = parse_bam_header(reader)
-            stats = pileup_bam_stream_into_genotypes(
-                reader, ref_to_chr, lookup, sample_seed, geno_out, obs_counts, min_bq, min_mq, end_trim
-            )
-        stats["elapsedSec"] = round(time.time() - t0, 2)
-        return stats
-    finally:
-        for p in tmp_files:
-            try:
-                if p.exists():
-                    p.unlink()
-            except OSError:
-                pass
+        if is_partial and span is not None and span[0] > 0:
+            if span[1] > 0:
+                _ = reader.read(span[1])
+        else:
+            ref_to_chr = parse_bam_header(reader)
+        stats = pileup_bam_stream_into_genotypes(
+            reader, ref_to_chr, lookup, sample_seed, geno_out, obs_counts, min_bq, min_mq, end_trim
+        )
+    stats["elapsedSec"] = round(time.time() - t0, 2)
+    return stats
 
 
 def project_genotypes_on_basis(
@@ -531,23 +739,38 @@ def project_genotypes_on_basis(
     min_basis_snps: int = DEFAULT_MIN_BASIS_SNPS_LOWCOV_POOL,
 ) -> Tuple[Optional[List[float]], int, int, float]:
     n_basis = len(geno_vec)
-    called = int(np.sum(geno_vec >= 0))
+    obs = geno_vec >= 0
+    m_i = int(np.sum(obs))
     scale_1240k = _PROJ.FULL_1240K_AUTOSOMAL_SNPS / float(n_basis)
-    if called < min_basis_snps:
-        return None, called, int(round(called * scale_1240k)), 0.0
+    if m_i < min_basis_snps:
+        return None, m_i, int(round(m_i * scale_1240k)), 0.0
 
-    def single_chunk():
-        yield 0, n_basis, geno_vec.reshape(n_basis, 1)
-
-    coords, snp_counts, alpha_lsq = _PROJ.project_batch_lsq_shrink(
-        single_chunk(), basis_data["loadings_V"], basis_data["af"], basis_data["sd"],
-        basis_data["eigenvalues"], float(basis_data["sigma_e2"]), n_basis,
-        float(basis_data["proj_scalar"]), 1, int(len(basis_data["ref_ids"])), min_snps=min_basis_snps,
-    )
-    if np.any(~np.isfinite(coords[0])):
-        return None, called, 0, 0.0
-    m_i = int(snp_counts[0])
-    return [round(float(v), 6) for v in coords[0]], m_i, int(round(m_i * scale_1240k)), round(float(alpha_lsq[0]), 6)
+    # Exact single-sample normal system A = V_O^T V_O (O(m_i * K) RAM, avoiding 326 MiB batch V_tri)
+    sd_obs = np.asarray(basis_data["sd"][obs], dtype=np.float64)
+    if np.any(~np.isfinite(sd_obs)) or np.any(sd_obs <= 0.0):
+        return None, m_i, 0, 0.0
+    v_obs = np.asarray(basis_data["loadings_V"][obs], dtype=np.float64)
+    z_obs = (geno_vec[obs].astype(np.float64) - 2.0 * basis_data["af"][obs]) / sd_obs
+    k = v_obs.shape[1]
+    a_mat = v_obs.T @ v_obs
+    a_mat[np.diag_indices(k)] += 1e-9
+    b_vec = v_obs.T @ z_obs
+    try:
+        c_lsq = np.linalg.solve(a_mat, b_vec)
+    except np.linalg.LinAlgError:
+        c_lsq, *_ = np.linalg.lstsq(a_mat, b_vec, rcond=None)
+    evals = np.asarray(basis_data["eigenvalues"], dtype=np.float64)
+    n_ref = int(len(basis_data["ref_ids"]))
+    sigma_e2 = float(basis_data["sigma_e2"])
+    noise_var = max(0.0, (float(n_ref) / float(n_basis)) * (float(n_basis) / float(m_i) - 1.0) * sigma_e2)
+    gamma = evals / (evals + noise_var)
+    eval_sum = float(np.sum(evals))
+    a_i = float(np.sum(evals * gamma) / eval_sum) if eval_sum > 0 else 0.0
+    x_i = np.clip((c_lsq * gamma) * float(basis_data["proj_scalar"]), -_PROJ.MAX_PANE_ABS, _PROJ.MAX_PANE_ABS)
+    if np.any(~np.isfinite(x_i)):
+        return None, m_i, 0, 0.0
+    coords_out = [0.0 if (rv := round(float(v), 6)) == 0.0 else rv for v in x_i]
+    return coords_out, m_i, int(round(m_i * scale_1240k)), round(a_i, 6)
 
 
 def harvest_manifest(
@@ -739,6 +962,192 @@ def run_self_test() -> None:
         raise AssertionError("Expected EOFError on truncated BAI")
     except EOFError:
         pass
+    # Verify exact numerical parity & edge cases for low-RAM single-sample Gram path vs batch project_batch_lsq_shrink
+    import math
+    for bad_url in (
+        "https://ftp.sra.ebi.ac.uk:8443/a.bam",
+        "https://user:pass" + "@" + "ftp.sra.ebi.ac.uk/a.bam",
+        "https://ftp.sra.ebi.ac.uk/a.bam\r\nX:1",
+    ):
+        try:
+            normalize_ena_https_url(bad_url)
+            raise AssertionError(f"Expected ValueError for {bad_url}")
+        except ValueError:
+            pass
+    for bad_doi in ("10.1038/s41586-026-10358-1/suppl", "doi:10.1038/s41586-026-10358-1", "10.1038%2Fs41586-026-10358-1"):
+        try:
+            validate_primary_doi(bad_doi)
+            raise AssertionError(f"Expected ValueError for {bad_doi}")
+        except ValueError:
+            pass
+
+    rng = np.random.default_rng(42)
+    m_syn, k_syn = 128, 25
+    v_syn = rng.normal(0.0, 0.1, size=(m_syn, k_syn)).astype(np.float32)
+    af_syn = rng.uniform(0.1, 0.9, size=m_syn)
+    sd_syn = np.sqrt(2.0 * af_syn * (1.0 - af_syn))
+    ev_syn = np.linspace(12.0, 1.0, k_syn, dtype=np.float64)
+    syn_basis = {
+        "loadings_V": v_syn, "af": af_syn, "sd": sd_syn, "eigenvalues": ev_syn,
+        "sigma_e2": 0.95, "proj_scalar": 0.05, "ref_ids": np.arange(100),
+    }
+    for miss_p in (0.0, 0.8):
+        g_syn = rng.choice([-1, 0, 2], size=m_syn, p=[miss_p, (1.0 - miss_p) / 2, (1.0 - miss_p) / 2]).astype(np.int8)
+        c_single, ms_i, s1240k, a_single = project_genotypes_on_basis(g_syn, syn_basis, min_basis_snps=10)
+        c_batch, mb_i, a_batch = _PROJ.project_batch_lsq_shrink(
+            [(0, m_syn, g_syn.reshape(m_syn, 1))], v_syn, af_syn, sd_syn, ev_syn, 0.95, m_syn, 0.05, 1, 100, min_snps=10
+        )
+        expected_1240k = int(round(ms_i * (_PROJ.FULL_1240K_AUTOSOMAL_SNPS / float(m_syn))))
+        assert c_single is not None and ms_i == int(mb_i[0]) and s1240k == expected_1240k
+        assert np.max(np.abs(np.array(c_single) - c_batch[0])) < 5e-6 and abs(a_single - float(a_batch[0])) < 5e-6
+        if miss_p == 0.0:
+            assert abs(a_single - 1.0) < 1e-6
+    # Low-coverage rejection, clipping, zero-SD non-finite guard, singular lstsq fallback, and zero -0.0
+    g_low = np.full(m_syn, -1, dtype=np.int8)
+    g_low[:5] = 2
+    c_lo, m_lo, s_lo, a_lo = project_genotypes_on_basis(g_low, syn_basis, min_basis_snps=10)
+    assert c_lo is None and m_lo == 5 and s_lo == int(round(5 * _PROJ.FULL_1240K_AUTOSOMAL_SNPS / float(m_syn))) and a_lo == 0.0
+    tiny_basis = {**syn_basis, "proj_scalar": 1e-9}
+    c_tiny, *_ = project_genotypes_on_basis(np.zeros(m_syn, dtype=np.int8), tiny_basis, min_basis_snps=10)
+    assert c_tiny is not None and all(math.copysign(1.0, x) > 0 for x in c_tiny if x == 0.0)
+    huge_basis = {**syn_basis, "proj_scalar": 1e6}
+    c_huge, *_ = project_genotypes_on_basis(np.full(m_syn, 2, dtype=np.int8), huge_basis, min_basis_snps=10)
+    assert c_huge is not None and max(abs(x) for x in c_huge) <= _PROJ.MAX_PANE_ABS + 1e-6
+    zero_sd = sd_syn.copy()
+    zero_sd[0] = 0.0
+    assert project_genotypes_on_basis(np.zeros(m_syn, dtype=np.int8), {**syn_basis, "sd": zero_sd}, min_basis_snps=10) == (None, m_syn, 0, 0.0)
+    v_sing = np.tile(v_syn[:, :1], (1, k_syn))
+    c_sing, *_ = project_genotypes_on_basis(np.zeros(m_syn, dtype=np.int8), {**syn_basis, "loadings_V": v_sing}, min_basis_snps=10)
+    assert c_sing is not None and all(math.isfinite(x) for x in c_sing)
+    # Deterministically exercise except np.linalg.LinAlgError -> np.linalg.lstsq fallback and verify parity
+    orig_solve = np.linalg.solve
+    def _raise_singular(_a, _b):
+        raise np.linalg.LinAlgError("forced singular")
+    try:
+        np.linalg.solve = _raise_singular
+        c_lstsq, *_ = project_genotypes_on_basis(np.zeros(m_syn, dtype=np.int8), {**syn_basis, "loadings_V": v_sing}, min_basis_snps=10)
+    finally:
+        np.linalg.solve = orig_solve
+    assert c_lstsq is not None and np.max(np.abs(np.array(c_lstsq) - np.array(c_sing))) < 5e-6
+
+    # Verify _ResumableRangeStream: short-chunk (length=None), Content-Range bounds, HTTP 200 fallback, 416, retries
+    payload = bytes(range(256)) * 40
+    class _MockResp(io.BytesIO):
+        def __init__(self, b: bytes, cr: str = "", status: int = 206, rem: Optional[int] = 0, fail_read: bool = False):
+            super().__init__(b)
+            self.status = status
+            self.headers = {"Content-Range": cr} if cr else {}
+            self.length = rem
+            self.fail_read = fail_read
+            self.was_closed = False
+        def read(self, n: int = -1) -> bytes:
+            if self.fail_read:
+                raise OSError("simulated read error")
+            return super().read(n)
+        def close(self) -> None:
+            self.was_closed = True
+            super().close()
+    # 1) Short 206 body with length=None: pin exact retried byte ranges + permanent short-body EOFError
+    calls = {"n": 0}
+    req_ranges: List[Tuple[int, int]] = []
+    def _short_body_opener(_url, br, timeout=10):
+        s0, e0 = br
+        req_ranges.append((s0, e0))
+        e1 = min(e0, len(payload) - 1)
+        calls["n"] += 1
+        if calls["n"] == 2:
+            return _MockResp(payload[s0 : s0 + 5], f"bytes {s0}-{e1}/{len(payload)}", rem=None)
+        return _MockResp(payload[s0 : e1 + 1], f"bytes {s0}-{e1}/{len(payload)}", rem=0)
+    with _ResumableRangeStream("https://ftp.sra.ebi.ac.uk/x.bam", 100, 9000, chunk_bytes=4096, opener=_short_body_opener, retry_base_sec=0.0) as rs:
+        got = _read_exact(rs, 10000)
+    assert got == payload[100:9001] and req_ranges == [(100, 4195), (4196, 8291), (4196, 8291), (8292, 9000)], req_ranges
+    try:
+        _ResumableRangeStream(
+            "https://ftp.sra.ebi.ac.uk/x.bam", 0, 4095, chunk_bytes=4096,
+            opener=lambda _u, _br, timeout=10: _MockResp(payload[:5], "bytes 0-4095/5000", rem=None), retry_base_sec=0.0,
+        )
+        raise AssertionError("Expected EOFError on permanently short 206 body")
+    except EOFError:
+        pass
+    # 2) Reject missing, malformed, mismatched-start, oversized (full body), inverted (at matching start), and tot<=cr_end Content-Range
+    for st_pos, bad_cr, body in (
+        (0, "", payload[:5000]),
+        (0, "bytes bad", payload[:5000]),
+        (0, "bytes 10-4095/9000", payload[:5000]),
+        (0, "bytes 0-9999/10000", payload),
+        (100, "bytes 100-99/1000", payload[:5000]),
+        (0, "bytes 0-100/100", payload[:5000]),
+        (0, "bytes 0-100/50", payload[:5000]),
+    ):
+        try:
+            _ResumableRangeStream(
+                "https://ftp.sra.ebi.ac.uk/x.bam", st_pos, 5000, chunk_bytes=4096,
+                opener=lambda _u, _br, timeout=10, _cr=bad_cr, _b=body: _MockResp(_b, _cr), retry_base_sec=0.0,
+            )
+            raise AssertionError(f"Expected EOFError for Content-Range {bad_cr!r} at start={st_pos}")
+        except EOFError:
+            pass
+    # 3) HTTP 200 fallback (bounded by end, multi-chunk, start==0 AND start>0, closed cleanly) + failed HTTP 200 closed before 206 retry
+    r200 = _MockResp(payload, "", status=200, rem=0)
+    with _ResumableRangeStream("https://ftp.sra.ebi.ac.uk/x.bam", 0, 5000, chunk_bytes=4096, opener=lambda _u, _br, timeout=10: r200, retry_base_sec=0.0) as rs200:
+        assert rs200.is_partial is False and _read_exact(rs200, 9000) == payload[:5001]
+    assert r200.was_closed
+    r200_off = _MockResp(payload, "", status=200, rem=0)
+    with _ResumableRangeStream("https://ftp.sra.ebi.ac.uk/x.bam", 2000, 5000, chunk_bytes=4096, opener=lambda _u, _br, timeout=10: r200_off, retry_base_sec=0.0) as rs200_off:
+        assert rs200_off.is_partial is False and _read_exact(rs200_off, 9000) == payload[:5001]
+    assert r200_off.was_closed
+    # Verify HTTP 200 fallback with start>0 + mid-BGZF-block end cutoff decodes autosome header & reads cleanly with allow_tail_eof=True
+    tail_blk = _pack_bgzf(b"Z" * 2048)
+    bam_200 = _pack_bgzf(hdr) + _pack_bgzf(recs) + tail_blk
+    cut_end = len(bam_200) - (len(tail_blk) // 2)
+    r200_bam = _MockResp(bam_200, "", status=200, rem=0)
+    with _ResumableRangeStream("https://ftp.sra.ebi.ac.uk/x.bam", 20, cut_end, chunk_bytes=4096, opener=lambda _u, _br, timeout=10: r200_bam, retry_base_sec=0.0) as rb200:
+        rdr200 = BufferedUncompressedReader(iter_bgzf_blocks_from_stream(rb200, allow_tail_eof=True))
+        ref200 = parse_bam_header(rdr200)
+        g200, o200 = np.full(3, -1, np.int8), np.zeros(3, np.int32)
+        pileup_bam_stream_into_genotypes(rdr200, ref200, BasisSnpLookup(basis), "selftest", g200, o200)
+        assert g200.tolist() == [2, 2, 0] and o200.tolist() == [1, 1, 1]
+    assert r200_bam.was_closed
+    bad_200 = _MockResp(b"", "", status=200, fail_read=True)
+    c_mix = {"n": 0}
+    def _mix_200_206(_u, br, timeout=10):
+        c_mix["n"] += 1
+        if c_mix["n"] == 1:
+            return bad_200
+        s0, e0 = br
+        e1 = min(e0, 5000)
+        return _MockResp(payload[s0 : e1 + 1], f"bytes {s0}-{e1}/5001")
+    with _ResumableRangeStream("https://ftp.sra.ebi.ac.uk/x.bam", 0, 5000, chunk_bytes=4096, opener=_mix_200_206, retry_base_sec=0.0) as rsmix:
+        assert _read_exact(rsmix, 9000) == payload[:5001] and bad_200.was_closed
+    # 4) Resumed chunk HTTP 200 rejected & closed; HTTP 416 clean EOF at pos > start vs error at pos == start
+    r_resumed_200 = _MockResp(payload, "", status=200)
+    c_res = {"n": 0}
+    def _resumed_200_opener(_u, br, timeout=10):
+        c_res["n"] += 1
+        if c_res["n"] == 1:
+            return _MockResp(payload[:4096], "bytes 0-4095/*")
+        return r_resumed_200
+    try:
+        with _ResumableRangeStream("https://ftp.sra.ebi.ac.uk/x.bam", 0, 8191, chunk_bytes=4096, opener=_resumed_200_opener, retry_base_sec=0.0) as rsr:
+            _read_exact(rsr, 8192)
+        raise AssertionError("Expected EOFError on resumed HTTP 200")
+    except EOFError:
+        assert r_resumed_200.was_closed
+    def _eof_416_opener(_u, br, timeout=10):
+        if br[0] == 0:
+            return _MockResp(payload[:4096], "bytes 0-4095/*")
+        raise urllib.error.HTTPError(_u, 416, "Range Not Satisfiable", {}, io.BytesIO(b""))
+    with _ResumableRangeStream("https://ftp.sra.ebi.ac.uk/x.bam", 0, 8191, chunk_bytes=4096, opener=_eof_416_opener, retry_base_sec=0.0) as rs416:
+        assert _read_exact(rs416, 8192) == payload[:4096]
+    try:
+        _ResumableRangeStream(
+            "https://ftp.sra.ebi.ac.uk/x.bam", 0, 4095, chunk_bytes=4096,
+            opener=lambda _u, _br, timeout=10: (_ for _ in ()).throw(urllib.error.HTTPError(_u, 416, "Range", {}, io.BytesIO(b""))),
+            retry_base_sec=0.0,
+        )
+        raise AssertionError("Expected HTTPError 416 at start offset")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 416
     print(f"[SELF-TEST PASS] {st}")
 
 
@@ -746,8 +1155,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="EBI ENA .bam.bai Range-Fetch Pseudo-Haploid OpenPCA-25 Projector")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--manifest", type=Path)
-    ap.add_argument("--basis-dir", type=Path, default=Path(os.environ.get("OHGE_OPENPCA25_BASIS_DIR", "")))
-    ap.add_argument("--stage-dir", type=Path, default=Path(os.environ.get("OHGE_BAM_STAGE_DIR", "")))
+    ap.add_argument("--basis-dir", type=Path, default=os.environ.get("OHGE_OPENPCA25_BASIS_DIR") or None)
+    ap.add_argument("--stage-dir", type=Path, default=os.environ.get("OHGE_BAM_STAGE_DIR") or None)
     ap.add_argument("--out", type=Path)
     ap.add_argument("--min-bq", type=int, default=DEFAULT_MIN_BQ)
     ap.add_argument("--min-mq", type=int, default=DEFAULT_MIN_MQ)
@@ -757,7 +1166,7 @@ def main() -> None:
     if args.self_test:
         run_self_test()
         return
-    if not args.manifest or not args.out or not str(args.basis_dir) or not str(args.stage_dir):
+    if not args.manifest or not args.out or args.basis_dir is None or args.stage_dir is None:
         ap.error("--manifest, --out, --basis-dir, and --stage-dir are required")
     print(json.dumps(harvest_manifest(args.manifest, args.basis_dir, args.stage_dir, args.out, args.min_bq, args.min_mq, args.trim, args.workers)))
 

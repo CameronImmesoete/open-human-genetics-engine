@@ -539,6 +539,7 @@ export async function runArchaeogeneticsChecks() {
   const m89TaVecs = new Set();
   const m89UsedDois = new Set();
   const m89TrackBModernDois = new Set();
+  const m89TrackBOpenPca25Dois = new Set();
   let m89RocaRadaCcByCount = 0;
   let m89RocaRadaCc0Count = 0;
   const m89ByScope = Object.create(null);
@@ -941,7 +942,9 @@ export async function runArchaeogeneticsChecks() {
             d === '10.1002/ajpa.70351' ||
             d === '10.1038/s42003-025-08073-0' ||
             d === '10.1016/j.ajhg.2024.10.022' ||
-            d === '10.1016/j.isci.2025.113086',
+            d === '10.1016/j.isci.2025.113086' ||
+            d === '10.1038/s41598-026-66094-z' ||
+            d === '10.3389/fgene.2026.1864752',
         ) &&
         row.spdx !== 'CC-BY-4.0'
       ) {
@@ -954,6 +957,9 @@ export async function runArchaeogeneticsChecks() {
       }
       if (entry.epoch === 'modern' && entry.track === 'track_b' && row.coords !== null) {
         for (const d of row.dois) m89TrackBModernDois.add(d.toLowerCase());
+      }
+      if (entry.track === 'track_b' && dec.header.basisCode === 3 && row.coords !== null) {
+        for (const d of row.dois) m89TrackBOpenPca25Dois.add(d.toLowerCase());
       }
       if (/^GenomeAsia_/i.test(row.groupId)) m89GenomeAsiaLeaks++;
       if (!row.excludeFromKde && entry.epoch === 'modern' && isBannedCentroid(row)) m89CentroidDumps++;
@@ -1111,11 +1117,11 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 86) {
     failures.push(`M89: expected 86 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30710 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,710 total rows (25,923 burials/modern + 4,787 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30714 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,714 total rows (25,927 burials/modern + 4,787 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70982 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,982 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70986 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,986 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
   if (
     m89SitePoolAnchors !== 4787 ||
@@ -1263,10 +1269,12 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 447 || m89Citations.M89_CITATION_COUNT !== 447) {
-    failures.push(`M89: expected 447 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 448 || m89Citations.M89_CITATION_COUNT !== 448) {
+    failures.push(`M89: expected 448 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   for (const v470Doi of [
+    '10.1038/s41598-026-66094-z',
+    '10.3389/fgene.2026.1864752',
     '10.1038/s41586-025-08793-7',
     '10.1186/s13059-025-03707-2',
     '10.1002/ajpa.70351',
@@ -1282,6 +1290,11 @@ export async function runArchaeogeneticsChecks() {
   for (const v470ModDoi of ['10.1038/s42003-025-08073-0', '10.1016/j.ajhg.2024.10.022']) {
     if (!m89TrackBModernDois.has(v470ModDoi)) {
       failures.push(`M89 v4.7.0: expected native OpenPCA-25 Track B modern cohort for DOI ${v470ModDoi}`);
+    }
+  }
+  for (const v481TbDoi of ['10.1038/s41598-026-66094-z', '10.3389/fgene.2026.1864752']) {
+    if (!m89TrackBOpenPca25Dois.has(v481TbDoi)) {
+      failures.push(`M89 v4.8.1: expected native OpenPCA-25 Track B (basisCode=3) burial for DOI ${v481TbDoi}`);
     }
   }
   if (m89CrossTrackSampleIdDups !== 0) failures.push(`M89: Track B-in-Track A sample-ID duplicates = ${m89CrossTrackSampleIdDups}`);

@@ -133,11 +133,11 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
   it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 2,600,000 B payload (<= 55.0 B/row), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.8.0');
+    assert.equal(manifest.version, '4.8.1');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.totalShards, 86);
-    assert.equal(manifest.totalUniqueCohorts, 30710);
-    assert.equal(manifest.totalUniqueIndividuals, 70982);
+    assert.equal(manifest.totalUniqueCohorts, 30714);
+    assert.equal(manifest.totalUniqueIndividuals, 70986);
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `Payload ${manifest.totalOhgeBytes} exceeds 2,600,000 B`);
     assert.ok(
       manifest.totalOhgeBytes / manifest.totalUniqueCohorts <= 55.0,
@@ -590,7 +590,7 @@ describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Cur
     }
 
     assert.equal(diskBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 447);
+    assert.equal(usedDois.size, 448);
     assert.ok(kdeActiveCount >= 2177, `Expected >= 2,177 KDE-active cohorts, got ${kdeActiveCount}`);
     assert.ok(mtIRows >= 252, `Expected >= 252 mtDNA macro-haplogroup I cohorts, got ${mtIRows}`);
     for (const [cell, minCnt] of Object.entries(WAVE3C_7X7_FLOORS)) {
