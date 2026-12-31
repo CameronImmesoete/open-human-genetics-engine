@@ -1111,16 +1111,16 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 86) {
     failures.push(`M89: expected 86 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30706 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,706 total rows (25,922 burials/modern + 4,784 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30710 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,710 total rows (25,923 burials/modern + 4,787 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70981 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,981 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 70982 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 70,982 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
   if (
-    m89SitePoolAnchors !== 4784 ||
+    m89SitePoolAnchors !== 4787 ||
     m89SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.activeSiteAnchors ||
-    m89OpenPca25SitePoolAnchors !== 4263 ||
+    m89OpenPca25SitePoolAnchors !== 4267 ||
     m89OpenPca25SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.openPca25SiteAnchors
   ) {
     failures.push(
@@ -1263,10 +1263,11 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 446 || m89Citations.M89_CITATION_COUNT !== 446) {
-    failures.push(`M89: expected 446 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 447 || m89Citations.M89_CITATION_COUNT !== 447) {
+    failures.push(`M89: expected 447 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   for (const v470Doi of [
+    '10.1038/s41586-025-08793-7',
     '10.1186/s13059-025-03707-2',
     '10.1002/ajpa.70351',
     '10.1038/s42003-025-08073-0',

@@ -39,6 +39,16 @@ const LOO_MAX_RESIDUAL_BY_TIER = Object.freeze({
   tier3_regional_concordant_fill: 0.080,
 });
 
+// Published HYDE 3.3 regional historical population shares (Klein Goldewijk et al., ESSD 2017 / HYDE 3.3)
+const HYDE33_POP_SHARES = Object.freeze({
+  prehistoric: { europe: 0.10, mena: 0.16, south_asia: 0.25, east_asia: 0.28, southeast_asia: 0.06, sub_saharan_africa: 0.09, americas: 0.06 },
+  copper_bronze: { europe: 0.11, mena: 0.17, south_asia: 0.28, east_asia: 0.26, southeast_asia: 0.05, sub_saharan_africa: 0.08, americas: 0.05 },
+  iron_age: { europe: 0.13, mena: 0.14, south_asia: 0.30, east_asia: 0.25, southeast_asia: 0.05, sub_saharan_africa: 0.08, americas: 0.05 },
+  migration: { europe: 0.12, mena: 0.12, south_asia: 0.28, east_asia: 0.27, southeast_asia: 0.06, sub_saharan_africa: 0.09, americas: 0.06 },
+  medieval: { europe: 0.15, mena: 0.10, south_asia: 0.26, east_asia: 0.28, southeast_asia: 0.06, sub_saharan_africa: 0.09, americas: 0.06 },
+  early_modern: { europe: 0.16, mena: 0.07, south_asia: 0.26, east_asia: 0.31, southeast_asia: 0.06, sub_saharan_africa: 0.10, americas: 0.04 },
+});
+
 const imp = file => import(pathToFileURL(path.join(DIST_DIR, file)).href);
 
 function euclidean25(a, b) {
@@ -377,6 +387,23 @@ export async function runSpatialCoverageAudit() {
     }
   }
 
+  const epochActiveTotals = new Map();
+  for (const c of cells) {
+    epochActiveTotals.set(c.epoch, (epochActiveTotals.get(c.epoch) ?? 0) + c.activeSites);
+  }
+  const enrichedCells = cells.map(c => {
+    const epTot = epochActiveTotals.get(c.epoch) ?? 0;
+    const hydePopShare = HYDE33_POP_SHARES[c.epoch]?.[c.worldScope] ?? 0;
+    const activeAnchorShare = epTot > 0 ? c.activeSites / epTot : 0;
+    const deficitRatio = activeAnchorShare > 0 ? Number((hydePopShare / activeAnchorShare).toFixed(2)) : null;
+    return {
+      ...c,
+      hydePopShare,
+      activeAnchorShare: Number(activeAnchorShare.toFixed(4)),
+      deficitRatio,
+    };
+  });
+
   if (maxIsolatedKdeDelta !== 0) {
     failures.push(`Excluded/quarantined traveler KDE delta = ${maxIsolatedKdeDelta.toFixed(6)} !== 0.000000`);
   }
@@ -396,7 +423,7 @@ export async function runSpatialCoverageAudit() {
     totalTier2,
     totalTier3,
     totalRegionalQuarantined: 0,
-    cells,
+    cells: enrichedCells,
     failures,
   };
 }
@@ -411,12 +438,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
         console.log(
           `Spatial Coverage Audit: ok=${report.ok} | activeSites=${report.totalActiveSites} (T1=${report.totalTier1}, T2=${report.totalTier2}, T3=${report.totalTier3}) | looAudited=${report.looAnchorsAudited} (maxT1=${report.maxLooResidualT1}, maxT2=${report.maxLooResidualT2}, maxT3=${report.maxLooResidualT3}) | maxIsolatedKdeDelta=${report.maxIsolatedKdeDelta.toFixed(6)} | monotonicVariance=${report.monotonicVariancePassed}`,
         );
-        console.log('epoch            | scope              | burials | active (T1/T2/T3) | <=350km% | maxGapKm | meanConf');
-        console.log('-----------------|--------------------|---------|-------------------|----------|----------|---------');
+        console.log('epoch            | scope              | burials | active (T1/T2/T3) | <=350km% | maxGapKm | meanConf | HYDE% | deficit');
+        console.log('-----------------|--------------------|---------|-------------------|----------|----------|----------|-------|--------');
         for (const c of report.cells) {
           const tiers = `${c.tier1Sites}/${c.tier2Sites}/${c.tier3Sites}`;
+          const defStr = c.deficitRatio === null ? 'INF' : `${c.deficitRatio.toFixed(1)}x`;
           console.log(
-            `${c.epoch.padEnd(16)} | ${c.worldScope.padEnd(18)} | ${String(c.namedBurials).padStart(7)} | ${`${c.activeSites} (${tiers})`.padStart(17)} | ${c.pctLandWithin350Km.toFixed(1).padStart(7)}% | ${c.maxNearestAnchorKm.toFixed(1).padStart(8)} | ${c.meanConfidence.toFixed(3).padStart(8)}`,
+            `${c.epoch.padEnd(16)} | ${c.worldScope.padEnd(18)} | ${String(c.namedBurials).padStart(7)} | ${`${c.activeSites} (${tiers})`.padStart(17)} | ${c.pctLandWithin350Km.toFixed(1).padStart(7)}% | ${c.maxNearestAnchorKm.toFixed(1).padStart(8)} | ${c.meanConfidence.toFixed(3).padStart(8)} | ${(c.hydePopShare * 100).toFixed(0).padStart(4)}% | ${defStr.padStart(7)}`,
           );
         }
         if (report.failures.length > 0) {

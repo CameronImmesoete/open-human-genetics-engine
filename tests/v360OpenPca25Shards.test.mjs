@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.7.2');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.7.2');
+    assert.equal(pkg.version, '4.8.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.7.0');
+    assert.equal(manifest.version, '4.8.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -695,5 +695,51 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     }
     assert.ok(validLand > 200);
     assert.equal(maxDelta, 0, `Expected exact 0.000000 Kriging delta, got ${maxDelta}`);
+  });
+
+  it('v4.8.0: verifies HYDE 3.3 population-weighted deficit matrix invariants and ENA BAM range-fetch projector self-test', async () => {
+    const { runSpatialCoverageAudit } = await import('../scripts/check-spatial-coverage.mjs');
+    const report = await runSpatialCoverageAudit();
+    assert.equal(report.ok, true, `Spatial coverage audit failed: ${report.failures.join('; ')}`);
+    assert.equal(report.cells.length, 42);
+    const epochActiveTot = new Map();
+    for (const cell of report.cells) {
+      epochActiveTot.set(cell.epoch, (epochActiveTot.get(cell.epoch) ?? 0) + cell.activeSites);
+    }
+    const hydeSumByEpoch = new Map();
+    for (const cell of report.cells) {
+      assert.ok(Number.isFinite(cell.hydePopShare) && cell.hydePopShare > 0 && cell.hydePopShare < 1);
+      const epTot = epochActiveTot.get(cell.epoch) ?? 0;
+      const expectedShare = epTot > 0 ? cell.activeSites / epTot : 0;
+      assert.equal(
+        cell.activeAnchorShare,
+        Number(expectedShare.toFixed(4)),
+        `activeAnchorShare mismatch on ${cell.epoch}/${cell.worldScope}`,
+      );
+      if (cell.activeSites === 0) {
+        assert.equal(cell.deficitRatio, null, `Zero-anchor cell ${cell.epoch}/${cell.worldScope} must report null deficitRatio`);
+      } else {
+        assert.equal(
+          cell.deficitRatio,
+          Number((cell.hydePopShare / expectedShare).toFixed(2)),
+          `deficitRatio mismatch on ${cell.epoch}/${cell.worldScope}`,
+        );
+      }
+      hydeSumByEpoch.set(cell.epoch, (hydeSumByEpoch.get(cell.epoch) ?? 0) + cell.hydePopShare);
+    }
+    for (const [ep, sum] of hydeSumByEpoch.entries()) {
+      assert.ok(Math.abs(sum - 1.0) < 1e-6, `HYDE 3.3 shares for ${ep} must sum to 1.0, got ${sum}`);
+    }
+
+    const bamScript = readFileSync(path.join(REPO_ROOT, 'scripts', 'bam-pileup-project-openpca25.py'), 'utf8');
+    assert.ok(bamScript.includes('ALLOWED_REMOTE_HOSTS'), 'BAM projector must enforce remote host allowlist');
+    assert.ok(bamScript.includes('VALID_DOI_RE') && bamScript.includes('PREPRINT_DOI_RE'), 'BAM projector must enforce canonical DOI & preprint regex');
+    assert.ok(
+      bamScript.includes('10.1038/s41586-026-10358-1') && bamScript.includes('10.64898/2026.08.03.742615'),
+      'BAM projector must reject both embargoed DOIs',
+    );
+    assert.ok(bamScript.includes('MAX_BGZF_UNCOMPRESSED = 65_536'), 'BAM projector must cap BGZF decompression at 64 KiB');
+    assert.equal(/[A-Za-z]:\\/.test(bamScript), false, 'BAM projector must contain zero hardcoded Windows backslash paths');
+    assert.equal(/\b[A-Za-z]:\//.test(bamScript), false, 'BAM projector must contain zero hardcoded Windows forward-slash paths');
   });
 });
