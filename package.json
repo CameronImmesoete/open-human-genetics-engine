@@ -1,6 +1,6 @@
 {
   "name": "open-human-genetics-engine",
-  "version": "4.8.1",
+  "version": "4.8.2",
   "license": "Apache-2.0",
   "description": "Zero-dependency, 100% client-side pure TypeScript Open Human Genetics & Global25 (G25) population genetics and local microarray analysis engine: 7 world regions, 4x-9x higher-resolution global (world) grids across all 8 map solvers, Wave 5A+5B+5C 11,887 zero-preprint cited core-epoch cohorts (69,619 individuals) + lazy M26-2 prehistoric atlas shard + lazy v4.8.1 Sovereign Apache-2.0 OpenPCA-25 3-Tier M89 .ohge v2 columnar shards (30,714 rows / 70,986 unique individuals: 21,450 named ancient burials [18,541 native OpenPCA-25 incl. resumable 2 MiB chunked EBI ENA .bam.bai range-fetch pileups for Salem 2025 Nature Takarkori Libya, Brielle 2023 Swahili Coast, Gothic Migration Bulgaria PRJEB121210, Vukovic 2026 SW Britain PRJEB111359, Medieval Denmark/Sweden PRJEB66169 & PRJEB87513, Roca-Rada 2025 Portugal, Sauvage 2026 Cerny France, Jakobsson 2025 Nature Southern Africa, 15k-30k pooled Tier-1 rescue, IntCal20/SHCal20 C14 recovery, METU Nov 2026, 2026 Poseidon PRs #348-#350, & open 2017-2026 CC0/CC-BY/MIT studies], 4,787 active zero-embargo 3-Tier site-stratum anchors [1,364 T1 / 812 T2 / 2,611 T3], 4,477 modern rows [703 native OpenPCA-25 incl. Coorg India, Armenia 2025, & Eritrea Baria], 448 DOIs, 1.51 MB) + HYDE 3.3 spatial deficit matrix + calibrated Ordinary Kriging variance (sigma_K) + lazy Studio 11-14 & 21-23 G25-free modules (0 B eager root FLJS), Language Atlas, Native GenUI, local rsID Explorer, archaeogenetics/spatial/no-genomes gates + O(N) STDIO MCP server (52 tools) and 58-command CLI.",
   "type": "module",
@@ -735,6 +735,7 @@
     "check:no-genomes": "node scripts/check-no-genomes.mjs",
     "check:bin-loc": "node scripts/check-bin-loc-ratchet.mjs",
     "check:leaks": "node scripts/check-public-leaks.mjs --repo",
+    "check:pre-crs": "node scripts/check-pre-crs.mjs",
     "check:all": "npm run lint && npm run typecheck && npm run build && npm run test:coverage && npm run check:policy && npm run check:archaeogenetics && npm run check:no-genomes && npm run check:bin-loc && npm run check:leaks"
   },
   "dependencies": {},
