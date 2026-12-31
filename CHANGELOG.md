@@ -2,6 +2,20 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.8.2] - 2026-12-31
+
+### Added
+
+- **Pure-Python CRAM v3.0/3.1 (`.crai`) HTTPS Range-Fetch Decoder (`scripts/ohge_cram_reader.py`):**
+  - Grounded in Bonfield (2022, *Bioinformatics*, `10.1093/bioinformatics/btac010`) with zero third-party pip dependencies (`zlib`, `bz2`, `lzma`, `struct`).
+  - Parses gzipped `.crai` indices with decompression-bomb protection (`MAX_CRAI_RAW_BYTES = 128 MiB`), coalesces minimal target container byte spans across `chr1..chr22`, `chrY`, and `chrM`, verifies container and block CRC-32 checksums, decodes `raw(0)`, `gzip(1)`, `bzip2(2)`, and `lzma(3)` blocks, and fails closed with `UnsupportedCramCodecError` (for `rANS_4x8`, `rANS_Nx16`, `arith`, `fqzcomp`, `tok3`, and unknown codecs) and `MissingCramReferenceError`.
+- **Fail-Closed 5'/3' Deamination Authenticity Gate & Joint chrY/chrM Uniparental Calling (`scripts/ohge_pmd_uniparental.py`, `scripts/bam-pileup-project-openpca25.py`):**
+  - Profiles biological 5' C->T and 3' G->A (plus ssDNA 3' C->T) terminal post-mortem deamination versus interior control rates from BAM `MD:Z` tags, chrM rCRS reference alignments, and CRAM references (Ginolhac et al. 2011, `10.1093/bioinformatics/btr347`), rejecting unauthenticated modern contamination fail-closed unless explicitly marked `modern` or `udg_full` with a verified primary DOI.
+  - Simultaneously calls chrY (verified 28-SNP GRCh37 `YDNA_SNP_PANEL` with damage trimming and parent-conflict guard, Ralf et al. 2018, `10.1093/molbev/msy080`) and chrM (SHA-256-verified MIT PhyloTree 17.3 rCRS Kulczynski scoring + Schmutzi-style heteroplasmy contamination rate, Renaud et al. 2015, `10.1186/s13059-015-0776-0`) from the same streamed alignment with zero extra bandwidth.
+  - Upgrades `harvest_manifest` with bounded `1..6`-worker parallel streaming (`--workers`, default `4`), polite per-host concurrency semaphores (`--max-per-host`, default `4`), `< 15 MiB`/worker single-sample Gram projection, `fsync`-flushed JSONL writes, and atomic temp-rename `.checkpoint.json` resume state.
+- **Fast Deterministic Pre-Review Linter & Public Governance (`scripts/check-pre-crs.mjs`, `docs/QUALITY_CONTRACT.md` Section 9):**
+  - Adds diff-scoped pre-review command `npm run check:pre-crs` running code hygiene, repo/Apache-2.0/NOTICE/CITATION/frontmatter/M60/brand policy, raw-genome/binary-magic guards, `bin/` LOC ratchet, public-leak checks, and in-memory Python `compile()` syntax checks (`--full` for whole-repo sweeps) and adds Section 9 to `docs/QUALITY_CONTRACT.md` (`0 B` eager root FLJS).
+
 ## [4.8.1] - 2026-12-31
 
 ### Changed

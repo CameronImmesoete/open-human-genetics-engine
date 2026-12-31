@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """
-Deterministic, resumable EBI ENA / NCBI SRA `.bam.bai` HTTPS Range-Fetch
-pseudo-haploid pileup caller and frozen OpenPCA-25 projector.
+Deterministic, resumable EBI ENA / NCBI SRA `.bam.bai` & CRAM v3.0/3.1 `.crai`
+HTTPS Range-Fetch pseudo-haploid pileup caller, 5'/3' deamination authenticity
+gate, simultaneous chrM/chrY uniparental caller, and frozen OpenPCA-25 projector.
 
 Zero external genomics binaries required (pure Python 3 stdlib + NumPy/SciPy):
-- Streams BGZF blocks over HTTPS from allowlisted public INSDC hosts using
-  `.bai` index virtual-offset byte spans covering only autosomes `chr1..chr22`.
-- Stages temporary `.bai` files strictly inside an operator-supplied external
-  `--stage-dir` outside the git repository, deleting them immediately in `finally`.
-- Calls damage-trimmed (`2 bp` 5'/3' end-trim, `BQ >= 30`, `MQ >= 30`, mapped
-  primary non-duplicate `flag & 0xF04 == 0`) deterministic reservoir pseudo-haploid
-  alleles at the `250,856` frozen GRCh37 `OpenPCA-25` SNP coordinates and projects
-  via vectorized `lsqproject` + `shrinkmode` (`scripts/project-openpca25-archives.py`).
+- Streams BGZF BAM blocks or CRAM v3.0/3.1 (raw/gzip/bzip2/lzma) slices over HTTPS
+  from allowlisted public INSDC hosts using `.bai`/`.crai` byte spans covering
+  `chr1..chr22`, `chrY`, and `chrM` with bounded 4-6-worker per-host concurrency.
+- Verifies biological 5' C->T and 3' G->A terminal post-mortem deamination (fail-closed
+  rejection of unauthenticated modern contamination unless explicitly marked modern or
+  UDG-full with a verified primary DOI).
+- Calls damage-trimmed (`2 bp` 5'/3' end-trim, `BQ >= 30`, `MQ >= 30`, mapped primary
+  non-duplicate `flag & 0xF04 == 0`) deterministic reservoir pseudo-haploid alleles at
+  `250,856` frozen GRCh37 `OpenPCA-25` SNPs plus simultaneous chrY (28-SNP Yleaf panel)
+  and chrM (MIT PhyloTree 17.3 rCRS Kulczynski) haplogroups in one streaming pass.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from __future__ import annotations
 import argparse
 import bisect
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import contextlib
 import hashlib
 import http.client
 import importlib.util
@@ -27,6 +31,8 @@ import json
 import os
 import re
 import struct
+import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -40,6 +46,11 @@ import numpy as np
 
 _HERE = Path(__file__).resolve().parent
 _REPO_ROOT = _HERE.parent.resolve()
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+
+import ohge_cram_reader as _CRAM  # noqa: E402
+import ohge_pmd_uniparental as _PMD  # noqa: E402
 
 _PROJ_SPEC = importlib.util.spec_from_file_location(
     "project_openpca25_archives", _HERE / "project-openpca25-archives.py"
@@ -51,6 +62,9 @@ _PROJ_SPEC.loader.exec_module(_PROJ)
 DEFAULT_MIN_BQ = 30
 DEFAULT_MIN_MQ = 30
 DEFAULT_END_TRIM = 2
+DEFAULT_WORKERS = 4
+MAX_WORKERS = 6
+DEFAULT_MAX_PER_HOST = 4
 DEFAULT_MIN_BASIS_SNPS_INDIVIDUAL = 4_000
 DEFAULT_MIN_BASIS_SNPS_LOWCOV_POOL = 2_000
 BAM_EXCLUDE_FLAG_MASK = 0x004 | 0x100 | 0x200 | 0x400 | 0x800
@@ -73,10 +87,43 @@ MAX_BAM_REF_NAME_BYTES = 65_536
 MAX_BAM_BLOCK_SIZE = 16 * 1024 * 1024
 MAX_BAM_HEADER_FETCH_BYTES = 262_144
 MAX_BAI_BYTES = 64 * 1024 * 1024
+_PMD_AUTOSOME_SUFFICIENT_OBS = 5_000
 
 _BAM_SEQ_ALPHABET = "=ACMGRSVTWYHKDBN"
 _NIBBLE_HI = [_BAM_SEQ_ALPHABET[(b >> 4) & 0xF] for b in range(256)]
 _NIBBLE_LO = [_BAM_SEQ_ALPHABET[b & 0xF] for b in range(256)]
+
+_HOST_SEM_LOCK = threading.Lock()
+_HOST_MAX_PER_HOST = DEFAULT_MAX_PER_HOST
+_HOST_SEMAPHORES: Dict[str, threading.BoundedSemaphore] = {}
+
+
+def set_max_per_host(limit: int) -> int:
+    """Configure the polite per-host simultaneous HTTP range-request concurrency cap (1..6)."""
+    global _HOST_MAX_PER_HOST
+    clamped = max(1, min(MAX_WORKERS, int(limit)))
+    with _HOST_SEM_LOCK:
+        _HOST_MAX_PER_HOST = clamped
+        _HOST_SEMAPHORES.clear()
+    return clamped
+
+
+@contextlib.contextmanager
+def _acquire_host_slot(url: str):
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if not host:
+        yield
+        return
+    with _HOST_SEM_LOCK:
+        sem = _HOST_SEMAPHORES.get(host)
+        if sem is None:
+            sem = threading.BoundedSemaphore(_HOST_MAX_PER_HOST)
+            _HOST_SEMAPHORES[host] = sem
+    sem.acquire()
+    try:
+        yield
+    finally:
+        sem.release()
 
 
 def assert_safe_stage_dir(stage_dir: Path) -> Path:
@@ -161,6 +208,19 @@ def normalize_autosome_name(name: str) -> int:
         c = int(s)
         if 1 <= c <= 22:
             return c
+    return 0
+
+
+def normalize_target_chrom(name: str) -> int:
+    """Return 1..22 for autosomes, 24 for chrY, 25 for chrM/MT/rCRS, or 0 otherwise."""
+    c = normalize_autosome_name(name)
+    if c > 0:
+        return c
+    low = name.strip().lower()
+    if low in ("y", "chry"):
+        return 24
+    if low in ("m", "mt", "chrm", "chrmt", "nc_012920.1", "rcrs"):
+        return 25
     return 0
 
 
@@ -268,7 +328,11 @@ def _read_u32(reader: BufferedUncompressedReader) -> int:
     return struct.unpack("<I", raw)[0]
 
 
-def parse_bam_header(reader: BufferedUncompressedReader) -> Dict[int, int]:
+def parse_bam_header_targets(
+    reader: BufferedUncompressedReader,
+    *,
+    include_uniparental: bool = True,
+) -> Dict[int, int]:
     if reader.read(4) != b"BAM\x01":
         raise ValueError("Invalid BAM magic")
     l_text = _read_u32(reader)
@@ -279,6 +343,7 @@ def parse_bam_header(reader: BufferedUncompressedReader) -> Dict[int, int]:
     n_ref = _read_u32(reader)
     if n_ref > 1_000_000:
         raise ValueError(f"Unreasonable BAM ref count: {n_ref}")
+    norm_fn = normalize_target_chrom if include_uniparental else normalize_autosome_name
     ref_to_chr: Dict[int, int] = {}
     for ref_id in range(n_ref):
         l_name = _read_u32(reader)
@@ -287,32 +352,40 @@ def parse_bam_header(reader: BufferedUncompressedReader) -> Dict[int, int]:
         raw_name = reader.read(l_name)
         if len(raw_name) < l_name:
             raise EOFError("Truncated BAM reference name")
-        _ = _read_u32(reader)
-        c = normalize_autosome_name(raw_name.rstrip(b"\x00").decode("ascii", errors="ignore"))
+        l_ref = _read_u32(reader)
+        c = norm_fn(raw_name.rstrip(b"\x00").decode("ascii", errors="ignore"))
+        if c == 25 and l_ref != _PMD.RCRS_LEN:
+            continue
         if c > 0:
             ref_to_chr[ref_id] = c
     return ref_to_chr
 
 
-def parse_bai_autosome_span(
+def parse_bam_header(reader: BufferedUncompressedReader) -> Dict[int, int]:
+    return parse_bam_header_targets(reader, include_uniparental=False)
+
+
+def parse_bai_target_spans(
     bai_bytes: bytes,
-    autosome_ref_ids: Sequence[int],
-) -> Optional[Tuple[int, int, int]]:
-    """Return `(min_coffset, min_uoffset, max_coffset_padded)` for `autosome_ref_ids`."""
+    target_ref_ids: Sequence[int],
+    coalesce_gap: int = 262_144,
+) -> List[Tuple[int, int, int]]:
+    """Return minimal coalesced `(start_coffset, start_uoffset, end_coffset_padded)` spans."""
     n_bytes = len(bai_bytes)
     if n_bytes < 8 or bai_bytes[:4] != b"BAI\x01":
         raise ValueError("Invalid BAI magic")
     n_ref = struct.unpack_from("<I", bai_bytes, 4)[0]
     off = 8
-    auto_set = set(autosome_ref_ids)
-    min_vo: Optional[int] = None
-    max_c = 0
+    target_set = set(target_ref_ids)
+    per_ref_spans: List[Tuple[int, int, int]] = []
     for ref_id in range(n_ref):
         if off + 4 > n_bytes:
             raise EOFError("Truncated BAI reference table")
         n_bin = struct.unpack_from("<I", bai_bytes, off)[0]
         off += 4
-        is_auto = ref_id in auto_set
+        is_target = ref_id in target_set
+        r_min_vo: Optional[int] = None
+        r_max_c = 0
         for _ in range(n_bin):
             if off + 8 > n_bytes:
                 raise EOFError("Truncated BAI bin header")
@@ -321,14 +394,14 @@ def parse_bai_autosome_span(
             chunk_bytes = n_chunk * 16
             if off + chunk_bytes > n_bytes:
                 raise EOFError("Truncated BAI bin chunks")
-            if is_auto and bin_id != 37450:
+            if is_target and bin_id != 37450:
                 for k in range(n_chunk):
                     c_beg, c_end = struct.unpack_from("<QQ", bai_bytes, off + k * 16)
-                    if min_vo is None or c_beg < min_vo:
-                        min_vo = c_beg
+                    if r_min_vo is None or c_beg < r_min_vo:
+                        r_min_vo = c_beg
                     e_off = c_end >> 16
-                    if e_off > max_c:
-                        max_c = e_off
+                    if e_off > r_max_c:
+                        r_max_c = e_off
             off += chunk_bytes
         if off + 4 > n_bytes:
             raise EOFError("Truncated BAI linear index count")
@@ -336,9 +409,28 @@ def parse_bai_autosome_span(
         off += 4 + n_intv * 8
         if off > n_bytes:
             raise EOFError("Truncated BAI linear index entries")
-    if min_vo is None:
-        return None
-    return (min_vo >> 16, min_vo & 0xFFFF, max_c + 65_536)
+        if r_min_vo is not None:
+            per_ref_spans.append((r_min_vo >> 16, r_min_vo & 0xFFFF, r_max_c + 65_536))
+    if not per_ref_spans:
+        return []
+    per_ref_spans.sort(key=lambda t: (t[0], t[1]))
+    merged: List[Tuple[int, int, int]] = [per_ref_spans[0]]
+    for sc, su, ec in per_ref_spans[1:]:
+        psc, psu, pec = merged[-1]
+        if sc <= pec + coalesce_gap:
+            merged[-1] = (psc, psu, max(pec, ec))
+        else:
+            merged.append((sc, su, ec))
+    return merged
+
+
+def parse_bai_autosome_span(
+    bai_bytes: bytes,
+    autosome_ref_ids: Sequence[int],
+) -> Optional[Tuple[int, int, int]]:
+    """Return `(min_coffset, min_uoffset, max_coffset_padded)` for `autosome_ref_ids`."""
+    spans = parse_bai_target_spans(bai_bytes, autosome_ref_ids, coalesce_gap=1 << 60)
+    return spans[0] if spans else None
 
 
 class BasisSnpLookup:
@@ -364,6 +456,67 @@ def _reservoir_accept(seed_prefix: bytes, snp_idx: int, obs_count: int) -> bool:
     return (struct.unpack("<Q", h)[0] % obs_count) == 0
 
 
+def _decode_bam_seq_str(rec: bytes, seq_off: int, l_seq: int) -> str:
+    chars: List[str] = [""] * l_seq
+    for qp in range(l_seq):
+        b = rec[seq_off + (qp >> 1)]
+        chars[qp] = _NIBBLE_LO[b] if (qp & 1) else _NIBBLE_HI[b]
+    return "".join(chars)
+
+
+def _pileup_autosome_read(
+    chrom: int,
+    pos0: int,
+    cigar_ops: Sequence[Tuple[int, int]],
+    read_seq: str,
+    qual: Sequence[int],
+    lookup: BasisSnpLookup,
+    seed_prefix: bytes,
+    geno_out: np.ndarray,
+    obs_counts: np.ndarray,
+    min_bq: int,
+    end_trim: int,
+) -> Tuple[int, int]:
+    chr_pos, chr_idx, chr_a1, chr_a2 = lookup.by_chr[chrom]
+    if not chr_pos or pos0 > chr_pos[-1]:
+        return 0, 0
+    k = bisect.bisect_left(chr_pos, pos0)
+    n_chr = len(chr_pos)
+    if k >= n_chr:
+        return 0, 0
+    ref_pos, q_pos, max_qp = pos0, 0, len(read_seq) - end_trim
+    counted, n_obs = 0, 0
+    for op, op_len in cigar_ops:
+        if op in (0, 7, 8):
+            seg_end = ref_pos + op_len
+            while k < n_chr and chr_pos[k] < ref_pos:
+                k += 1
+            while k < n_chr and chr_pos[k] < seg_end:
+                qp = q_pos + (chr_pos[k] - ref_pos)
+                if end_trim <= qp < max_qp:
+                    bq_val = qual[qp]
+                    if min_bq <= bq_val < 255:
+                        counted = 1
+                        base = read_seq[qp]
+                        a1, a2 = chr_a1[k], chr_a2[k]
+                        if base == a1 or base == a2:
+                            s_idx = chr_idx[k]
+                            c_new = int(obs_counts[s_idx]) + 1
+                            obs_counts[s_idx] = c_new
+                            n_obs += 1
+                            if _reservoir_accept(seed_prefix, s_idx, c_new):
+                                geno_out[s_idx] = 2 if base == a1 else 0
+                k += 1
+            ref_pos, q_pos = seg_end, q_pos + op_len
+        elif op in (1, 4):
+            q_pos += op_len
+        elif op in (2, 3):
+            ref_pos += op_len
+            while k < n_chr and chr_pos[k] < ref_pos:
+                k += 1
+    return counted, n_obs
+
+
 def pileup_bam_stream_into_genotypes(
     reader: BufferedUncompressedReader,
     ref_to_chr: Dict[int, int],
@@ -374,13 +527,18 @@ def pileup_bam_stream_into_genotypes(
     min_bq: int = DEFAULT_MIN_BQ,
     min_mq: int = DEFAULT_MIN_MQ,
     end_trim: int = DEFAULT_END_TRIM,
+    *,
+    pmd_profiler: Optional[_PMD.PmdAuthenticityProfiler] = None,
+    chry_caller: Optional[_PMD.ChrYCaller] = None,
+    chrm_caller: Optional[_PMD.ChrMCaller] = None,
 ) -> Dict[str, int]:
     seed_prefix = hashlib.sha256(sample_seed.encode("utf-8")).digest()[:12]
-    n_reads = n_passed = n_obs = 0
-    seen_auto = False
-    max_auto_ref = max(ref_to_chr.keys()) if ref_to_chr else -1
+    n_reads = n_passed = n_obs = n_chry = n_chrm = 0
+    seen_target = False
+    max_target_ref = max(ref_to_chr.keys()) if ref_to_chr else -1
     unpack_core = struct.Struct("<iiBBHHHIiii").unpack_from
     unpack_u32 = struct.Struct("<I").unpack_from
+    pmd_min_bq = min(min_bq, 20)
 
     while True:
         sz_raw = reader.read(4)
@@ -395,15 +553,15 @@ def pileup_bam_stream_into_genotypes(
         n_reads += 1
         ref_id, pos, l_rname, mapq, _, n_cig, flag, l_seq, _, _, _ = unpack_core(rec, 0)
         if ref_id < 0:
-            if seen_auto:
+            if seen_target:
                 break
             continue
         chrom = ref_to_chr.get(ref_id, 0)
         if chrom == 0:
-            if seen_auto and ref_id > max_auto_ref:
+            if seen_target and ref_id > max_target_ref:
                 break
             continue
-        seen_auto = True
+        seen_target = True
         if (
             (flag & BAM_EXCLUDE_FLAG_MASK) != 0
             or mapq < min_mq
@@ -415,8 +573,63 @@ def pileup_bam_stream_into_genotypes(
         cig_off = 32 + l_rname
         seq_off = cig_off + n_cig * 4
         qual_off = seq_off + ((l_seq + 1) >> 1)
-        if qual_off + l_seq > block_size:
+        aux_off = qual_off + l_seq
+        if aux_off > block_size:
             continue
+
+        if chrom == 25 and chrm_caller is not None:
+            cigar_ops = [((c := unpack_u32(rec, cig_off + ci * 4)[0]) & 0xF, c >> 4) for ci in range(n_cig)]
+            seq_str = _decode_bam_seq_str(rec, seq_off, l_seq)
+            chrm_caller.observe_chrm_read(
+                pos, cigar_ops, seq_str, rec[qual_off:aux_off], flag, end_trim, min_bq, pmd_profiler
+            )
+            n_chrm += 1
+            continue
+
+        if chrom == 24 and chry_caller is not None:
+            cigar_ops = [((c := unpack_u32(rec, cig_off + ci * 4)[0]) & 0xF, c >> 4) for ci in range(n_cig)]
+            seq_str = _decode_bam_seq_str(rec, seq_off, l_seq)
+            qual_mv = rec[qual_off:aux_off]
+            r_pos, q_pos = pos, 0
+            for op, op_len in cigar_ops:
+                if op in (0, 7, 8):
+                    chry_caller.observe_aligned_segment(r_pos, q_pos, op_len, seq_str, qual_mv, end_trim, min_bq)
+                    r_pos += op_len
+                    q_pos += op_len
+                elif op in (1, 4):
+                    q_pos += op_len
+                elif op in (2, 3):
+                    r_pos += op_len
+            chry_caller.reads_seen += 1
+            n_chry += 1
+            if pmd_profiler is not None and (
+                pmd_profiler.five_prime_c_total < _PMD_AUTOSOME_SUFFICIENT_OBS
+                or pmd_profiler.three_prime_g_total < _PMD_AUTOSOME_SUFFICIENT_OBS
+            ):
+                md_str = _PMD.extract_bam_md_tag(rec, aux_off)
+                if md_str:
+                    rb = _PMD.reconstruct_ref_bases_from_md(md_str, seq_str, cigar_ops)
+                    if rb is not None:
+                        pmd_profiler.observe_aligned_read(seq_str, qual_mv, flag, rb, min_bq=pmd_min_bq, source="md_tag")
+            continue
+
+        if not (1 <= chrom <= 22):
+            continue
+
+        if pmd_profiler is not None and (
+            pmd_profiler.five_prime_c_total < _PMD_AUTOSOME_SUFFICIENT_OBS
+            or pmd_profiler.three_prime_g_total < _PMD_AUTOSOME_SUFFICIENT_OBS
+        ):
+            md_str = _PMD.extract_bam_md_tag(rec, aux_off)
+            if md_str:
+                cigar_ops = [((c := unpack_u32(rec, cig_off + ci * 4)[0]) & 0xF, c >> 4) for ci in range(n_cig)]
+                seq_str = _decode_bam_seq_str(rec, seq_off, l_seq)
+                rb = _PMD.reconstruct_ref_bases_from_md(md_str, seq_str, cigar_ops)
+                if rb is not None:
+                    pmd_profiler.observe_aligned_read(
+                        seq_str, rec[qual_off:aux_off], flag, rb, min_bq=pmd_min_bq, source="md_tag"
+                    )
+
         chr_pos, chr_idx, chr_a1, chr_a2 = lookup.by_chr[chrom]
         if not chr_pos or pos > chr_pos[-1]:
             continue
@@ -457,7 +670,84 @@ def pileup_bam_stream_into_genotypes(
                 ref_pos += op_len
                 while k < n_chr and chr_pos[k] < ref_pos:
                     k += 1
-    return {"readsScanned": n_reads, "readsOverlappingBasis": n_passed, "alleleObservations": n_obs}
+    return {
+        "readsScanned": n_reads,
+        "readsOverlappingBasis": n_passed,
+        "alleleObservations": n_obs,
+        "chrYReads": n_chry,
+        "chrMReads": n_chrm,
+    }
+
+
+def pileup_cram_reads_into_genotypes(
+    reads: Iterator[_CRAM.DecodedCramRead],
+    lookup: BasisSnpLookup,
+    sample_seed: str,
+    geno_out: np.ndarray,
+    obs_counts: np.ndarray,
+    min_bq: int = DEFAULT_MIN_BQ,
+    min_mq: int = DEFAULT_MIN_MQ,
+    end_trim: int = DEFAULT_END_TRIM,
+    *,
+    pmd_profiler: Optional[_PMD.PmdAuthenticityProfiler] = None,
+    chry_caller: Optional[_PMD.ChrYCaller] = None,
+    chrm_caller: Optional[_PMD.ChrMCaller] = None,
+) -> Dict[str, int]:
+    seed_prefix = hashlib.sha256(sample_seed.encode("utf-8")).digest()[:12]
+    n_reads = n_passed = n_obs = n_chry = n_chrm = 0
+    pmd_min_bq = min(min_bq, 20)
+    for rd in reads:
+        n_reads += 1
+        l_seq = len(rd.seq)
+        if (
+            (rd.flag & BAM_EXCLUDE_FLAG_MASK) != 0
+            or rd.mapq < min_mq
+            or rd.mapq == 255
+            or l_seq <= 2 * end_trim
+            or not rd.cigar_ops
+        ):
+            continue
+        if rd.chrom == 25 and chrm_caller is not None:
+            chrm_caller.observe_chrm_read(
+                rd.pos0, rd.cigar_ops, rd.seq, rd.qual, rd.flag, end_trim, min_bq, pmd_profiler
+            )
+            n_chrm += 1
+            continue
+        if pmd_profiler is not None and rd.ref_bases is not None and (
+            pmd_profiler.five_prime_c_total < _PMD_AUTOSOME_SUFFICIENT_OBS
+            or pmd_profiler.three_prime_g_total < _PMD_AUTOSOME_SUFFICIENT_OBS
+        ):
+            pmd_profiler.observe_aligned_read(
+                rd.seq, rd.qual, rd.flag, rd.ref_bases, min_bq=pmd_min_bq, source="cram_ref"
+            )
+        if rd.chrom == 24 and chry_caller is not None:
+            r_pos, q_pos = rd.pos0, 0
+            for op, op_len in rd.cigar_ops:
+                if op in (0, 7, 8):
+                    chry_caller.observe_aligned_segment(r_pos, q_pos, op_len, rd.seq, rd.qual, end_trim, min_bq)
+                    r_pos += op_len
+                    q_pos += op_len
+                elif op in (1, 4):
+                    q_pos += op_len
+                elif op in (2, 3):
+                    r_pos += op_len
+            chry_caller.reads_seen += 1
+            n_chry += 1
+            continue
+        if 1 <= rd.chrom <= 22:
+            c_inc, o_inc = _pileup_autosome_read(
+                rd.chrom, rd.pos0, rd.cigar_ops, rd.seq, rd.qual, lookup,
+                seed_prefix, geno_out, obs_counts, min_bq, end_trim,
+            )
+            n_passed += c_inc
+            n_obs += o_inc
+    return {
+        "readsScanned": n_reads,
+        "readsOverlappingBasis": n_passed,
+        "alleleObservations": n_obs,
+        "chrYReads": n_chry,
+        "chrMReads": n_chrm,
+    }
 
 
 RANGE_CHUNK_BYTES = 2 * 1024 * 1024
@@ -468,7 +758,7 @@ def _http_open(url: str, byte_range: Optional[Tuple[int, int]] = None, timeout: 
     safe = normalize_ena_https_url(url)
     last_exc: Optional[Exception] = None
     for attempt in range(4):
-        headers = {"User-Agent": "ohge-bam-pileup/4.8.1"}
+        headers = {"User-Agent": "ohge-bam-pileup/4.8.2"}
         if byte_range is not None:
             headers["Range"] = f"bytes={byte_range[0]}-{byte_range[1]}" if byte_range[1] >= 0 else f"bytes={byte_range[0]}-"
         try:
@@ -488,6 +778,9 @@ def _http_open(url: str, byte_range: Optional[Tuple[int, int]] = None, timeout: 
     raise last_exc
 
 
+_UNSET_FALLBACK = object()
+
+
 class _ResumableRangeStream:
     """Fetches a remote byte span in bounded Range chunks, retrying transient TLS/HTTP EOFs per chunk."""
 
@@ -500,11 +793,18 @@ class _ResumableRangeStream:
         timeout: int = 120,
         opener=_http_open,
         retry_base_sec: float = 1.0,
+        fallback_end: object = _UNSET_FALLBACK,
     ) -> None:
         self._url = url
         self._start = max(0, int(start))
         self._pos = self._start
         self._end = int(end) if end is not None and end >= 0 else None
+        self._has_fallback_end = fallback_end is not _UNSET_FALLBACK
+        self._fallback_end = (
+            (int(fallback_end) if fallback_end is not None and int(fallback_end) >= 0 else None)
+            if self._has_fallback_end
+            else self._end
+        )
         self._chunk_bytes = max(4096, int(chunk_bytes))
         self._timeout = timeout
         self._opener = opener
@@ -520,11 +820,12 @@ class _ResumableRangeStream:
             self.close()
             raise
 
-    def _read_fallback_chunk(self, resp, pos: Optional[int] = None) -> bytes:
+    def _read_fallback_chunk(self, resp, pos: Optional[int] = None, end_limit: object = _UNSET_FALLBACK) -> bytes:
         cur_pos = self._pos if pos is None else pos
+        eff_end = self._end if end_limit is _UNSET_FALLBACK else end_limit
         max_take = self._chunk_bytes
-        if self._end is not None:
-            rem_span = self._end - cur_pos + 1
+        if eff_end is not None:
+            rem_span = int(eff_end) - cur_pos + 1
             if rem_span <= 0:
                 return b""
             max_take = min(max_take, rem_span)
@@ -563,66 +864,69 @@ class _ResumableRangeStream:
         last_exc: Optional[Exception] = None
         for attempt in range(6):
             try:
-                resp = self._opener(self._url, (self._pos, req_end), timeout=self._timeout)
-                status = getattr(resp, "status", 206)
-                if status != 206:
-                    if status == 200 and self._pos == self._start:
-                        try:
-                            data = self._read_fallback_chunk(resp, pos=0)
-                        except Exception:
+                with _acquire_host_slot(self._url):
+                    resp = self._opener(self._url, (self._pos, req_end), timeout=self._timeout)
+                    status = getattr(resp, "status", 206)
+                    if status != 206:
+                        if status == 200 and self._pos == self._start:
+                            eff_fb_end = self._fallback_end if self._has_fallback_end else self._end
                             try:
-                                resp.close()
-                            except OSError:
-                                pass
-                            raise
-                        self.is_partial = False
-                        if not data:
-                            try:
-                                resp.close()
-                            except OSError:
-                                pass
-                            self._pos = 0
-                            self._eof = True
-                        else:
-                            self._pos = len(data)
-                            if self._end is not None and self._pos > self._end:
+                                data = self._read_fallback_chunk(resp, pos=0, end_limit=eff_fb_end)
+                            except Exception:
                                 try:
                                     resp.close()
                                 except OSError:
                                     pass
+                                raise
+                            self._end = eff_fb_end
+                            self.is_partial = False
+                            if not data:
+                                try:
+                                    resp.close()
+                                except OSError:
+                                    pass
+                                self._pos = 0
                                 self._eof = True
                             else:
-                                self._fallback_resp = resp
-                        self._buf, self._off = data, 0
-                        return
-                    try:
-                        resp.close()
-                    except OSError:
-                        pass
-                    raise EOFError(f"Expected HTTP 206 for range chunk, got {status}")
-                with resp:
-                    self.is_partial = True
-                    hdrs = getattr(resp, "headers", None)
-                    cr = hdrs.get("Content-Range", "") if hdrs is not None else ""
-                    m = _CONTENT_RANGE_RE.match(cr.strip()) if cr else None
-                    if not m:
-                        raise EOFError(f"Missing or malformed Content-Range on HTTP 206: {cr!r}")
-                    cr_start, cr_end, cr_tot = int(m.group(1)), int(m.group(2)), m.group(3)
-                    if cr_start != self._pos or cr_end < cr_start or cr_end > req_end:
-                        raise EOFError(
-                            f"Invalid Content-Range bounds {cr_start}-{cr_end} for requested {self._pos}-{req_end}"
-                        )
-                    tot_end: Optional[int] = None
-                    if cr_tot != "*":
-                        tot = int(cr_tot)
-                        if tot <= cr_end:
-                            raise EOFError(f"Invalid Content-Range total {tot} <= end {cr_end}")
-                        tot_end = tot - 1
-                    expected_len = cr_end - cr_start + 1
-                    data = _read_exact(resp, expected_len)
-                    _check_premature_http_eof(resp)
-                    if len(data) != expected_len:
-                        raise EOFError(f"Short HTTP 206 chunk: expected {expected_len}, got {len(data)}")
+                                self._pos = len(data)
+                                if self._end is not None and self._pos > self._end:
+                                    try:
+                                        resp.close()
+                                    except OSError:
+                                        pass
+                                    self._eof = True
+                                else:
+                                    self._fallback_resp = resp
+                            self._buf, self._off = data, 0
+                            return
+                        try:
+                            resp.close()
+                        except OSError:
+                            pass
+                        raise EOFError(f"Expected HTTP 206 for range chunk, got {status}")
+                    with resp:
+                        self.is_partial = True
+                        hdrs = getattr(resp, "headers", None)
+                        cr = hdrs.get("Content-Range", "") if hdrs is not None else ""
+                        m = _CONTENT_RANGE_RE.match(cr.strip()) if cr else None
+                        if not m:
+                            raise EOFError(f"Missing or malformed Content-Range on HTTP 206: {cr!r}")
+                        cr_start, cr_end, cr_tot = int(m.group(1)), int(m.group(2)), m.group(3)
+                        if cr_start != self._pos or cr_end < cr_start or cr_end > req_end:
+                            raise EOFError(
+                                f"Invalid Content-Range bounds {cr_start}-{cr_end} for requested {self._pos}-{req_end}"
+                            )
+                        tot_end: Optional[int] = None
+                        if cr_tot != "*":
+                            tot = int(cr_tot)
+                            if tot <= cr_end:
+                                raise EOFError(f"Invalid Content-Range total {tot} <= end {cr_end}")
+                            tot_end = tot - 1
+                        expected_len = cr_end - cr_start + 1
+                        data = _read_exact(resp, expected_len)
+                        _check_premature_http_eof(resp)
+                        if len(data) != expected_len:
+                            raise EOFError(f"Short HTTP 206 chunk: expected {expected_len}, got {len(data)}")
                 if tot_end is not None:
                     self._end = tot_end if self._end is None else min(self._end, tot_end)
                 self._pos += len(data)
@@ -695,42 +999,185 @@ def stream_remote_bam_into_genotypes(
     min_mq: int = DEFAULT_MIN_MQ,
     end_trim: int = DEFAULT_END_TRIM,
     timeout: int = 120,
+    *,
+    pmd_profiler: Optional[_PMD.PmdAuthenticityProfiler] = None,
+    chry_caller: Optional[_PMD.ChrYCaller] = None,
+    chrm_caller: Optional[_PMD.ChrMCaller] = None,
 ) -> Dict[str, object]:
     assert_safe_stage_dir(stage_dir)
     safe_bam = normalize_ena_https_url(bam_url)
     safe_bai = normalize_ena_https_url(bai_url) if bai_url else None
     t0 = time.time()
-    with _http_open(safe_bam, (0, MAX_BAM_HEADER_FETCH_BYTES - 1), timeout=timeout) as r:
-        hdr_chunk = r.read(MAX_BAM_HEADER_FETCH_BYTES)
-    ref_to_chr = parse_bam_header(
-        BufferedUncompressedReader(iter_bgzf_blocks_from_stream(io.BytesIO(hdr_chunk), allow_tail_eof=True))
+    with _acquire_host_slot(safe_bam):
+        with _http_open(safe_bam, (0, MAX_BAM_HEADER_FETCH_BYTES - 1), timeout=timeout) as r:
+            hdr_chunk = r.read(MAX_BAM_HEADER_FETCH_BYTES)
+    ref_to_target = parse_bam_header_targets(
+        BufferedUncompressedReader(iter_bgzf_blocks_from_stream(io.BytesIO(hdr_chunk), allow_tail_eof=True)),
+        include_uniparental=True,
     )
-    if not ref_to_chr:
+    if not any(1 <= c <= 22 for c in ref_to_target.values()):
         raise ValueError(f"No GRCh37 autosomes in BAM header: {safe_bam}")
-    span: Optional[Tuple[int, int, int]] = None
+    spans: List[Tuple[int, int, int]] = []
     if safe_bai:
         with _ResumableRangeStream(safe_bai, 0, MAX_BAI_BYTES, timeout=timeout) as br:
             bai_bytes = _read_exact(br, MAX_BAI_BYTES + 1)
             if len(bai_bytes) > MAX_BAI_BYTES:
                 raise ValueError(f"BAI index exceeds {MAX_BAI_BYTES} B cap: {safe_bai}")
-        span = parse_bai_autosome_span(bai_bytes, list(ref_to_chr.keys()))
-    r_start = span[0] if span else 0
-    r_end = span[2] if span else None
-    with _ResumableRangeStream(safe_bam, r_start, r_end, timeout=timeout) as resp:
-        is_partial = span is not None and resp.is_partial
-        reader = BufferedUncompressedReader(
-            iter_bgzf_blocks_from_stream(resp, allow_tail_eof=(r_end is not None))
+        spans = parse_bai_target_spans(bai_bytes, list(ref_to_target.keys()))
+
+    totals: Dict[str, int] = {
+        "readsScanned": 0,
+        "readsOverlappingBasis": 0,
+        "alleleObservations": 0,
+        "chrYReads": 0,
+        "chrMReads": 0,
+    }
+    iter_spans: Sequence[Optional[Tuple[int, int, int]]] = spans if spans else [None]
+    final_bam_end = iter_spans[-1][2] if (iter_spans and iter_spans[-1] is not None) else None
+    for span in iter_spans:
+        r_start = span[0] if span else 0
+        r_end = span[2] if span else None
+        fb_end = final_bam_end if len(iter_spans) > 1 else r_end
+        with _ResumableRangeStream(safe_bam, r_start, r_end, timeout=timeout, fallback_end=fb_end) as resp:
+            is_partial = span is not None and resp.is_partial
+            eff_end = r_end if is_partial else fb_end
+            reader = BufferedUncompressedReader(
+                iter_bgzf_blocks_from_stream(resp, allow_tail_eof=(eff_end is not None))
+            )
+            if is_partial and span is not None and span[0] > 0:
+                if span[1] > 0:
+                    _ = reader.read(span[1])
+            else:
+                ref_to_target = parse_bam_header_targets(reader, include_uniparental=True)
+            st = pileup_bam_stream_into_genotypes(
+                reader, ref_to_target, lookup, sample_seed, geno_out, obs_counts, min_bq, min_mq, end_trim,
+                pmd_profiler=pmd_profiler, chry_caller=chry_caller, chrm_caller=chrm_caller,
+            )
+            for k in totals:
+                totals[k] += int(st.get(k, 0))
+            if not is_partial:
+                break
+    return {**totals, "elapsedSec": round(time.time() - t0, 2)}
+
+
+def stream_remote_cram_into_genotypes(
+    cram_url: str,
+    crai_url: Optional[str],
+    stage_dir: Path,
+    lookup: BasisSnpLookup,
+    sample_seed: str,
+    geno_out: np.ndarray,
+    obs_counts: np.ndarray,
+    min_bq: int = DEFAULT_MIN_BQ,
+    min_mq: int = DEFAULT_MIN_MQ,
+    end_trim: int = DEFAULT_END_TRIM,
+    timeout: int = 120,
+    *,
+    pmd_profiler: Optional[_PMD.PmdAuthenticityProfiler] = None,
+    chry_caller: Optional[_PMD.ChrYCaller] = None,
+    chrm_caller: Optional[_PMD.ChrMCaller] = None,
+    fai_reader: Optional[_CRAM.FaiReferenceReader] = None,
+) -> Dict[str, object]:
+    assert_safe_stage_dir(stage_dir)
+    safe_cram = normalize_ena_https_url(cram_url)
+    safe_crai = normalize_ena_https_url(crai_url) if crai_url else None
+    t0 = time.time()
+    rcrs_seq = chrm_caller.backbone.rcrs if chrm_caller is not None else _PMD.load_phylotree_173_backbone().rcrs
+
+    with _ResumableRangeStream(safe_cram, 0, MAX_BAM_HEADER_FETCH_BYTES - 1, timeout=timeout) as hr:
+        raw26 = _read_exact(hr, 26)
+        _CRAM.parse_cram_file_definition(raw26)
+        c0 = _CRAM.read_cram_container(hr)
+        if c0 is None:
+            raise EOFError(f"Empty CRAM header container: {safe_cram}")
+        ref_names = _CRAM.parse_cram_sam_header_names(c0)
+        ref_to_target = _CRAM.parse_cram_sam_header_targets(c0, normalize_target_chrom)
+    if not any(1 <= c <= 22 for c in ref_to_target.values()):
+        raise ValueError(f"No GRCh37 autosomes in CRAM header: {safe_cram}")
+
+    spans: List[Tuple[int, Optional[int]]] = []
+    if safe_crai:
+        with _ResumableRangeStream(safe_crai, 0, _CRAM.MAX_CRAI_COMPRESSED_BYTES, timeout=timeout) as cr:
+            crai_bytes = _read_exact(cr, _CRAM.MAX_CRAI_COMPRESSED_BYTES + 1)
+            if len(crai_bytes) > _CRAM.MAX_CRAI_COMPRESSED_BYTES:
+                raise ValueError(f"CRAI index exceeds {_CRAM.MAX_CRAI_COMPRESSED_BYTES} B cap: {safe_crai}")
+        crai_entries = _CRAM.parse_crai_index(crai_bytes)
+        spans = _CRAM.compute_crai_target_spans(crai_entries, list(ref_to_target.keys()))
+
+    totals: Dict[str, int] = {
+        "readsScanned": 0,
+        "readsOverlappingBasis": 0,
+        "alleleObservations": 0,
+        "chrYReads": 0,
+        "chrMReads": 0,
+    }
+    iter_spans: Sequence[Optional[Tuple[int, Optional[int]]]] = spans if spans else [None]
+    final_cram_end = iter_spans[-1][1] if (iter_spans and iter_spans[-1] is not None) else None
+    for span in iter_spans:
+        r_start = span[0] if span else 0
+        r_end = span[1] if span else None
+        fb_end = final_cram_end if len(iter_spans) > 1 else r_end
+        with _ResumableRangeStream(safe_cram, r_start, r_end, timeout=timeout, fallback_end=fb_end) as resp:
+            is_partial = span is not None and resp.is_partial
+            if not is_partial:
+                _CRAM.parse_cram_file_definition(_read_exact(resp, 26))
+                _ = _CRAM.read_cram_container(resp)
+            while True:
+                cont = _CRAM.read_cram_container(resp)
+                if cont is None or cont.is_eof:
+                    break
+                st = pileup_cram_reads_into_genotypes(
+                    _CRAM.decode_cram_container_reads(
+                        cont, ref_to_target, rcrs_seq=rcrs_seq, ref_names=ref_names, fai_reader=fai_reader
+                    ),
+                    lookup, sample_seed, geno_out, obs_counts, min_bq, min_mq, end_trim,
+                    pmd_profiler=pmd_profiler, chry_caller=chry_caller, chrm_caller=chrm_caller,
+                )
+                for k in totals:
+                    totals[k] += int(st.get(k, 0))
+            if not is_partial:
+                break
+    return {**totals, "elapsedSec": round(time.time() - t0, 2)}
+
+
+def stream_remote_alignment_into_genotypes(
+    run: Dict[str, object],
+    stage_dir: Path,
+    lookup: BasisSnpLookup,
+    sample_seed: str,
+    geno_out: np.ndarray,
+    obs_counts: np.ndarray,
+    min_bq: int = DEFAULT_MIN_BQ,
+    min_mq: int = DEFAULT_MIN_MQ,
+    end_trim: int = DEFAULT_END_TRIM,
+    timeout: int = 120,
+    *,
+    pmd_profiler: Optional[_PMD.PmdAuthenticityProfiler] = None,
+    chry_caller: Optional[_PMD.ChrYCaller] = None,
+    chrm_caller: Optional[_PMD.ChrMCaller] = None,
+    fai_reader: Optional[_CRAM.FaiReferenceReader] = None,
+) -> Dict[str, object]:
+    fmt = str(run.get("format") or "").strip().lower()
+    cram_url = run.get("cramUrl")
+    bam_url = run.get("bamUrl") or run.get("url")
+    url_str = str(cram_url or bam_url or "")
+    path_low = urllib.parse.urlparse(url_str).path.lower()
+    if fmt == "cram" or cram_url or path_low.endswith(".cram"):
+        idx_url = run.get("craiUrl") or run.get("indexUrl")
+        return stream_remote_cram_into_genotypes(
+            url_str, str(idx_url) if idx_url else None, stage_dir, lookup, sample_seed, geno_out, obs_counts,
+            min_bq, min_mq, end_trim, timeout,
+            pmd_profiler=pmd_profiler, chry_caller=chry_caller, chrm_caller=chrm_caller, fai_reader=fai_reader,
         )
-        if is_partial and span is not None and span[0] > 0:
-            if span[1] > 0:
-                _ = reader.read(span[1])
-        else:
-            ref_to_chr = parse_bam_header(reader)
-        stats = pileup_bam_stream_into_genotypes(
-            reader, ref_to_chr, lookup, sample_seed, geno_out, obs_counts, min_bq, min_mq, end_trim
-        )
-    stats["elapsedSec"] = round(time.time() - t0, 2)
-    return stats
+    idx_url = run.get("baiUrl") or run.get("indexUrl")
+    return stream_remote_bam_into_genotypes(
+        url_str, str(idx_url) if idx_url else None, stage_dir, lookup, sample_seed, geno_out, obs_counts,
+        min_bq, min_mq, end_trim, timeout,
+        pmd_profiler=pmd_profiler, chry_caller=chry_caller, chrm_caller=chrm_caller,
+    )
+
+
+_GRAM_CHUNK_SNPS = 32_768
 
 
 def project_genotypes_on_basis(
@@ -739,22 +1186,29 @@ def project_genotypes_on_basis(
     min_basis_snps: int = DEFAULT_MIN_BASIS_SNPS_LOWCOV_POOL,
 ) -> Tuple[Optional[List[float]], int, int, float]:
     n_basis = len(geno_vec)
-    obs = geno_vec >= 0
-    m_i = int(np.sum(obs))
+    obs_idx = np.flatnonzero(geno_vec >= 0)
+    m_i = int(len(obs_idx))
     scale_1240k = _PROJ.FULL_1240K_AUTOSOMAL_SNPS / float(n_basis)
     if m_i < min_basis_snps:
         return None, m_i, int(round(m_i * scale_1240k)), 0.0
 
-    # Exact single-sample normal system A = V_O^T V_O (O(m_i * K) RAM, avoiding 326 MiB batch V_tri)
-    sd_obs = np.asarray(basis_data["sd"][obs], dtype=np.float64)
-    if np.any(~np.isfinite(sd_obs)) or np.any(sd_obs <= 0.0):
-        return None, m_i, 0, 0.0
-    v_obs = np.asarray(basis_data["loadings_V"][obs], dtype=np.float64)
-    z_obs = (geno_vec[obs].astype(np.float64) - 2.0 * basis_data["af"][obs]) / sd_obs
-    k = v_obs.shape[1]
-    a_mat = v_obs.T @ v_obs
+    # Chunked exact float64 single-sample normal system A = V_O^T V_O (< 15 MiB peak RAM even at 250,856 SNPs)
+    loadings_v = basis_data["loadings_V"]
+    af_all = basis_data["af"]
+    sd_all = basis_data["sd"]
+    k = int(loadings_v.shape[1])
+    a_mat = np.zeros((k, k), dtype=np.float64)
+    b_vec = np.zeros(k, dtype=np.float64)
+    for c0 in range(0, m_i, _GRAM_CHUNK_SNPS):
+        sl = obs_idx[c0 : c0 + _GRAM_CHUNK_SNPS]
+        sd_c = np.asarray(sd_all[sl], dtype=np.float64)
+        if np.any(~np.isfinite(sd_c)) or np.any(sd_c <= 0.0):
+            return None, m_i, 0, 0.0
+        v_c = np.asarray(loadings_v[sl], dtype=np.float64)
+        z_c = (geno_vec[sl].astype(np.float64) - 2.0 * np.asarray(af_all[sl], dtype=np.float64)) / sd_c
+        a_mat += v_c.T @ v_c
+        b_vec += v_c.T @ z_c
     a_mat[np.diag_indices(k)] += 1e-9
-    b_vec = v_obs.T @ z_obs
     try:
         c_lsq = np.linalg.solve(a_mat, b_vec)
     except np.linalg.LinAlgError:
@@ -773,24 +1227,94 @@ def project_genotypes_on_basis(
     return coords_out, m_i, int(round(m_i * scale_1240k)), round(a_i, 6)
 
 
+def assert_safe_output_path(out_path: Path) -> Path:
+    resolved = out_path.resolve()
+    try:
+        resolved.relative_to(_REPO_ROOT)
+        raise ValueError(f"Refusing to write harvest ledger inside git repository: {resolved}")
+    except ValueError as exc:
+        if "Refusing to write" in str(exc):
+            raise
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def _atomic_write_json(path: Path, payload: Dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as ftmp:
+            ftmp.write(json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n")
+            ftmp.flush()
+            os.fsync(ftmp.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(tmp_name, path)
+                return
+            except PermissionError:
+                if sys.platform != "win32" or attempt == 4:
+                    raise
+                time.sleep(0.025 * (attempt + 1))
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def harvest_manifest(
-    manifest_path: Path, basis_dir: Path, stage_dir: Path, out_jsonl: Path,
-    min_bq: int = DEFAULT_MIN_BQ, min_mq: int = DEFAULT_MIN_MQ, end_trim: int = DEFAULT_END_TRIM,
-    workers: int = 4,
+    manifest_path: Path,
+    basis_dir: Path,
+    stage_dir: Path,
+    out_jsonl: Path,
+    min_bq: int = DEFAULT_MIN_BQ,
+    min_mq: int = DEFAULT_MIN_MQ,
+    end_trim: int = DEFAULT_END_TRIM,
+    workers: int = DEFAULT_WORKERS,
+    *,
+    max_per_host: int = DEFAULT_MAX_PER_HOST,
+    ref_fasta: Optional[Path] = None,
+    min_pmd_obs: int = _PMD.DEFAULT_PMD_MIN_TERM_OBS,
+    min_pmd_5p: float = _PMD.DEFAULT_PMD_MIN_5P_CT,
+    min_pmd_3p: float = _PMD.DEFAULT_PMD_MIN_3P_GA,
+    stream_fn=None,
 ) -> Dict[str, int]:
     safe_stage = assert_safe_stage_dir(stage_dir)
+    out_jsonl = assert_safe_output_path(out_jsonl)
+    set_max_per_host(max_per_host)
+    fai_reader = _CRAM.FaiReferenceReader(ref_fasta) if ref_fasta is not None else None
     meta, basis_data = _PROJ.load_frozen_basis(basis_dir)
     lookup = BasisSnpLookup(basis_data)
+    pt_backbone = _PMD.load_phylotree_173_backbone()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     samples = manifest if isinstance(manifest, list) else manifest.get("samples", [])
+
+    ckpt_path = Path(str(out_jsonl) + ".checkpoint.json")
     done_ids = set()
+    ckpt_statuses: Dict[str, str] = {}
+    if ckpt_path.exists():
+        try:
+            ck = json.loads(ckpt_path.read_text(encoding="utf-8"))
+            if isinstance(ck, dict) and isinstance(ck.get("statuses"), dict):
+                ckpt_statuses = {str(k): str(v) for k, v in ck["statuses"].items()}
+                done_ids.update(ckpt_statuses.keys())
+        except (OSError, json.JSONDecodeError):
+            pass
     if out_jsonl.exists():
         with out_jsonl.open("r", encoding="utf-8") as fin:
             for line in fin:
-                if line.strip():
-                    sid0 = json.loads(line).get("sampleId")
-                    if sid0:
-                        done_ids.add(str(sid0))
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    sid0 = json.loads(s).get("sampleId")
+                except json.JSONDecodeError:
+                    continue
+                if sid0:
+                    done_ids.add(str(sid0))
+                    ckpt_statuses.setdefault(str(sid0), "projected")
+
     pending = []
     skipped_done = 0
     for entry in samples:
@@ -799,47 +1323,105 @@ def harvest_manifest(
             skipped_done += 1
             continue
         doi = validate_primary_doi(entry.get("primaryDoi") or "")
-        pending.append((entry, sid, doi))
+        lib_mode = str(entry.get("libraryTreatment") or "non_udg").strip().lower()
+        if lib_mode not in _PMD.VALID_LIBRARY_TREATMENTS:
+            raise ValueError(f"Invalid libraryTreatment {lib_mode!r} on sample {sid}")
+        pending.append((entry, sid, doi, lib_mode))
 
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
     write_lock = threading.Lock()
-    counts = {"projected": 0, "skippedDone": skipped_done, "skippedLowCov": 0, "errors": 0}
+    counts = {"projected": 0, "skippedDone": skipped_done, "skippedLowCov": 0, "rejectedPmd": 0, "errors": 0}
+    runner = stream_fn or stream_remote_alignment_into_genotypes
 
-    def _run_one(item: Tuple[dict, str, str]) -> None:
-        entry, sid, doi = item
+    def _save_ckpt_locked(sid: str, status: str) -> None:
+        ckpt_statuses[sid] = status
+        _atomic_write_json(ckpt_path, {"version": "4.8.2", "statuses": ckpt_statuses})
+
+    def _run_one(item: Tuple[dict, str, str, str]) -> None:
+        entry, sid, doi, lib_mode = item
         geno = np.full(lookup.total_snps, -1, dtype=np.int8)
         obs = np.zeros(lookup.total_snps, dtype=np.int32)
-        runs = entry.get("runs") or [{"bamUrl": entry["bamUrl"], "baiUrl": entry.get("baiUrl")}]
+        pmd_prof = _PMD.PmdAuthenticityProfiler()
+        chry = _PMD.ChrYCaller()
+        chrm = _PMD.ChrMCaller(pt_backbone)
+        runs = entry.get("runs") or [
+            {
+                "bamUrl": entry.get("bamUrl"),
+                "baiUrl": entry.get("baiUrl"),
+                "cramUrl": entry.get("cramUrl"),
+                "craiUrl": entry.get("craiUrl"),
+                "format": entry.get("format"),
+            }
+        ]
         try:
             for attempt in range(2):
                 geno.fill(-1)
                 obs.fill(0)
+                pmd_prof = _PMD.PmdAuthenticityProfiler()
+                chry = _PMD.ChrYCaller()
+                chrm = _PMD.ChrMCaller(pt_backbone)
                 try:
                     for run in runs:
-                        stream_remote_bam_into_genotypes(
-                            run["bamUrl"], run.get("baiUrl"), safe_stage, lookup,
-                            f"{sid}|{doi}", geno, obs, min_bq, min_mq, end_trim,
+                        runner(
+                            run, safe_stage, lookup, f"{sid}|{doi}", geno, obs,
+                            min_bq, min_mq, end_trim,
+                            pmd_profiler=pmd_prof, chry_caller=chry, chrm_caller=chrm, fai_reader=fai_reader,
                         )
                     break
+                except (_CRAM.UnsupportedCramCodecError, _CRAM.MissingCramReferenceError):
+                    raise
                 except (urllib.error.URLError, http.client.HTTPException, OSError, EOFError, ValueError, zlib.error):
                     if attempt == 1:
                         raise
                     time.sleep(2.0)
+
+            pmd_qc = pmd_prof.evaluate_authenticity(
+                library_treatment=lib_mode,
+                date_type=str(entry.get("dateType") or "C14"),
+                primary_doi=doi,
+                min_terminal_obs=min_pmd_obs,
+                min_5p_ct=min_pmd_5p,
+                min_3p_ga=min_pmd_3p,
+            )
+            if not pmd_qc["authenticated"]:
+                with write_lock:
+                    counts["rejectedPmd"] += 1
+                    _save_ckpt_locked(sid, f"rejected_pmd:{pmd_qc['status']}")
+                    print(
+                        f"  [FAIL-PMD] {sid}: {pmd_qc['symbol']} {pmd_qc['status']} "
+                        f"(5pCT={pmd_qc['fivePrimeCtRate']:.3f}, 3pGA={pmd_qc['threePrimeGaRate']:.3f}, {pmd_qc['reason']})",
+                        flush=True,
+                    )
+                return
+
             coords, b_snps, s_1240k, alpha = project_genotypes_on_basis(geno, basis_data)
             if coords is None or s_1240k < 15_000:
                 with write_lock:
                     counts["skippedLowCov"] += 1
+                    _save_ckpt_locked(sid, "lowcov")
                     print(f"  [LOWCOV] {sid}: basisSnps={b_snps} (~{s_1240k} 1240K)", flush=True)
                 return
+
+            is_female = _PMD.is_female_sex(entry.get("sex"))
+            y_qc = (
+                {"haplogroup": "", "markersCalled": 0, "derivedMarkers": 0, "ancestralMarkers": 0,
+                 "derivedReads": 0, "ancestralReads": 0, "callConfidence": 0.0, "evidence": []}
+                if is_female
+                else chry.call_haplogroup()
+            )
+            mt_qc = chrm.call_haplogroup()
+            y_final = "" if is_female else (str(entry.get("yHaplogroup") or "").strip() or str(y_qc["haplogroup"]))
+            mt_final = str(entry.get("mtHaplogroup") or "").strip() or str(mt_qc["haplogroup"])
             is_t1 = s_1240k >= 50_000 and b_snps >= 8_000 and alpha >= 0.990
             rec = {
-                "archive": str(entry.get("archive") or "ena-bam-v480"),
+                "archive": str(entry.get("archive") or "ena-bam-v482"),
                 "package": str(entry["package"]),
                 "primaryDoi": doi,
                 "sampleId": sid,
                 "canonicalIds": sorted({_PROJ.canonical_id(sid)} | {_PROJ.canonical_id(x) for x in entry.get("altIds", []) if x}),
                 "groupName": str(entry["groupName"]),
                 "dateType": str(entry.get("dateType") or "C14"),
+                "libraryTreatment": str(pmd_qc["libraryTreatment"]),
                 "sex": str(entry.get("sex") or ""),
                 "assessment": "Pass",
                 "country": str(entry["country"]),
@@ -849,8 +1431,12 @@ def harvest_manifest(
                 "dateMedian": str(entry["dateMedian"]),
                 "dateStart": str(entry["dateStart"]),
                 "dateStop": str(entry["dateStop"]),
-                "yHaplogroup": str(entry.get("yHaplogroup") or ""),
-                "mtHaplogroup": str(entry.get("mtHaplogroup") or ""),
+                "yHaplogroup": y_final,
+                "mtHaplogroup": mt_final,
+                "calledYHaplogroup": str(y_qc["haplogroup"]),
+                "calledMtHaplogroup": str(mt_qc["haplogroup"]),
+                "uniparentalQc": {"chrY": y_qc, "chrM": mt_qc},
+                "pmdAuthenticity": pmd_qc,
                 "snpCount": s_1240k,
                 "basisSnpCount": b_snps,
                 "alphaLsq": alpha,
@@ -862,17 +1448,25 @@ def harvest_manifest(
                 "paneBasisSha256": str(meta["paneBasisSha256"]),
                 "coords": coords,
             }
+            line_out = json.dumps(rec, separators=(",", ":")) + "\n"
             with write_lock:
                 with out_jsonl.open("a", encoding="utf-8") as fout:
-                    fout.write(json.dumps(rec, separators=(",", ":")) + "\n")
+                    fout.write(line_out)
+                    fout.flush()
+                    os.fsync(fout.fileno())
+                _save_ckpt_locked(sid, "projected")
                 counts["projected"] += 1
-                print(f"  [OK] {sid} ({entry['country']}): basisSnps={b_snps} (~{s_1240k} 1240K) alpha={alpha:.5f}", flush=True)
+                print(
+                    f"  [PASS] {sid} ({entry['country']}): basisSnps={b_snps} (~{s_1240k} 1240K) "
+                    f"alpha={alpha:.5f} PMD={pmd_qc['status']} Y={y_final or '-'} mt={mt_final or '-'}",
+                    flush=True,
+                )
         except Exception as exc:
             with write_lock:
                 counts["errors"] += 1
                 print(f"  [ERR] {sid}: {exc}", flush=True)
 
-    max_w = max(1, min(8, int(workers)))
+    max_w = max(1, min(MAX_WORKERS, int(workers)))
     if max_w == 1 or len(pending) <= 1:
         for item in pending:
             _run_one(item)
@@ -892,14 +1486,25 @@ def _pack_bgzf(payload: bytes) -> bytes:
     return hdr + cdata + struct.pack("<II", zlib.crc32(payload) & 0xFFFFFFFF, len(payload) & 0xFFFFFFFF)
 
 
-def _make_bam_rec(ref_id: int, pos0: int, mapq: int, flag: int, seq: str, bq: int, cigar_ops: Sequence[Tuple[int, int]]) -> bytes:
+def _make_bam_rec(
+    ref_id: int,
+    pos0: int,
+    mapq: int,
+    flag: int,
+    seq: str,
+    bq: int,
+    cigar_ops: Sequence[Tuple[int, int]],
+    *,
+    md_tag: Optional[str] = None,
+) -> bytes:
     lut = {c: i for i, c in enumerate(_BAM_SEQ_ALPHABET)}
     enc = bytearray((len(seq) + 1) >> 1)
     for i, ch in enumerate(seq):
         v = lut.get(ch.upper(), 15)
         enc[i >> 1] |= v if (i & 1) else (v << 4)
     cigar = b"".join(struct.pack("<I", (ln << 4) | op) for op, ln in cigar_ops)
-    body = struct.pack("<iiBBHHHIiii", ref_id, pos0, 3, mapq, 4681, len(cigar_ops), flag, len(seq), -1, -1, 0) + b"r1\x00" + cigar + bytes(enc) + bytes([bq] * len(seq))
+    aux = (b"MDZ" + md_tag.encode("ascii") + b"\x00") if md_tag else b""
+    body = struct.pack("<iiBBHHHIiii", ref_id, pos0, 3, mapq, 4681, len(cigar_ops), flag, len(seq), -1, -1, 0) + b"r1\x00" + cigar + bytes(enc) + bytes([bq] * len(seq)) + aux
     return struct.pack("<I", len(body)) + body
 
 
@@ -1148,11 +1753,299 @@ def run_self_test() -> None:
         raise AssertionError("Expected HTTPError 416 at start offset")
     except urllib.error.HTTPError as exc:
         assert exc.code == 416
-    print(f"[SELF-TEST PASS] {st}")
+
+    # 5) v4.8.2 CRAM v3.0 & v3.1 (.crai), PMD authenticity, and simultaneous chrY/chrM tests
+    _CRAM.run_self_test()
+    _PMD.run_self_test()
+    try:
+        assert_safe_output_path(_REPO_ROOT / "bad-out.jsonl")
+        raise AssertionError("Expected ValueError on in-repo output ledger")
+    except ValueError:
+        pass
+    pt_bb = _PMD.load_phylotree_173_backbone()
+    assert len(pt_bb.rcrs) == 16569 and len(pt_bb.nodes) >= 500
+    # CRAM autosomal genotype + PMD + chrY + chrM rCRS calling (non-tautological assertions on geno/obs/Y/mt!)
+    emb_auto = "A" * 10 + "CAAACGCCACGACG" + "G" * 10
+    # basis has 1-based pos [101(A/G), 105(C/T), 110(G/A)] -> 0-based [100, 104, 109]; read starts at pos1=99 (pos0=98)
+    cram_auto_recs = [
+        (99, 40, 0, "TAAACGCCACGACA", 35),   # pos0 100='A'(2), 104='C'(2), 109='A'(0); 5' C->T & 3' G->A
+        (99, 40, 0, "CAAACGCCACGACG", 35),
+    ]
+    cram_a, _ = _CRAM.build_synthetic_cram_v30(
+        [("chr1", 100_000), ("chrX", 100_000), ("chrY", 60_000_000), ("chrM", 16569)],
+        0, 89, emb_auto, cram_auto_recs, minor=1, block_method=3, include_core_tl_tags=True,
+    )
+    c_io = io.BytesIO(cram_a)
+    _CRAM.parse_cram_file_definition(c_io.read(26))
+    c0_a = _CRAM.read_cram_container(c_io)
+    c1_a = _CRAM.read_cram_container(c_io)
+    assert c0_a is not None and c1_a is not None
+    r_map_a = _CRAM.parse_cram_sam_header_targets(c0_a, normalize_target_chrom)
+    c_geno, c_obs = np.full(3, -1, np.int8), np.zeros(3, np.int32)
+    c_pmd = _PMD.PmdAuthenticityProfiler()
+    c_st = pileup_cram_reads_into_genotypes(
+        _CRAM.decode_cram_container_reads(c1_a, r_map_a, rcrs_seq=pt_bb.rcrs),
+        BasisSnpLookup(basis), "cram-auto", c_geno, c_obs, pmd_profiler=c_pmd,
+    )
+    assert c_st["readsScanned"] == 2 and c_st["alleleObservations"] == 6 and c_geno.tolist() == [2, 2, 0] and c_obs.tolist() == [2, 2, 2], (c_st, c_geno.tolist(), c_obs.tolist())
+    assert c_pmd.five_prime_c_total == 2 and c_pmd.five_prime_ct == 1 and c_pmd.three_prime_g_total == 2 and c_pmd.three_prime_ga == 1
+    # CRAM chrY + chrM rCRS calling (zero embedded ref needed for chrM!)
+    cram_y, _ = _CRAM.build_synthetic_cram_v30(
+        [("chr1", 100_000), ("chrY", 60_000_000), ("chrM", 16569)],
+        1, 22739360, "A" * 30, [(22739363, 40, 0, "AAAACAAAA", 35), (22739363, 40, 0, "AAAACAAAA", 35)], block_method=1,
+    )
+    cy_cram = _PMD.ChrYCaller()
+    by = io.BytesIO(cram_y)
+    _CRAM.parse_cram_file_definition(by.read(26))
+    c0_y, c1_y = _CRAM.read_cram_container(by), _CRAM.read_cram_container(by)
+    assert c0_y is not None and c1_y is not None
+    pileup_cram_reads_into_genotypes(
+        _CRAM.decode_cram_container_reads(c1_y, _CRAM.parse_cram_sam_header_targets(c0_y, normalize_target_chrom)),
+        BasisSnpLookup(basis), "cram-y", np.full(3, -1, np.int8), np.zeros(3, np.int32), chry_caller=cy_cram,
+    )
+    assert cy_cram.call_haplogroup()["haplogroup"] == "R1b"
+    h_muts = {262: "G", 749: "G", 1437: "G", 4768: "G", 8859: "G", 15325: "G"}
+    mt_cram_recs = [(s0 + 1, 40, 0, "".join(h_muts.get(s0 + k, pt_bb.rcrs[s0 + k]) for k in range(40)), 35) for s0 in (240, 730, 1420, 4750, 8840, 15300)]
+    # Reference-compress against pt_bb.rcrs[240:] while omitting the embedded ref block so rcrs_seq is load-bearing!
+    cram_mt, _ = _CRAM.build_synthetic_cram_v30(
+        [("chr1", 100_000), ("chrM", 16569)], 1, 241, pt_bb.rcrs[240:], mt_cram_recs, block_method=0, omit_embedded_ref_block=True,
+    )
+    cm_cram = _PMD.ChrMCaller(pt_bb)
+    bm = io.BytesIO(cram_mt)
+    _CRAM.parse_cram_file_definition(bm.read(26))
+    c0_mt, c1_mt = _CRAM.read_cram_container(bm), _CRAM.read_cram_container(bm)
+    assert c0_mt is not None and c1_mt is not None
+    t_mt = _CRAM.parse_cram_sam_header_targets(c0_mt, normalize_target_chrom)
+    try:
+        list(_CRAM.decode_cram_container_reads(c1_mt, t_mt, rcrs_seq=None))
+        raise AssertionError("Expected MissingCramReferenceError when rcrs_seq=None on ref-compressed chrM CRAM")
+    except _CRAM.MissingCramReferenceError:
+        pass
+    pileup_cram_reads_into_genotypes(
+        _CRAM.decode_cram_container_reads(c1_mt, t_mt, rcrs_seq=pt_bb.rcrs),
+        BasisSnpLookup(basis), "cram-mt", np.full(3, -1, np.int8), np.zeros(3, np.int32), chrm_caller=cm_cram,
+    )
+    assert cm_cram.call_haplogroup(min_covered_positions=50)["haplogroup"] == "H"
+
+    # Multi-span HTTP 200 fallback with span0_end < chunk_bytes must honor fallback_end=None and read full payload
+    r200_ms = _MockResp(payload, "", status=200, rem=0)
+    with _ResumableRangeStream(
+        "https://ftp.sra.ebi.ac.uk/x.cram", 100, 899, chunk_bytes=4096,
+        opener=lambda _u, _br, timeout=10: r200_ms, retry_base_sec=0.0, fallback_end=None,
+    ) as rs_ms:
+        assert rs_ms.is_partial is False and _read_exact(rs_ms, len(payload) + 100) == payload
+    assert r200_ms.was_closed
+    # Failed HTTP 200 followed by HTTP 206 retry must NOT leak fallback_end into self._end
+    f200_cnt = {"n": 0}
+    def _fail200_then_206(_u, br, timeout=10):
+        f200_cnt["n"] += 1
+        if f200_cnt["n"] == 1:
+            return _MockResp(b"", "", status=200, fail_read=True)
+        s0, e0 = br
+        return _MockResp(payload[s0 : e0 + 1], f"bytes {s0}-{e0}/{len(payload)}", status=206)
+    with _ResumableRangeStream(
+        "https://ftp.sra.ebi.ac.uk/x.cram", 100, 899, chunk_bytes=4096,
+        opener=_fail200_then_206, retry_base_sec=0.0, fallback_end=None,
+    ) as rs_f200:
+        assert rs_f200.is_partial is True and _read_exact(rs_f200, 5000) == payload[100:900]
+
+    # 6) v4.8.2 BAM MD:Z + 16,571 bp chrM rejection + simultaneous chrY & chrM calling
+    hdr_multi = (
+        b"BAM\x01" + struct.pack("<II", 0, 5)
+        + struct.pack("<I", 5) + b"chr1\x00" + struct.pack("<I", 100_000)
+        + struct.pack("<I", 5) + b"chrX\x00" + struct.pack("<I", 100_000)
+        + struct.pack("<I", 5) + b"chrY\x00" + struct.pack("<I", 60_000_000)
+        + struct.pack("<I", 5) + b"chrM\x00" + struct.pack("<I", 16569)
+        + struct.pack("<I", 3) + b"MT\x00" + struct.pack("<I", 16571)
+    )
+    anc_recs = bytearray()
+    for i in range(60):
+        is_dmg = (i % 10) == 0
+        seq_f = "TATACGATACGATA" if is_dmg else "CATACGATACGATG"
+        md_f = "0C12G0" if is_dmg else "14"
+        anc_recs.extend(_make_bam_rec(0, 95, 40, 0, seq_f, 35, [(0, 14)], md_tag=md_f))
+        # Asymmetric reverse-strand read (ref A...G -> obs A...A => biological 5' C->T only)
+        seq_r = "AATACGATACGATA" if is_dmg else "AATACGATACGATG"
+        md_r = "13G0" if is_dmg else "14"
+        anc_recs.extend(_make_bam_rec(0, 95, 40, 0x10, seq_r, 35, [(0, 14)], md_tag=md_r))
+    anc_recs.extend(_make_bam_rec(2, 22739362, 40, 0, "AAAACAAAA", 35, [(0, 9)]))
+    anc_recs.extend(_make_bam_rec(2, 22739362, 40, 0, "AAAACAAAA", 35, [(0, 9)]))
+    anc_recs.extend(_make_bam_rec(2, 8796073, 40, 0, "AAAATAAAA", 35, [(0, 9)]))
+    anc_recs.extend(_make_bam_rec(2, 8796073, 40, 0, "AAAATAAAA", 35, [(0, 9)]))
+    anc_recs.extend(_make_bam_rec(2, 15022706, 40, 0, "TAAAAAAAA", 35, [(0, 9)]))
+    for start0 in (240, 730, 1420, 4750, 8840, 15300):
+        mt_seq = "".join(h_muts.get(start0 + k, pt_bb.rcrs[start0 + k]) for k in range(40))
+        anc_recs.extend(_make_bam_rec(3, start0, 40, 0, mt_seq, 35, [(0, 40)]))
+        anc_recs.extend(_make_bam_rec(3, start0, 40, 0, mt_seq, 35, [(0, 40)]))
+    bam_m = _pack_bgzf(hdr_multi) + _pack_bgzf(bytes(anc_recs)) + _pack_bgzf(b"")
+    rdr_m = BufferedUncompressedReader(iter_bgzf_blocks_from_stream(io.BytesIO(bam_m)))
+    t_map = parse_bam_header_targets(rdr_m, include_uniparental=True)
+    assert t_map == {0: 1, 2: 24, 3: 25}, t_map  # 16571 bp MT excluded!
+    pmd_ok = _PMD.PmdAuthenticityProfiler()
+    cy_ok = _PMD.ChrYCaller()
+    cm_ok = _PMD.ChrMCaller(pt_bb)
+    gm, om = np.full(3, -1, np.int8), np.zeros(3, np.int32)
+    st_m = pileup_bam_stream_into_genotypes(
+        rdr_m, t_map, BasisSnpLookup(basis), "multi-test", gm, om,
+        pmd_profiler=pmd_ok, chry_caller=cy_ok, chrm_caller=cm_ok,
+    )
+    pmd_res = pmd_ok.evaluate_authenticity(library_treatment="non_udg", primary_doi="10.1038/s41586-025-08793-7")
+    assert pmd_res["authenticated"] is True and pmd_res["status"] == "PASS_ANCIENT_PMD", pmd_res
+    assert pmd_res["sources"] == {"md_tag": 120, "chrm_rcrs": 12} and pmd_res["fivePrimeCObs"] >= 120 and pmd_res["threePrimeGObs"] == 60, pmd_res
+    y_res = cy_ok.call_haplogroup()
+    assert y_res["haplogroup"] == "R1b-U106" and y_res["derivedMarkers"] == 2, y_res
+    mt_res = cm_ok.call_haplogroup(min_covered_positions=50)
+    assert mt_res["haplogroup"] == "H" and mt_res["quality"] >= 0.9, mt_res
+
+    # ChrM heteroplasmy detection on a 50/50 mixed site (depth 4)
+    cm_het = _PMD.ChrMCaller(pt_bb)
+    s_ref = pt_bb.rcrs[100:120]
+    alt_b = "G" if s_ref[10] != "G" else "A"
+    s_mix = s_ref[:10] + alt_b + s_ref[11:]
+    for _ in range(2):
+        cm_het.observe_chrm_read(100, [(0, 20)], s_ref, [35] * 20, 0, 2, 30)
+        cm_het.observe_chrm_read(100, [(0, 20)], s_mix, [35] * 20, 0, 2, 30)
+    assert cm_het.call_haplogroup(min_covered_positions=10)["heteroplasmyRate"] > 0.0
+
+    # Verify harvest_manifest parallel execution, PMD rejection, female chrY suppression, chrM output, & atomic checkpoint resume
+    with tempfile.TemporaryDirectory(prefix="ohge-selftest-") as td:
+        td_p = Path(td)
+        b_dir = td_p / "basis"
+        b_dir.mkdir()
+        syn_chr = np.ones(m_syn, dtype=np.int16)
+        syn_pos = np.arange(100, 100 + m_syn, dtype=np.int32)
+        syn_a1 = np.array(["A"] * m_syn, dtype="U1")
+        syn_a2 = np.array(["G"] * m_syn, dtype="U1")
+        syn_sha = _PROJ._BASIS.compute_basis_sha256(
+            "selftest_v1", "unit_sum_rms_normalized", 100,
+            syn_chr, syn_pos, syn_a1.tolist(), syn_a2.tolist(), af_syn, ev_syn, 1.0, v_syn,
+        )
+        (b_dir / "openpca25_meta.json").write_text(
+            json.dumps({
+                "paneReferencePanelId": "selftest_v1",
+                "paneScaleMode": "unit_sum_rms_normalized",
+                "paneSampleCount": 100,
+                "paneBasisSha256": syn_sha,
+            }),
+            encoding="utf-8",
+        )
+        np.savez(
+            b_dir / "openpca25_basis.npz",
+            chr=syn_chr, pos=syn_pos, a1=syn_a1, a2=syn_a2,
+            loadings_V=v_syn, af=af_syn, sd=sd_syn, eigenvalues=ev_syn,
+            trace_g=np.array(1.0), sigma_e2=np.array(0.95), proj_scalar=np.array(0.05), ref_ids=np.arange(100),
+        )
+        man_p = td_p / "manifest.json"
+        man_p.write_text(
+            json.dumps([
+                {
+                    "sampleId": "ANC_PASS", "package": "TestPkg", "primaryDoi": "10.1038/s41586-025-08793-7",
+                    "groupName": "Test_Pass", "sex": "M", "country": "Libya", "site": "Takarkori", "lat": "24.6", "lon": "10.5",
+                    "dateMedian": "-5000", "dateStart": "-5200", "dateStop": "-4800",
+                    "cramUrl": "https://ftp.sra.ebi.ac.uk/vol1/anc.cram",
+                },
+                {
+                    "sampleId": "ANC_FEM", "package": "TestPkg", "primaryDoi": "10.1038/s41586-025-08793-7",
+                    "groupName": "Test_Fem", "sex": "F", "country": "Libya", "site": "Takarkori", "lat": "24.6", "lon": "10.5",
+                    "dateMedian": "-5000", "dateStart": "-5200", "dateStop": "-4800",
+                    "cramUrl": "https://ftp.sra.ebi.ac.uk/vol1/fem.cram",
+                },
+                {
+                    "sampleId": "MOD_CONTAM", "package": "TestPkg", "primaryDoi": "10.1038/s41586-025-08793-7",
+                    "groupName": "Test_Contam", "country": "Libya", "site": "Takarkori", "lat": "24.6", "lon": "10.5",
+                    "dateMedian": "-5000", "dateStart": "-5200", "dateStop": "-4800",
+                    "bamUrl": "https://ftp.sra.ebi.ac.uk/vol1/contam.bam",
+                },
+            ]),
+            encoding="utf-8",
+        )
+        out_p = td_p / "out.jsonl"
+        st_dir = td_p / "stage"
+
+        def _mock_stream(run, _sd, _lk, seed, g_out, o_out, _bq, _mq, _tr, *, pmd_profiler, chry_caller, chrm_caller, fai_reader):
+            g_out[:] = 2
+            o_out[:] = 1
+            is_pass = not seed.startswith("MOD_CONTAM|")
+            for idx_r in range(60):
+                dmg = is_pass and ((idx_r % 10) == 0)
+                pmd_profiler.observe_aligned_read(
+                    "TATACGATACGATA" if dmg else "CATACGATACGATG", [35] * 14, 0, list("CATACGATACGATG"), source="cram_ref"
+                )
+            if is_pass:
+                chry_caller.observe_aligned_segment(22739362, 0, 9, "AAAACAAAA", [35] * 9, 2, 30)
+                chry_caller.observe_aligned_segment(8796073, 0, 9, "AAAATAAAA", [35] * 9, 2, 30)
+                for s0 in (240, 730, 1420, 4750, 8840, 15300):
+                    ms = "".join(h_muts.get(s0 + k, pt_bb.rcrs[s0 + k]) for k in range(40))
+                    chrm_caller.observe_chrm_read(s0, [(0, 40)], ms, [35] * 40, 0, 2, 30)
+
+        orig_proj = project_genotypes_on_basis
+        try:
+            globals()["project_genotypes_on_basis"] = lambda g, bd, min_basis_snps=10: orig_proj(g, bd, min_basis_snps=10)
+            c_run1 = harvest_manifest(man_p, b_dir, st_dir, out_p, workers=4, max_per_host=2, stream_fn=_mock_stream)
+            assert c_run1["projected"] == 2 and c_run1["rejectedPmd"] == 1 and c_run1["errors"] == 0, c_run1
+            rows_written = {r["sampleId"]: r for r in (json.loads(ln) for ln in out_p.read_text(encoding="utf-8").splitlines() if ln.strip())}
+            assert rows_written["ANC_PASS"]["yHaplogroup"] == "R1b-U106" and rows_written["ANC_PASS"]["mtHaplogroup"] == "H"
+            assert rows_written["ANC_FEM"]["yHaplogroup"] == "" and rows_written["ANC_FEM"]["mtHaplogroup"] == "H"
+            ck_json = json.loads(Path(str(out_p) + ".checkpoint.json").read_text(encoding="utf-8"))
+            assert ck_json["statuses"]["ANC_PASS"] == "projected" and ck_json["statuses"]["MOD_CONTAM"].startswith("rejected_pmd:")
+            c_run2 = harvest_manifest(man_p, b_dir, st_dir, out_p, workers=4, max_per_host=2, stream_fn=_mock_stream)
+            assert c_run2["skippedDone"] == 3 and c_run2["projected"] == 0 and c_run2["rejectedPmd"] == 0, c_run2
+            assert not list(td_p.glob("*.tmp"))
+        finally:
+            globals()["project_genotypes_on_basis"] = orig_proj
+            set_max_per_host(DEFAULT_MAX_PER_HOST)
+
+    # Deterministic per-host semaphore test: Barrier(3) proves 2 host-1 + 1 host-2 run simultaneously (total_peak==3, h1_peak==2)
+    try:
+        assert set_max_per_host(0) == 1 and set_max_per_host(99) == MAX_WORKERS
+        assert set_max_per_host(2) == 2
+        barrier = threading.Barrier(3, timeout=2.0)
+        h1_peak = {"cur": 0, "peak": 0}
+        tot_peak = {"cur": 0, "peak": 0}
+        c_lock = threading.Lock()
+        def _h1_worker(join_barrier: bool) -> None:
+            with _acquire_host_slot("https://ftp.sra.ebi.ac.uk/vol1/test.bam"):
+                with c_lock:
+                    h1_peak["cur"] += 1
+                    h1_peak["peak"] = max(h1_peak["peak"], h1_peak["cur"])
+                    tot_peak["cur"] += 1
+                    tot_peak["peak"] = max(tot_peak["peak"], tot_peak["cur"])
+                if join_barrier:
+                    barrier.wait()
+                time.sleep(0.02)
+                with c_lock:
+                    h1_peak["cur"] -= 1
+                    tot_peak["cur"] -= 1
+        def _h2_worker() -> None:
+            with _acquire_host_slot("https://ftp-trace.ncbi.nlm.nih.gov/vol1/test.bam"):
+                with c_lock:
+                    tot_peak["cur"] += 1
+                    tot_peak["peak"] = max(tot_peak["peak"], tot_peak["cur"])
+                barrier.wait()
+                with c_lock:
+                    tot_peak["cur"] -= 1
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            futs = [ex.submit(_h1_worker, True), ex.submit(_h1_worker, True), ex.submit(_h2_worker), ex.submit(_h1_worker, False), ex.submit(_h1_worker, False)]
+            for f in futs:
+                f.result()
+        assert h1_peak["peak"] == 2 and tot_peak["peak"] == 3, (h1_peak, tot_peak)
+    finally:
+        set_max_per_host(DEFAULT_MAX_PER_HOST)
+
+    # Verify BAI multi-interval span coalescing skips large chrX gap
+    bai_multi = (
+        b"BAI\x01" + struct.pack("<I", 3)
+        + struct.pack("<IIIQQI", 1, 4681, 1, 100 << 16, 2000 << 16, 0)
+        + struct.pack("<IIIQQI", 1, 4681, 1, 5000 << 16, 900000 << 16, 0)
+        + struct.pack("<IIIQQI", 1, 4681, 1, 950000 << 16, 960000 << 16, 0)
+    )
+    m_spans = parse_bai_target_spans(bai_multi, [0, 2], coalesce_gap=262_144)
+    assert len(m_spans) == 2 and m_spans[0][0] == 100 and m_spans[1][0] == 950000, m_spans
+    print(f"[SELF-TEST PASS] {st} multi={st_m} Y={y_res['haplogroup']} mt={mt_res['haplogroup']} pmd={pmd_res['status']}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="EBI ENA .bam.bai Range-Fetch Pseudo-Haploid OpenPCA-25 Projector")
+    ap = argparse.ArgumentParser(description="EBI ENA .bam.bai & CRAM v3.0/3.1 .crai Range-Fetch OpenPCA-25 Projector")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--manifest", type=Path)
     ap.add_argument("--basis-dir", type=Path, default=os.environ.get("OHGE_OPENPCA25_BASIS_DIR") or None)
@@ -1161,14 +2054,28 @@ def main() -> None:
     ap.add_argument("--min-bq", type=int, default=DEFAULT_MIN_BQ)
     ap.add_argument("--min-mq", type=int, default=DEFAULT_MIN_MQ)
     ap.add_argument("--trim", type=int, default=DEFAULT_END_TRIM)
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
+    ap.add_argument("--max-per-host", type=int, default=DEFAULT_MAX_PER_HOST)
+    ap.add_argument("--ref-fasta", type=Path, default=None)
+    ap.add_argument("--min-pmd-obs", type=int, default=_PMD.DEFAULT_PMD_MIN_TERM_OBS)
+    ap.add_argument("--min-pmd-5p", type=float, default=_PMD.DEFAULT_PMD_MIN_5P_CT)
+    ap.add_argument("--min-pmd-3p", type=float, default=_PMD.DEFAULT_PMD_MIN_3P_GA)
     args = ap.parse_args()
     if args.self_test:
         run_self_test()
         return
     if not args.manifest or not args.out or args.basis_dir is None or args.stage_dir is None:
         ap.error("--manifest, --out, --basis-dir, and --stage-dir are required")
-    print(json.dumps(harvest_manifest(args.manifest, args.basis_dir, args.stage_dir, args.out, args.min_bq, args.min_mq, args.trim, args.workers)))
+    print(
+        json.dumps(
+            harvest_manifest(
+                args.manifest, args.basis_dir, args.stage_dir, args.out,
+                args.min_bq, args.min_mq, args.trim, args.workers,
+                max_per_host=args.max_per_host, ref_fasta=args.ref_fasta,
+                min_pmd_obs=args.min_pmd_obs, min_pmd_5p=args.min_pmd_5p, min_pmd_3p=args.min_pmd_3p,
+            )
+        )
+    )
 
 
 if __name__ == "__main__":

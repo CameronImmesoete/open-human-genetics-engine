@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.1');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.1');
+    assert.equal(pkg.version, '4.8.2');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.2');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -888,5 +888,115 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     );
     const i19550 = ssaMed.pooledRows.find(r => r.groupId.toLowerCase().includes('19550'));
     assert.ok(i19550 && i19550.isOutlier === true, 'Published outlier I19550 (Tanzania_Swahili-oNearEast) must remain quarantined');
+  });
+
+  it('v4.8.2: verifies pure-stdlib CRAM/PMD/uniparental self-tests, full BAM+CRAM projector self-test, and diff-mode check-pre-crs pass & mutation rejection', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const { runPreCrsAudit } = await import('../scripts/check-pre-crs.mjs');
+
+    // 1. All three Python harvester modules compile cleanly and contain zero hardcoded Windows drive paths
+    const pyFiles = ['ohge_cram_reader.py', 'ohge_pmd_uniparental.py', 'bam-pileup-project-openpca25.py'].map(f =>
+      path.join(REPO_ROOT, 'scripts', f),
+    );
+    for (const f of pyFiles) {
+      const txt = readFileSync(f, 'utf8');
+      assert.equal(/(?:[A-Za-z]:\\|\b[A-Za-z]:\/)/.test(txt), false, `${path.basename(f)} must contain zero hardcoded drive paths`);
+    }
+    const pyBins = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python', 'py'];
+    const pyCheck = 'import sys\nfor p in sys.argv[1:]:\n compile(open(p, encoding="utf-8").read(), p, "exec")\n';
+    let cramOut = '';
+    let pmdOut = '';
+    let selfTestOut = '';
+    let compiledAll = false;
+    let ranStdlibTests = false;
+    let ranFullSelfTest = false;
+    for (const pyBin of pyBins) {
+      try {
+        execFileSync(pyBin, ['-I', '-S', '-c', pyCheck, ...pyFiles], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'] });
+        compiledAll = true;
+      } catch (err) {
+        const msg = String(err?.stderr || err?.message || err);
+        if ((err && err.code === 'ENOENT') || /Microsoft Store|was not found; run without arguments/i.test(msg)) continue;
+        throw err;
+      }
+      // Pure-stdlib CRAM and PMD/uniparental self-tests run unconditionally even without numpy/scipy (e.g. GitHub Actions CI)
+      if (!ranStdlibTests) {
+        cramOut = execFileSync(pyBin, ['-B', pyFiles[0], '--self-test'], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
+        pmdOut = execFileSync(pyBin, ['-B', pyFiles[1], '--self-test'], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
+        ranStdlibTests = true;
+      }
+      try {
+        selfTestOut = execFileSync(pyBin, ['-B', pyFiles[2], '--self-test'], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
+        ranFullSelfTest = true;
+        break;
+      } catch (err) {
+        const msg = `${err?.stderr ?? ''}${err?.stdout ?? ''}`;
+        if (!/ModuleNotFoundError:\s*No module named ['"](?:numpy|scipy)['"]/i.test(msg)) throw err;
+      }
+    }
+    assert.ok(compiledAll && ranStdlibTests, 'All v4.8.2 Python modules must pass syntax check and pure-stdlib self-tests');
+    assert.ok(cramOut.includes('[CRAM SELF-TEST PASS]'), `Expected [CRAM SELF-TEST PASS]: ${cramOut}`);
+    assert.ok(pmdOut.includes('[PMD-UNIPARENTAL SELF-TEST PASS]'), `Expected [PMD-UNIPARENTAL SELF-TEST PASS]: ${pmdOut}`);
+    if (ranFullSelfTest) {
+      assert.ok(selfTestOut.includes('[SELF-TEST PASS]'), `Missing [SELF-TEST PASS]: ${selfTestOut}`);
+      assert.ok(selfTestOut.includes('Y=R1b-U106'), `Expected simultaneous chrY call in self-test: ${selfTestOut}`);
+      assert.ok(selfTestOut.includes('mt=H'), `Expected simultaneous chrM call in self-test: ${selfTestOut}`);
+      assert.ok(selfTestOut.includes('pmd=PASS_ANCIENT_PMD'), `Expected PMD authenticity pass in self-test: ${selfTestOut}`);
+      assert.ok(selfTestOut.includes('[FAIL-PMD] MOD_CONTAM'), `Expected fail-closed PMD rejection of modern contamination: ${selfTestOut}`);
+    }
+
+    // 2. Diff-scoped check-pre-crs passes cleanly on live worktree
+    const preCrsRes = runPreCrsAudit(REPO_ROOT);
+    assert.equal(preCrsRes.ok, true, `check-pre-crs failed: ${JSON.stringify(preCrsRes.findings)}`);
+
+    // 3. Diff-mode mutation test inside a real temp git repo: catches TS any, Markdown em-dash/filler/frontmatter, CRAM magic, .env, Python syntax error, and drive path
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'ohge-precrs-diff-mut-'));
+    try {
+      execFileSync('git', ['-C', tmpDir, 'init', '-q'], { stdio: 'ignore', timeout: 10_000 });
+      mkdirSync(path.join(tmpDir, 'src'), { recursive: true });
+      mkdirSync(path.join(tmpDir, 'scripts', 'sub'), { recursive: true });
+      mkdirSync(path.join(tmpDir, 'docs'), { recursive: true });
+      mkdirSync(path.join(tmpDir, 'tests'), { recursive: true });
+      mkdirSync(path.join(tmpDir, 'bin'), { recursive: true });
+      writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ name: 'demo', version: '4.8.2', license: 'Apache-2.0', dependencies: {}, scripts: {} }));
+      writeFileSync(path.join(tmpDir, 'CITATION.cff'), 'cff-version: 1.2.0\nlicense: MIT\nversion: 1.0.0\n');
+      writeFileSync(path.join(tmpDir, 'package-lock.json'), JSON.stringify({ name: 'demo', packages: { '': { note: ['C:', 'Users', 'alice', 'secret'].join('\\') } } }));
+      writeFileSync(path.join(tmpDir, 'src', 'bad.ts'), 'export const x: any = 1;\n');
+      writeFileSync(path.join(tmpDir, 'docs', 'bad.md'), '# Missing frontmatter \u2014 utilize\n```txt\nMIT License\n```\n');
+      writeFileSync(path.join(tmpDir, 'scripts', 'sub', 'bad.py'), 'STAGE = "C:\\\\bad\\\\path"\ndef broken(:\n');
+      writeFileSync(path.join(tmpDir, 'fake.bin'), Buffer.from([0x43, 0x52, 0x41, 0x4d, 0x03, 0x00]));
+      writeFileSync(path.join(tmpDir, '.env'), 'SECRET=1\n');
+      const rsid25 = Array.from({ length: 26 }, (_, i) => `rs${1000 + i}\t1\t${10000 + i * 10}\tAA`).join('\n');
+      writeFileSync(path.join(tmpDir, 'tests', 'leaked_utf16.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(rsid25, 'utf16le')]));
+      const mutRes = runPreCrsAudit(tmpDir);
+      assert.equal(mutRes.mode, 'diff', 'Temp git repo must exercise default diff mode');
+      assert.equal(mutRes.ok, false, 'Diff-mode mutation test must fail closed');
+      for (const expectedRule of [
+        'forbidden-explicit-any',
+        'missing-doc-frontmatter',
+        'banned-dash',
+        'banned-filler-word',
+        'contradictory-oss-license',
+        'citation-license-parity',
+        'citation-version-parity',
+        'local-os-path',
+        'tabular-rsid-microarray',
+        'cram-magic',
+        'env-file-disallowed',
+        'python-hardcoded-drive-path',
+        'python-syntax-error',
+      ]) {
+        assert.ok(mutRes.findings.some(f => f.rule === expectedRule), `Diff-mode mutation missed rule ${expectedRule}: ${JSON.stringify(mutRes.findings)}`);
+      }
+      // Verify --full mode also enforces CITATION.cff license & version parity
+      const fullMut = runPreCrsAudit(tmpDir, { full: true });
+      assert.equal(fullMut.ok, false);
+      assert.ok(fullMut.findings.some(f => f.rule === 'citation-license-parity'), 'Full mode must catch CITATION.cff license drift');
+      assert.ok(fullMut.findings.some(f => f.rule === 'citation-version-parity'), 'Full mode must catch CITATION.cff version drift');
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -140,35 +140,40 @@ function scanTextForGenomes(text, rel, isTestFile) {
   return null;
 }
 
+export function auditFileForGenomes(absRoot, rel) {
+  const full = path.join(absRoot, rel);
+  let lst;
+  try { lst = lstatSync(full); } catch { return null; }
+  if (!lst.isFile()) return null;
+  const ext = path.extname(rel).toLowerCase();
+  if (FORBIDDEN_GENOME_EXTS.has(ext)) return { rule: 'forbidden-genome-ext', file: rel, detail: `Raw genome extension "${ext}" prohibited` };
+  if (FORBIDDEN_ARCHIVE_EXTS.has(ext)) return { rule: 'forbidden-archive-ext', file: rel, detail: `Opaque archive extension "${ext}" prohibited (fail-closed)` };
+  if (CURATED_RSID_FILES.has(rel)) return null;
+
+  const windows = readSampleWindows(full);
+  const head = windows[0];
+  if (ALLOWLIST_BINARY_EXTS.has(ext) && ext !== '.deflate') {
+    if (matchesAllowlistMagic(ext, head)) return null;
+    return { rule: 'spoofed-allowlist-ext', file: rel, detail: `Allowlisted extension "${ext}" failed magic-byte verification` };
+  }
+  const magicHit = detectBinaryMagic(head);
+  if (magicHit) return { rule: magicHit.rule, file: rel, detail: magicHit.detail };
+
+  const isTestFile = rel.startsWith('tests/') && rel.endsWith('.test.mjs');
+  for (const win of windows) {
+    const hit = scanTextForGenomes(decodeSampleText(win), rel, isTestFile);
+    if (hit) return { rule: hit.rule, file: rel, detail: hit.detail };
+  }
+  return null;
+}
+
 export function auditNoGenomes(rootDir) {
   const absRoot = path.resolve(rootDir);
   const files = collectFiles(absRoot);
   const findings = [];
   for (const rel of files) {
-    const full = path.join(absRoot, rel);
-    if (!existsSync(full) || !lstatSync(full).isFile()) continue;
-    const ext = path.extname(rel).toLowerCase();
-    if (FORBIDDEN_GENOME_EXTS.has(ext)) { findings.push({ rule: 'forbidden-genome-ext', file: rel, detail: `Raw genome extension "${ext}" prohibited` }); continue; }
-    if (FORBIDDEN_ARCHIVE_EXTS.has(ext)) { findings.push({ rule: 'forbidden-archive-ext', file: rel, detail: `Opaque archive extension "${ext}" prohibited (fail-closed)` }); continue; }
-    if (CURATED_RSID_FILES.has(rel)) continue;
-
-    const windows = readSampleWindows(full);
-    const head = windows[0];
-    if (ALLOWLIST_BINARY_EXTS.has(ext)) {
-      if (ext !== '.deflate') {
-        if (matchesAllowlistMagic(ext, head)) continue;
-        findings.push({ rule: 'spoofed-allowlist-ext', file: rel, detail: `Allowlisted extension "${ext}" failed magic-byte verification` });
-        continue;
-      }
-    }
-    const magicHit = detectBinaryMagic(head);
-    if (magicHit) { findings.push({ rule: magicHit.rule, file: rel, detail: magicHit.detail }); continue; }
-
-    const isTestFile = rel.startsWith('tests/') && rel.endsWith('.test.mjs');
-    for (const win of windows) {
-      const hit = scanTextForGenomes(decodeSampleText(win), rel, isTestFile);
-      if (hit) { findings.push({ rule: hit.rule, file: rel, detail: hit.detail }); break; }
-    }
+    const hit = auditFileForGenomes(absRoot, rel);
+    if (hit) findings.push(hit);
   }
   return { ok: findings.length === 0, checkedFiles: files.length, findings };
 }
