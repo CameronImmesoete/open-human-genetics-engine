@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.0');
+    assert.equal(pkg.version, '4.8.1');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.1');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.8.0');
+    assert.equal(manifest.version, '4.8.1');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -741,5 +741,152 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(bamScript.includes('MAX_BGZF_UNCOMPRESSED = 65_536'), 'BAM projector must cap BGZF decompression at 64 KiB');
     assert.equal(/[A-Za-z]:\\/.test(bamScript), false, 'BAM projector must contain zero hardcoded Windows backslash paths');
     assert.equal(/\b[A-Za-z]:\//.test(bamScript), false, 'BAM projector must contain zero hardcoded Windows forward-slash paths');
+  });
+
+  it('v4.8.1: runs ENA BAM projector --self-test behaviorally, verifies curated-over-BAM & DOI guards, and validates Track B Wave 2 burials', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const pyScript = path.join(REPO_ROOT, 'scripts', 'bam-pileup-project-openpca25.py');
+    let selfTestOut = '';
+    let ranPy = false;
+    let compiledPy = false;
+    for (const pyBin of ['python3', 'python', 'py']) {
+      try {
+        execFileSync(pyBin, ['-m', 'py_compile', pyScript], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'] });
+        compiledPy = true;
+      } catch (err) {
+        if (err && err.code === 'ENOENT') continue;
+        throw err;
+      }
+      try {
+        selfTestOut = execFileSync(pyBin, [pyScript, '--self-test'], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
+        ranPy = true;
+        break;
+      } catch (err) {
+        const msg = `${err?.stderr ?? ''}${err?.stdout ?? ''}`;
+        if (/ModuleNotFoundError:\s*No module named ['"](?:numpy|scipy)['"]/i.test(msg)) continue;
+        throw err;
+      }
+    }
+    assert.ok(compiledPy, 'Python bytecode syntax check (py_compile) must pass on bam-pileup-project-openpca25.py');
+    if (ranPy) {
+      assert.ok(selfTestOut.includes('[SELF-TEST PASS]'), `Expected [SELF-TEST PASS], got: ${selfTestOut}`);
+    }
+
+    const { normalizeAndCheckDoi, isBetterProjection, loadProjections } = await import('../scripts/build-m89-site-averages.mjs');
+    const { EMBARGOED_DOI_SET } = await import('../dist/ohgeDecode.js');
+    for (const embDoi of [
+      '10.1038/s41586-026-10358-1/suppl',
+      'doi:10.1038/s41586-026-10358-1',
+      'https://doi.org/10.1038/s41586-026-10358-1#MOESM1',
+      '10.1038/s41586-026-10358-1?ref=1',
+      'doi:https://doi.org/10.1038/s41586-026-10358-1',
+    ]) {
+      const rEmb = normalizeAndCheckDoi(embDoi, EMBARGOED_DOI_SET);
+      assert.equal(rEmb.blocked, true, `Expected blocked=true for ${embDoi}`);
+      assert.equal(rEmb.embargoed, true, `Expected embargoed=true for ${embDoi}`);
+    }
+    const rPre = normalizeAndCheckDoi('10.31234/osf.io/abcde', EMBARGOED_DOI_SET);
+    assert.equal(rPre.blocked, true);
+    assert.equal(rPre.preprint, true);
+    assert.equal(normalizeAndCheckDoi('10.1038%252Fs41586-026-10358-1', EMBARGOED_DOI_SET).blocked, true);
+    const mappedPub = normalizeAndCheckDoi('doi:https://doi.org/10.1101/2025.02.28.640770', EMBARGOED_DOI_SET);
+    assert.equal(mappedPub.blocked, false);
+    assert.equal(mappedPub.embargoed, false);
+    assert.equal(mappedPub.preprint, false);
+    assert.equal(mappedPub.doi, '10.1038/s41586-026-11198-9');
+    // Curated >=30k AADR genotypes must strictly outrank raw ENA BAM pileups even with higher estimated snpCount
+    const curatedAadr = { archive: 'aadr-archive', assessment: 'Pass', snpCount: 55_000, dateMedian: '1429', sampleId: 'I19550.AG' };
+    const rawBam = { archive: 'ena-bam-v481', assessment: 'Pass', snpCount: 68_665, dateMedian: '1429', sampleId: 'I19550' };
+    assert.equal(isBetterProjection(rawBam, curatedAadr), false);
+    assert.equal(isBetterProjection(curatedAadr, rawBam), true);
+    // 3-archive permutation invariance: all 6 orders of [aadr_outlier, community_non_outlier, ena_bam_winner] must preserve isOutlier=true
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'ohge-perm-'));
+    try {
+      const fAadr = path.join(tmpDir, 'aadr.jsonl');
+      const fComm = path.join(tmpDir, 'comm.jsonl');
+      const fBam = path.join(tmpDir, 'bam.jsonl');
+      const zeroVec = new Array(25).fill(0.01);
+      writeFileSync(
+        fAadr,
+        `${JSON.stringify({ archive: 'aadr-archive', package: 'AADR', sampleId: 'TEST999.AG', canonicalIds: ['test999'], groupName: 'Test_Site_oNearEast', country: 'Tanzania', snpCount: 20_000, alphaLsq: 0.98, assessment: 'Pass', coords: zeroVec })}\n`,
+      );
+      writeFileSync(
+        fComm,
+        `${JSON.stringify({ archive: 'community-archive', package: 'TestComm', sampleId: 'TEST999.SG', canonicalIds: ['test999'], groupName: 'Tanzania_Swahili', country: 'Tanzania', snpCount: 25_000, alphaLsq: 0.985, assessment: 'Pass', coords: zeroVec })}\n`,
+      );
+      writeFileSync(
+        fBam,
+        `${JSON.stringify({ archive: 'ena-bam-v481', package: 'Brielle2023_SwahiliCoast_ENA', primaryDoi: '10.1038/s41586-023-05754-w', sampleId: 'TEST999', canonicalIds: ['test999'], groupName: 'Tanzania_Swahili', country: 'Tanzania', snpCount: 55_000, alphaLsq: 0.99, assessment: 'Pass', coords: zeroVec })}\n`,
+      );
+      const perms = [
+        [fAadr, fComm, fBam],
+        [fAadr, fBam, fComm],
+        [fComm, fAadr, fBam],
+        [fComm, fBam, fAadr],
+        [fBam, fAadr, fComm],
+        [fBam, fComm, fAadr],
+      ];
+      for (const order of perms) {
+        const res = loadProjections(order, EMBARGOED_DOI_SET);
+        assert.equal(res.byCid.get('test999')?.archive, 'ena-bam-v481');
+        assert.equal(res.byCid.get('test999')?.isOutlier, true, `byCid lost isOutlier on order ${order.map(p => path.basename(p)).join('->')}`);
+        assert.equal(res.byCidAll.get('test999')?.get('tanzania')?.isOutlier, true, `byCidAll lost isOutlier on order ${order.map(p => path.basename(p)).join('->')}`);
+      }
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    const { M89_CITATIONS } = await import('../dist/m89Citations.js');
+    assert.ok('10.1038/s41598-026-66094-z' in M89_CITATIONS, 'Missing Vukovic 2026 SW Britain DOI');
+    assert.ok('10.3389/fgene.2026.1864752' in M89_CITATIONS, 'Missing Gothic Migration Bulgaria 2026 DOI');
+
+    const { M89_SHARD_MANIFEST } = await import('../dist/m89Manifest.js');
+    const { decodeM89ShardBytes, decodeM89SharedDictBytes } = await import('../dist/m89Loader.js');
+    const dict = decodeM89SharedDictBytes(new Uint8Array(readFileSync(path.join(REPO_ROOT, 'shards', 'm89', 'shared-dict.ohge'))));
+    const expectedBurials = new Map([
+      ['i40573', { epoch: 'migration', doi: '10.3389/fgene.2026.1864752', date: 348, min: 320, max: 375 }],
+      ['i40357', { epoch: 'migration', doi: '10.3389/fgene.2026.1864752', date: 420, min: 350, max: 489 }],
+      ['i40932', { epoch: 'migration', doi: '10.3389/fgene.2026.1864752', date: 420, min: 350, max: 489 }],
+      ['cfa006', { epoch: 'copper_bronze', doi: '10.1038/s41598-026-66094-z' }],
+      ['khf001', { epoch: 'copper_bronze', doi: '10.1038/s41598-026-66094-z' }],
+    ]);
+    const found = new Set();
+    for (const entry of M89_SHARD_MANIFEST.shards) {
+      if (entry.track !== 'track_b' || entry.worldScope !== 'europe' || (entry.epoch !== 'migration' && entry.epoch !== 'copper_bronze')) continue;
+      const dec = decodeM89ShardBytes(
+        entry.shardPath,
+        new Uint8Array(readFileSync(path.join(REPO_ROOT, 'shards', 'm89', ...entry.shardPath.split('/')))),
+        dict,
+      );
+      assert.equal(dec.header.basisCode, 3);
+      for (const row of dec.pooledRows) {
+        const g = row.groupId.toLowerCase();
+        for (const [id, spec] of expectedBurials) {
+          if (new RegExp(`(?:^|_)${id}(?:$|_)`).test(g)) {
+            assert.equal(entry.epoch, spec.epoch, `${id} in wrong epoch`);
+            assert.ok(row.dois.includes(spec.doi), `${id} missing DOI ${spec.doi}`);
+            assert.equal(row.spdx, 'CC-BY-4.0', `${id} must carry CC-BY-4.0 SPDX`);
+            assert.ok(Array.isArray(row.coords) && row.coords.length === 25 && row.coords.every(Number.isFinite), `${id} invalid 25D OpenPCA-25 coords`);
+            if (spec.date !== undefined) {
+              assert.equal(row.dateMeanCe, spec.date);
+              assert.equal(row.cal14cMinCe, spec.min);
+              assert.equal(row.cal14cMaxCe, spec.max);
+            }
+            found.add(id);
+          }
+        }
+      }
+    }
+    assert.deepEqual([...found].sort(), [...expectedBurials.keys()].sort(), 'All 5 Wave 2 net-new ENA BAM burials must decode in Track B with OpenPCA-25 coords');
+    // Verify published AADR outlier I19550 remains strictly quarantined (isOutlier = true)
+    const ssaMed = decodeM89ShardBytes(
+      'track-b-open-pooled/medieval/sub_saharan_africa.ohge',
+      new Uint8Array(readFileSync(path.join(REPO_ROOT, 'shards', 'm89', 'track-b-open-pooled', 'medieval', 'sub_saharan_africa.ohge'))),
+      dict,
+    );
+    const i19550 = ssaMed.pooledRows.find(r => r.groupId.toLowerCase().includes('19550'));
+    assert.ok(i19550 && i19550.isOutlier === true, 'Published outlier I19550 (Tanzania_Swahili-oNearEast) must remain quarantined');
   });
 });

@@ -47,6 +47,7 @@ const ARCHIVE_PRIORITY = new Map([
   ['minotaur-archive', 3],
   ['community-archive', 2],
   ['poseidon-2026-pr', 2],
+  ['ena-bam-v481', 2],
   ['ena-bam-v480', 2],
   ['figshare-v470-ccby', 2],
   ['zenodo-v470-ccby', 2],
@@ -61,6 +62,7 @@ const ARCHIVE_PRIORITY = new Map([
   ['metu-zenodo-2026', 1],
 ]);
 const V440_EXTERNAL_ARCHIVES = new Set([
+  'ena-bam-v481',
   'ena-bam-v480',
   'figshare-v470-ccby',
   'zenodo-v470-ccby',
@@ -74,6 +76,11 @@ const V440_EXTERNAL_ARCHIVES = new Set([
 const PACKAGE_VERIFIED_DOI = new Map([
   ['Salem2025_Takarkori_ENA', '10.1038/s41586-025-08793-7'],
   ['Brielle2023_SwahiliCoast_ENA', '10.1038/s41586-023-05754-w'],
+  ['Iran2025_SciRep_ENA', '10.1038/s41598-025-99743-w'],
+  ['BakrAwa2026_Iraq_ENA', '10.1186/s13059-026-04145-4'],
+  ['SWBritain2026_SciRep_ENA', '10.1038/s41598-026-66094-z'],
+  ['BulgariaGothic2026_ENA', '10.3389/fgene.2026.1864752'],
+  ['Barquera2024_ChichenItza_ENA', '10.1038/s41586-024-07509-7'],
   ['Wang2021_EastAsia_ENA', '10.1038/s41586-021-03336-2'],
   ['LeprosyMedieval2025_ENA', '10.1186/s13059-025-03925-8'],
   ['EqualInDeath2026_ENA', '10.1126/sciadv.aeb8588'],
@@ -162,7 +169,56 @@ const PREPRINT_TO_PUBLISHED_DOI = new Map([
   ['10.1101/2025.02.28.640770', '10.1038/s41586-026-11198-9'],
 ]);
 const PREPRINT_DOI_RE =
-  /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.64898\/|10\.21203\/rs\.|10\.48550\/arXiv|10\.31219\/|10\.2139\/ssrn|10\.20944\/)/i;
+  /^(?:10\.1101\/(?:\d{4}\.\d{2}\.\d{2}\.\d+|\d{6,})|10\.64898\/|10\.21203\/rs\.|10\.48550\/arXiv|10\.31219\/|10\.31234\/|10\.2139\/ssrn|10\.20944\/)/i;
+const VALID_DOI_RE_M89 = /^10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+$/;
+export function normalizeAndCheckDoi(raw, embargoedDois) {
+  let s = String(raw ?? '').trim();
+  if (!s) return { doi: '', embargoed: false, preprint: false, blocked: false };
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    return { doi: '', embargoed: false, preprint: false, blocked: true };
+  }
+  if (s.includes('%')) {
+    return { doi: '', embargoed: false, preprint: false, blocked: true };
+  }
+  let stripped = s.trim();
+  for (let i = 0; i < 4; i++) {
+    const next = stripped.replace(/^(?:doi:[ \t]*|https?:\/\/(?:dx\.)?doi\.org\/)/i, '').trim();
+    if (next === stripped) break;
+    stripped = next;
+  }
+  stripped = stripped.toLowerCase();
+  const baseNoFragQuery = stripped.split(/[?#]/)[0].replace(/[.,;:/]+$/, '');
+  const mapped = PREPRINT_TO_PUBLISHED_DOI.get(baseNoFragQuery) ?? PREPRINT_TO_PUBLISHED_DOI.get(stripped) ?? baseNoFragQuery;
+  if (!mapped) return { doi: '', embargoed: false, preprint: false, blocked: true };
+  let isEmbargoed = false;
+  if (embargoedDois instanceof Set) {
+    for (const emb of embargoedDois) {
+      if (
+        mapped === emb ||
+        baseNoFragQuery === emb ||
+        stripped === emb ||
+        baseNoFragQuery.startsWith(`${emb}/`) ||
+        stripped.startsWith(`${emb}/`) ||
+        stripped.startsWith(`${emb}?`) ||
+        stripped.startsWith(`${emb}#`)
+      ) {
+        isEmbargoed = true;
+        break;
+      }
+    }
+  }
+  const hasQueryOrFrag = /[?#]/.test(stripped);
+  const invalidSyntax = hasQueryOrFrag || !VALID_DOI_RE_M89.test(mapped);
+  const isPreprint = PREPRINT_DOI_RE.test(mapped);
+  return {
+    doi: mapped,
+    embargoed: isEmbargoed,
+    preprint: isPreprint,
+    blocked: isEmbargoed || isPreprint || invalidSyntax,
+  };
+}
 export function archiveSpdx(archive) {
   if (archive === 'github-v440-mit') return 'MIT';
   if (
@@ -253,6 +309,7 @@ const V440_POOL_OPTIONS = V460_POOL_OPTIONS;
 
 /** Crossref HTTP-200 live-verified peer-reviewed journal DOIs available for v4.5.0 external & archive harvests (emitted only when cited -> zero orphans). */
 const EXTRA_VERIFIED_CITATIONS = Object.freeze([
+  ['10.1038/s41598-026-66094-z', 'Vuković et al.', 2026, 'Diachronic reuse of Neolithic burial monuments by Bronze Age newcomers in Southwestern Britain', 'Scientific Reports'],
   ['10.1038/s41586-025-08793-7', 'Salem et al.', 2025, 'Ancient DNA from the Green Sahara reveals ancestral North African lineage', 'Nature'],
   ['10.1186/s13059-025-03707-2', 'Roca-Rada et al.', 2025, 'The genetic history of Portugal over the past 5,000 years', 'Genome Biology'],
   ['10.1002/ajpa.70351', 'Sauvage et al.', 2026, 'Ancient DNA Reveals Limited Hunter-Gatherer Ancestry in the Cerny Culture (Middle Neolithic, France) Despite Hunting-Associated Practices', 'American Journal of Biological Anthropology'],
@@ -538,6 +595,14 @@ export function projectionAssessRank(r) {
   return VALID_AADR_ASSESS.has(String(r.assessment ?? '').trim().toLowerCase()) ? 1 : 0;
 }
 
+export function projectionCuratedRank(r) {
+  const isRawBam = /^ena-bam-/i.test(String(r.archive ?? ''));
+  const ge30k = Number(r.snpCount ?? 0) >= 30_000;
+  if (!isRawBam && ge30k) return 2;
+  if (ge30k) return 1;
+  return 0;
+}
+
 export function isHigherSnpProjection(cand, cur) {
   if (!cur) return true;
   if (cand.snpCount !== cur.snpCount) return cand.snpCount > cur.snpCount;
@@ -553,11 +618,14 @@ export function isHigherSnpProjection(cand, cur) {
 export function isBetterProjection(cand, cur) {
   if (!cur) return true;
   // Strict total preorder (100% transitive and permutation-invariant):
-  // Rank 1: VALID_AADR_ASSESS (explicit PASS/PROVISIONAL_PASS/MERGE_PASS or unassessed Poseidon)
-  // Rank 0: non-PASS AADR assessments (Questionable, CRITICAL, IGNORE)
+  // 1) VALID_AADR_ASSESS (explicit PASS/PROVISIONAL_PASS/MERGE_PASS or unassessed Poseidon) > non-PASS
+  // 2) Curated published >=30k genotype matrices > raw ENA BAM >=30k pileups > <30k rows
   const ca = projectionAssessRank(cand);
   const cu = projectionAssessRank(cur);
   if (ca !== cu) return ca > cu;
+  const cc = projectionCuratedRank(cand);
+  const uc = projectionCuratedRank(cur);
+  if (cc !== uc) return cc > uc;
   return isHigherSnpProjection(cand, cur);
 }
 
@@ -568,6 +636,8 @@ export function loadProjections(projectionsPaths, embargoedDois, blockedCids = n
   const pathList = Array.isArray(projectionsPaths) ? projectionsPaths.filter(Boolean) : [projectionsPaths].filter(Boolean);
   const byCid = new Map();
   const byCidAll = new Map();
+  const seenOutlierByCid = new Set();
+  const seenOutlierByCidCtry = new Set();
   const bestModernByCid = new Map();
   const rawLines = pathList.flatMap(p => (existsSync(p) ? readFileSync(p, 'utf8').split(/\r?\n/) : []));
   let totalRecords = 0;
@@ -579,9 +649,8 @@ export function loadProjections(projectionsPaths, embargoedDois, blockedCids = n
     if (!line.trim()) continue;
     const rec = JSON.parse(line);
     totalRecords += 1;
-    const rawRecDoi = String(rec.primaryDoi ?? '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
-    const mappedRecDoi = rawRecDoi ? (PREPRINT_TO_PUBLISHED_DOI.get(rawRecDoi) ?? rawRecDoi) : '';
-    if (mappedRecDoi && (embargoedDois.has(mappedRecDoi) || PREPRINT_DOI_RE.test(mappedRecDoi))) {
+    const { blocked: recDoiBlocked } = normalizeAndCheckDoi(rec.primaryDoi, embargoedDois);
+    if (recDoiBlocked) {
       continue;
     }
     const rawSidLow = String(rec.sampleId ?? '').trim().toLowerCase();
@@ -639,6 +708,11 @@ export function loadProjections(projectionsPaths, embargoedDois, blockedCids = n
         byCidAll.set(cid, cMap);
       }
       const prevC = cMap.get(recCtryKey);
+      const recIsOut = Boolean(rec.isOutlier) || isGenuineOutlierLabel(String(rec.groupName ?? ''), '');
+      if (recIsOut) {
+        seenOutlierByCid.add(cid);
+        seenOutlierByCidCtry.add(`${cid}|${recCtryKey}`);
+      }
       if (isBetter(rec, prevC)) {
         const mergedEdgesC = prevC ? [...(prevC.kinshipEdges ?? []), ...(rec.kinshipEdges ?? [])] : [...(rec.kinshipEdges ?? [])];
         const mtCC =
@@ -685,6 +759,20 @@ export function loadProjections(projectionsPaths, embargoedDois, blockedCids = n
             prev.chrXContaminationPct == null ? rec.chrXContaminationPct : Math.max(prev.chrXContaminationPct, rec.chrXContaminationPct);
         }
       }
+    }
+  }
+
+  // Associative, permutation-invariant post-fold outlier preservation for raw ENA BAM winners
+  for (const [cid, cMap] of byCidAll.entries()) {
+    for (const [ctryKey, win] of cMap.entries()) {
+      if (/^ena-bam-/i.test(String(win.archive ?? '')) && seenOutlierByCidCtry.has(`${cid}|${ctryKey}`)) {
+        win.isOutlier = true;
+      }
+    }
+  }
+  for (const [cid, win] of byCid.entries()) {
+    if (/^ena-bam-/i.test(String(win.archive ?? '')) && seenOutlierByCid.has(cid)) {
+      win.isOutlier = true;
     }
   }
 
@@ -1430,8 +1518,9 @@ export function collectPublishedExternalCids(projectionsPaths, knownCitations, e
         continue;
       }
       if (r.archive === 'aadr-ho-modern') continue;
-      const rawDoi = String(r.primaryDoi ?? '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
-      const mappedDoi = (rawDoi ? (PREPRINT_TO_PUBLISHED_DOI.get(rawDoi) ?? rawDoi) : '') || PACKAGE_VERIFIED_DOI.get(r.package) || '';
+      const { doi: normDoi, blocked: normBlocked } = normalizeAndCheckDoi(r.primaryDoi, embargoedDois);
+      if (normBlocked) continue;
+      const mappedDoi = normDoi || PACKAGE_VERIFIED_DOI.get(r.package) || '';
       if (
         !mappedDoi ||
         mappedDoi === AADR_DESCRIPTOR_DOI ||
@@ -1481,14 +1570,10 @@ export function loadAadrDoiMap(aadrJannoPath, knownCitations, embargoedDois, pub
     const k = /@\w+\s*\{\s*([^,\s]+)/.exec(entry)?.[1];
     const rawDoi = /\bdoi\s*=\s*[{"']\s*([^}"'\s]+)/i.exec(entry)?.[1];
     if (!k || !rawDoi) continue;
-    let doi = rawDoi.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
-    doi = PREPRINT_TO_PUBLISHED_DOI.get(doi) ?? doi;
-    if (embargoedDois.has(doi)) {
-      embargoedBibKeys.add(k);
-      continue;
-    }
-    if (PREPRINT_DOI_RE.test(doi)) {
-      preprintBibKeys.add(k);
+    const { doi, embargoed, preprint, blocked } = normalizeAndCheckDoi(rawDoi, embargoedDois);
+    if (blocked) {
+      if (embargoed) embargoedBibKeys.add(k);
+      else if (preprint) preprintBibKeys.add(k);
       continue;
     }
     if (knownCitations.has(doi)) bib.set(k, doi);
@@ -1957,7 +2042,7 @@ export async function buildOpenPca25M89Shards({
           continue;
         }
         if (!isAuthDateOk(cand, candYr)) continue;
-        if (isHigherSnpProjection(cand, bestProj)) {
+        if (isBetterProjection(cand, bestProj)) {
           bestProj = cand;
         }
       }
@@ -1973,7 +2058,7 @@ export async function buildOpenPca25M89Shards({
           if (!countriesCompatible(candC, rowCountryLow)) continue;
           const candYr = getCandYr(cand);
           if (Number.isFinite(candYr) && Math.abs(candYr - cleanRow.dateMeanCe) > maxDateDiff) continue;
-          if (isHigherSnpProjection(cand, bestProj)) {
+          if (isBetterProjection(cand, bestProj)) {
             bestProj = cand;
           }
         }
@@ -2027,6 +2112,7 @@ export async function buildOpenPca25M89Shards({
         /(?:^|[_-])pt[_-]?221(?:79|83)(?:$|[._-])/i.test(`${bestProj.sampleId ?? ''} ${cleanRow.groupId ?? ''}`);
       matchedAncientCount += 1;
       const genuineOutlier =
+        Boolean(cleanRow.isOutlier) ||
         Boolean(bestProj.isOutlier) ||
         isNapoleonicOccupationSoldier ||
         isGenuineOutlierLabel(cleanRow.groupId, cleanRow.display, cleanRow.site, cleanRow.epoch, cleanRow.dateMeanCe) ||
@@ -2369,7 +2455,10 @@ export async function buildOpenPca25M89Shards({
 
     const rawDisp = cleanSite === country ? `${country} ${groupId}` : `${country} ${cleanSite} ${groupId}`;
     const display = yNorm.dedupeLeadingCountryPrefix(rawDisp, country);
-    const isOutlier = isGenuineOutlierLabel(groupId, display, cleanSite, epoch, dateMeanCe);
+    const isOutlier =
+      Boolean(bestProj.isOutlier) ||
+      isGenuineOutlierLabel(groupId, display, cleanSite, epoch, dateMeanCe) ||
+      isGenuineOutlierLabel(String(bestProj.groupName ?? ''), '', cleanSite, epoch, dateMeanCe);
 
     // Optional normalized Y-DNA / mtDNA
     let ySubcladeShares;
@@ -2508,7 +2597,10 @@ export async function buildOpenPca25M89Shards({
       : `${baseGroup}_${sampleCode.toLowerCase()}`;
     const rawDisp = `${recSite.country} ${recSite.site} ${groupId}`;
     const display = yNorm.dedupeLeadingCountryPrefix(rawDisp, recSite.country);
-    const isOutlier = isGenuineOutlierLabel(groupId, display, recSite.site, epoch, dateMeanCe);
+    const isOutlier =
+      Boolean(cand.isOutlier) ||
+      isGenuineOutlierLabel(groupId, display, recSite.site, epoch, dateMeanCe) ||
+      isGenuineOutlierLabel(String(cand.groupName ?? ''), '', recSite.site, epoch, dateMeanCe);
 
     let ySubcladeShares;
     if (String(cand.sex ?? '').trim().toUpperCase() !== 'F' && cand.yHaplogroup && !/^(?:n\/a|\.\.|na|none|unknown|)$/i.test(cand.yHaplogroup.trim())) {
@@ -2609,9 +2701,13 @@ export async function buildOpenPca25M89Shards({
       continue;
     }
 
-    let rawDoi = String(cand.primaryDoi ?? '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLowerCase();
-    if (!rawDoi) rawDoi = allCids.map(c => aadrDoiMap.get(c)).find(Boolean) ?? PACKAGE_VERIFIED_DOI.get(cand.package) ?? '';
-    const primaryDoi = PREPRINT_TO_PUBLISHED_DOI.get(rawDoi) ?? rawDoi;
+    const { doi: normCandDoi, blocked: candDoiBlocked } = normalizeAndCheckDoi(cand.primaryDoi, embargoedDois);
+    if (candDoiBlocked) continue;
+    const primaryDoi =
+      normCandDoi ||
+      allCids.map(c => aadrDoiMap.get(c)).find(Boolean) ||
+      PACKAGE_VERIFIED_DOI.get(cand.package) ||
+      '';
     if (
       !primaryDoi ||
       primaryDoi === AADR_DESCRIPTOR_DOI ||
@@ -3284,8 +3380,8 @@ export async function buildOpenPca25M89Shards({
   writeFileSync(path.join(REPO_ROOT, 'src', 'm89Citations.ts'), emitM89CitationsTs(usedCitRows), 'utf8');
 
   const manifestObj = {
-    schemaVersion: '4.8.0',
-    version: '4.8.0',
+    schemaVersion: '4.8.1',
+    version: '4.8.1',
     formatVersion: 2,
     deliveryTier: 'wave4_openpca25_3tier_ohge_v2',
     totalShards: entries.length,
