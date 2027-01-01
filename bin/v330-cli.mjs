@@ -1,14 +1,16 @@
 /** Modular v3.3.0 CLI sub-router for the 2 strictly lazy G25-free Studio 23 frontier modules. */
 import { jsonFlag, numFlag } from './v320-cli.mjs';
 
-export const V330_COMMAND_NAMES = Object.freeze(['structured-coalescent-iicr', 'adna-capture-bias']);
+export const V330_COMMAND_NAMES = Object.freeze(['structured-coalescent-iicr', 'adna-capture-bias', 'adna-pmd-authentication']);
 export const V330_COMMAND_FLAGS = Object.freeze({
   'structured-coalescent-iicr': new Set(['mode', 'ne-post', 'ne-a', 'ne-b', 'ne-anc', 't1', 't2', 'gamma', 'm-ab', 'm-ba', 'gen-years', 'time', 'input-json']),
   'adna-capture-bias': new Set(['mode', 'pa', 'pb', 'pc', 'pd', 'delta-a', 'delta-b', 'delta-c', 'delta-d', 'se', 'scheme', 'hop-rate', 'target-endog', 'lane-endog', 'libraries', 'complexity', 'reads', 'threshold', 'target-loci', 'input-json']),
+  'adna-pmd-authentication': new Set(['mode', 'treatment', 'sex', 'frag-len', 'seq-err', 'discordant', 'total', 'q-alt', 'threshold', 'input-json']),
 });
 export const V330_HELP_LINES = Object.freeze([
   '  structured-coalescent-iicr        Lazy Cousins 2025 cobraa 3-epoch 4-state CTMC, exact IICR(t), & O(K) SMC-prime LRT (--mode ctmc|iicr|lrt ...)',
   '  adna-capture-bias                 Lazy clean-room aDNA capture Delta f4 linear/quadratic skew, cross-panel VIF, UDI hopping, & LW yield (--mode skew|vif|hopping|yield|panels ...)',
+  '  adna-pmd-authentication           Lazy Briggs 2007 4-param PMD MLE, Skoglund 2014 PMDS scorer, & X/mtDNA contamination MLE (--mode briggs|pmds|contamination|authenticate ...)',
 ]);
 
 async function runV330Command(command, f, CliError) {
@@ -34,12 +36,22 @@ async function runV330Command(command, f, CliError) {
     if (md === 'panels') { const d = { constants: m.ADNA_CAPTURE_BIAS_CONSTANTS, panels: m.CAPTURE_PANEL_DESCRIPTORS, guard: m.ADNA_CAPTURE_BIAS_GUARD }; return { data: d, text: `Capture panels: ${d.panels.length}` }; }
     throw new CliError(`Invalid mode "${md}" for ${command}`, 'INVALID_ARGUMENT');
   }
+  if (command === 'adna-pmd-authentication') {
+    const m = await import('../dist/adnaPmdAuthentication.js');
+    const md = mode ?? 'authenticate';
+    const thr = f.threshold !== undefined ? { pmdsThreshold: n('threshold') } : {};
+    const demo = () => ({ fivePrimeCt: [{ pos: 1, mismatches: 310, total: 1000 }, { pos: 2, mismatches: 205, total: 1000 }, { pos: 3, mismatches: 138, total: 1000 }, { pos: 10, mismatches: 23, total: 1000 }, { pos: 20, mismatches: 16, total: 1000 }], threePrimeGa: [{ pos: 1, mismatches: 305, total: 1000 }, { pos: 2, mismatches: 202, total: 1000 }, { pos: 10, mismatches: 19, total: 1000 }], fragmentLength: n('frag-len', 60), seqError: n('seq-err', 0.001) });
+    if (md === 'briggs') { const d = m.fitBriggsDeaminationModel(f['input-json'] !== undefined ? j('input-json') : demo()); return { data: d, text: `Briggs MLE: deltaS=${d.parameters.deltaS.toFixed(4)}, diag=${d.libraryDiagnostic}` }; }
+    if (md === 'pmds') { const p = j('input-json'); if (!p || typeof p !== 'object' || Array.isArray(p) || !p.options || typeof p.options !== 'object' || Array.isArray(p.options)) throw new CliError('pmds --input-json must be an object with reads and options', 'INVALID_ARGUMENT'); const d = m.scoreReadsPmdsBatch(p.reads, { ...p.options, ...thr }); return { data: d, text: `PMDS: ${d.passingReadCount}/${d.readCount} >= ${d.pmdsThreshold}` }; }
+    if (md === 'contamination') { if (f.sex !== undefined && f.sex !== 'male' && f.sex !== 'female' && f.sex !== 'unknown') throw new CliError(`Invalid sex "${f.sex}"`, 'INVALID_ARGUMENT'); const d = m.estimateDiscordanceContamination(f['input-json'] !== undefined ? j('input-json') : { discordantReads: n('discordant', 5), totalReads: n('total', 1000), seqError: n('seq-err', 0.001), expectedDiscordantFreq: n('q-alt', 1.0) }, f.sex !== 'female'); return { data: d, text: `Contam MLE=${(d.mle * 100).toFixed(3)}% (${d.status})` }; }
+    if (md === 'authenticate') { const raw = f['input-json'] !== undefined ? j('input-json') : { libraryTreatment: f.treatment ?? 'non_udg', sex: f.sex ?? 'male', briggsInput: demo(), xChrContamination: { discordantReads: n('discordant', 4), totalReads: n('total', 1000) } }; if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new CliError('authenticate --input-json must be an object', 'INVALID_ARGUMENT'); const d = m.authenticateAncientSample({ ...raw, ...thr }); return { data: d, text: `aDNA Auth: ${d.verdict} (${d.reasons[0]})` }; }
+    throw new CliError(`Invalid mode "${md}" for ${command}`, 'INVALID_ARGUMENT');
+  }
   throw new CliError(`Unknown v3.3.0 command "${command}"`, 'UNKNOWN_COMMAND');
 }
 
 export async function dispatchV330Cli(command, flags, CliError) {
-  try { return await runV330Command(command, flags, CliError); }
-  catch (err) {
+  try { return await runV330Command(command, flags, CliError); } catch (err) {
     if (err instanceof CliError) throw err;
     if (err instanceof RangeError || err instanceof TypeError) throw new CliError(err.message, 'INVALID_ARGUMENT');
     throw err;

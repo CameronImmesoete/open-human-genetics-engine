@@ -70,8 +70,8 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.4');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.4');
+    assert.equal(pkg.version, '4.8.5');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.5');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',

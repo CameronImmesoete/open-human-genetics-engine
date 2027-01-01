@@ -121,9 +121,9 @@ describe('v3.2.0 Architecture: 0 B Eager Root FLJS, 24/24 G25-Free Firewall, LOC
     assert.ok(countLoc(path.join(SRC_DIR, 'qpadmFdrSslAuditor.ts')) <= 420, 'qpadmFdrSslAuditor.ts > 420 LOC');
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.4');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.4');
-    assert.equal(Object.keys(pkg.exports).length, 178);
+    assert.equal(pkg.version, '4.8.5');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.5');
+    assert.equal(Object.keys(pkg.exports).length, 180);
     for (const sp of V320_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
@@ -649,7 +649,7 @@ describe('Module 6 (./qpadm-fdr-ssl-auditor, N23-GEN-02): Flegontova Eq. 1 FDR, 
 
 describe('v3.2.0 CLI (56 commands) & MCP (50 tools) Dispatch + Fail-Closed Guards', () => {
   it('executes all 6 v3.2.0 CLI commands and MCP tools (including g25_* aliases) and rejects null/invalid modes', async () => {
-    assert.equal(MCP_TOOLS.length, 52);
+    assert.equal(MCP_TOOLS.length, 53);
 
     const cliChecks = [
       ['centromere-hor-dynamics', '--mode', 'mutability', '--json'],

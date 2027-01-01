@@ -141,7 +141,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
       'qpadmFdrSslAuditor.js',
       'structuredCoalescentIicr.js',
       'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
-      'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js',
+      'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
     ]);
     const allDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = allDistJs.filter(f => !nonPriorSet.has(f));
@@ -162,9 +162,9 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     assert.ok(m64Bytes <= 110_000, `m64 (${m64Bytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.4');
+    assert.equal(pkg.version, '4.8.5');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 178, 'Expected exact 178 subpath exports');
+    assert.equal(Object.keys(pkg.exports).length, 180, 'Expected exact 180 subpath exports');
     for (const sp of STUDIO_12_13_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
@@ -766,7 +766,7 @@ describe('v2.5.0 Read-Only CLI (40 commands) & MCP (34 tools + g25_* aliases) In
     assert.equal(patOnlyCli.data.persistence.maleMeioses, 5);
     assertNear(patOnlyCli.data.persistence.expectedTractLengthMb, 20.535, 1e-6, 'CLI paternal-only tract length');
 
-    assert.equal(MCP_TOOLS.length, 52);
+    assert.equal(MCP_TOOLS.length, 53);
     const mcpCases = [
       { name: 'ohge_ancient_pathogens', arguments: { region: 'pontic_caspian_steppe', yearsBp: 6000, hits: 0, skeletons: 114 } },
       { name: 'g25_gene_language_entropy', arguments: { scope: 'af', geneticTurnoverDg: 0.76, linguisticTurnoverDl: 0.84, baselineEntropy: 0.35 } },

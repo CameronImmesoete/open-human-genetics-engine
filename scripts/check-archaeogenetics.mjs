@@ -1382,6 +1382,7 @@ export async function runArchaeogeneticsChecks() {
   const qpadmAud = await imp('qpadmFdrSslAuditor.js');
   const cobraa = await imp('structuredCoalescentIicr.js');
   const capBias = await imp('adnaCaptureBias.js');
+  const pmdAuth = await imp('adnaPmdAuthentication.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -1420,6 +1421,7 @@ export async function runArchaeogeneticsChecks() {
     ['QPADM_FDR_SSL_CITATIONS', qpadmAud.QPADM_FDR_SSL_CITATIONS],
     ['COBRAA_IICR_CITATIONS', cobraa.COBRAA_IICR_CITATIONS],
     ['ADNA_CAPTURE_BIAS_CITATIONS', capBias.ADNA_CAPTURE_BIAS_CITATIONS],
+    ['ADNA_PMD_AUTH_CITATIONS', pmdAuth.ADNA_PMD_AUTH_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {
