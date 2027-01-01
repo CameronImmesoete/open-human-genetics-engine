@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.10.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.10.0');
+    assert.equal(pkg.version, '4.11.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.10.0');
+    assert.equal(manifest.version, '4.11.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -1156,13 +1156,13 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
 
     // (4) Locked v4.9.0 M89 shard manifest & Wave 3 cohort assertions
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.10.0');
-    assert.equal(manifest.totalUniqueCohorts, 30798);
-    assert.equal(manifest.totalUniqueIndividuals, 71189);
-    assert.equal(manifest.projectedAncientBurials, 18611);
-    assert.equal(manifest.activeSiteAnchors, 4826);
-    assert.equal(manifest.openPca25SiteAnchors, 4306);
-    assert.equal(manifest.combinedUniqueDois, 449);
+    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.totalUniqueCohorts, 30833);
+    assert.equal(manifest.totalUniqueIndividuals, 71215);
+    assert.equal(manifest.projectedAncientBurials, 18650);
+    assert.equal(manifest.activeSiteAnchors, 4835);
+    assert.equal(manifest.openPca25SiteAnchors, 4315);
+    assert.equal(manifest.combinedUniqueDois, 452);
     assert.ok(manifest.totalOhgeBytes <= 2_600_000);
     assert.ok(manifest.vectorRmse25d <= 0.00015);
 
@@ -1311,16 +1311,16 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       'Alpha-only trailing lowercase sample code tenpellhellenisticeroman must resolve on rebuild',
     );
 
-    // (3) Locked v4.10.0 shard manifest & recovered cohort invariants
+    // (3) Locked v4.11.0 shard manifest & recovered cohort invariants
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.10.0');
-    assert.equal(manifest.totalUniqueCohorts, 30798);
-    assert.equal(manifest.totalUniqueIndividuals, 71189);
-    assert.equal(manifest.projectedAncientBurials, 18611);
-    assert.equal(manifest.activeSiteAnchors, 4826);
-    assert.equal(manifest.openPca25SiteAnchors, 4306);
-    assert.equal(manifest.combinedUniqueDois, 449);
-    assert.ok((manifest.activeSiteAnchorsByScope?.south_asia ?? 0) >= 40);
+    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.totalUniqueCohorts, 30833);
+    assert.equal(manifest.totalUniqueIndividuals, 71215);
+    assert.equal(manifest.projectedAncientBurials, 18650);
+    assert.equal(manifest.activeSiteAnchors, 4835);
+    assert.equal(manifest.openPca25SiteAnchors, 4315);
+    assert.equal(manifest.combinedUniqueDois, 452);
+    assert.ok((manifest.activeSiteAnchorsByScope?.south_asia ?? 0) >= 38);
 
     const sharedDict = m89Loader.decodeM89SharedDictBytes(
       new Uint8Array(readFileSync(path.join(M89_DIR, 'shared-dict.ohge'))),
@@ -1334,6 +1334,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     let mtwapaS24981 = null;
     let greeceTeneaAlpha = null;
     let saMigAnchors = 0;
+    let saOpenPca25Anchors = 0;
     for (const entry of manifest.shards) {
       const dec = m89Loader.decodeM89ShardBytes(
         entry.shardPath,
@@ -1344,6 +1345,9 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
         if (!Array.isArray(r.coords) || r.coords.length !== 25) continue;
         if (entry.epoch === 'migration' && entry.worldScope === 'south_asia' && r.groupId.startsWith('SitePool_') && !r.excludeFromKde) {
           saMigAnchors += 1;
+        }
+        if (entry.track === 'track_b' && entry.worldScope === 'south_asia' && r.groupId.startsWith('SitePool_') && !r.excludeFromKde) {
+          saOpenPca25Anchors += 1;
         }
         if (entry.track !== 'track_b' || entry.epoch === 'modern' || r.groupId.startsWith('SitePool_')) continue;
         if (r.primaryDoi === '10.1126/sciadv.adu9625' && /kibber|tashigang/i.test(r.groupId)) himachalRows.push(r);
@@ -1357,6 +1361,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
       }
     }
     assert.ok(saMigAnchors >= 8, `Expected >= 8 active South Asia Migration anchors, got ${saMigAnchors}`);
+    assert.ok(saOpenPca25Anchors >= 37, `Expected >= 37 native OpenPCA-25 South Asia anchors, got ${saOpenPca25Anchors}`);
     assert.equal(himachalRows.some(r => /kibber/i.test(r.groupId)), true, 'Expected recovered Himachal Pradesh Kibber burial');
     assert.equal(himachalRows.some(r => /tashigang/i.test(r.groupId)), true, 'Expected recovered Himachal Pradesh Tashigang burial');
     assert.ok(mtwapaI19419 && mtwapaS24981, 'Both Kenya Mtwapa relatives I19419 and I21475 (s24981) must remain distinct Track B burials');
@@ -1369,5 +1374,247 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(austriaRows.length >= 23, `Expected >= 23 native OpenPCA-25 Lower Austria EBA burials, got ${austriaRows.length}`);
     assert.ok(sarmatianRows.length >= 153, `Expected >= 153 native OpenPCA-25 Carpathian Sarmatian/Hun burials, got ${sarmatianRows.length}`);
     assert.ok(machuRows.length >= 30, `Expected >= 30 native OpenPCA-25 Cusco/Machu Picchu burials, got ${machuRows.length}`);
+  });
+
+  it('v4.11.0: verifies isValidBurialSampleCode, isValidCountryName, case-insensitive formatBurialGroupId, 2-char candidateCidTiersForBurial, Edmond CC0/CC-BY upgrades, and St. Marys City Colonial Maryland cohort', async () => {
+    const builder = await import('../scripts/build-m89-site-averages.mjs');
+
+    // (1) Universal 2-character alphanumeric burial code validation (excluding oN/pN/tN/vN/w5, control chars, proto keys)
+    assert.equal(builder.isValidBurialSampleCode('L1'), true);
+    assert.equal(builder.isValidBurialSampleCode('U2'), true);
+    assert.equal(builder.isValidBurialSampleCode('C3'), true);
+    assert.equal(builder.isValidBurialSampleCode('S8'), true);
+    assert.equal(builder.isValidBurialSampleCode('F9'), true);
+    assert.equal(builder.isValidBurialSampleCode('I15286'), true);
+    assert.equal(builder.isValidBurialSampleCode('o1'), false);
+    assert.equal(builder.isValidBurialSampleCode('O2'), false);
+    assert.equal(builder.isValidBurialSampleCode('p1'), false);
+    assert.equal(builder.isValidBurialSampleCode('P9'), false);
+    assert.equal(builder.isValidBurialSampleCode('t2'), false);
+    assert.equal(builder.isValidBurialSampleCode('v2'), false);
+    assert.equal(builder.isValidBurialSampleCode('w5'), false);
+    assert.equal(builder.isValidBurialSampleCode('W5'), false);
+    assert.equal(builder.isValidBurialSampleCode('ab'), false);
+    assert.equal(builder.isValidBurialSampleCode('12'), false);
+    assert.equal(builder.isValidBurialSampleCode('___'), false);
+    assert.equal(builder.isValidBurialSampleCode('__proto__'), false);
+    assert.equal(builder.isValidBurialSampleCode('constructor'), false);
+    assert.equal(builder.isValidBurialSampleCode('prototype'), false);
+    assert.equal(builder.isValidBurialSampleCode('L1\n'), false);
+    assert.equal(builder.isValidBurialSampleCode(''), false);
+    assert.equal(builder.isValidBurialSampleCode(null), false);
+
+    // (2) Universal country validation accepting canonical 3-letter names ('USA', 'UAE') while rejecting placeholders/control/proto
+    assert.equal(builder.isValidCountryName('USA'), true);
+    assert.equal(builder.isValidCountryName('UAE'), true);
+    assert.equal(builder.isValidCountryName('United States'), true);
+    assert.equal(builder.isValidCountryName('US'), false);
+    assert.equal(builder.isValidCountryName('..'), false);
+    assert.equal(builder.isValidCountryName('...'), false);
+    assert.equal(builder.isValidCountryName('---'), false);
+    assert.equal(builder.isValidCountryName('123'), false);
+    assert.equal(builder.isValidCountryName('NA'), false);
+    assert.equal(builder.isValidCountryName('n/a'), false);
+    assert.equal(builder.isValidCountryName('none'), false);
+    assert.equal(builder.isValidCountryName('Unknown'), false);
+    assert.equal(builder.isValidCountryName('__proto__'), false);
+    assert.equal(builder.isValidCountryName('constructor'), false);
+    assert.equal(builder.isValidCountryName('prototype'), false);
+    assert.equal(builder.isValidCountryName('\x00\x01\x02'), false);
+    assert.equal(builder.isValidCountryName('US\nA'), false);
+    assert.equal(builder.isValidCountryName(''), false);
+    assert.equal(builder.isValidCountryName(null), false);
+
+    // (3) Digit-gated case-insensitive trailing-ID deduplication & fail-closed guards in formatBurialGroupId
+    assert.equal(
+      builder.formatBurialGroupId('USA_Maryland_StMarysCity_Colonial_I15286', 'I15286'),
+      'USA_Maryland_StMarysCity_Colonial_I15286',
+    );
+    assert.equal(
+      builder.formatBurialGroupId('Bulgaria_Gothic_Migration_I40929', 'I40929'),
+      'Bulgaria_Gothic_Migration_I40929',
+    );
+    assert.equal(
+      builder.formatBurialGroupId('Nepal_EIA_L1', 'L1'),
+      'Nepal_EIA_L1',
+    );
+    assert.equal(
+      builder.formatBurialGroupId('India_Kibber', 'Kibber'),
+      'India_Kibber_kibber',
+    );
+    assert.equal(
+      builder.formatBurialGroupId('Nepal_EIA', 'L1'),
+      'Nepal_EIA_l1',
+    );
+    assert.equal(builder.formatBurialGroupId(Object.create(null), 'L1'), '');
+    assert.equal(builder.formatBurialGroupId('Site', Object.create(null)), 'Site');
+    assert.equal(builder.formatBurialGroupId('US\x00A', 'L1'), '');
+    assert.equal(builder.formatBurialGroupId('__proto__', 'L1'), '');
+    assert.equal(builder.formatBurialGroupId('Site', '__proto__'), 'Site');
+    assert.equal(builder.formatBurialGroupId('_', 'proto__'), '');
+    assert.equal(builder.formatBurialGroupId('__proto', '_'), '');
+
+    // (4) 2-character alphanumeric trailing sample code recovery, AADR extract immunity, & fail-closed guards in candidateCidTiersForBurial
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Nepal_EIA_l1', display: 'Nepal Lubrak', site: 'Lubrak' }, null).includes('l1'),
+      true,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Nepal_EIA_L1', display: 'Nepal Lubrak', site: 'Lubrak' }, null).includes('l1'),
+      true,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Nepal_LateC_u2', display: 'Nepal Suila', site: 'Suila' }, null).includes('u2'),
+      true,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Site_c3', display: 'Site', site: 'Site' }, null).includes('c3'),
+      true,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Site_s42334_c3', display: 'Site', site: 'Site' }, null).includes('c3'),
+      false,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Argentina_La Lechuza_s42334_y1_e2_t2', display: 'Argentina La Lechuza', site: 'La Lechuza' }, null).includes('t2'),
+      false,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Turkey_Site_o1', display: 'Turkey Site', site: 'Site' }, null).includes('o1'),
+      false,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Turkey_Site_p1', display: 'Turkey Site', site: 'Site' }, null).includes('p1'),
+      false,
+    );
+    assert.deepEqual(builder.candidateCidTiersForBurial(null, null), { authoritative: [], fallback: [] });
+    assert.deepEqual(builder.candidateCidTiersForBurial({ groupId: Object.create(null) }, null), { authoritative: [], fallback: [] });
+    assert.deepEqual(builder.candidateCidTiersForBurial({ groupId: 'Site_\x00_l1', display: '' }, null), { authoritative: [], fallback: [] });
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Site_constructor', display: '' }, null).includes('constructor'),
+      false,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'A_constructor_.AG-1', display: '' }, null).includes('constructor'),
+      false,
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'A_prototype_.SG-1', display: '' }, null).includes('prototype'),
+      false,
+    );
+    assert.deepEqual(builder.candidateCidTiersForBurial({ groupId: '', display: '' }, { ids: ['__proto__'] }), { authoritative: [], fallback: [] });
+    assert.doesNotThrow(() =>
+      builder.candidateCidTiersForBurial(
+        { groupId: 'Nepal_EIA_l1', id: Object.create(null), site: Object.create(null), country: Object.create(null), n: Object.create(null) },
+        null,
+      ),
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Nepal_EIA_l1', id: 'I12345\u0000', site: 'Lubrak' }, null).includes('i12345'),
+      false,
+    );
+    assert.equal(builder.archiveSpdx('edmond-v411-cc0'), 'CC0-1.0');
+    assert.equal(builder.archiveSpdx('edmond-v411-ccby'), 'CC-BY-4.0');
+    assert.equal(builder.archiveSpdx('ena-bam-v411'), 'CC-BY-4.0');
+
+    // (4b) resolveGuardedRelocation with real readBorders/readLabelPlaces: reject specific->placeholder, allow placeholder->specific
+    const { readBorders, readLabelPlaces } = await import('../scripts/m89-place-check.mjs');
+    const relocDeps = {
+      borders: readBorders(),
+      labelPlaces: readLabelPlaces(),
+      localities: new Map(),
+      haversineDistanceKm: pool.haversineDistanceKm,
+    };
+    const relocAquae = builder.resolveGuardedRelocation(
+      { country: 'Bulgaria', site: 'Aquae Calidae', lat: 42.617, lon: 27.4, groupId: 'Bulgaria_AquaeCalidae_i40575', display: 'Bulgaria Aquae Calidae' },
+      { site: 'Northern Bulgaria', lat: '43.2', lon: '25.6' },
+      relocDeps,
+    );
+    assert.equal(relocAquae.relocated, false);
+    assert.equal(relocAquae.site, 'Aquae Calidae');
+    assert.equal(relocAquae.lat, 42.617);
+    const relocPositive = builder.resolveGuardedRelocation(
+      { country: 'Bulgaria', site: 'Northern Bulgaria', lat: 43.2, lon: 25.6, groupId: 'Bulgaria_Migration_i40575', display: 'Bulgaria Northern Bulgaria' },
+      { site: 'Aquae Calidae', lat: '42.617', lon: '27.4' },
+      relocDeps,
+    );
+    assert.equal(relocPositive.relocated, true);
+    assert.equal(relocPositive.site, 'Aquae Calidae');
+    assert.equal(relocPositive.lat, 42.617);
+
+    // (5) Live v4.11.0 shard invariants for St. Mary's City, Edmond Nepal/Jomon/Siberia upgrades, Bulgaria Gothic, & El Mollar
+    const manifest = m89Manifest.M89_SHARD_MANIFEST;
+    const sharedDict = m89Loader.decodeM89SharedDictBytes(
+      new Uint8Array(readFileSync(path.join(M89_DIR, 'shared-dict.ohge'))),
+    );
+    const stMarysRows = [];
+    const funadomariRows = [];
+    const lubrakRows = [];
+    const suilaRows = [];
+    const bulgariaGothicRows = [];
+    let samdzongS40 = null;
+    let elMollarI19263 = null;
+    let laLechuzaS42334 = null;
+    let aquaeCalidaeRows = 0;
+    let elMollarAnchor = false;
+    let northernBulgariaAnchor = false;
+    let funadomariAnchor = false;
+    let suilaOpenPcaAnchor = false;
+    let lubrakOpenPcaAnchor = false;
+    let chokhopaniT2Anchor = false;
+    for (const entry of manifest.shards) {
+      if (entry.track !== 'track_b' || entry.epoch === 'modern') continue;
+      const dec = m89Loader.decodeM89ShardBytes(
+        entry.shardPath,
+        new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/')))),
+        sharedDict,
+      );
+      for (const r of dec.pooledRows) {
+        if (r.groupId === 'Argentina_La Lechuza_s42334_y1_e2_t2') laLechuzaS42334 = r;
+        if (!Array.isArray(r.coords) || r.coords.length !== 25) continue;
+        if (r.groupId.startsWith('SitePool_') && !r.excludeFromKde) {
+          if (/El_Mollar/i.test(r.groupId)) elMollarAnchor = true;
+          if (/Northern_Bulgaria/i.test(r.groupId)) northernBulgariaAnchor = true;
+          if (/Funadomari/i.test(r.groupId) && r.groupId.startsWith('SitePool_T2_')) funadomariAnchor = true;
+          if (/Nepal_Suila/i.test(r.groupId) && r.groupId.startsWith('SitePool_T2_')) suilaOpenPcaAnchor = true;
+          if (/Nepal_Lubrak/i.test(r.groupId)) lubrakOpenPcaAnchor = true;
+          if (entry.epoch === 'iron_age' && /Nepal_Chokhopani/i.test(r.groupId) && r.groupId.startsWith('SitePool_T2_')) chokhopaniT2Anchor = true;
+          continue;
+        }
+        if (r.primaryDoi === '10.1016/j.cub.2026.04.046') {
+          stMarysRows.push(r);
+          assert.equal(/_(i\d+)_\1$/i.test(r.groupId), false, `Doubled sample suffix on ${r.groupId}`);
+        }
+        if ((r.dois || []).includes('10.47248/hpgg2303040008')) funadomariRows.push(r);
+        if (r.groupId === 'Nepal_EIA_l1' || r.groupId === 'Nepal_EIA_l2') lubrakRows.push(r);
+        if (r.groupId === 'Nepal_LateC_u1' || r.groupId === 'Nepal_LateC_u2') suilaRows.push(r);
+        if (r.groupId === 'Nepal_1500BP_s40_p400CE' && (r.dois || []).includes('10.1093/gbe/evae063')) samdzongS40 = r;
+        if (r.groupId === 'Argentina_Tucuman_1600BP_i19263') elMollarI19263 = r;
+        if (r.primaryDoi === '10.3389/fgene.2026.1864752') {
+          bulgariaGothicRows.push(r);
+          assert.equal(/_(i\d+)_\1$/i.test(r.groupId), false, `Doubled sample suffix on ${r.groupId}`);
+          if (/AquaeCalidae/i.test(r.groupId)) {
+            aquaeCalidaeRows += 1;
+            assert.equal(r.site, 'Aquae Calidae', `Aquae Calidae burial ${r.groupId} must not relocate to ${r.site}`);
+          }
+        }
+      }
+    }
+    assert.ok(stMarysRows.length >= 25, `Expected >= 25 native OpenPCA-25 St. Marys City Maryland burials, got ${stMarysRows.length}`);
+    assert.equal(funadomariRows.length, 2, 'Expected 2 Funadomari Jomon Japan OpenPCA-25 upgrades');
+    assert.equal(lubrakRows.length, 2, 'Expected 2 Lubrak Nepal OpenPCA-25 upgrades (l1, l2)');
+    assert.equal(suilaRows.length, 2, 'Expected 2 Suila Nepal OpenPCA-25 upgrades (u1, u2)');
+    assert.ok(samdzongS40, 'Expected Samdzong Nepal s40 OpenPCA-25 upgrade carrying 10.1093/gbe/evae063');
+    assert.ok(bulgariaGothicRows.length >= 6, `Expected >= 6 native OpenPCA-25 Gothic Migration Bulgaria burials, got ${bulgariaGothicRows.length}`);
+    assert.ok(aquaeCalidaeRows >= 2, `Expected >= 2 Aquae Calidae Gothic burials, got ${aquaeCalidaeRows}`);
+    assert.ok(elMollarI19263, 'El Mollar I19263 must retain its native OpenPCA-25 vector');
+    assert.ok(laLechuzaS42334, 'Expected La Lechuza s42334_y1_e2_t2 row in Track B shard');
+    assert.equal(laLechuzaS42334.coords, null, 'La Lechuza s42334_y1_e2_t2 must not hijack El Mollar via _t2');
+    assert.equal(elMollarAnchor, true, 'El Mollar active anchor must remain intact');
+    assert.equal(northernBulgariaAnchor, false, 'Coarse Northern Bulgaria placeholder must not spawn a misplaced anchor');
+    assert.equal(funadomariAnchor, true, 'Japan/Funadomari must emit a native OpenPCA-25 Tier-2 anchor');
+    assert.equal(suilaOpenPcaAnchor, true, 'Nepal/Suila must emit a native OpenPCA-25 Tier-2 anchor');
+    assert.equal(lubrakOpenPcaAnchor, true, 'Nepal/Lubrak must emit a native OpenPCA-25 anchor');
+    assert.equal(chokhopaniT2Anchor, true, 'Nepal/Chokhopani Iron Age must upgrade to a native OpenPCA-25 Tier-2 anchor');
   });
 });
