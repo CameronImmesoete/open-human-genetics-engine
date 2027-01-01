@@ -1,7 +1,7 @@
 /**
  * Pure TypeScript MCP frontier tool registry, argument validators, and lazy sub-routers
  * for v3.1.0, v3.2.0, v3.3.0, and v4.8.5+ strictly lazy G25-free modules.
- * Zero Node built-ins; uses standard Web/ES2022 TextEncoder for UTF-8 byte caps.
+ * Zero Node built-ins; uses pure-ES2022 utf8ByteLength for UTF-8 byte caps.
  */
 
 import { ADC_LIST, VALID_ADC, utf8ByteLength } from './sharedEnums.js';
@@ -76,11 +76,14 @@ export function validateInlineGenotypes(raw: unknown): Map<string, string> {
 
 export function validateStringArray(value: unknown, fieldName: string): string[] {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) {
+  if (!Array.isArray(value)) {
     throw new Error(`"${fieldName}" must be an array of strings.`);
   }
   if (value.length > MAX_INLINE_GENOTYPE_KEYS) {
     throw new Error(`"${fieldName}" exceeds ${MAX_INLINE_GENOTYPE_KEYS} items cap.`);
+  }
+  if (!value.every(item => typeof item === 'string')) {
+    throw new Error(`"${fieldName}" must be an array of strings.`);
   }
   let totalBytes = 0;
   const out: string[] = [];
@@ -149,12 +152,9 @@ export function validateModeArgs(name: string, args: unknown, allowedByTool: Mod
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     throw new Error(`Tool "${name}" requires an object arguments payload.`);
   }
-  if (utf8ByteLength(JSON.stringify(args)) > MAX_MCP_ARGS_BYTES) {
-    throw new Error(`Tool "${name}" arguments exceed ${MAX_MCP_ARGS_BYTES} B cap.`);
-  }
   assertSafeMcpArgs(args, 'arguments', name);
   const rec = args as Record<string, unknown>;
-  const modeMap = allowedByTool[name];
+  const modeMap = Object.hasOwn(allowedByTool, name) ? allowedByTool[name] : undefined;
   if (!modeMap || typeof rec.mode !== 'string' || !Object.hasOwn(modeMap, rec.mode)) {
     throw new Error(`Invalid mode "${String(rec.mode)}" in tool "${name}".`);
   }
@@ -163,6 +163,9 @@ export function validateModeArgs(name: string, args: unknown, allowedByTool: Mod
     if (!allowedKeys.has(k)) {
       throw new Error(`Argument "${k}" is not valid for mode "${rec.mode}" in tool "${name}".`);
     }
+  }
+  if (utf8ByteLength(JSON.stringify(args)) > MAX_MCP_ARGS_BYTES) {
+    throw new Error(`Tool "${name}" arguments exceed ${MAX_MCP_ARGS_BYTES} B cap.`);
   }
   return rec;
 }

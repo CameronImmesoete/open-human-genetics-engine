@@ -48,7 +48,8 @@ export const PARITY_MANIFEST = Object.freeze({
 
 export function assertEnginePackageParity(pkg, manifest, options = {}) {
   assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
-  if (manifest) {
+  if (options.checkManifest !== false) {
+    assert.ok(manifest && typeof manifest === 'object', 'Expected defined engine manifest object');
     assert.equal(manifest.version, EXPECTED_ENGINE_VERSION);
   }
   if (options.checkExports !== false) {

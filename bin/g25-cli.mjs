@@ -22,7 +22,6 @@ import {
   renderGenUiForSource,
 } from './genui-runner.mjs';
 import {
-  VALID_ADC,
   VALID_ALT_MODERN_ERAS,
   VALID_ANCIENT_EPOCHS,
   VALID_ATLAS_KINDS,

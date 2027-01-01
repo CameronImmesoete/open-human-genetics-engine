@@ -49,30 +49,32 @@ export interface CoreMcpSchemaContext {
   readonly genuiThemeList: readonly string[];
 }
 
-export const CORE_OHGE_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze([
-  ['g25_modern_demographics', 'ohge_modern_demographics'],
-  ['g25_mtdna', 'ohge_mtdna'],
-  ['g25_prehistoric_atlas', 'ohge_prehistoric_atlas'],
-  ['g25_rsid_explorer', 'ohge_rsid_explorer'],
-  ['g25_open_basis_pane', 'ohge_open_basis_pane'],
-  ['g25_frame_migration', 'ohge_frame_migration'],
-  ['g25_sex_biased_mobility', 'ohge_sex_biased_mobility'],
-  ['g25_phylotree_audit', 'ohge_phylotree_audit'],
-  ['g25_m64_shards', 'ohge_m64_shards'],
-  ['g25_ancient_pathogens', 'ohge_ancient_pathogens'],
-  ['g25_gene_language_entropy', 'ohge_gene_language_entropy'],
-  ['g25_ghost_ancestors', 'ohge_ghost_ancestors'],
-  ['g25_paleodiet_cnv', 'ohge_paleodiet_cnv'],
-  ['g25_recombination_atlas', 'ohge_recombination_atlas'],
-  ['g25_pangenome_bias', 'ohge_pangenome_bias'],
-  ['g25_domesticate_comigration', 'ohge_domesticate_comigration'],
-  ['g25_adna_taphonomy', 'ohge_adna_taphonomy'],
-  ['g25_language_atlas', 'ohge_language_atlas'],
-  ['g25_render_genui', 'ohge_render_genui'],
-  ['g25_arg_tree_explorer', 'ohge_arg_tree_explorer'],
-  ['g25_archaic_deserts', 'ohge_archaic_deserts'],
-  ['g25_selection_sv_lab', 'ohge_selection_sv_lab'],
-]);
+export const CORE_OHGE_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
+  ([
+    ['g25_modern_demographics', 'ohge_modern_demographics'],
+    ['g25_mtdna', 'ohge_mtdna'],
+    ['g25_prehistoric_atlas', 'ohge_prehistoric_atlas'],
+    ['g25_rsid_explorer', 'ohge_rsid_explorer'],
+    ['g25_open_basis_pane', 'ohge_open_basis_pane'],
+    ['g25_frame_migration', 'ohge_frame_migration'],
+    ['g25_sex_biased_mobility', 'ohge_sex_biased_mobility'],
+    ['g25_phylotree_audit', 'ohge_phylotree_audit'],
+    ['g25_m64_shards', 'ohge_m64_shards'],
+    ['g25_ancient_pathogens', 'ohge_ancient_pathogens'],
+    ['g25_gene_language_entropy', 'ohge_gene_language_entropy'],
+    ['g25_ghost_ancestors', 'ohge_ghost_ancestors'],
+    ['g25_paleodiet_cnv', 'ohge_paleodiet_cnv'],
+    ['g25_recombination_atlas', 'ohge_recombination_atlas'],
+    ['g25_pangenome_bias', 'ohge_pangenome_bias'],
+    ['g25_domesticate_comigration', 'ohge_domesticate_comigration'],
+    ['g25_adna_taphonomy', 'ohge_adna_taphonomy'],
+    ['g25_language_atlas', 'ohge_language_atlas'],
+    ['g25_render_genui', 'ohge_render_genui'],
+    ['g25_arg_tree_explorer', 'ohge_arg_tree_explorer'],
+    ['g25_archaic_deserts', 'ohge_archaic_deserts'],
+    ['g25_selection_sv_lab', 'ohge_selection_sv_lab'],
+  ] as const).map(pair => Object.freeze(pair)),
+);
 
 export function buildCoreMcpTools(ctx: CoreMcpSchemaContext): readonly McpToolSpec[] {
   const FMT_TOTAL_COHORTS = ctx.fmtTotalCohorts;

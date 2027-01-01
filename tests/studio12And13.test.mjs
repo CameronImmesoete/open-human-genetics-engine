@@ -117,7 +117,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT, 'Expected exact 180 subpath exports');
+    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT, `Expected exact ${EXPECTED_EXPORT_COUNT} subpath exports`);
     for (const sp of STUDIO_12_13_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }

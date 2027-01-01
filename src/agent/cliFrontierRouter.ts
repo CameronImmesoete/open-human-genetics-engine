@@ -1,6 +1,6 @@
 /**
  * Pure TypeScript CLI frontier sub-routers for v3.1.0, v3.2.0, v3.3.0, and v4.8.5+
- * strictly lazy G25-free modules. Zero Node built-ins; uses TextEncoder for byte caps.
+ * strictly lazy G25-free modules. Zero Node built-ins; uses pure-ES2022 utf8ByteLength for byte caps.
  */
 
 import type { CliErrorCtor } from './cliRegistry.js';
