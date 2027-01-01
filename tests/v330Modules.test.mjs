@@ -98,10 +98,10 @@ function parseMcpData(resp) {
 }
 
 describe('v3.3.0 Architecture: 0 B Eager Root FLJS, 26/26 G25-Free Firewall, LOC Caps, 50 LicenseMeta, Zero Preprints', () => {
-  it('enforces 0 B eager root FLJS, 176 exports, 50 licenseMeta entries, LOC caps, and 26/26 G25-free closure', () => {
-    assert.equal(pkg.version, '4.8.3');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.3');
-    assert.equal(Object.keys(pkg.exports).length, 176);
+  it('enforces 0 B eager root FLJS, 178 exports, 50 licenseMeta entries, LOC caps, and 26/26 G25-free closure', () => {
+    assert.equal(pkg.version, '4.8.4');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.4');
+    assert.equal(Object.keys(pkg.exports).length, 178);
     assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
     assert.equal(licenseMeta.V330_DATASET_IDS.length, 2);
     assert.equal(licenseMeta.V330_LICENSE_ENTRIES.length, 2);

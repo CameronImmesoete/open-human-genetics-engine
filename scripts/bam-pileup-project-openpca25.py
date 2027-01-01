@@ -1279,6 +1279,8 @@ def harvest_manifest(
     min_pmd_5p: float = _PMD.DEFAULT_PMD_MIN_5P_CT,
     min_pmd_3p: float = _PMD.DEFAULT_PMD_MIN_3P_GA,
     stream_fn=None,
+    cancel_event: Optional[threading.Event] = None,
+    on_progress=None,
 ) -> Dict[str, int]:
     safe_stage = assert_safe_stage_dir(stage_dir)
     out_jsonl = assert_safe_output_path(out_jsonl)
@@ -1330,15 +1332,31 @@ def harvest_manifest(
 
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
     write_lock = threading.Lock()
-    counts = {"projected": 0, "skippedDone": skipped_done, "skippedLowCov": 0, "rejectedPmd": 0, "errors": 0}
+    counts = {"projected": 0, "skippedDone": skipped_done, "skippedLowCov": 0, "rejectedPmd": 0, "cancelled": 0, "errors": 0}
     runner = stream_fn or stream_remote_alignment_into_genotypes
+    total_pending = len(pending)
+    completed_pending = 0
+
+    def _emit_progress_locked(sid: str, status: str) -> None:
+        nonlocal completed_pending
+        completed_pending += 1
+        if on_progress is not None:
+            try:
+                on_progress(completed_pending, total_pending, f"{sid}:{status}")
+            except Exception:
+                pass
 
     def _save_ckpt_locked(sid: str, status: str) -> None:
         ckpt_statuses[sid] = status
-        _atomic_write_json(ckpt_path, {"version": "4.8.2", "statuses": ckpt_statuses})
+        _atomic_write_json(ckpt_path, {"version": "4.8.4", "statuses": ckpt_statuses})
 
     def _run_one(item: Tuple[dict, str, str, str]) -> None:
         entry, sid, doi, lib_mode = item
+        if cancel_event is not None and cancel_event.is_set():
+            with write_lock:
+                counts["cancelled"] += 1
+                _emit_progress_locked(sid, "cancelled")
+            return
         geno = np.full(lookup.total_snps, -1, dtype=np.int8)
         obs = np.zeros(lookup.total_snps, dtype=np.int32)
         pmd_prof = _PMD.PmdAuthenticityProfiler()
@@ -1387,6 +1405,7 @@ def harvest_manifest(
                 with write_lock:
                     counts["rejectedPmd"] += 1
                     _save_ckpt_locked(sid, f"rejected_pmd:{pmd_qc['status']}")
+                    _emit_progress_locked(sid, f"rejected_pmd:{pmd_qc['status']}")
                     print(
                         f"  [FAIL-PMD] {sid}: {pmd_qc['symbol']} {pmd_qc['status']} "
                         f"(5pCT={pmd_qc['fivePrimeCtRate']:.3f}, 3pGA={pmd_qc['threePrimeGaRate']:.3f}, {pmd_qc['reason']})",
@@ -1399,6 +1418,7 @@ def harvest_manifest(
                 with write_lock:
                     counts["skippedLowCov"] += 1
                     _save_ckpt_locked(sid, "lowcov")
+                    _emit_progress_locked(sid, "lowcov")
                     print(f"  [LOWCOV] {sid}: basisSnps={b_snps} (~{s_1240k} 1240K)", flush=True)
                 return
 
@@ -1456,6 +1476,7 @@ def harvest_manifest(
                     os.fsync(fout.fileno())
                 _save_ckpt_locked(sid, "projected")
                 counts["projected"] += 1
+                _emit_progress_locked(sid, "projected")
                 print(
                     f"  [PASS] {sid} ({entry['country']}): basisSnps={b_snps} (~{s_1240k} 1240K) "
                     f"alpha={alpha:.5f} PMD={pmd_qc['status']} Y={y_final or '-'} mt={mt_final or '-'}",
@@ -1464,6 +1485,7 @@ def harvest_manifest(
         except Exception as exc:
             with write_lock:
                 counts["errors"] += 1
+                _emit_progress_locked(sid, "error")
                 print(f"  [ERR] {sid}: {exc}", flush=True)
 
     max_w = max(1, min(MAX_WORKERS, int(workers)))

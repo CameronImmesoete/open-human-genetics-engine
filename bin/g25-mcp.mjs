@@ -28,35 +28,13 @@ import {
   extractMcpProvenanceOptions,
 } from './provenance-io.mjs';
 import {
-  ensureMtDnaBaselinesLoaded,
-  foldOpenBasisSourcesByGroup,
-  loadExtendedCorpus,
-  loadExtendedCorpusForRegion,
-  loadFrameMigrationModule,
-  loadLicenseMetaModule,
-  loadM64CitationsModule,
-  loadM64ManifestModule,
-  loadM64ShardFromDisk,
-  loadAncientPathogensModule,
-  loadGeneLanguageEntropyModule,
-  loadGhostAncestorsModule,
-  loadPaleodietCnvModule,
-  loadRecombinationAtlasModule,
-  loadPangenomeBiasModule,
-  loadDomesticateComigrationModule,
-  loadAdnaTaphonomyModule,
-  loadLanguageAtlasModule,
-  loadArgTreeExplorerModule,
-  loadArchaicDesertsModule,
-  loadSelectionSvLabModule,
-  loadNonClinicalRsidModule,
-  loadOpenBasisPaneModule,
-  loadPhylotreeAuditorModule,
-  loadPrehistoricAtlasOnce,
-  loadRsidExplorerModule,
-  loadSexBiasedMobilityModule,
-  loadShardsModule,
-  resolvePeripheryAddedGroups,
+  ensureMtDnaBaselinesLoaded, foldOpenBasisSourcesByGroup, loadExtendedCorpus, loadExtendedCorpusForRegion,
+  loadFrameMigrationModule, loadLicenseMetaModule, loadM64CitationsModule, loadM64ManifestModule, loadM64ShardFromDisk,
+  loadAncientPathogensModule, loadGeneLanguageEntropyModule, loadGhostAncestorsModule, loadPaleodietCnvModule,
+  loadRecombinationAtlasModule, loadPangenomeBiasModule, loadDomesticateComigrationModule, loadAdnaTaphonomyModule,
+  loadLanguageAtlasModule, loadArgTreeExplorerModule, loadArchaicDesertsModule, loadSelectionSvLabModule,
+  loadNonClinicalRsidModule, loadOpenBasisPaneModule, loadPhylotreeAuditorModule, loadPrehistoricAtlasOnce,
+  loadRsidExplorerModule, loadSexBiasedMobilityModule, loadShardsModule, loadMetricIndexModule, resolvePeripheryAddedGroups,
 } from './shard-loader.mjs';
 
 export const PROTOCOL_VERSION = '2024-11-05';
@@ -365,40 +343,21 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'g25_closest',
     description:
-      'Rank closest modern and/or ancient reference populations by exact 25D Euclidean distance to a target G25 vector or population ID.',
+      'Rank closest modern and/or ancient reference populations by exact 25D Euclidean or Mahalanobis distance (Ball-Tree or brute-force) for single or batch targets.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      required: ['target'],
       properties: {
-        target: {
-          type: 'string',
-          description: 'Modern/ancient population ID or 25D Global25 CSV line.',
-        },
-        scope: {
-          type: 'string',
-          enum: SCOPE_LIST,
-          description: 'Optional WorldScopeId filter restricting candidate references.',
-        },
-        period: {
-          type: 'string',
-          enum: PERIOD_LIST,
-          description: 'Filter reference corpus by period (default: "all").',
-        },
-        query: {
-          type: 'string',
-          description: 'Optional accent-folded search filter across site, country, group, or Y-DNA.',
-        },
-        limit: {
-          type: 'integer',
-          minimum: 1,
-          maximum: 200,
-          description: 'Maximum number of nearest matches to return (default: 10).',
-        },
-        extended: {
-          type: 'boolean',
-          description: `When true, search across core + regional-sharded extended corpus (${FMT_TOTAL_COHORTS} cohorts, ${FMT_TOTAL_INDIVS} individuals).`,
-        },
+        target: { type: 'string', description: 'Modern/ancient population ID or 25D Global25 CSV line (required unless targets is provided).' },
+        targets: { type: 'array', items: { type: 'string' }, description: 'Optional batch of 1..64 population IDs or 25D Global25 CSV lines matched via exact Ball-Tree.' },
+        scope: { type: 'string', enum: SCOPE_LIST, description: 'Optional WorldScopeId filter restricting candidate references.' },
+        period: { type: 'string', enum: PERIOD_LIST, description: 'Filter reference corpus by period (default: "all").' },
+        query: { type: 'string', description: 'Optional accent-folded search filter across site, country, group, or Y-DNA.' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Maximum number of nearest matches to return (default: 10).' },
+        metric: { type: 'string', enum: ['euclidean', 'mahalanobis'], description: 'Exact distance metric (default: "euclidean").' },
+        diagPrecision: { type: 'array', items: { type: 'number' }, description: 'Optional 25-element positive diagonal precision weights when metric="mahalanobis".' },
+        useIndex: { type: 'string', enum: ['auto', 'balltree', 'bruteforce'], description: 'Nearest-neighbor backend (default: "auto" uses exact Ball-Tree for batch or large pools).' },
+        extended: { type: 'boolean', description: `When true, search across core + regional-sharded extended corpus (${FMT_TOTAL_COHORTS} cohorts, ${FMT_TOTAL_INDIVS} individuals).` },
       },
     },
   },
@@ -2078,7 +2037,7 @@ function schemaAllowsNull(propSchema) {
   return false;
 }
 
-async function executeTool(rawName, rawArgs) {
+async function executeTool(rawName, rawArgs, execCtx = null) {
   const name = TOOL_ALIASES.get(rawName) ?? rawName;
   const toolDef = TOOL_BY_NAME.get(name);
   if (!toolDef) {
@@ -2110,13 +2069,13 @@ async function executeTool(rawName, rawArgs) {
     }
   }
   const provOpts = await extractMcpProvenanceOptions(args);
-  const toolResult = await executeToolCore(name, provOpts.cleanArgs);
+  const toolResult = await executeToolCore(name, provOpts.cleanArgs, execCtx);
   return provOpts.includeProvenance
     ? attachMcpProvenanceEnvelope(toolResult, name, provOpts.cleanArgs, provOpts)
     : toolResult;
 }
 
-async function executeToolCore(name, args) {
+async function executeToolCore(name, args, execCtx = null) {
   switch (name) {
     case 'g25_catalog': {
       const kind = validateEnum(
@@ -2460,44 +2419,58 @@ async function executeToolCore(name, args) {
       const extended = validateOptionalBoolean(args.extended, 'extended');
       const scope = validateOptionalScope(args.scope);
       const ext = extended ? await loadExtendedCorpus(scope) : null;
-      const target = resolveTarget(args.target, ext);
+      const isBatch = args.targets !== undefined;
+      if (isBatch && args.target !== undefined) throw new Error('Provide either "target" or "targets", not both.');
+      if (!isBatch && args.target === undefined) throw new Error('Required "target" (or "targets" array) must be provided.');
+      if (isBatch && (!Array.isArray(args.targets) || args.targets.length < 1 || args.targets.length > 64)) {
+        throw new Error('"targets" must be an array of 1..64 population IDs or 25D G25 CSV lines.');
+      }
+      const resolvedTargets = isBatch ? args.targets.map(t => resolveTarget(t, ext)) : [resolveTarget(args.target, ext)];
       const period = validateEnum(args.period ?? 'all', VALID_PERIODS, 'period');
       const limit = validateIntRange(args.limit, 10, 1, 200, 'limit');
+      const metric = validateEnum(args.metric ?? 'euclidean', new Set(['euclidean', 'mahalanobis']), 'metric');
+      const useIndex = validateEnum(args.useIndex ?? 'auto', new Set(['auto', 'balltree', 'bruteforce']), 'useIndex');
       const rawQuery = validateOptionalString(args.query, 'query');
       const query = rawQuery ? rawQuery.trim() : '';
-
       const rawMod = ext ? ext.ALL_MODERN_POPULATIONS : g25.MODERN_POPULATIONS;
       const rawAnc = ext ? ext.ALL_ANCIENT_COHORTS : g25.ANCIENT_COHORTS;
       const refs = g25.buildDefaultReferenceList(
         scope ? g25.filterModernByScope(rawMod, scope) : rawMod,
         scope ? g25.filterAncientByScope(rawAnc, scope) : rawAnc,
       );
-      const matches = g25.computeClosestPopulations(target.coords, refs, {
-        period,
-        query: query || undefined,
-        limit,
+      const mapRow = (m, idx) => ({
+        rank: idx + 1, distance: Number(m.distance.toFixed(6)), id: m.entry.id, display: m.entry.display,
+        country: m.entry.country, kind: m.entry.kind, period: m.entry.period, dateRange: m.entry.dateRange,
+        groupLabel: m.entry.groupLabel, citationId: m.entry.citationId ?? null, yHaplogroups: m.entry.yHaplogroups ?? null,
       });
+      const mi = await loadMetricIndexModule();
+      const filtered = mi.filterClosestReferences(refs, period, query || undefined);
+      const diagPrecision = args.diagPrecision !== undefined
+        ? args.diagPrecision
+        : (metric === 'mahalanobis' && filtered.length > 0 ? mi.computeDiagonalPrecision(filtered.map(r => r.coords)) : undefined);
+      const ranked = mi.rankClosestReferences(filtered, resolvedTargets.map(t => t.coords), limit, {
+        metric,
+        ...(diagPrecision !== undefined ? { diagPrecision } : {}),
+        useIndex,
+        signal: execCtx?.signal,
+        onProgress: execCtx?.onProgress,
+      });
+      if (isBatch) {
+        return {
+          batchCount: resolvedTargets.length, extended, corpusSize: refs.length, filteredSize: filtered.length,
+          period, query: query || null, limit, metric: ranked.metric, indexKind: ranked.indexKind,
+          results: ranked.runs.map((run, i) => ({
+            target: resolvedTargets[i].label, count: run.matches.length,
+            indexStats: { nodesVisited: run.nodesVisited, distanceEvaluations: run.distanceEvaluations, prunedNodes: run.prunedNodes },
+            matches: run.matches.map(mapRow),
+          })),
+        };
+      }
+      const run0 = ranked.runs[0];
       return {
-        target: target.label,
-        extended,
-        corpusSize: refs.length,
-        period,
-        query: query || null,
-        limit,
-        count: matches.length,
-        matches: matches.map((m, idx) => ({
-          rank: idx + 1,
-          distance: Number(m.distance.toFixed(6)),
-          id: m.entry.id,
-          display: m.entry.display,
-          country: m.entry.country,
-          kind: m.entry.kind,
-          period: m.entry.period,
-          dateRange: m.entry.dateRange,
-          groupLabel: m.entry.groupLabel,
-          citationId: m.entry.citationId ?? null,
-          yHaplogroups: m.entry.yHaplogroups ?? null,
-        })),
+        target: resolvedTargets[0].label, extended, corpusSize: refs.length, period, query: query || null, limit,
+        ...(metric !== 'euclidean' || useIndex !== 'auto' ? { metric: ranked.metric, indexKind: ranked.indexKind, indexStats: { nodesVisited: run0.nodesVisited, distanceEvaluations: run0.distanceEvaluations, prunedNodes: run0.prunedNodes } } : {}),
+        count: run0.matches.length, matches: run0.matches.map(mapRow),
       };
     }
 
@@ -4942,78 +4915,84 @@ function makeError(id, code, message) {
   return { jsonrpc: '2.0', id, error: { code, message } };
 }
 
-/**
- * Pure JSON-RPC 2.0 MCP message handler.
- * Returns a JSON-RPC response object, or null for notifications that expect no reply.
- */
-export async function handleMcpMessage(msg) {
+let defaultCancelRegistryPromise = null;
+const getCancelRegistry = ctx =>
+  ctx?.cancellationRegistry
+    ? Promise.resolve(ctx.cancellationRegistry)
+    : (defaultCancelRegistryPromise ??= loadMetricIndexModule().then(mi => new mi.McpCancellationRegistry()));
+
+/** Pure JSON-RPC 2.0 MCP handler supporting MCP 2024-11-05 progress streaming and cooperative cancellation. */
+export async function handleMcpMessage(msg, transportCtx = null) {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
     return makeError(null, -32600, 'Invalid Request: message must be a JSON object.');
   }
-
   const hasId = Object.hasOwn(msg, 'id') && msg.id !== undefined;
   const id = hasId ? msg.id : null;
   const method = msg.method;
-
   if (typeof method !== 'string' || method.length === 0) {
     return makeError(id, -32600, 'Invalid Request: missing string "method".');
   }
-
-  if (method === 'notifications/initialized') {
+  if (method === 'notifications/initialized') return null;
+  if (method === 'notifications/cancelled') {
+    const mi = await loadMetricIndexModule();
+    const parsed = mi.parseMcpCancelledNotification(msg.params);
+    if (parsed) (await getCancelRegistry(transportCtx)).cancel(parsed.requestId, parsed.reason);
     return null;
   }
-
-  if (method.startsWith('notifications/') && !hasId) {
-    return null;
-  }
+  if (method.startsWith('notifications/') && !hasId) return null;
 
   switch (method) {
-    case 'initialize':
-      return makeResult(id, {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: { tools: {} },
-        serverInfo: SERVER_INFO,
-      });
-
-    case 'ping':
-      return makeResult(id, {});
-
-    case 'tools/list':
-      return makeResult(id, { tools: MCP_TOOLS });
-
+    case 'initialize': return makeResult(id, { protocolVersion: PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: SERVER_INFO });
+    case 'ping': return makeResult(id, {});
+    case 'tools/list': return makeResult(id, { tools: MCP_TOOLS });
     case 'tools/call': {
       const params = msg.params;
       if (!params || typeof params !== 'object' || typeof params.name !== 'string') {
-        return makeResult(id, {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({ error: 'Invalid tools/call params: "name" string is required.' }, null, 2),
-            },
-          ],
-          isError: true,
-        });
+        return makeResult(id, { content: [{ type: 'text', text: JSON.stringify({ error: 'Invalid tools/call params: "name" string is required.' }, null, 2) }], isError: true });
       }
+      const sendNotification = typeof transportCtx?.sendNotification === 'function' ? transportCtx.sendNotification : null;
+      const trackCancel = hasId && (typeof id === 'string' || typeof id === 'number');
+      const needsProgress = params._meta !== undefined;
+      let mi = null, registry = null, signal = null, progressToken = null;
+      if (needsProgress || trackCancel) {
+        mi = await loadMetricIndexModule();
+        if (needsProgress) {
+          try { progressToken = mi.extractMcpProgressToken(params); } catch (err) {
+            return makeError(id, -32602, err instanceof Error ? err.message : String(err));
+          }
+        }
+        if (trackCancel) {
+          registry = await getCancelRegistry(transportCtx);
+          signal = registry.register(id);
+        }
+      }
+      let emittedCustomComplete = false;
+      const onProgress = progressToken !== null && sendNotification && mi
+        ? ev => {
+            if (ev.total !== undefined && ev.progress >= ev.total) emittedCustomComplete = true;
+            sendNotification(mi.formatMcpProgressNotification(progressToken, ev.progress, ev.total, ev.message));
+          }
+        : undefined;
       try {
-        const toolResult = await executeTool(params.name, params.arguments);
-        return makeResult(id, {
-          content: [{ type: 'text', text: JSON.stringify(toolResult, null, 2) }],
-          isError: false,
-        });
+        if (signal?.aborted) return makeError(id, mi.MCP_CANCELLED_ERROR_CODE, signal.reason || 'Request cancelled.');
+        if (progressToken !== null && sendNotification && mi) sendNotification(mi.formatMcpProgressNotification(progressToken, 0, 1, `Starting ${params.name}`));
+        const toolResult = await executeTool(params.name, params.arguments, { signal, onProgress });
+        if (signal?.aborted) return makeError(id, mi.MCP_CANCELLED_ERROR_CODE, signal.reason || 'Request cancelled.');
+        if (progressToken !== null && sendNotification && mi && !emittedCustomComplete) sendNotification(mi.formatMcpProgressNotification(progressToken, 1, 1, `Completed ${params.name}`));
+        return makeResult(id, { content: [{ type: 'text', text: JSON.stringify(toolResult, null, 2) }], isError: false });
       } catch (err) {
+        if (mi && (err instanceof mi.MetricSearchCancelledError || signal?.aborted)) {
+          return makeError(id, mi.MCP_CANCELLED_ERROR_CODE, err instanceof Error ? err.message : 'Request cancelled.');
+        }
         const message = err instanceof Error ? err.message : String(err);
         const code = err instanceof PathJailError ? err.code : undefined;
-        const payload = code ? { error: message, code } : { error: message };
-        return makeResult(id, {
-          content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-          isError: true,
-        });
+        return makeResult(id, { content: [{ type: 'text', text: JSON.stringify(code ? { error: message, code } : { error: message }, null, 2) }], isError: true });
+      } finally {
+        if (registry && trackCancel) registry.complete(id);
       }
     }
-
     default:
-      if (!hasId) return null;
-      return makeError(id, -32601, `Method not found: ${method}`);
+      return hasId ? makeError(id, -32601, `Method not found: ${method}`) : null;
   }
 }
 
@@ -5125,19 +5104,57 @@ export function attachStdioLoop(
     }
   };
 
+  let connCancelMod = null;
+  let connCancelRegistry = null;
+  let connCancelRegistryPromise = null;
+  const getConnCancelRegistry = () => {
+    if (connCancelRegistry) return Promise.resolve(connCancelRegistry);
+    if (!connCancelRegistryPromise) {
+      connCancelRegistryPromise = loadMetricIndexModule().then(m => {
+        connCancelMod = m;
+        connCancelRegistry = new m.McpCancellationRegistry();
+        return connCancelRegistry;
+      });
+    }
+    return connCancelRegistryPromise;
+  };
+
   const enqueuePayload = (rawText, mode) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      pendingCount += 1;
+      maybePause();
+      chain = chain
+        .then(() => { writeFrame(makeError(null, -32700, 'Parse error: invalid JSON payload.'), mode, outputStream); })
+        .finally(() => { pendingCount -= 1; maybeResume(); });
+      return;
+    }
+    // Deliver cooperative cancellation immediately without waiting behind an in-flight tool call.
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.method === 'notifications/cancelled') {
+      if (connCancelMod && connCancelRegistry) {
+        const c = connCancelMod.parseMcpCancelledNotification(parsed.params);
+        if (c) connCancelRegistry.cancel(c.requestId, c.reason);
+      } else {
+        pendingCount += 1;
+        maybePause();
+        getConnCancelRegistry()
+          .then(reg => handleMcpMessage(parsed, { cancellationRegistry: reg }))
+          .catch(() => {})
+          .finally(() => { pendingCount -= 1; maybeResume(); });
+      }
+      return;
+    }
     pendingCount += 1;
     maybePause();
     chain = chain
       .then(async () => {
-        let parsed;
-        try {
-          parsed = JSON.parse(rawText);
-        } catch {
-          writeFrame(makeError(null, -32700, 'Parse error: invalid JSON payload.'), mode, outputStream);
-          return;
-        }
-        const response = await handleMcpMessage(parsed);
+        const cancellationRegistry = await getConnCancelRegistry();
+        const response = await handleMcpMessage(parsed, {
+          sendNotification: frame => writeFrame(frame, mode, outputStream),
+          cancellationRegistry,
+        });
         writeFrame(response, mode, outputStream);
       })
       .catch(err => {

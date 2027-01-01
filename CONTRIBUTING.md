@@ -18,7 +18,7 @@ The rest of this document applies to the maintainer and to automated contributor
 
 ## Public Engineering Standard
 
-Every pull request merged into `main` satisfies six non-negotiable standards:
+Every pull request merged into `main` satisfies eight non-negotiable standards:
 
 1. **Small, single-purpose Tier 1/2/3 PRs:** Keep every pull request focused on one clear goal and sized to `<= 15` non-data files. Classify risk as Tier 1 (docs or narrow hygiene), Tier 2 (bounded feature or bug fix), or Tier 3 (statistical model, shard/dataset schema, security boundary, or multi-module architecture). When binary shards or archive ledgers expand the diff, isolate data rebuilds from unrelated refactors and list the file breakdown in the PR body.
 2. **Primary-source provenance, open license, and checksums:** Every dataset, shard, citation, and archive input must trace to a verified peer-reviewed DOI or primary open archive (`Apache-2.0`, `CC0-1.0`, `CC-BY-4.0`, `BSD-3-Clause`, `ISC`, or public INSDC/AADR/Poseidon release) with pinned SHA-256 or MD5 checksums (`src/manifest.ts`, `src/licenseMeta.ts`, `scripts/poseidon-community-archive.lock.json`). Zero synthetic approximations, zero unrefereed preprints, zero embargoed DOIs, and zero orphan citations.
@@ -26,6 +26,8 @@ Every pull request merged into `main` satisfies six non-negotiable standards:
 4. **Deterministic domain and statistical invariants:** Keep `src/` 100% pure TypeScript with zero runtime dependencies, zero React/Next/DOM/Node imports, zero network calls, and explicit `.js` ESM relative specifiers so both `NodeNext` (`dist/`) and TypeScript bundlers resolve cleanly. Preserve bit-identical numerical outputs and pass all 9 local gates in `npm run check:all` (`lint`, `typecheck`, `build`, `test:coverage`, `check:policy`, `check:archaeogenetics`, `check:no-genomes`, `check:bin-loc`, `check:leaks`) plus `gitleaks protect --staged --no-banner`.
 5. **Independent code and math review before merge:** Complete an independent pre-merge review covering code correctness, statistical and archaeogenetic math, security/zero-leak hygiene, and prose accuracy with `0` open MEDIUM or higher findings before squash-merging into `main`.
 6. **Continuous regression shielding:** Every fixed defect, numerical edge case, or corpus anomaly adds a permanent regression test in `tests/` or a fail-closed gate in `scripts/check-archaeogenetics.mjs` so the defect class stays permanently closed.
+7. **Deterministic CPU-time benchmarking and cooperative job control:** Benchmark performance-critical algorithms with deterministic CPU time (`process.cpuUsage()` in Node.js, `time.process_time()` in Python) and algorithmic work counters (such as distance evaluations or pruning ratios) rather than flaky wall-clock thresholds under host load. Long-running MCP tools, batch matchers, and remote alignment harvesters must support cooperative cancellation (`notifications/cancelled`, `AbortSignal`, `threading.Event`) and bounded progress notifications (`notifications/progress`, `onProgress`).
+8. **Clean-path worktrees and strict public Apache-2.0 diff scrub:** Work from clean physical worktree paths free of path-normalization collisions and inspect every `git diff origin/main` before opening a pull request to verify zero local OS paths, drive letters, personal IDs, emails, secrets, or internal tooling names.
 
 ## Workflow
 
