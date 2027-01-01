@@ -5,6 +5,7 @@
  */
 
 import { ADC_LIST, VALID_ADC, utf8ByteLength } from './sharedEnums.js';
+import { V5_LEGACY_ALIASES, V5_MCP_TOOLS, executeV5McpTool, isV5McpTool } from '../toolRegistryV5.js';
 
 export interface McpToolSpec {
   readonly name: string;
@@ -215,16 +216,18 @@ export const FRONTIER_MCP_TOOLS: readonly McpToolSpec[] = Object.freeze([
   ...V310_MCP_TOOLS,
   ...V320_MCP_TOOLS,
   ...V330_MCP_TOOLS,
+  ...V5_MCP_TOOLS,
 ]);
 
 export const FRONTIER_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze([
   ...V310_LEGACY_ALIASES,
   ...V320_LEGACY_ALIASES,
   ...V330_LEGACY_ALIASES,
+  ...V5_LEGACY_ALIASES,
 ]);
 
 export const isFrontierMcpTool = (name: string): boolean =>
-  V310_TOOL_NAMES.has(name) || V320_TOOL_NAMES.has(name) || V330_TOOL_NAMES.has(name);
+  V310_TOOL_NAMES.has(name) || V320_TOOL_NAMES.has(name) || V330_TOOL_NAMES.has(name) || isV5McpTool(name);
 
 const V310_ALLOWED_BY_MODE: ModeAllowlistMap = Object.freeze({
   ohge_herv_k_phylogeny: {
@@ -478,5 +481,6 @@ export async function executeFrontierMcpTool(name: string, rawArgs: unknown): Pr
   if (isV310Tool(name)) return executeV310McpTool(name, rawArgs);
   if (isV320Tool(name)) return executeV320McpTool(name, rawArgs);
   if (isV330Tool(name)) return executeV330McpTool(name, rawArgs);
+  if (isV5McpTool(name)) return executeV5McpTool(name, rawArgs, validateModeArgs);
   throw new Error(`Unknown frontier MCP tool "${name}"`);
 }

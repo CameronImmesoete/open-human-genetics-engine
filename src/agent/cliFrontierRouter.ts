@@ -5,6 +5,7 @@
 
 import type { CliErrorCtor } from './cliRegistry.js';
 import { utf8ByteLength } from './sharedEnums.js';
+import { V5_CLI_COMMAND_FLAGS, V5_CLI_COMMAND_NAMES, V5_CLI_HELP_LINES, dispatchV5Cli } from '../toolRegistryV5.js';
 
 export interface CliDispatchResult {
   readonly data: unknown;
@@ -98,18 +99,21 @@ export const FRONTIER_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   ...V310_COMMAND_NAMES,
   ...V320_COMMAND_NAMES,
   ...V330_COMMAND_NAMES,
+  ...V5_CLI_COMMAND_NAMES,
 ]);
 
 export const FRONTIER_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
   ...V310_COMMAND_FLAGS,
   ...V320_COMMAND_FLAGS,
   ...V330_COMMAND_FLAGS,
+  ...V5_CLI_COMMAND_FLAGS,
 });
 
 export const FRONTIER_CLI_HELP_LINES: readonly string[] = Object.freeze([
   ...V310_HELP_LINES,
   ...V320_HELP_LINES,
   ...V330_HELP_LINES,
+  ...V5_CLI_HELP_LINES,
 ]);
 
 export function assertSafeJson(val: unknown, flag: string, CliError: CliErrorCtor, depth = 0): void {
@@ -476,5 +480,6 @@ export async function dispatchFrontierCli(command: string, flags: CliFlags, CliE
   if (V310_COMMAND_NAMES.includes(command)) return dispatchV310Cli(command, flags, CliError);
   if (V320_COMMAND_NAMES.includes(command)) return dispatchV320Cli(command, flags, CliError);
   if (V330_COMMAND_NAMES.includes(command)) return dispatchV330Cli(command, flags, CliError);
+  if (V5_CLI_COMMAND_NAMES.includes(command)) return dispatchV5Cli(command, flags, CliError);
   throw new CliError(`Unknown frontier command "${command}"`, 'UNKNOWN_COMMAND');
 }

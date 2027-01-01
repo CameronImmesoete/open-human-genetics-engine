@@ -1396,6 +1396,7 @@ export async function runArchaeogeneticsChecks() {
   const cobraa = await imp('structuredCoalescentIicr.js');
   const capBias = await imp('adnaCaptureBias.js');
   const pmdAuth = await imp('adnaPmdAuthentication.js');
+  const diemPol = await imp('diemGenomePolarization.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -1435,6 +1436,7 @@ export async function runArchaeogeneticsChecks() {
     ['COBRAA_IICR_CITATIONS', cobraa.COBRAA_IICR_CITATIONS],
     ['ADNA_CAPTURE_BIAS_CITATIONS', capBias.ADNA_CAPTURE_BIAS_CITATIONS],
     ['ADNA_PMD_AUTH_CITATIONS', pmdAuth.ADNA_PMD_AUTH_CITATIONS],
+    ['DIEM_POLARIZATION_CITATIONS', diemPol.DIEM_POLARIZATION_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {

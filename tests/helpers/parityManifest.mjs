@@ -8,12 +8,12 @@
 
 import assert from 'node:assert/strict';
 
-export const EXPECTED_ENGINE_VERSION = '4.11.1';
+export const EXPECTED_ENGINE_VERSION = '4.12.0';
 export const EXPECTED_M89_CORPUS_VERSION = '4.11.0';
-export const EXPECTED_EXPORT_COUNT = 180;
-export const EXPECTED_MCP_TOOL_COUNT = 53;
-export const EXPECTED_CLI_COMMAND_COUNT = 59;
-export const EXPECTED_DATASET_LICENSE_COUNT = 50;
+export const EXPECTED_EXPORT_COUNT = 182;
+export const EXPECTED_MCP_TOOL_COUNT = 54;
+export const EXPECTED_CLI_COMMAND_COUNT = 60;
+export const EXPECTED_DATASET_LICENSE_COUNT = 51;
 
 export const NON_PRIOR59_DIST_FILES = Object.freeze([
   'ancientPathogens.js', 'geneLanguageEntropy.js', 'ghostAncestors.js', 'paleodietCnv.js',
@@ -33,6 +33,7 @@ export const NON_PRIOR59_DIST_FILES = Object.freeze([
   'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
   'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
   'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
+  'diemGenomePolarization.js', 'toolRegistryV5.js',
 ]);
 
 export const NON_PRIOR59_DIST_FILE_SET = new Set(NON_PRIOR59_DIST_FILES);
