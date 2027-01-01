@@ -1114,19 +1114,19 @@ export async function runArchaeogeneticsChecks() {
     if (m89TaMergedToks.has(mt)) m89MergedCrossTrackDups++;
   }
 
-  if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 86) {
-    failures.push(`M89: expected 86 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
+  if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 85) {
+    failures.push(`M89: expected 85 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30798 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,798 total rows (25,972 burials/modern + 4,826 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30833 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,833 total rows (25,998 burials/modern + 4,835 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 71189 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 71,189 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 71215 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 71,215 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
   if (
-    m89SitePoolAnchors !== 4826 ||
+    m89SitePoolAnchors !== 4835 ||
     m89SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.activeSiteAnchors ||
-    m89OpenPca25SitePoolAnchors !== 4306 ||
+    m89OpenPca25SitePoolAnchors !== 4315 ||
     m89OpenPca25SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.openPca25SiteAnchors
   ) {
     failures.push(
@@ -1269,10 +1269,13 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 449 || m89Citations.M89_CITATION_COUNT !== 449) {
-    failures.push(`M89: expected 449 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 452 || m89Citations.M89_CITATION_COUNT !== 452) {
+    failures.push(`M89: expected 452 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   for (const v470Doi of [
+    '10.1016/j.cub.2026.04.046',
+    '10.1093/gbe/evae063',
+    '10.47248/hpgg2303040008',
     '10.1038/s41598-026-66094-z',
     '10.3389/fgene.2026.1864752',
     '10.1038/s41586-025-08793-7',

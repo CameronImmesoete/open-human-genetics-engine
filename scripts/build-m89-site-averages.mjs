@@ -25,11 +25,13 @@ import {
   extractSampleIdTokens,
   extractTrailingSampleToken,
   hasSampleSuffix,
+  isPlaceholderSite,
   isPrefixSupersededN1,
   isSameOrPlaceholderSite,
   normBasePrefix,
   normSiteBase,
   stripC14BinAndSubTags,
+  stripLibAndProcSuffixes,
 } from './m89-dedup-helpers.mjs';
 import { placeFromLabel, placeProblems, readBorders, readLabelPlaces, readLocalities, siteNameFromLabel } from './m89-place-check.mjs';
 
@@ -47,6 +49,9 @@ const ARCHIVE_PRIORITY = new Map([
   ['minotaur-archive', 3],
   ['community-archive', 2],
   ['poseidon-2026-pr', 2],
+  ['ena-bam-v411', 2],
+  ['edmond-v411-cc0', 2],
+  ['edmond-v411-ccby', 2],
   ['ena-bam-v410', 2],
   ['zenodo-v490', 2],
   ['ena-bam-v490', 2],
@@ -65,6 +70,9 @@ const ARCHIVE_PRIORITY = new Map([
   ['metu-zenodo-2026', 1],
 ]);
 const V440_EXTERNAL_ARCHIVES = new Set([
+  'ena-bam-v411',
+  'edmond-v411-cc0',
+  'edmond-v411-ccby',
   'ena-bam-v410',
   'zenodo-v490',
   'ena-bam-v490',
@@ -81,6 +89,12 @@ const V440_EXTERNAL_ARCHIVES = new Set([
 ]);
 const PACKAGE_VERIFIED_DOI = new Map([
   ['StMarysCity2026_CurrBiol', '10.1016/j.cub.2026.04.046'],
+  ['BulgariaGothic2026_FrontGen', '10.3389/fgene.2026.1864752'],
+  ['edmond_siberia_gbe_2024', '10.1093/gbe/evae063'],
+  ['edmond_nepal_ammd_2022', '10.1038/s41467-022-28827-2'],
+  ['edmond_jomon_hpgg_2023', '10.47248/hpgg2303040008'],
+  ['edmond_central_mongolia_2025', '10.1038/s41467-025-63789-1'],
+  ['2021_Delser_ShotgunGenomes', '10.1038/s41597-021-00980-1'],
   ['LowerAustriaEBA2025_NatComm', '10.1038/s41467-025-67906-y'],
   ['Ladakh2026_India_SciAdv', '10.1126/sciadv.aeb3636'],
   ['SouthKorea2026_ImdangJoyeong_SciAdv', '10.1126/sciadv.ady8614'],
@@ -242,6 +256,7 @@ export function normalizeAndCheckDoi(raw, embargoedDois) {
 export function archiveSpdx(archive) {
   if (archive === 'github-v440-mit') return 'MIT';
   if (
+    archive === 'edmond-v411-cc0' ||
     archive === 'dryad-v440-cc0' ||
     archive === 'zenodo-v440-cc0' ||
     archive === 'aadr-archive' ||
@@ -329,6 +344,9 @@ const V440_POOL_OPTIONS = V460_POOL_OPTIONS;
 
 /** Crossref HTTP-200 live-verified peer-reviewed journal DOIs available for v4.5.0 external & archive harvests (emitted only when cited -> zero orphans). */
 const EXTRA_VERIFIED_CITATIONS = Object.freeze([
+  ['10.1093/gbe/evae063', 'Gill et al.', 2024, 'Reconstructing the Genetic Relationship between Ancient and Present-Day Siberian Populations', 'Genome Biology and Evolution'],
+  ['10.47248/hpgg2303040008', 'Jeong et al.', 2023, 'An ancient genome perspective on the dynamic history of the prehistoric Jomon people in and around the Japanese archipelago', 'Human Population Genetics and Genomics'],
+  ['10.1038/s41597-021-00980-1', 'Maisano Delser et al.', 2021, 'A curated dataset of modern and ancient high-coverage shotgun human genomes', 'Scientific Data'],
   ['10.1016/j.cub.2026.04.046', 'Harney et al.', 2026, "The genetic legacy of the 17th-century colonial capital of St. Mary's City", 'Current Biology'],
   ['10.1186/s12915-025-02287-8', 'Yang et al.', 2025, 'Refining the genetic structure and admixture history of Hmong-Mien populations', 'BMC Biology'],
   ['10.1126/sciadv.aeb3636', 'Patterson et al.', 2026, 'Ancient genomes from Ladakh reveal 2800-year-old admixture between Tibetans and South Asians', 'Science Advances'],
@@ -710,12 +728,57 @@ export function isBetterProjection(cand, cur) {
  * `India_Kibber_Modern` + `Kibber` -> `India_Kibber_Modern_kibber`) so `namesBurial()` and
  * `carriesPersonCode()` never silently reject valid archive burials.
  */
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const ASCII_CTRL_RE = /[\u0000-\u001f\u007f]/;
+const TWO_CHAR_NON_SAMPLE_RE = /^(?:[optv]\d|w5)$/i;
+
 export function formatBurialGroupId(baseGroup, sampleCode) {
-  const bg = String(baseGroup ?? '').trim();
-  const sc = String(sampleCode ?? '').trim().toLowerCase();
-  if (!bg || !sc) return bg;
-  if (bg.endsWith(`_${sc}`) || bg.toLowerCase() === sc) return bg;
-  return `${bg}_${sc}`;
+  if (typeof baseGroup !== 'string' || ASCII_CTRL_RE.test(baseGroup)) return '';
+  const bg = baseGroup.trim();
+  if (!bg || FORBIDDEN_PROTO_KEYS.has(bg.toLowerCase())) return '';
+  if (typeof sampleCode !== 'string' || ASCII_CTRL_RE.test(sampleCode)) return bg;
+  const sc = sampleCode.trim().toLowerCase();
+  if (!sc || FORBIDDEN_PROTO_KEYS.has(sc)) return bg;
+  // Apply case-insensitive trailing-ID deduplication only for digit-bearing sample codes
+  // (e.g., I15286, I40929, L1); digitless alpha-only codes require an exact lowercase
+  // _<sampleCode> tail so namesBurial() and candidateCidTiersForBurial() stay in parity.
+  const bgLower = bg.toLowerCase();
+  if (/\d/.test(sc)) {
+    if (bgLower.endsWith(`_${sc}`) || bgLower === sc) return bg;
+  } else {
+    if (bg.endsWith(`_${sc}`) || bgLower === sc) return bg;
+  }
+  const formatted = `${bg}_${sc}`;
+  return FORBIDDEN_PROTO_KEYS.has(formatted.toLowerCase()) ? '' : formatted;
+}
+
+/**
+ * Validate normalized archaeological burial sample codes.
+ * Rejects non-strings, ASCII control characters, and prototype property names.
+ * Accepts >= 3-character alphanumeric/underscore codes containing at least one alphanumeric
+ * character (no leading/trailing underscores) or 2-character letter+digit burial IDs
+ * (e.g., L1, L2, U2, C3, S8, F9) while excluding non-sample suffixes (oN/pN/tN/vN/w5)
+ * in parity with namesBurial() and NON_SAMPLE_SUFFIX_RE.
+ */
+export function isValidBurialSampleCode(sampleCode) {
+  if (typeof sampleCode !== 'string' || ASCII_CTRL_RE.test(sampleCode)) return false;
+  const s = sampleCode.trim();
+  if (!s || FORBIDDEN_PROTO_KEYS.has(s.toLowerCase())) return false;
+  if (s.length >= 3) return /^[A-Za-z0-9](?:[A-Za-z0-9_]*[A-Za-z0-9])?$/.test(s);
+  return /^[A-Za-z]\d$/.test(s) && !TWO_CHAR_NON_SAMPLE_RE.test(s);
+}
+
+/**
+ * Validate normalized country labels (length >= 3 so canonical 3-letter names
+ * such as 'USA' and 'UAE' are accepted while control chars, prototype keys,
+ * non-alphabetic strings, and placeholder tokens are rejected fail-closed).
+ */
+export function isValidCountryName(country) {
+  if (typeof country !== 'string' || ASCII_CTRL_RE.test(country)) return false;
+  const c = country.trim();
+  if (c.length < 3 || FORBIDDEN_PROTO_KEYS.has(c.toLowerCase())) return false;
+  if (!/\p{L}/u.test(c)) return false;
+  return !/^(?:unknown|n\/a|none|null|nd)$/i.test(c);
 }
 
 function parseStrictFiniteNumber(raw) {
@@ -777,6 +840,11 @@ export function resolveGuardedRelocation(cleanRow, bestProj, { borders, labelPla
   const candLon = Number(pLon.toFixed(4));
   const pSite = cleanTextField(String(bestProj.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72);
   const candSite = pSite.length > 3 && !/^(?:unknown|na|n\/a|\.\.)$/i.test(pSite) ? pSite : cleanRow.site;
+  // Never downgrade a specific verified archaeological locality to a coarse country/regional placeholder
+  // (e.g., Aquae Calidae -> Northern Bulgaria).
+  if (!isPlaceholderSite(cleanRow) && isPlaceholderSite({ site: candSite, country: cleanRow.country, groupId: cleanRow.groupId })) {
+    return fallback;
+  }
   const relocProbe = { ...cleanRow, lat: candLat, lon: candLon, site: candSite };
   if (placeProblems(relocProbe, borders).length > 0 || placeFromLabel(relocProbe, labelPlaces, localities, borders)) {
     return fallback;
@@ -1165,61 +1233,100 @@ const ALPHA_TAIL_STOP_RE =
   /^(?:modern|medieval|ancient|neolithic|mesolithic|paleolithic|bronze|iron|copper|roman|greek|published|merged|shotgun|outlier|contam|lowcov|unknown|none|period|profile|sample|burial|grave|tomb|cave|site|north|south|east|west|central|early|middle|late|final|upper|lower|high|post|pre)$/i;
 
 function stripKinshipLabelAnnotations(row) {
-  const cleanGid = String(row.groupId ?? '').replace(KINSHIP_LABEL_ANNOT_RE, '');
-  const cleanDisp = String(row.display ?? '').replace(KINSHIP_LABEL_ANNOT_RE, '');
-  return { ...row, groupId: cleanGid, display: cleanDisp };
+  const safeStr = v => (typeof v === 'string' && !ASCII_CTRL_RE.test(v) ? v : '');
+  const rawGid = safeStr(row.groupId);
+  const rawDisp = safeStr(row.display);
+  const cleanGid = rawGid.replace(KINSHIP_LABEL_ANNOT_RE, '');
+  const cleanDisp = rawDisp.replace(KINSHIP_LABEL_ANNOT_RE, '');
+  return {
+    ...row,
+    id: safeStr(row.id),
+    site: safeStr(row.site),
+    country: safeStr(row.country),
+    n: typeof row.n === 'number' && Number.isFinite(row.n) ? row.n : 0,
+    groupId: cleanGid,
+    display: cleanDisp,
+  };
 }
 
 export function candidateCidTiersForBurial(row, ledgerPerson) {
+  if (!row || typeof row !== 'object') {
+    return { authoritative: [], fallback: [] };
+  }
   const authoritative = new Set();
   const fallback = new Set();
+  const addSafe = (target, c) => {
+    if (typeof c === 'string' && c.length > 0 && !ASCII_CTRL_RE.test(c) && !FORBIDDEN_PROTO_KEYS.has(c.toLowerCase())) {
+      target.add(c);
+    }
+  };
   const hasLedgerIds = Array.isArray(ledgerPerson?.ids) && ledgerPerson.ids.length > 0;
   if (hasLedgerIds) {
     for (const id of ledgerPerson.ids) {
-      for (const c of expandMergedSampleIds(id)) authoritative.add(c);
+      if (typeof id !== 'string' || ASCII_CTRL_RE.test(id) || FORBIDDEN_PROTO_KEYS.has(id.trim().toLowerCase())) continue;
+      for (const c of expandMergedSampleIds(id)) addSafe(authoritative, c);
     }
   }
   const cleanRow = stripKinshipLabelAnnotations(row);
+  if (!cleanRow.groupId && !cleanRow.display) {
+    return { authoritative: [...authoritative], fallback: [] };
+  }
   for (const tok of extractSampleIdTokens(cleanRow)) {
     const bare = tok.includes(':') ? tok.slice(tok.indexOf(':') + 1) : tok;
     for (const c of expandMergedSampleIds(bare)) {
       if (hasLedgerIds) {
-        if (!authoritative.has(c)) fallback.add(c);
+        if (!authoritative.has(c)) addSafe(fallback, c);
       } else {
-        authoritative.add(c);
+        addSafe(authoritative, c);
       }
     }
   }
   const tr = extractTrailingSampleToken(cleanRow.groupId);
   if (tr && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(tr)) {
     for (const c of expandMergedSampleIds(tr)) {
-      if (!authoritative.has(c)) fallback.add(c);
+      if (!authoritative.has(c)) addSafe(fallback, c);
     }
   }
   const tail = cleanRow.groupId.split('_').at(-1);
   if (tail && tail.length >= 3 && /\d/.test(tail) && /[A-Za-z]/.test(tail) && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(tail)) {
     for (const c of expandMergedSampleIds(tail)) {
-      if (!authoritative.has(c)) fallback.add(c);
+      if (!authoritative.has(c)) addSafe(fallback, c);
+    }
+  }
+  // Preserve validated trailing 2-character alphanumeric sample codes (e.g., _l1, _L1, _u2, _c3, _S8, _f9)
+  // AFTER stripping AADR library/extract suffixes (_y1_e2_t2, _e1_l1, _v2), excluding non-sample markers
+  // (oN/pN/tN/vN/w5) and guarding against rows whose stripped stem already carries a distinct >= 4-char accession.
+  if (cleanRow.groupId) {
+    const strippedForTwoChar = stripLibAndProcSuffixes(cleanRow.groupId);
+    const parts2 = strippedForTwoChar.split('_').filter(Boolean);
+    const cleanTail = parts2.at(-1);
+    const hasExplicitPriorAccession = parts2
+      .slice(0, -1)
+      .some(p => p.length >= 4 && /\d/.test(p) && /[A-Za-z]/.test(p) && !/^(?:p\d+(?:bce|ce)|\d+(?:bce|ce|bp)|ad\d+|bc\d+)$/i.test(p));
+    if (!hasExplicitPriorAccession && cleanTail && /^[A-Za-z]\d$/.test(cleanTail) && !TWO_CHAR_NON_SAMPLE_RE.test(cleanTail)) {
+      for (const c of expandMergedSampleIds(cleanTail)) {
+        if (!authoritative.has(c)) addSafe(fallback, c);
+      }
     }
   }
   // Preserve validated trailing lowercase alpha-only sample codes emitted by formatBurialGroupId()
   // (e.g., _kibber, _tashigang, _tenpellhellenisticeroman) so rebuilds remain 100% idempotent.
   if (tail && /^[a-z]{4,}$/.test(tail) && !ALPHA_TAIL_STOP_RE.test(tail)) {
     for (const c of expandMergedSampleIds(tail)) {
-      if (!authoritative.has(c)) fallback.add(c);
+      if (!authoritative.has(c)) addSafe(fallback, c);
     }
   }
   const strippedLib = cleanRow.groupId.replace(/_(?:a\d{4}(?:_[a-z])?|ss|udg|half|sg|dg|ag|wga)$/i, '');
   const mergedTail = strippedLib.match(/(?:^|_)([A-Za-z]{2,4}\d{3}[_-]\d{3}[._-]mer(?:ged)?)$/i);
   if (mergedTail) {
     for (const c of expandMergedSampleIds(mergedTail[1])) {
-      if (!authoritative.has(c)) fallback.add(c);
+      if (!authoritative.has(c)) addSafe(fallback, c);
     }
   }
   const libTail = strippedLib.split('_').at(-1);
   if (libTail && libTail.length >= 4 && /\d/.test(libTail) && /[A-Za-z]/.test(libTail) && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(libTail)) {
     for (const c of expandMergedSampleIds(libTail)) {
-      if (!authoritative.has(c)) fallback.add(c);
+      if (!authoritative.has(c)) addSafe(fallback, c);
     }
   }
   if (ledgerPerson) {
@@ -1227,7 +1334,7 @@ export function candidateCidTiersForBurial(row, ledgerPerson) {
     const stTail = strippedDate.split('_').at(-1);
     if (stTail && stTail.length >= 3 && /\d/.test(stTail) && /[A-Za-z]/.test(stTail)) {
       for (const c of expandMergedSampleIds(stTail)) {
-        if (!authoritative.has(c)) fallback.add(c);
+        if (!authoritative.has(c)) addSafe(fallback, c);
       }
     }
   }
@@ -1256,7 +1363,7 @@ export function candidateCidTiersForBurial(row, ledgerPerson) {
       const joined = multiParts.slice(-k).join('');
       if (joined.length >= 4 && /\d/.test(joined) && /[A-Za-z]/.test(joined) && !GENERIC_MULTI_TAIL_RE.test(joined)) {
         for (const c of expandMergedSampleIds(joined)) {
-          if (!authoritative.has(c)) fallback.add(c);
+          if (!authoritative.has(c)) addSafe(fallback, c);
         }
       }
     }
@@ -2298,6 +2405,23 @@ export async function buildOpenPca25M89Shards({
           if (!countriesCompatible(candC, rowCountryLow)) continue;
           const candYr = getCandYr(cand);
           if (Number.isFinite(candYr) && Math.abs(candYr - cleanRow.dateMeanCe) > maxDateDiff) continue;
+          // For 2-character fallback CIDs, also require spatial proximity (<= 50 km) or matching site base
+          // so short grave/burial codes can never cross-wire distinct archaeological sites.
+          if (cid.length <= 2) {
+            const pLat = Number(cand.lat);
+            const pLon = Number(cand.lon);
+            const hasCandGeo = String(cand.lat ?? '').trim() !== '' && String(cand.lon ?? '').trim() !== '' && Number.isFinite(pLat) && Number.isFinite(pLon) && !(pLat === 0 && pLon === 0);
+            if (hasCandGeo) {
+              if (pool.haversineDistanceKm(cleanRow.lat, cleanRow.lon, pLat, pLon) > 50) continue;
+            } else {
+              const sameNonPlaceholderSite =
+                !isPlaceholderSite(cleanRow) &&
+                !isPlaceholderSite({ site: cand.site, country: cand.country || cleanRow.country, groupId: cleanRow.groupId }) &&
+                normSiteBase(cand.site) &&
+                normSiteBase(cand.site) === normSiteBase(cleanRow.site);
+              if (!sameNonPlaceholderSite) continue;
+            }
+          }
           if (isHigherCuratedSnpProjection(cand, bestProj)) {
             bestProj = cand;
           }
@@ -2615,7 +2739,7 @@ export async function buildOpenPca25M89Shards({
       worldScope = recSite.worldScope;
       recovered = true;
     }
-    if (!country || country.length <= 3 || country === '..' || /^unknown$/i.test(country)) continue;
+    if (!isValidCountryName(country)) continue;
     if (!worldScope) worldScope = inferWorldScope(country, lat, lon, existingByCountry);
     if (!worldScope || !REGIONAL_SCOPES.includes(worldScope)) continue;
     if (country === 'Morocco' && lat > 35.9 && lon > -5.6 && lon < -1.0) continue;
@@ -2634,7 +2758,7 @@ export async function buildOpenPca25M89Shards({
       .replace(/\.(?:AG|SG|DG|TW|HO|AA|EC|SDG|WGA)\b.*$/i, '')
       .replace(/[^A-Za-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '');
-    if (sampleCode.length < 3) continue;
+    if (!isValidBurialSampleCode(sampleCode)) continue;
     const baseGroup = cleanTextField(bestProj.groupName || `${country}_${epoch}`)
       .replace(/[^A-Za-z0-9._-]+/g, '_')
       .replace(/^_+|_+$/g, '')
@@ -2776,7 +2900,7 @@ export async function buildOpenPca25M89Shards({
       .replace(/\.(?:AG|SG|DG|TW|HO|AA|EC|SDG|WGA)\b.*$/i, '')
       .replace(/[^A-Za-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '');
-    if (sampleCode.length < 3) continue;
+    if (!isValidBurialSampleCode(sampleCode)) continue;
     const baseGroup = cleanTextField(cand.groupName || `${recSite.country}_${epoch}`)
       .replace(/[^A-Za-z0-9._-]+/g, '_')
       .replace(/^_+|_+$/g, '')
@@ -2911,7 +3035,7 @@ export async function buildOpenPca25M89Shards({
     }
     let country = normalizeCountryName(cand.country);
     if (!country && cand.package === '2024_Wang_ViennaBasinAvarPeriod') country = 'Austria';
-    if (!country || country.length <= 3 || country === '..' || /^(?:unknown|na|n\/a)$/i.test(country)) continue;
+    if (!isValidCountryName(country)) continue;
     const worldScope = inferWorldScope(country, lat, lon, existingByCountry);
     if (!worldScope || !REGIONAL_SCOPES.includes(worldScope)) continue;
     if (country === 'Morocco' && lat > 35.9 && lon > -5.6 && lon < -1.0) continue;
@@ -2946,7 +3070,7 @@ export async function buildOpenPca25M89Shards({
     const sampleCode = cleanTextField(cand.sampleId)
       .replace(/\.(?:AG|SG|DG|TW|HO|AA|EC|SDG|WGA|CP|UDG|half)\b.*$/i, '')
       .replace(/[^A-Za-z0-9]+/g, '');
-    if (sampleCode.length < 3) continue;
+    if (!isValidBurialSampleCode(sampleCode)) continue;
     const rawGroupClean = String(cand.groupName || `${country}_${epoch}`).replace(/(?:_[123]d\..*)$/i, '');
     const baseGroup = cleanTextField(rawGroupClean)
       .replace(/[^A-Za-z0-9._-]+/g, '_')
@@ -3564,8 +3688,8 @@ export async function buildOpenPca25M89Shards({
   writeFileSync(path.join(REPO_ROOT, 'src', 'm89Citations.ts'), emitM89CitationsTs(usedCitRows), 'utf8');
 
   const manifestObj = {
-    schemaVersion: '4.10.0',
-    version: '4.10.0',
+    schemaVersion: '4.11.0',
+    version: '4.11.0',
     formatVersion: 2,
     deliveryTier: 'wave4_openpca25_3tier_ohge_v2',
     totalShards: entries.length,

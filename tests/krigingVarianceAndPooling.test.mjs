@@ -2810,6 +2810,144 @@ describe('Deterministic Clean Site-Stratum Pool Compiler (src/siteStratumPool.ts
       'kinToT1 Tier-3 candidate must be purged from tier3CandidatesByCell even when admittedPass3Ids is empty',
     );
   });
+
+  it('v4.11.0 Stage 5C sparse-subregion Tier-2 monotonicity: rescues distant-T1 pairs via clean local corroboration, stays ID/epoch-order invariant, and blocks cross-scope travelers', async () => {
+    const pool = await import('../dist/siteStratumPool.js');
+    const vec = (x0, x1 = 0) => Array.from({ length: 25 }, (_, d) => (d === 0 ? x0 : d === 1 ? x1 : 0));
+    const mk = (id, overrides = {}) => ({
+      id,
+      epoch: 'iron_age',
+      worldScope: 'europe',
+      country: 'Poland',
+      site: 'BaseSite',
+      groupId: `Europe_IA_${id}`,
+      lat: 45.0,
+      lon: 15.0,
+      dateMeanCe: -300,
+      cal14cMinCe: -400,
+      cal14cMaxCe: -200,
+      snpCount: 250_000,
+      alphaLsq: 0.996,
+      coords: vec(0.0),
+      ...overrides,
+    });
+    // Three distant Tier-1 anchors in southern Europe (~45N, vec(0.0)) + three non-adjacent Sub-Saharan anchors (vec(0.26))
+    const baseRefs = [
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`t1_s${s}_${j}`, {
+            site: `SouthRef_${s}`,
+            lat: 44.5 + s * 0.4,
+            lon: 15.0 + s * 0.4,
+            coords: vec(j * 0.002 - 0.002, s * 0.002),
+          }),
+        ),
+      ),
+      ...[0, 1, 2].flatMap(s =>
+        [0, 1, 2].map(j =>
+          mk(`ssa_ref_${s}_${j}`, {
+            worldScope: 'sub_saharan_africa',
+            country: 'Kenya',
+            site: `SubSaharanRef_${s}`,
+            lat: -1.0 + s * 0.4,
+            lon: 37.0 + s * 0.4,
+            coords: vec(0.26 + j * 0.002, s * 0.002),
+          }),
+        ),
+      ),
+    ];
+    const opts = {
+      enableThreeTier: true,
+      allowSparseCrossEpochReference: true,
+      localCorroborationMaxKm: 600,
+      tier3MinGapKm: 60,
+    };
+
+    // (a) Far-subregion (> 600 km) Tier-2 pair at 56.5N (residual ~0.096 > 0.085 limit):
+    // quarantined when allowSparseCrossEpochReference=false, rescued when true via clean same-cell T3 or second far T2 > 60 km away
+    const farPair = [
+      mk('far_t2_0', { site: 'FarPairSite', lat: 56.5, lon: 15.0, coords: vec(0.095) }),
+      mk('far_t2_1', { site: 'FarPairSite', lat: 56.5, lon: 15.0, coords: vec(0.097) }),
+    ];
+    const cleanT3 = mk('clean_t3', { site: 'NearbyCleanT3', lat: 57.2, lon: 15.0, coords: vec(0.100) });
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...farPair, cleanT3], { ...opts, allowSparseCrossEpochReference: false }).siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde),
+      false,
+    );
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...farPair, cleanT3], opts).siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde),
+      true,
+    );
+    const farPair2 = [
+      mk('far2_t2_0', { site: 'FarPairSite2', lat: 57.2, lon: 15.0, coords: vec(0.099) }),
+      mk('far2_t2_1', { site: 'FarPairSite2', lat: 57.2, lon: 15.0, coords: vec(0.101) }),
+    ];
+    const mutualRes = pool.compileSiteStratumPools([...baseRefs, ...farPair, ...farPair2], opts);
+    assert.equal(mutualRes.siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde), true);
+    assert.equal(mutualRes.siteAnchors.some(a => a.site === 'FarPairSite2' && !a.excludeFromKde), true);
+
+    // (b) Rescued via temporally adjacent (|epochDelta| === 1) same-scope T1 anchor, NOT |epochDelta| > 1
+    const adjEpochT1 = [0, 1, 2].map(j =>
+      mk(`adj_cb_${j}`, { epoch: 'copper_bronze', site: 'AdjEpochSite', lat: 57.1, lon: 15.0, dateMeanCe: -1500, cal14cMinCe: -1600, cal14cMaxCe: -1400, coords: vec(0.096 + j * 0.001) }),
+    );
+    const farEpochT1 = [0, 1, 2].map(j =>
+      mk(`far_pre_${j}`, { epoch: 'prehistoric', site: 'PreEpochSite', lat: 57.1, lon: 15.0, dateMeanCe: -4500, cal14cMinCe: -4600, cal14cMaxCe: -4400, coords: vec(0.096 + j * 0.001) }),
+    );
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...farPair, ...adjEpochT1], opts).siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde),
+      true,
+    );
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...farPair, ...farEpochT1], opts).siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde),
+      false,
+    );
+
+    // (c) Negative boundaries: dense cell (<= 600 km from T1), km <= minSepKm (39 km <= 60 km), and d_25 > 0.065 still quarantine
+    const densePair = [
+      mk('dense_t2_0', { site: 'DensePairSite', lat: 47.0, lon: 15.0, coords: vec(0.095) }),
+      mk('dense_t2_1', { site: 'DensePairSite', lat: 47.0, lon: 15.0, coords: vec(0.097) }),
+    ];
+    const denseT3 = mk('dense_t3', { site: 'DenseCorrob', lat: 47.7, lon: 15.0, coords: vec(0.096) });
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...densePair, denseT3], opts).siteAnchors.some(a => a.site === 'DensePairSite' && !a.excludeFromKde),
+      false,
+    );
+    const tooCloseT3 = mk('too_close_t3', { site: 'TooCloseT3', lat: 56.85, lon: 15.0, coords: vec(0.096) });
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...farPair, tooCloseT3], opts).siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde),
+      false,
+    );
+    const farDiscordantT3 = mk('far_disc_t3', { site: 'NearbyDiscT3', lat: 57.2, lon: 15.0, coords: vec(0.096, 0.080) });
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...farPair, farDiscordantT3], opts).siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde),
+      false,
+    );
+
+    // (d) Cross-scope traveler Tier-3 burial (margin < -0.025) must NOT rescue a discordant Tier-2 pair
+    const xScopeT3 = mk('xscope_t3', { site: 'CrossScopeTraveler', lat: 57.2, lon: 15.0, coords: vec(0.155) });
+    assert.equal(
+      pool.compileSiteStratumPools([...baseRefs, ...farPair, xScopeT3], opts).siteAnchors.some(a => a.site === 'FarPairSite' && !a.excludeFromKde),
+      false,
+    );
+
+    // (e) ID-order & epoch-order invariance: an unconditionally quarantined Tier-2 outlier (<= 600 km) must NEVER rescue a far Tier-2 pair regardless of ID or epoch ordering
+    const orderInputsA = [
+      ...baseRefs,
+      mk('a_far_0', { site: 'OrderFarSite', lat: 50.8, lon: 15.0, coords: vec(0.095) }),
+      mk('a_far_1', { site: 'OrderFarSite', lat: 50.8, lon: 15.0, coords: vec(0.097) }),
+      mk('z_near_0', { site: 'OrderNearSite', lat: 50.1, lon: 15.0, coords: vec(0.125) }),
+      mk('z_near_1', { site: 'OrderNearSite', lat: 50.1, lon: 15.0, coords: vec(0.127) }),
+    ];
+    const orderInputsB = [
+      ...baseRefs,
+      mk('z_far_0', { site: 'OrderFarSite', lat: 50.8, lon: 15.0, coords: vec(0.095) }),
+      mk('z_far_1', { site: 'OrderFarSite', lat: 50.8, lon: 15.0, coords: vec(0.097) }),
+      mk('a_near_0', { site: 'OrderNearSite', lat: 50.1, lon: 15.0, coords: vec(0.125) }),
+      mk('a_near_1', { site: 'OrderNearSite', lat: 50.1, lon: 15.0, coords: vec(0.127) }),
+    ];
+    assert.equal(pool.compileSiteStratumPools(orderInputsA, opts).siteAnchors.some(a => a.site === 'OrderFarSite' && !a.excludeFromKde), false);
+    assert.equal(pool.compileSiteStratumPools(orderInputsB, opts).siteAnchors.some(a => a.site === 'OrderFarSite' && !a.excludeFromKde), false);
+  });
 });
 
 describe('Calibrated Track B Procrustes Site-Average (<= 0.0050) vs Singleton (<= 0.0120) CV Gate', () => {

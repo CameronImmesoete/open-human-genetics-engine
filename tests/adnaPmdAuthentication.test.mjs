@@ -65,8 +65,8 @@ function assertDeepFrozenNoNegZero(val, label) {
 
 describe('v4.8.5 Architecture: 0 B Eager Root FLJS, <=450 LOC, 180 Exports, G25-Free Closure, & Verified DOIs', () => {
   it('exports ./adna-pmd-authentication lazily at 0 B FLJS with zero G25/shard deps and verified non-preprint DOIs', () => {
-    assert.equal(pkg.version, '4.10.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.10.0');
+    assert.equal(pkg.version, '4.11.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
     assert.equal(Object.keys(pkg.exports).length, 180);
     assert.equal(pkg.exports['./adna-pmd-authentication'].import, './dist/adnaPmdAuthentication.js');
     assert.equal(pkg.exports['./adna-pmd-authentication'].types, './dist/adnaPmdAuthentication.d.ts');

@@ -2279,8 +2279,32 @@ export function compileSiteStratumPools(
     }
   }
 
-  // Stage 5C: Tier 2 k=5 geodesic neighbor concordance guard (strictly same-epoch neighbors)
+  const EPOCH_ORDER_INDEX: Readonly<Record<SiteStratumEpoch, number>> = {
+    prehistoric: 0,
+    copper_bronze: 1,
+    iron_age: 2,
+    migration: 3,
+    medieval: 4,
+    early_modern: 5,
+  };
+
+  // Stage 5C: Tier 2 k=5 geodesic neighbor concordance guard (strictly same-epoch neighbors;
+  // symmetric two-pass fixed-point so corroboration is invariant to burial ID and epoch/cell order
+  // and never accepts an anchor Stage 5C itself quarantines or an unscreened cross-scope Tier 3 traveler).
+  const sparseT2Pending: {
+    anchor: MutableAnchor;
+    cellKey: string;
+    ep: SiteStratumEpoch;
+    sc: RegionalWorldScopeId;
+    epIdx: number;
+    list: MutableAnchor[];
+  }[] = [];
+  const unconditionalT2Quarantines: MutableAnchor[] = [];
+
+  // Pass 1: Evaluate k=5 for all active Tier 2 anchors across all cells before mutating excludeFromKde
   for (const [cellKey, list] of tier12ByCell.entries()) {
+    const [ep, sc] = cellKey.split('|') as [SiteStratumEpoch, RegionalWorldScopeId];
+    const epIdx = EPOCH_ORDER_INDEX[ep];
     const activeT1 = list.filter(a => !a.excludeFromKde && a.anchorTier === 'tier1_site_pool');
     const activeT12 = list.filter(a => !a.excludeFromKde);
     for (const a of list) {
@@ -2295,15 +2319,98 @@ export function compileSiteStratumPools(
           ? maxT2
           : Math.min(maxT2, SITE_STRATUM_POOL_CONSTANTS.tier2K5SpreadMultiplier * k5.sigma);
         if (k5.residual > limit + 1e-12) {
-          a.anchorTier = 'quarantined_traveler';
-          a.isOutlier = true;
-          a.excludeFromKde = true;
-          a.empiricalBayesWeight = 0;
-          a.quarantineReason = 'tier2_k5_geodesic_discordant';
+          if (allowSparseCrossEpochReference && k5.nearestKm > LOCAL_CORROBORATION_KM) {
+            sparseT2Pending.push({ anchor: a, cellKey, ep, sc, epIdx, list });
+          } else {
+            unconditionalT2Quarantines.push(a);
+          }
         }
       }
     }
-    void cellKey;
+  }
+  for (const a of unconditionalT2Quarantines) {
+    a.anchorTier = 'quarantined_traveler';
+    a.isOutlier = true;
+    a.excludeFromKde = true;
+    a.empiricalBayesWeight = 0;
+    a.quarantineReason = 'tier2_k5_geodesic_discordant';
+  }
+
+  // Pass 2: Fixed-point sparse-subregion local corroboration over remaining pending Tier 2 anchors
+  if (sparseT2Pending.length > 0) {
+    const minSepKm = Math.max(maxSiteRadiusKm, tier3MinGapKm);
+    // Pre-screen same-cell Tier 3 candidates for cross-scope margin and regional Mahalanobis eligibility
+    const cleanT3ByCell = new Map<string, SiteBurialInput[]>();
+    const getCleanT3 = (cellKey: string, ep: SiteStratumEpoch, sc: RegionalWorldScopeId): readonly SiteBurialInput[] => {
+      const cached = cleanT3ByCell.get(cellKey);
+      if (cached) return cached;
+      const raw = tier3CandidatesByCell.get(cellKey) ?? [];
+      const model = mahaModelByCell.get(cellKey) ?? null;
+      const screened: SiteBurialInput[] = [];
+      for (const t3 of raw) {
+        const b = t3.burial;
+        if (!b.coords) continue;
+        const margin = evalCrossScopeMargin(ep, sc, b.coords);
+        if (margin !== null && margin < SITE_STRATUM_POOL_CONSTANTS.regionalCrossScopeMarginThreshold) {
+          continue;
+        }
+        if (model && evalRegionalMahalanobisD2(b.coords, model) > tier3MahaThreshold) {
+          continue;
+        }
+        screened.push(b);
+      }
+      cleanT3ByCell.set(cellKey, screened);
+      return screened;
+    };
+
+    for (let round = 0; round < sparseT2Pending.length; round++) {
+      const toQuarantine: MutableAnchor[] = [];
+      for (const item of sparseT2Pending) {
+        const a = item.anchor;
+        if (a.excludeFromKde) continue;
+        let locallyCorroborated = false;
+        for (const other of item.list) {
+          if (other.id === a.id || other.excludeFromKde) continue;
+          const km = haversineDistanceKm(a.lat, a.lon, other.lat, other.lon);
+          if (km > minSepKm + 1e-9 && km <= LOCAL_CORROBORATION_KM && euclidean25(a.coords, other.coords) <= 0.065) {
+            locallyCorroborated = true;
+            break;
+          }
+        }
+        if (!locallyCorroborated) {
+          const screenedT3 = getCleanT3(item.cellKey, item.ep, item.sc);
+          for (const b of screenedT3) {
+            const km = haversineDistanceKm(a.lat, a.lon, b.lat, b.lon);
+            if (km > minSepKm + 1e-9 && km <= LOCAL_CORROBORATION_KM && euclidean25(a.coords, b.coords!) <= 0.065) {
+              locallyCorroborated = true;
+              break;
+            }
+          }
+        }
+        if (!locallyCorroborated) {
+          for (const adj of tier12Candidates) {
+            if (adj.id === a.id || adj.excludeFromKde || adj.worldScope !== item.sc) continue;
+            if (Math.abs(EPOCH_ORDER_INDEX[adj.epoch] - item.epIdx) > 1) continue;
+            const km = haversineDistanceKm(a.lat, a.lon, adj.lat, adj.lon);
+            if (km > minSepKm + 1e-9 && km <= LOCAL_CORROBORATION_KM && euclidean25(a.coords, adj.coords) <= 0.065) {
+              locallyCorroborated = true;
+              break;
+            }
+          }
+        }
+        if (!locallyCorroborated) {
+          toQuarantine.push(a);
+        }
+      }
+      if (toQuarantine.length === 0) break;
+      for (const a of toQuarantine) {
+        a.anchorTier = 'quarantined_traveler';
+        a.isOutlier = true;
+        a.excludeFromKde = true;
+        a.empiricalBayesWeight = 0;
+        a.quarantineReason = 'tier2_k5_geodesic_discordant';
+      }
+    }
   }
 
   // Stage 5D: Tier 3 high-coverage regional-concordant fill strictly > tier3MinGapKm from
@@ -2312,14 +2419,6 @@ export function compileSiteStratumPools(
   // temporally adjacent same-scope Tier 1/2 references (concordance check only, zero cross-epoch
   // EB shrinkage), a 2nd same-epoch local-corroboration pass, and Pass 3 distinct-site mutual
   // corroboration for sparse/far-gap subregions, gated by Stage 5E same-epoch LOO verification.
-  const EPOCH_ORDER_INDEX: Readonly<Record<SiteStratumEpoch, number>> = {
-    prehistoric: 0,
-    copper_bronze: 1,
-    iron_age: 2,
-    migration: 3,
-    medieval: 4,
-    early_modern: 5,
-  };
   const candidateAnchors: MutableAnchor[] = [...tier12Candidates];
   if (enableThreeTier) {
     const scopeActiveT12 = new Map<RegionalWorldScopeId, MutableAnchor[]>();
