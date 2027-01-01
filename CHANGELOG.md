@@ -2,6 +2,16 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.8.4] - 2026-12-31
+
+### Added
+
+- **Exact Metric-Space Ball-Tree Index & MCP Streaming Progress / Cooperative Cancellation (`src/metricIndex.ts`, `./metric-index`, `./metricIndex`, `scripts/ohge_metric_balltree.py`, `bin/g25-mcp.mjs`, `bin/g25-cli.mjs`, `scripts/bam-pileup-project-openpca25.py`, `tests/metricIndex.test.mjs`):**
+  - Added strictly lazy, zero-dependency, G25-free pure TypeScript Ball-Tree module `src/metricIndex.ts` (`178` total subpath exports, `0 B` eager root FLJS delta) storing flat `Float64Array` coordinates for `50,000+` `25D` pools with bit-exact Euclidean (`L2`) and Mahalanobis (`diagPrecision` or symmetric positive-definite Cholesky `precisionMatrix`) k-NN (`knn`, `radiusSearch`, `batchKnn`, `pairwiseDistance`, `computeDiagonalPrecision`, `bruteForceKnn`, `rankClosestReferences`), verified `>= 85%` distance pruning (`95.7%` on `50,000 x 25D` structured manifolds) and bit-exact IEEE-754 parity against brute-force `O(N)` scans using deterministic CPU-time checks (`process.cpuUsage()`).
+  - Added pure-NumPy Python companion `scripts/ohge_metric_balltree.py` (`MetricBallTree`, `distances`, `brute_force_knn`, `knn`, `radius_search`, `batch_match`, `--self-test` with `time.process_time()` CPU-time + `50,000 x 25D` bit-exact verification) and optional cooperative `cancel_event` / `on_progress` hooks in `scripts/bam-pileup-project-openpca25.py` (`harvest_manifest`).
+  - Wired Ball-Tree exact Euclidean/Mahalanobis matching (`--metric`, `--use-index`) into CLI `closest` and single/batch (`targets`) matching (`metric`, `diagPrecision`, `useIndex`) into MCP `g25_closest` / `ohge_closest`, alongside MCP `2024-11-05` `notifications/progress` frame streaming (`params._meta.progressToken`) and immediate cooperative `notifications/cancelled` (`-32800`) handling in `bin/g25-mcp.mjs` (`attachStdioLoop` + `handleMcpMessage`), staying strictly within the `check:bin-loc` ratchet (`0` shard/corpus edits).
+  - Added public-scrubbed CPU-time benchmarking, cooperative cancellation/progress, and clean-path diff hygiene standards to `CONTRIBUTING.md`, `.github/copilot-instructions.md`, and `docs/QUALITY_CONTRACT.md` Section 10.
+
 ## [4.8.3] - 2026-12-31
 
 ### Added

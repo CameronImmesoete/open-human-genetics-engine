@@ -26,35 +26,13 @@ import { V320_COMMAND_FLAGS, V320_COMMAND_NAMES, V320_HELP_LINES, dispatchV320Cl
 import { V330_COMMAND_FLAGS, V330_COMMAND_NAMES, V330_HELP_LINES, dispatchV330Cli } from './v330-cli.mjs';
 import { validateCliProvenanceFlags, writeCliProvenanceArtifacts } from './provenance-io.mjs';
 import {
-  ensureMtDnaBaselinesLoaded,
-  foldOpenBasisSourcesByGroup,
-  loadExtendedCorpus,
-  loadExtendedCorpusForRegion,
-  loadFrameMigrationModule,
-  loadLicenseMetaModule,
-  loadM64CitationsModule,
-  loadM64ManifestModule,
-  loadM64ShardFromDisk,
-  loadAncientPathogensModule,
-  loadGeneLanguageEntropyModule,
-  loadGhostAncestorsModule,
-  loadPaleodietCnvModule,
-  loadRecombinationAtlasModule,
-  loadPangenomeBiasModule,
-  loadDomesticateComigrationModule,
-  loadAdnaTaphonomyModule,
-  loadLanguageAtlasModule,
-  loadArgTreeExplorerModule,
-  loadArchaicDesertsModule,
-  loadSelectionSvLabModule,
-  loadNonClinicalRsidModule,
-  loadOpenBasisPaneModule,
-  loadPhylotreeAuditorModule,
-  loadPrehistoricAtlasOnce,
-  loadRsidExplorerModule,
-  loadSexBiasedMobilityModule,
-  loadShardsModule,
-  resolvePeripheryAddedGroups,
+  ensureMtDnaBaselinesLoaded, foldOpenBasisSourcesByGroup, loadExtendedCorpus, loadExtendedCorpusForRegion,
+  loadFrameMigrationModule, loadLicenseMetaModule, loadM64CitationsModule, loadM64ManifestModule, loadM64ShardFromDisk,
+  loadAncientPathogensModule, loadGeneLanguageEntropyModule, loadGhostAncestorsModule, loadPaleodietCnvModule,
+  loadRecombinationAtlasModule, loadPangenomeBiasModule, loadDomesticateComigrationModule, loadAdnaTaphonomyModule,
+  loadLanguageAtlasModule, loadArgTreeExplorerModule, loadArchaicDesertsModule, loadSelectionSvLabModule,
+  loadNonClinicalRsidModule, loadOpenBasisPaneModule, loadPhylotreeAuditorModule, loadPrehistoricAtlasOnce,
+  loadRsidExplorerModule, loadSexBiasedMobilityModule, loadShardsModule, loadMetricIndexModule, resolvePeripheryAddedGroups,
 } from './shard-loader.mjs';
 
 export const PACKAGE_NAME = g25.G25_ENGINE_MANIFEST.packageName;
@@ -225,7 +203,7 @@ const COMMAND_ALLOWED_FLAGS = Object.freeze({
   'territories': new Set(['epoch', 'era', 'granularity', 'region', 'scope', 'extended', 'include-periphery']),
   'admixture': new Set(['target', 'scope', 'preset', 'granularity', 'adc', 'exclude', 'add', 'include-periphery']),
   'ghost': new Set(['target', 'subtract', 'scope', 'preset', 'granularity', 'adc', 'exclude', 'add']),
-  'closest': new Set(['target', 'period', 'limit', 'query', 'scope', 'extended']),
+  'closest': new Set(['target', 'period', 'limit', 'query', 'scope', 'extended', 'metric', 'use-index']),
   'kriging': new Set([
     'target',
     'epoch',
@@ -1492,6 +1470,8 @@ async function cmdClosest(flags) {
   const target = resolveTarget(flags.target, ext);
   const period = validateEnum(flags.period ?? 'all', VALID_PERIODS, '--period');
   const limit = parsePositiveInt(flags.limit, 10, 1, 500, '--limit');
+  const metric = validateEnum(flags.metric ?? 'euclidean', new Set(['euclidean', 'mahalanobis']), '--metric');
+  const useIndex = validateEnum(flags['use-index'] ?? 'auto', new Set(['auto', 'balltree', 'bruteforce']), '--use-index');
   const query = typeof flags.query === 'string' ? flags.query.trim() : '';
 
   const rawModern = ext ? ext.ALL_MODERN_POPULATIONS : g25.MODERN_POPULATIONS;
@@ -1499,11 +1479,20 @@ async function cmdClosest(flags) {
   const modPool = scope ? g25.filterModernByScope(rawModern, scope) : rawModern;
   const ancPool = scope ? g25.filterAncientByScope(rawAncient, scope) : rawAncient;
   const references = g25.buildDefaultReferenceList(modPool, ancPool);
-  const matches = g25.computeClosestPopulations(target.coords, references, {
-    period,
-    query: query || undefined,
-    limit,
-  });
+  let matches;
+  let indexMeta = null;
+  if (metric !== 'euclidean' || useIndex !== 'auto' || references.length >= 2048) {
+    const mi = await loadMetricIndexModule();
+    const filtered = mi.filterClosestReferences(references, period, query || undefined);
+    const diagPrecision = metric === 'mahalanobis' && filtered.length > 0 ? mi.computeDiagonalPrecision(filtered.map(r => r.coords)) : undefined;
+    const ranked = mi.rankClosestReferences(filtered, [target.coords], limit, { metric, diagPrecision, useIndex });
+    matches = ranked.runs[0].matches;
+    if (metric !== 'euclidean' || useIndex !== 'auto') {
+      indexMeta = { metric: ranked.metric, indexKind: ranked.indexKind, nodesVisited: ranked.runs[0].nodesVisited, distanceEvaluations: ranked.runs[0].distanceEvaluations, prunedNodes: ranked.runs[0].prunedNodes };
+    }
+  } else {
+    matches = g25.computeClosestPopulations(target.coords, references, { period, query: query || undefined, limit });
+  }
 
   const rows = matches.map((m, idx) => ({
     rank: idx + 1,
@@ -1526,6 +1515,7 @@ async function cmdClosest(flags) {
     period,
     query: query || null,
     limit,
+    ...(indexMeta ? { indexMeta } : {}),
     count: rows.length,
     matches: rows,
   };

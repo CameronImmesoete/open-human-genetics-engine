@@ -58,6 +58,7 @@ export const loadArgTreeExplorerModule = createLazyLoader('../dist/argTreeExplor
 export const loadArchaicDesertsModule = createLazyLoader('../dist/archaicDeserts.js');
 export const loadSelectionSvLabModule = createLazyLoader('../dist/selectionSvLab.js');
 export const loadProvenanceModule = createLazyLoader('../dist/provenance.js');
+export const loadMetricIndexModule = createLazyLoader('../dist/metricIndex.js');
 
 export async function ensureMtDnaBaselinesLoaded() {
   if (!cachedMtDnaLoaded) {
