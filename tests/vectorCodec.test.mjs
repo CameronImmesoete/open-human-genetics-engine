@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { NON_PRIOR59_DIST_FILE_SET } from './helpers/parityManifest.mjs';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -916,62 +917,7 @@ describe('H2-B-15 / H2-B-10: Delta-ZigZag Varint Polygon Codec, SHA-256 Bit-Exac
     // and v2.1.0 Studio 11 frontier subpaths), and enforce strict raw byte ceilings on lazy shards.
     const distDir = new URL('../dist/', import.meta.url);
     const jsFiles = readdirSync(distDir).filter(f => f.endsWith('.js'));
-    const lazySubpathFiles = new Set([
-      'rsidExplorer.js',
-      'rsidExplorerShard.js',
-      'rsidExplorerTypes.js',
-      'rsidExplorerNonClinical.js',
-      'openBasisPane.js',
-      'frameMigration.js',
-      'sexBiasedMobility.js',
-      'phylotreeAuditor.js',
-      'phylotreeAuditorShard.js',
-      'parsers.js',
-      'licenseMeta.js',
-      'ohgeCrypto.js',
-      'ohgeDecode.js',
-      'm64Manifest.js',
-      'm64Citations.js',
-      'm64Loader.js',
-      'ancientPathogens.js',
-      'geneLanguageEntropy.js',
-      'ghostAncestors.js',
-      'paleodietCnv.js',
-      'recombinationAtlas.js',
-      'pangenomeBias.js',
-      'domesticateComigration.js',
-      'adnaTaphonomy.js',
-      'languageAtlas.js',
-      'languageAtlasShard.js',
-      'argTreeExplorer.js',
-      'archaicDeserts.js',
-      'selectionSvLab.js',
-      'rsidExplorerNonClinicalShard.js',
-      'multiComponentAffinity.js',
-      'ohgeV2.js',
-      'm73Manifest.js',
-      'm73Loader.js',
-      'mtdnaMacroClade.js',
-      'deltaZigZagCodec.js',
-      'm89Manifest.js',
-      'm89Citations.js',
-      'm89Loader.js',
-      'hervKPhylogeny.js',
-      'imputationBiasLab.js',
-      'multiAncestryFinemap.js',
-      'radiocarbonCurvesShard.js',
-      'radiocarbonReservoirBayes.js',
-      'trackBProcrustes.js',
-      'centromereHorDynamics.js',
-      'xparDosageEvolution.js',
-      'mitonuclearDisequilibrium.js',
-      'rohEndogamyLab.js',
-      'pcaMissingnessLab.js',
-      'qpadmFdrSslAuditor.js',
-      'structuredCoalescentIicr.js',
-      'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
-      'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
-    ]);
+    const lazySubpathFiles = NON_PRIOR59_DIST_FILE_SET;
     let coreAndPriorJsBytes = 0;
     for (const f of jsFiles) {
       if (!lazySubpathFiles.has(f)) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { EXPECTED_CLI_COMMAND_COUNT, EXPECTED_ENGINE_VERSION } from './helpers/parityManifest.mjs';
+import { EXPECTED_CLI_COMMAND_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_MCP_TOOL_COUNT } from './helpers/parityManifest.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -1418,7 +1418,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     assert.deepEqual((await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'ping' })).result, {});
 
     const listResp = await handleMcpMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
-    assert.equal(listResp.result.tools.length, 53);
+    assert.equal(listResp.result.tools.length, EXPECTED_MCP_TOOL_COUNT);
 
     // Verify new v2.0.0 MCP tools + backwards-compatible g25_* / ohge_* aliases + ancestral Y-DNA
     for (const call of [
