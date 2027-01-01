@@ -47,6 +47,7 @@ const ARCHIVE_PRIORITY = new Map([
   ['minotaur-archive', 3],
   ['community-archive', 2],
   ['poseidon-2026-pr', 2],
+  ['ena-bam-v410', 2],
   ['zenodo-v490', 2],
   ['ena-bam-v490', 2],
   ['ena-bam-v481', 2],
@@ -64,6 +65,7 @@ const ARCHIVE_PRIORITY = new Map([
   ['metu-zenodo-2026', 1],
 ]);
 const V440_EXTERNAL_ARCHIVES = new Set([
+  'ena-bam-v410',
   'zenodo-v490',
   'ena-bam-v490',
   'ena-bam-v481',
@@ -78,6 +80,8 @@ const V440_EXTERNAL_ARCHIVES = new Set([
   'zenodo-v440-cc0',
 ]);
 const PACKAGE_VERIFIED_DOI = new Map([
+  ['StMarysCity2026_CurrBiol', '10.1016/j.cub.2026.04.046'],
+  ['LowerAustriaEBA2025_NatComm', '10.1038/s41467-025-67906-y'],
   ['Ladakh2026_India_SciAdv', '10.1126/sciadv.aeb3636'],
   ['SouthKorea2026_ImdangJoyeong_SciAdv', '10.1126/sciadv.ady8614'],
   ['MedievalIbiza2026_NatComm', '10.1038/s41467-026-70615-9'],
@@ -325,6 +329,7 @@ const V440_POOL_OPTIONS = V460_POOL_OPTIONS;
 
 /** Crossref HTTP-200 live-verified peer-reviewed journal DOIs available for v4.5.0 external & archive harvests (emitted only when cited -> zero orphans). */
 const EXTRA_VERIFIED_CITATIONS = Object.freeze([
+  ['10.1016/j.cub.2026.04.046', 'Harney et al.', 2026, "The genetic legacy of the 17th-century colonial capital of St. Mary's City", 'Current Biology'],
   ['10.1186/s12915-025-02287-8', 'Yang et al.', 2025, 'Refining the genetic structure and admixture history of Hmong-Mien populations', 'BMC Biology'],
   ['10.1126/sciadv.aeb3636', 'Patterson et al.', 2026, 'Ancient genomes from Ladakh reveal 2800-year-old admixture between Tibetans and South Asians', 'Science Advances'],
   ['10.1038/s41467-026-70615-9', 'Rodríguez-Varela et al.', 2026, 'Analysis of medieval burials from Ibiza reveals genetic and pathogenic diversity during the Islamic period', 'Nature Communications'],
@@ -406,6 +411,8 @@ export const RECOVERED_VERIFIED_SITES = Object.freeze([
   [/\bkibber\b/i, { country: 'India', site: 'Kibber (Himachal Pradesh)', lat: 32.332, lon: 78.008, worldScope: 'south_asia' }],
   [/\bsanglung\b/i, { country: 'India', site: 'Sanglung (Himachal Pradesh)', lat: 32.25, lon: 78.05, worldScope: 'south_asia' }],
   [/\btashigang\b/i, { country: 'India', site: 'Tashigang (Himachal Pradesh)', lat: 32.3, lon: 78.04, worldScope: 'south_asia' }],
+  [/\bkanam\b/i, { country: 'India', site: 'Kanam (Himachal Pradesh)', lat: 31.6739, lon: 78.4481, worldScope: 'south_asia', requireCountry: true }],
+  [/\blippa\b/i, { country: 'India', site: 'Lippa (Himachal Pradesh)', lat: 31.6589, lon: 78.3822, worldScope: 'south_asia', requireCountry: true }],
   [/\bsamdzong\b/i, { country: 'Nepal', site: 'Samdzong (Upper Mustang)', lat: 29.217, lon: 83.983, worldScope: 'south_asia' }],
   [/\bnuwayrat\b/i, { country: 'Egypt', site: 'Nuwayrat (Beni Hasan, Minya)', lat: 27.93, lon: 30.88, worldScope: 'mena' }],
   [/\bdigomi\b/i, { country: 'Georgia', site: 'Digomi (Treli)', lat: 41.773, lon: 44.765, worldScope: 'mena' }],
@@ -695,6 +702,63 @@ export function isBetterProjection(cand, cur) {
   const uc = projectionCuratedRank(cur);
   if (cc !== uc) return cc > uc;
   return isHigherSnpProjection(cand, cur);
+}
+
+/**
+ * Pure burial groupId formatter ensuring every named burial terminates with its lowercase
+ * sample code (even when the site/sample name already appears in TitleCase mid-label, e.g.
+ * `India_Kibber_Modern` + `Kibber` -> `India_Kibber_Modern_kibber`) so `namesBurial()` and
+ * `carriesPersonCode()` never silently reject valid archive burials.
+ */
+export function formatBurialGroupId(baseGroup, sampleCode) {
+  const bg = String(baseGroup ?? '').trim();
+  const sc = String(sampleCode ?? '').trim().toLowerCase();
+  if (!bg || !sc) return bg;
+  if (bg.endsWith(`_${sc}`) || bg.toLowerCase() === sc) return bg;
+  return `${bg}_${sc}`;
+}
+
+function parseStrictFiniteNumber(raw) {
+  if (raw === null || raw === undefined || typeof raw === 'boolean') return Number.NaN;
+  if (typeof raw === 'string' && raw.trim() === '') return Number.NaN;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+/**
+ * Pure burial date-window resolver. Prefers finite archive-ledger `person.date` (`[lo, hi]`),
+ * and when `person.date` is absent/non-finite (`NaN`/null/blank), universally falls back to finite
+ * `bestProj.dateMedian` or the midpoint `Math.round(0.5 * (dateStart + dateStop))` whenever
+ * `0 <= dateStop - dateStart <= maxSpanYears` (default 1000 yr). Fails closed on reversed spans.
+ */
+export function resolveBurialDateWindow(person, bestProj, maxSpanYears = 1000) {
+  const pDate = parseStrictFiniteNumber(person?.date);
+  if (Number.isFinite(pDate)) {
+    const dateMeanCe = Math.round(pDate);
+    const pLo = parseStrictFiniteNumber(person?.lo);
+    const pHi = parseStrictFiniteNumber(person?.hi);
+    const cal14cMinCe = Number.isFinite(pLo) ? Math.round(Math.min(pLo, dateMeanCe)) : dateMeanCe;
+    const cal14cMaxCe = Number.isFinite(pHi) ? Math.round(Math.max(pHi, dateMeanCe)) : dateMeanCe;
+    return { dateMeanCe, cal14cMinCe, cal14cMaxCe, source: 'ledger' };
+  }
+  if (!bestProj) return null;
+  const ds = parseStrictFiniteNumber(bestProj.dateStart);
+  const de = parseStrictFiniteNumber(bestProj.dateStop);
+  const dm = parseStrictFiniteNumber(bestProj.dateMedian);
+  if (Number.isFinite(ds) && Number.isFinite(de) && de < ds) return null;
+  const hasSpan = Number.isFinite(ds) && Number.isFinite(de);
+  if (Number.isFinite(dm)) {
+    const dateMeanCe = Math.round(dm);
+    const cal14cMinCe = hasSpan ? Math.round(Math.min(ds, dateMeanCe)) : dateMeanCe;
+    const cal14cMaxCe = hasSpan ? Math.round(Math.max(de, dateMeanCe)) : dateMeanCe;
+    if (dateMeanCe >= -3000 && cal14cMaxCe - cal14cMinCe > maxSpanYears) return null;
+    return { dateMeanCe, cal14cMinCe, cal14cMaxCe, source: 'projection_median' };
+  }
+  if (hasSpan && de - ds <= maxSpanYears) {
+    const dateMeanCe = Math.round(0.5 * (ds + de));
+    return { dateMeanCe, cal14cMinCe: Math.round(ds), cal14cMaxCe: Math.round(de), source: 'projection_midpoint' };
+  }
+  return null;
 }
 
 /**
@@ -1095,31 +1159,57 @@ function countriesCompatible(a, b) {
   return false;
 }
 
-export function candidateCidsForBurial(row, ledgerPerson) {
+const KINSHIP_LABEL_ANNOT_RE =
+  /(?:^|[._-])(?:[123]d(?:\.or\.[123]d)?\.)?(?:rel|brother|sister|father|mother|son|daughter|parent|sibling|twin|child)\.[A-Za-z0-9]+/gi;
+const ALPHA_TAIL_STOP_RE =
+  /^(?:modern|medieval|ancient|neolithic|mesolithic|paleolithic|bronze|iron|copper|roman|greek|published|merged|shotgun|outlier|contam|lowcov|unknown|none|period|profile|sample|burial|grave|tomb|cave|site|north|south|east|west|central|early|middle|late|final|upper|lower|high|post|pre)$/i;
+
+function stripKinshipLabelAnnotations(row) {
+  const cleanGid = String(row.groupId ?? '').replace(KINSHIP_LABEL_ANNOT_RE, '');
+  const cleanDisp = String(row.display ?? '').replace(KINSHIP_LABEL_ANNOT_RE, '');
+  return { ...row, groupId: cleanGid, display: cleanDisp };
+}
+
+export function candidateCidTiersForBurial(row, ledgerPerson) {
   const authoritative = new Set();
-  if (ledgerPerson?.ids) {
+  const fallback = new Set();
+  const hasLedgerIds = Array.isArray(ledgerPerson?.ids) && ledgerPerson.ids.length > 0;
+  if (hasLedgerIds) {
     for (const id of ledgerPerson.ids) {
       for (const c of expandMergedSampleIds(id)) authoritative.add(c);
     }
   }
-  for (const tok of extractSampleIdTokens(row)) {
+  const cleanRow = stripKinshipLabelAnnotations(row);
+  for (const tok of extractSampleIdTokens(cleanRow)) {
     const bare = tok.includes(':') ? tok.slice(tok.indexOf(':') + 1) : tok;
-    for (const c of expandMergedSampleIds(bare)) authoritative.add(c);
+    for (const c of expandMergedSampleIds(bare)) {
+      if (hasLedgerIds) {
+        if (!authoritative.has(c)) fallback.add(c);
+      } else {
+        authoritative.add(c);
+      }
+    }
   }
-  const fallback = new Set();
-  const tr = extractTrailingSampleToken(row.groupId);
+  const tr = extractTrailingSampleToken(cleanRow.groupId);
   if (tr && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(tr)) {
     for (const c of expandMergedSampleIds(tr)) {
       if (!authoritative.has(c)) fallback.add(c);
     }
   }
-  const tail = row.groupId.split('_').at(-1);
+  const tail = cleanRow.groupId.split('_').at(-1);
   if (tail && tail.length >= 3 && /\d/.test(tail) && /[A-Za-z]/.test(tail) && !/^(?:a\d{4}|ad\d+|bc\d+|p\d+)$/i.test(tail)) {
     for (const c of expandMergedSampleIds(tail)) {
       if (!authoritative.has(c)) fallback.add(c);
     }
   }
-  const strippedLib = row.groupId.replace(/_(?:a\d{4}(?:_[a-z])?|ss|udg|half|sg|dg|ag|wga)$/i, '');
+  // Preserve validated trailing lowercase alpha-only sample codes emitted by formatBurialGroupId()
+  // (e.g., _kibber, _tashigang, _tenpellhellenisticeroman) so rebuilds remain 100% idempotent.
+  if (tail && /^[a-z]{4,}$/.test(tail) && !ALPHA_TAIL_STOP_RE.test(tail)) {
+    for (const c of expandMergedSampleIds(tail)) {
+      if (!authoritative.has(c)) fallback.add(c);
+    }
+  }
+  const strippedLib = cleanRow.groupId.replace(/_(?:a\d{4}(?:_[a-z])?|ss|udg|half|sg|dg|ag|wga)$/i, '');
   const mergedTail = strippedLib.match(/(?:^|_)([A-Za-z]{2,4}\d{3}[_-]\d{3}[._-]mer(?:ged)?)$/i);
   if (mergedTail) {
     for (const c of expandMergedSampleIds(mergedTail[1])) {
@@ -1133,7 +1223,7 @@ export function candidateCidsForBurial(row, ledgerPerson) {
     }
   }
   if (ledgerPerson) {
-    const strippedDate = row.groupId.replace(/_(?:bc|ad|bce|ce)_\d+(?:_[a-z])?$/i, '');
+    const strippedDate = cleanRow.groupId.replace(/_(?:bc|ad|bce|ce)_\d+(?:_[a-z])?$/i, '');
     const stTail = strippedDate.split('_').at(-1);
     if (stTail && stTail.length >= 3 && /\d/.test(stTail) && /[A-Za-z]/.test(stTail)) {
       for (const c of expandMergedSampleIds(stTail)) {
@@ -1143,7 +1233,7 @@ export function candidateCidsForBurial(row, ledgerPerson) {
   }
   const GENERIC_MULTI_TAIL_RE =
     /^(?:a\d{4}|ad\d+|bc\d+|bce\d+|ce\d+|p\d+|[eyl]\d+[elt]\d+|y\d+e\d+t\d+|(?:arch|hel|rom|cl|lba|eba|mba|ia|ba|ne|en|mn|ln|crowd)\d+)$/i;
-  let strippedMulti = row.groupId;
+  let strippedMulti = cleanRow.groupId;
   for (let pass = 0; pass < 3; pass++) {
     const next = strippedMulti
       .replace(/_(?:bc|ad|bce|ce)_\d+(?:_[a-z])?$/i, '')
@@ -1171,22 +1261,12 @@ export function candidateCidsForBurial(row, ledgerPerson) {
       }
     }
   }
-  return [...authoritative, ...fallback];
+  return { authoritative: [...authoritative], fallback: [...fallback] };
 }
 
-function candidateCidTiersForBurial(row, ledgerPerson) {
-  const authoritative = new Set();
-  if (ledgerPerson?.ids) {
-    for (const id of ledgerPerson.ids) {
-      for (const c of expandMergedSampleIds(id)) authoritative.add(c);
-    }
-  }
-  for (const tok of extractSampleIdTokens(row)) {
-    const bare = tok.includes(':') ? tok.slice(tok.indexOf(':') + 1) : tok;
-    for (const c of expandMergedSampleIds(bare)) authoritative.add(c);
-  }
-  const all = candidateCidsForBurial(row, ledgerPerson);
-  return { authoritative: [...authoritative], fallback: all.filter(c => !authoritative.has(c)) };
+export function candidateCidsForBurial(row, ledgerPerson) {
+  const { authoritative, fallback } = candidateCidTiersForBurial(row, ledgerPerson);
+  return [...authoritative, ...fallback];
 }
 
 /**
@@ -2541,12 +2621,11 @@ export async function buildOpenPca25M89Shards({
     if (country === 'Morocco' && lat > 35.9 && lon > -5.6 && lon < -1.0) continue;
     if (worldScope === 'sub_saharan_africa' && lat > 22.5) continue;
 
-    const dateMeanCe = Math.round(person.date);
-    if (!Number.isFinite(dateMeanCe) || dateMeanCe > 1850) continue;
+    const dateWin = resolveBurialDateWindow(person, bestProj);
+    if (!dateWin || !Number.isFinite(dateWin.dateMeanCe) || dateWin.dateMeanCe > 1850) continue;
+    const { dateMeanCe, cal14cMinCe, cal14cMaxCe } = dateWin;
     const epoch = epochOf(dateMeanCe);
     if (!epoch || !ANCIENT_EPOCHS.includes(epoch)) continue;
-    const cal14cMinCe = Number.isFinite(person.lo) ? Math.round(Math.min(person.lo, dateMeanCe)) : dateMeanCe;
-    const cal14cMaxCe = Number.isFinite(person.hi) ? Math.round(Math.max(person.hi, dateMeanCe)) : dateMeanCe;
     if (epoch !== 'prehistoric' && cal14cMaxCe - cal14cMinCe > 5000) continue;
 
     const cleanSite = cleanTextField(site.split('(')[0]).replace(/_+$/, '').slice(0, 72) || country;
@@ -2561,9 +2640,7 @@ export async function buildOpenPca25M89Shards({
       .replace(/^_+|_+$/g, '')
       .slice(0, 56);
     if (/^(?:ND|NA|NONE|UNKNOWN)$/i.test(baseGroup)) continue;
-    const groupId = baseGroup.toLowerCase().includes(sampleCode.toLowerCase())
-      ? baseGroup
-      : `${baseGroup}_${sampleCode.toLowerCase()}`;
+    const groupId = formatBurialGroupId(baseGroup, sampleCode);
 
     const rawDisp = cleanSite === country ? `${country} ${groupId}` : `${country} ${cleanSite} ${groupId}`;
     const display = yNorm.dedupeLeadingCountryPrefix(rawDisp, country);
@@ -2704,9 +2781,7 @@ export async function buildOpenPca25M89Shards({
       .replace(/[^A-Za-z0-9._-]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 56);
-    const groupId = baseGroup.toLowerCase().includes(sampleCode.toLowerCase())
-      ? baseGroup
-      : `${baseGroup}_${sampleCode.toLowerCase()}`;
+    const groupId = formatBurialGroupId(baseGroup, sampleCode);
     const rawDisp = `${recSite.country} ${recSite.site} ${groupId}`;
     const display = yNorm.dedupeLeadingCountryPrefix(rawDisp, recSite.country);
     const isOutlier =
@@ -2878,9 +2953,7 @@ export async function buildOpenPca25M89Shards({
       .replace(/^_+|_+$/g, '')
       .slice(0, 56);
     if (!baseGroup || /^(?:ND|NA|NONE|UNKNOWN)$/i.test(baseGroup)) continue;
-    const groupId = baseGroup.toLowerCase().includes(sampleCode.toLowerCase())
-      ? baseGroup
-      : `${baseGroup}_${sampleCode.toLowerCase()}`;
+    const groupId = formatBurialGroupId(baseGroup, sampleCode);
     const rawDisp = cleanSite === country ? `${country} ${groupId}` : `${country} ${cleanSite} ${groupId}`;
     const display = yNorm.dedupeLeadingCountryPrefix(rawDisp, country);
     const isOutlier =
@@ -3491,8 +3564,8 @@ export async function buildOpenPca25M89Shards({
   writeFileSync(path.join(REPO_ROOT, 'src', 'm89Citations.ts'), emitM89CitationsTs(usedCitRows), 'utf8');
 
   const manifestObj = {
-    schemaVersion: '4.9.0',
-    version: '4.9.0',
+    schemaVersion: '4.10.0',
+    version: '4.10.0',
     formatVersion: 2,
     deliveryTier: 'wave4_openpca25_3tier_ohge_v2',
     totalShards: entries.length,

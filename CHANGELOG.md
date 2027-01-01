@@ -2,6 +2,16 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.10.0] - 2027-01-01
+
+### Added
+
+- **Universal Local Matrix Metadata Recovery & Wave 4 PMD-Authenticated `OpenPCA-25` Harvest (`shards/m89/`, `src/m89Manifest.ts`, `src/manifest.ts`, `src/licenseMeta.ts`, `src/corpusShards.ts`, `NOTICE`, `scripts/build-m89-site-averages.mjs`, `scripts/check-archaeogenetics.mjs`, `docs/QUALITY_CONTRACT.md`, `tests/v360OpenPca25Shards.test.mjs`):**
+  - Hardened `scripts/build-m89-site-averages.mjs` with pure exported helpers `formatBurialGroupId` (appending trailing lowercase `_<sampleCode>` identifiers even when a sample/site name appears in TitleCase mid-label so `namesBurial()` never drops valid archive burials) and `resolveBurialDateWindow` (falling back universally from non-finite archive-ledger `person.date` to finite projection `dateMedian` or `(dateStart + dateStop) / 2` midpoint when `0 <= dateStop - dateStart <= 1000`), added verified Himachal Pradesh sites (`Kanam`, `Lippa`) to `RECOVERED_VERIFIED_SITES`, registered `ena-bam-v410`, and added Section 11 (Genotype-Matrix-First Harvest Governance and Universal Metadata Recovery) to `docs/QUALITY_CONTRACT.md`.
+  - Cut `south_asia` Migration HYDE 3.3 population-weighted deficit from `32.5x` to `24.7x` (`-24.0%`, `6 -> 8` active anchors, `11.9% -> 12.5%` `<= 350 km`, total `south_asia` anchors `38 -> 40`) by recovering Himachal Pradesh burials `India_Tashigang_EarlyMiddleAges_tashigang` (`798 CE`, `392k` SNPs) and `India_Kibber_Modern_kibber` (`806 CE`, `557k` SNPs, `10.1126/sciadv.adu9625`) plus upgrading Ladakh Old Lady Spider Cave burial `I36567` (`1.13M` SNPs, `10.1126/sciadv.aeb3636`).
+  - Added and upgraded `4` Medieval Islamic Ibiza burials (`ldo130`, `ldo136`, `ldo140`, `ldo141`, `10.1038/s41467-026-70615-9`), `13` PMD-authenticated Early Bronze Age Lower Austria 1240K burials (`155k-409k` SNPs, `10.1038/s41467-025-67906-y`), `16` Carpathian Basin Sarmatian/Hun burials (`10.1016/j.cell.2025.05.009`), and `8` Cusco/Machu Picchu Inca burials (`10.1126/sciadv.adg3377`).
+  - Rebuilt all `86` `.ohge v2` M89 shards + `shared-dict.ohge` (`1,512,735 B <= 2,600,000 B`, `49.12 B/row`, 25D RMSE `0.0000261`): `30,798` total rows (`+38`) / `71,189` unique individuals (`+27`), `18,611` native `OpenPCA-25` ancient burials (`+47`, `0` lost coords across all `19,228` existing Track B burials), `4,826` active 3-Tier anchors (`+11`: `1,372` T1 / `820` T2 / `2,634` T3; `4,306` `OpenPCA-25` + `520` Legacy G25), `4,483` modern rows (`709` `OpenPCA-25`), `449` zero-orphan DOIs, `4,817` LOO-audited (`maxT1 = 0.4988`, `maxT2 = 0.2179`, `maxT3 = 0.1753`), and exact `0.000000` KDE delta (`502` tests across `38` files).
+
 ## [4.9.0] - 2026-12-31
 
 ### Added

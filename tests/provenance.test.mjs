@@ -46,8 +46,8 @@ function collectTransitiveJsDeps(entryAbs, visited = new Set()) {
 
 describe('v4.8.3 Architecture: 0 B Eager Root FLJS & G25-Free Provenance Subpath', () => {
   it('exports ./provenance lazily at 0 B eager root FLJS and zero G25/shard transitive deps', () => {
-    assert.equal(pkg.version, '4.9.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.9.0');
+    assert.equal(pkg.version, '4.10.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.10.0');
     assert.ok(pkg.exports['./provenance'], 'Missing ./provenance subpath export');
     assert.equal(pkg.exports['./provenance'].import, './dist/provenance.js');
     assert.equal(pkg.exports['./provenance'].types, './dist/provenance.d.ts');
@@ -169,7 +169,7 @@ describe('v4.8.3 W3C PROV-DM JSON-LD & RO-Crate 1.1 Envelope Builder + Verifier'
     });
 
     assert.equal(prov.canonicalizeJson(env1), prov.canonicalizeJson(env2));
-    assert.equal(env1.engine.version, '4.9.0');
+    assert.equal(env1.engine.version, '4.10.0');
     assert.equal(env1.engine.license, 'Apache-2.0');
     assert.equal(env1.corpusManifest.m89TotalShards, 86);
     assert.match(env1.corpusManifest.corpusManifestSha256, /^[0-9a-f]{64}$/);
