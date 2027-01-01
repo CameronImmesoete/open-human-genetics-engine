@@ -2,6 +2,15 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.9.0] - 2026-12-31
+
+### Added
+
+- **OpenPCA-25 Wave 3 Ancient & Modern Harvest & Relocation/Multi-Ethnic Pipeline Hardening (`shards/m89/`, `src/m89Manifest.ts`, `src/m89Citations.ts`, `src/licenseMeta.ts`, `src/corpusShards.ts`, `NOTICE`, `scripts/build-m89-site-averages.mjs`, `scripts/check-archaeogenetics.mjs`, `tests/v360OpenPca25Shards.test.mjs`):**
+  - Hardened `scripts/build-m89-site-averages.mjs` with pure exported helpers `resolveGuardedRelocation` (`placeProblems` + `placeFromLabel` pre-flight guard preventing coarse study coordinates from displacing verified site-level coordinates), `selectAdmittedModernGeoGroups` (preserving every distinct ethnic population published under a shared `(country, DOI)` while keeping exact `(country, groupId)` and pre-existing Track B `(country, DOI)` deduplication), and `isHigherCuratedSnpProjection` + 3-level `projectionNonCriticalRank` (`2`: healthy `VALID_AADR_ASSESS` with `basisSnpCount / snpCount >= 0.16` vs `OpenPCA-25` 1240K theoretical `0.218`, `1`: `Questionable` or strand-depleted `< 0.16` non-critical, `0`: `CRITICAL`/`CONTAMINATED`/`FAIL`/`IGNORE`/unknown) preventing both `Questionable`-over-`Pass` and `CRITICAL`-over-`Pass` bypasses while rescuing strand-mismatched community projections (`+28` active zero-anomaly anchors), and registered `zenodo-v490`/`ena-bam-v490` priorities with Crossref-verified peer-reviewed DOIs.
+  - Projected and upgraded PMD-authenticated native `OpenPCA-25` (`basisCode = 3`) burials across Ladakh 2026 South Asia (`10.1126/sciadv.aeb3636`, cutting `south_asia` Migration HYDE 3.3 deficit from `39.0x` to `32.5x` with Old Lady Spider Cave coordinates preserved), Early Bronze Age Lower Austria (`10.1038/s41467-025-67906-y`, `10` 1240K upgrades), Three-Kingdoms Korea Imdang-Joyeong (`10.1126/sciadv.ady8614`), and Medieval Piast Poland (`10.1038/s41467-026-71457-1`), alongside all `6` distinct Guizhou Hmong-Mien modern ethnic populations (`10.1186/s12915-025-02287-8`, Zenodo `15285377`, `n = 164` individuals).
+  - Rebuilt all `86` `.ohge v2` M89 shards + `shared-dict.ohge` (`1,510,230 B <= 2,600,000 B`, `49.10 B/row`, 25D RMSE `0.0000261`): `30,760` total rows (`+46`) / `71,162` unique individuals (`+176`), `18,564` native `OpenPCA-25` ancient burials (`+23`), `4,815` active 3-Tier anchors (`+28`: `1,368` T1 / `823` T2 / `2,624` T3; `4,295` `OpenPCA-25` + `520` Legacy G25), `4,483` modern rows (`709` `OpenPCA-25`), `449` zero-orphan DOIs, `4,806` LOO-audited (`maxT1 = 0.4988`, `maxT2 = 0.2179`, `maxT3 = 0.1753`), and exact `0.000000` KDE delta (`501` tests across `38` files).
+
 ## [4.8.5] - 2026-12-31
 
 ### Added

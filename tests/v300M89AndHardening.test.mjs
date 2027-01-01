@@ -70,8 +70,8 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.5');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.5');
+    assert.equal(pkg.version, '4.9.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.9.0');
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -90,9 +90,9 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     assert.equal(m89Meta.commercialSafe, true);
     assert.equal(m89Meta.version, m89Manifest.M89_SHARD_MANIFEST.version);
     assert.ok(
-      m89Meta.title.includes('30,714 Rows') &&
-        m89Meta.title.includes('70,986 Unique Individuals') &&
-        m89Meta.title.includes('448 DOIs'),
+      m89Meta.title.includes('30,760 Rows') &&
+        m89Meta.title.includes('71,162 Unique Individuals') &&
+        m89Meta.title.includes('449 DOIs'),
     );
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./m89-loader')?.datasetId, 'm89Wave3aShards');
     assert.equal(
@@ -102,18 +102,18 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
   });
 
-  it('decodes all 86 .ohge v2 shards + shared-dict.ohge with exact v4.8.1 3-Tier OpenPCA-25 counts, RMSE <= 0.00015, 0.000000 KDE delta, and 448 zero-orphan DOIs', async () => {
+  it('decodes all 86 .ohge v2 shards + shared-dict.ohge with exact v4.9.0 3-Tier OpenPCA-25 counts, RMSE <= 0.00015, 0.000000 KDE delta, and 449 zero-orphan DOIs', async () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
     assert.equal(Object.isFrozen(manifest), true);
     assert.equal(Object.isFrozen(manifest.byEpoch), true);
     assert.equal(Object.isFrozen(manifest.byScope), true);
-    assert.equal(manifest.version, '4.8.1');
+    assert.equal(manifest.version, '4.9.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.shards.length, 86);
-    assert.equal(manifest.totalUniqueCohorts, 30714);
-    assert.equal(manifest.totalUniqueIndividuals, 70986);
-    assert.equal(manifest.activeSiteAnchors, 4787);
-    assert.equal(manifest.openPca25SiteAnchors, 4267);
+    assert.equal(manifest.totalUniqueCohorts, 30760);
+    assert.equal(manifest.totalUniqueIndividuals, 71162);
+    assert.equal(manifest.activeSiteAnchors, 4815);
+    assert.equal(manifest.openPca25SiteAnchors, 4295);
     assert.ok((manifest.byScope?.south_asia ?? 0) >= 1101);
     assert.ok((manifest.byScope?.sub_saharan_africa ?? 0) >= 759);
     assert.ok((manifest.byScope?.americas ?? 0) >= 1669);
@@ -122,8 +122,8 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     assert.ok(manifest.byEpoch.medieval >= 3664);
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `M89 bytes ${manifest.totalOhgeBytes} > 2,600,000`);
     assert.ok(manifest.vectorRmse25d <= 0.00015, `M89 25D RMSE ${manifest.vectorRmse25d} > 0.00015`);
-    assert.equal(m89Citations.M89_CITATION_COUNT, 448);
-    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 448);
+    assert.equal(m89Citations.M89_CITATION_COUNT, 449);
+    assert.equal(Object.keys(m89Citations.M89_CITATIONS).length, 449);
 
     const readDiskM89 = async rel => new Uint8Array(readFileSync(path.join(M89_DIR, ...rel.split('/'))));
     m89Loader.clearM89ShardCache();
@@ -218,8 +218,8 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
       assert.equal(toks.some(t => taSampleIds.has(t)), false, `Cross-track sample-ID duplicate on ${tbId}: ${toks.join(',')}`);
     }
 
-    assert.equal(totalRows, 30714);
-    assert.equal(totalInds, 70986);
+    assert.equal(totalRows, 30760);
+    assert.equal(totalInds, 71162);
     const licMod = await import('../dist/licenseMeta.js');
     const m89Lic = licMod.DATASET_LICENSE_REGISTRY.m89Wave3aShards;
     assert.equal(m89Lic.version, manifest.version);
@@ -253,7 +253,7 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     assert.ok(byEpoch.migration >= 4242);
     assert.ok(byEpoch.medieval >= 3664);
     assert.equal(totalBytes, manifest.totalOhgeBytes);
-    assert.equal(usedDois.size, 448);
+    assert.equal(usedDois.size, 449);
   });
 
   it('returns immutable defensive clones from cached loadM89ShardWithReader and enforces AbortSignal isolation + fail-closed SRI', async () => {

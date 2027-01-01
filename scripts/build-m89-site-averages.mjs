@@ -47,6 +47,8 @@ const ARCHIVE_PRIORITY = new Map([
   ['minotaur-archive', 3],
   ['community-archive', 2],
   ['poseidon-2026-pr', 2],
+  ['zenodo-v490', 2],
+  ['ena-bam-v490', 2],
   ['ena-bam-v481', 2],
   ['ena-bam-v480', 2],
   ['figshare-v470-ccby', 2],
@@ -62,6 +64,8 @@ const ARCHIVE_PRIORITY = new Map([
   ['metu-zenodo-2026', 1],
 ]);
 const V440_EXTERNAL_ARCHIVES = new Set([
+  'zenodo-v490',
+  'ena-bam-v490',
   'ena-bam-v481',
   'ena-bam-v480',
   'figshare-v470-ccby',
@@ -74,6 +78,18 @@ const V440_EXTERNAL_ARCHIVES = new Set([
   'zenodo-v440-cc0',
 ]);
 const PACKAGE_VERIFIED_DOI = new Map([
+  ['Ladakh2026_India_SciAdv', '10.1126/sciadv.aeb3636'],
+  ['SouthKorea2026_ImdangJoyeong_SciAdv', '10.1126/sciadv.ady8614'],
+  ['MedievalIbiza2026_NatComm', '10.1038/s41467-026-70615-9'],
+  ['PiastPoland2026_NatComm', '10.1038/s41467-026-71457-1'],
+  ['GoldenHorde2026_PNAS', '10.1073/pnas.2531003123'],
+  ['LowerAustria2025_NatComm', '10.1038/s41467-025-67906-y'],
+  ['MedievalBelgium2025_GenomeBio', '10.1186/s13059-025-03580-z'],
+  ['Palau2026_Cell', '10.1016/j.cell.2026.02.011'],
+  ['2026_OSullivan_EarlyMedievalSWFinland', '10.1186/s13059-026-04277-7'],
+  ['2026_BakrAwa_Iraq', '10.1186/s13059-026-04145-4'],
+  ['2025_Guizhou_HmongMien', '10.1186/s12915-025-02287-8'],
+  ['2026_Golubinski_Maslomecz', '10.1186/s13059-026-03969-4'],
   ['Salem2025_Takarkori_ENA', '10.1038/s41586-025-08793-7'],
   ['Brielle2023_SwahiliCoast_ENA', '10.1038/s41586-023-05754-w'],
   ['Iran2025_SciRep_ENA', '10.1038/s41598-025-99743-w'],
@@ -309,6 +325,18 @@ const V440_POOL_OPTIONS = V460_POOL_OPTIONS;
 
 /** Crossref HTTP-200 live-verified peer-reviewed journal DOIs available for v4.5.0 external & archive harvests (emitted only when cited -> zero orphans). */
 const EXTRA_VERIFIED_CITATIONS = Object.freeze([
+  ['10.1186/s12915-025-02287-8', 'Yang et al.', 2025, 'Refining the genetic structure and admixture history of Hmong-Mien populations', 'BMC Biology'],
+  ['10.1126/sciadv.aeb3636', 'Patterson et al.', 2026, 'Ancient genomes from Ladakh reveal 2800-year-old admixture between Tibetans and South Asians', 'Science Advances'],
+  ['10.1038/s41467-026-70615-9', 'Rodríguez-Varela et al.', 2026, 'Analysis of medieval burials from Ibiza reveals genetic and pathogenic diversity during the Islamic period', 'Nature Communications'],
+  ['10.1038/s41467-026-71457-1', 'Zenczak et al.', 2026, 'Genetic genealogy of the Piast dynasty and related European royal families', 'Nature Communications'],
+  ['10.1073/pnas.2531003123', 'Askapuli et al.', 2026, 'Genomes of the Golden Horde elites and their implications for the rulers of the Mongol Empire', 'Proceedings of the National Academy of Sciences'],
+  ['10.1038/s41467-025-67906-y', 'Furtwängler et al.', 2025, 'Tracing social mechanisms and interregional connections in Early Bronze Age Societies in Lower Austria', 'Nature Communications'],
+  ['10.1016/j.cell.2026.02.011', 'Liu et al.', 2026, 'Papuan admixture predated the settlement of Palau', 'Cell'],
+  ['10.1186/s13059-025-03580-z', 'Beneker et al.', 2025, 'Urbanization and genetic homogenization in the medieval Low Countries revealed through a ten-century paleogenomic study of the city of Sint-Truiden', 'Genome Biology'],
+  ['10.1186/s13059-026-03969-4', 'Golubiński et al.', 2026, 'Cosmopolitanism in the depths of Barbaricum evidenced by archaeogenomic data from the Late Iron Age Goth community of the Masłomęcz group', 'Genome Biology'],
+  ['10.1038/s41586-025-09195-5', 'Morez Jacobs et al.', 2025, 'Whole-genome ancestry of an Old Kingdom Egyptian', 'Nature'],
+  ['10.1038/s41559-024-02532-3', 'Gretzinger et al.', 2024, '9,000 years of genetic continuity in southernmost Africa demonstrated at Oakhurst rockshelter', 'Nature Ecology & Evolution'],
+  ['10.1016/j.xgen.2024.100507', 'Martiniano et al.', 2024, 'Ancient genomes illuminate Eastern Arabian population history and adaptation against malaria', 'Cell Genomics'],
   ['10.1038/s41598-026-66094-z', 'Vuković et al.', 2026, 'Diachronic reuse of Neolithic burial monuments by Bronze Age newcomers in Southwestern Britain', 'Scientific Reports'],
   ['10.1038/s41586-025-08793-7', 'Salem et al.', 2025, 'Ancient DNA from the Green Sahara reveals ancestral North African lineage', 'Nature'],
   ['10.1186/s13059-025-03707-2', 'Roca-Rada et al.', 2025, 'The genetic history of Portugal over the past 5,000 years', 'Genome Biology'],
@@ -591,8 +619,33 @@ function hasProjectionDate(r) {
   );
 }
 
+const NON_CRITICAL_AADR_ASSESS = new Set([
+  ...VALID_AADR_ASSESS,
+  'questionable',
+  'provisional_questionable',
+  'merge_questionable',
+]);
+// OpenPCA-25 spans 250,856 LD-pruned SNPs out of 1,150,639 1240K sites (~21.8% theoretical overlap;
+// AADR v66.p1 observed min = 0.1949). Unassessed community archives with strand-flipped/mismatched
+// allele tables exhibit basisSnpCount/snpCount < 0.16 (0.02..0.157) and attenuated 25D coordinates.
+const MIN_HEALTHY_BASIS_OVERLAP_RATIO = 0.16;
+
+function hasHealthyBasisRatio(r) {
+  const snp = Number(r.snpCount ?? 0);
+  const basis = Number(r.basisSnpCount);
+  if (!Number.isFinite(basis) || basis <= 0 || snp < 30_000) return true;
+  return basis / snp >= MIN_HEALTHY_BASIS_OVERLAP_RATIO;
+}
+
 export function projectionAssessRank(r) {
   return VALID_AADR_ASSESS.has(String(r.assessment ?? '').trim().toLowerCase()) ? 1 : 0;
+}
+
+export function projectionNonCriticalRank(r) {
+  const a = String(r.assessment ?? '').trim().toLowerCase();
+  if (!NON_CRITICAL_AADR_ASSESS.has(a)) return 0;
+  if (VALID_AADR_ASSESS.has(a) && hasHealthyBasisRatio(r)) return 2;
+  return 1;
 }
 
 export function projectionCuratedRank(r) {
@@ -615,6 +668,21 @@ export function isHigherSnpProjection(cand, cur) {
   return String(cand.sampleId ?? '') < String(cur.sampleId ?? '');
 }
 
+export function isHigherCuratedSnpProjection(cand, cur) {
+  if (!cur) return true;
+  // Strict total preorder (100% transitive and permutation-invariant):
+  // 1) Fail-closed 3-level non-critical rank (2: healthy VALID_AADR_ASSESS with basisSnpCount/snpCount >= 0.16;
+  //    1: Questionable or strand-depleted non-critical; 0: CRITICAL/CONTAMINATED/FAIL/IGNORE/unknown)
+  // 2) Curated published >=30k genotype matrices > raw ENA BAM >=30k pileups > <30k rows
+  const cn = projectionNonCriticalRank(cand);
+  const un = projectionNonCriticalRank(cur);
+  if (cn !== un) return cn > un;
+  const cc = projectionCuratedRank(cand);
+  const uc = projectionCuratedRank(cur);
+  if (cc !== uc) return cc > uc;
+  return isHigherSnpProjection(cand, cur);
+}
+
 export function isBetterProjection(cand, cur) {
   if (!cur) return true;
   // Strict total preorder (100% transitive and permutation-invariant):
@@ -627,6 +695,97 @@ export function isBetterProjection(cand, cur) {
   const uc = projectionCuratedRank(cur);
   if (cc !== uc) return cc > uc;
   return isHigherSnpProjection(cand, cur);
+}
+
+/**
+ * Pure pre-flight coordinate-relocation guard for external projection harmonization.
+ * Rejects any relocation > 250 km, outside valid borders (placeProblems), or contradicting
+ * verified label-to-site pin geometry (placeFromLabel).
+ */
+export function resolveGuardedRelocation(cleanRow, bestProj, { borders, labelPlaces, localities, haversineDistanceKm }) {
+  const fallback = { lat: cleanRow.lat, lon: cleanRow.lon, site: cleanRow.site, relocated: false };
+  if (!bestProj || !String(bestProj.lat ?? '').trim() || !String(bestProj.lon ?? '').trim()) return fallback;
+  const pLat = Number(bestProj.lat);
+  const pLon = Number(bestProj.lon);
+  if (!Number.isFinite(pLat) || !Number.isFinite(pLon) || (pLat === 0 && pLon === 0)) return fallback;
+  if (haversineDistanceKm(cleanRow.lat, cleanRow.lon, pLat, pLon) > 250) return fallback;
+  const candLat = Number(pLat.toFixed(4));
+  const candLon = Number(pLon.toFixed(4));
+  const pSite = cleanTextField(String(bestProj.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72);
+  const candSite = pSite.length > 3 && !/^(?:unknown|na|n\/a|\.\.)$/i.test(pSite) ? pSite : cleanRow.site;
+  const relocProbe = { ...cleanRow, lat: candLat, lon: candLon, site: candSite };
+  if (placeProblems(relocProbe, borders).length > 0 || placeFromLabel(relocProbe, labelPlaces, localities, borders)) {
+    return fallback;
+  }
+  return { lat: candLat, lon: candLon, site: candSite, relocated: true };
+}
+
+/**
+ * Pure multi-ethnic modern Track B admission & deduplication selector.
+ * Preserves all distinct ethnic populations published under the same (country, DOI)
+ * while deduplicating exact (country, groupId) keys and preventing duplicate re-ingestion
+ * of pre-existing Track B (country, DOI) cohorts.
+ */
+export function selectAdmittedModernGeoGroups(
+  modernGeoGroups,
+  { existingModernKeys, existingModernTrackBCountryDois, knownCitations, embargoedDois, existingByCountry, borders, dedupeLeadingCountryPrefix },
+) {
+  const stripModCountry = c => normPopKey(normalizeCountryName(c).replace(/\s*\([^)]*\)/g, ''));
+  const seenKeys = new Set(existingModernKeys);
+  const admitted = [];
+  let seq = 0;
+  for (const mg of modernGeoGroups) {
+    if (!mg.primaryDoi || !knownCitations.has(mg.primaryDoi) || mg.primaryDoi === AADR_DESCRIPTOR_DOI) continue;
+    if (embargoedDois.has(mg.primaryDoi) || PREPRINT_DOI_RE.test(mg.primaryDoi)) continue;
+    if (!isValidOpenPca25Coords(mg.coords)) continue;
+    const country = normalizeCountryName(mg.country);
+    const ck = stripModCountry(country);
+    if (!country || !ck) continue;
+    if (/(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])/.test(mg.groupName) || /outlier|\.WGA$/i.test(mg.groupName)) continue;
+    const groupId = cleanTextField(mg.groupName).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 56);
+    const gk = normPopKey(groupId);
+    if (!groupId || !gk) continue;
+    if (seenKeys.has(`${ck}|${gk}`)) continue;
+    const modDois = (mg.dois?.length ? mg.dois : [mg.primaryDoi]).filter(
+      d => knownCitations.has(d) && !embargoedDois.has(d) && !PREPRINT_DOI_RE.test(d),
+    );
+    if (modDois.length === 0) continue;
+    if (modDois.some(d => existingModernTrackBCountryDois.has(`${ck}|${d}`))) continue;
+    const worldScope = inferWorldScope(country, mg.lat, mg.lon, existingByCountry);
+    if (!worldScope || !REGIONAL_SCOPES.includes(worldScope)) continue;
+    const rawSiteClean = cleanTextField(String(mg.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72);
+    const site = rawSiteClean && !/^(?:\.\.|n\/a|na|unknown|none|\?)$/i.test(rawSiteClean) ? rawSiteClean : country;
+    const display = dedupeLeadingCountryPrefix(`${country} ${groupId} (Modern, n=${mg.n})`, country);
+    const modRow = {
+      id: `v4_mod_${String(++seq).padStart(4, '0')}`,
+      display,
+      epoch: 'modern',
+      worldScope,
+      country,
+      site,
+      groupId,
+      lat: Number(mg.lat.toFixed(4)),
+      lon: Number(mg.lon.toFixed(4)),
+      n: mg.n,
+      effectiveN: mg.n,
+      dateMeanCe: 2020,
+      cal14cMinCe: 2000,
+      cal14cMaxCe: 2026,
+      isOutlier: false,
+      excludeFromKde: false,
+      isMinorityDiasporaEnclave: false,
+      primaryDoi: mg.primaryDoi,
+      dois: [...new Set([mg.primaryDoi, ...modDois])].sort(),
+      spdx: mg.spdx,
+      m26Horizon: null,
+      m68Subgroup: null,
+      coords: mg.coords,
+    };
+    if (placeProblems(modRow, borders).length > 0) continue;
+    seenKeys.add(`${ck}|${gk}`);
+    admitted.push(modRow);
+  }
+  return admitted;
 }
 
 export function loadProjections(projectionsPaths, embargoedDois, blockedCids = new Set(), blockedSampleIds = new Set()) {
@@ -1869,6 +2028,7 @@ export async function buildOpenPca25M89Shards({
   }
 
   const ledger = readLedger();
+  const localities = readLocalities(ledger);
   const initTwice = peopleNamedTwice(existingRows.filter(r => r.epoch !== 'modern'), ledger);
   if (initTwice.length > 0) {
     const dropDupIds = new Set();
@@ -2042,7 +2202,7 @@ export async function buildOpenPca25M89Shards({
           continue;
         }
         if (!isAuthDateOk(cand, candYr)) continue;
-        if (isBetterProjection(cand, bestProj)) {
+        if (isHigherCuratedSnpProjection(cand, bestProj)) {
           bestProj = cand;
         }
       }
@@ -2058,7 +2218,7 @@ export async function buildOpenPca25M89Shards({
           if (!countriesCompatible(candC, rowCountryLow)) continue;
           const candYr = getCandYr(cand);
           if (Number.isFinite(candYr) && Math.abs(candYr - cleanRow.dateMeanCe) > maxDateDiff) continue;
-          if (isBetterProjection(cand, bestProj)) {
+          if (isHigherCuratedSnpProjection(cand, bestProj)) {
             bestProj = cand;
           }
         }
@@ -2134,7 +2294,6 @@ export async function buildOpenPca25M89Shards({
         }
       }
       const useProjProv = V440_EXTERNAL_ARCHIVES.has(bestProj.archive) && projDoi && knownCitations.has(projDoi);
-      const upgradedPrimaryDoi = cleanRow.primaryDoi;
       const upgradedDois = useProjProv ? [...new Set([projDoi, ...(cleanRow.dois ?? [])])].sort() : cleanRow.dois;
       const upgradedSpdx = strictestSpdx(cleanRow.spdx, archiveSpdx(bestProj.archive));
       // Harmonize non-ledger-pinned v4.4.0 external study coordinates (e.g., O'Sullivan inland/coastal Finland, Gill Koken)
@@ -2143,22 +2302,16 @@ export async function buildOpenPca25M89Shards({
       let upgradedLon = cleanRow.lon;
       let upgradedSite = cleanRow.site;
       const alreadyUpgradedExt = origTrack === 'track_b' && cleanRow.coords !== null && (cleanRow.dois ?? []).includes(projDoi);
-      if (useProjProv && !alreadyUpgradedExt && !person && String(bestProj.lat ?? '').trim() && String(bestProj.lon ?? '').trim()) {
-        const pLat = Number(bestProj.lat);
-        const pLon = Number(bestProj.lon);
-        if (
-          Number.isFinite(pLat) &&
-          Number.isFinite(pLon) &&
-          !(pLat === 0 && pLon === 0) &&
-          pool.haversineDistanceKm(cleanRow.lat, cleanRow.lon, pLat, pLon) <= 250
-        ) {
-          upgradedLat = Number(pLat.toFixed(4));
-          upgradedLon = Number(pLon.toFixed(4));
-          const pSite = cleanTextField(String(bestProj.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72);
-          if (pSite.length > 3 && !/^(?:unknown|na|n\/a|\.\.)$/i.test(pSite)) {
-            upgradedSite = pSite;
-          }
-        }
+      if (useProjProv && !alreadyUpgradedExt && !person) {
+        const reloc = resolveGuardedRelocation(cleanRow, bestProj, {
+          borders,
+          labelPlaces,
+          localities,
+          haversineDistanceKm: pool.haversineDistanceKm,
+        });
+        upgradedLat = reloc.lat;
+        upgradedLon = reloc.lon;
+        upgradedSite = reloc.site;
       }
       const isDiasporaEnclave =
         Boolean(cleanRow.isMinorityDiasporaEnclave) ||
@@ -2172,7 +2325,6 @@ export async function buildOpenPca25M89Shards({
         cal14cMaxCe: maxC14,
         isOutlier: genuineOutlier || isOSullivanContamExcluded,
         isMinorityDiasporaEnclave: isDiasporaEnclave,
-        primaryDoi: upgradedPrimaryDoi,
         dois: upgradedDois,
         spdx: upgradedSpdx,
         coords: bestProj.coords,
@@ -2309,57 +2461,17 @@ export async function buildOpenPca25M89Shards({
       if (d) existingModernTrackBCountryDois.add(`${ck}|${String(d).toLowerCase()}`);
     }
   }
-  let newModSeq = 0;
-  for (const mg of modernGeoGroups) {
-    if (!mg.primaryDoi || !knownCitations.has(mg.primaryDoi) || mg.primaryDoi === AADR_DESCRIPTOR_DOI) continue;
-    if (embargoedDois.has(mg.primaryDoi) || PREPRINT_DOI_RE.test(mg.primaryDoi)) continue;
-    if (!isValidOpenPca25Coords(mg.coords)) continue;
-    const country = normalizeCountryName(mg.country);
-    const ck = stripModCountry(country);
-    if (!country || !ck) continue;
-    if (/(?:_|-)o(?:\d+|[A-Z][A-Za-z0-9]*)?(?:$|[._])/.test(mg.groupName) || /outlier|\.WGA$/i.test(mg.groupName)) continue;
-    const groupId = cleanTextField(mg.groupName).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 56);
-    const gk = normPopKey(groupId);
-    if (!groupId || !gk) continue;
-    if (existingModernKeys.has(`${ck}|${gk}`)) continue;
-    const modDois = (mg.dois?.length ? mg.dois : [mg.primaryDoi]).filter(
-      d => knownCitations.has(d) && !embargoedDois.has(d) && !PREPRINT_DOI_RE.test(d),
-    );
-    if (modDois.length === 0) continue;
-    if (modDois.some(d => existingModernTrackBCountryDois.has(`${ck}|${d}`))) continue;
-    const worldScope = inferWorldScope(country, mg.lat, mg.lon, existingByCountry);
-    if (!worldScope || !REGIONAL_SCOPES.includes(worldScope)) continue;
-    const rawSiteClean = cleanTextField(String(mg.site ?? '').split('(')[0]).replace(/_+$/, '').slice(0, 72);
-    const site = rawSiteClean && !/^(?:\.\.|n\/a|na|unknown|none|\?)$/i.test(rawSiteClean) ? rawSiteClean : country;
-    const display = yNorm.dedupeLeadingCountryPrefix(`${country} ${groupId} (Modern, n=${mg.n})`, country);
-    const modRow = {
-      id: `v4_mod_${String(++newModSeq).padStart(4, '0')}`,
-      display,
-      epoch: 'modern',
-      worldScope,
-      country,
-      site,
-      groupId,
-      lat: Number(mg.lat.toFixed(4)),
-      lon: Number(mg.lon.toFixed(4)),
-      n: mg.n,
-      effectiveN: mg.n,
-      dateMeanCe: 2020,
-      cal14cMinCe: 2000,
-      cal14cMaxCe: 2026,
-      isOutlier: false,
-      excludeFromKde: false,
-      isMinorityDiasporaEnclave: false,
-      primaryDoi: mg.primaryDoi,
-      dois: [...new Set([mg.primaryDoi, ...modDois])].sort(),
-      spdx: mg.spdx,
-      m26Horizon: null,
-      m68Subgroup: null,
-      coords: mg.coords,
-    };
-    if (placeProblems(modRow, borders).length > 0) continue;
-    existingModernKeys.add(`${ck}|${gk}`);
-    for (const d of modRow.dois) existingModernTrackBCountryDois.add(`${ck}|${d}`);
+  const admittedModern = selectAdmittedModernGeoGroups(modernGeoGroups, {
+    existingModernKeys,
+    existingModernTrackBCountryDois,
+    knownCitations,
+    embargoedDois,
+    existingByCountry,
+    borders,
+    dedupeLeadingCountryPrefix: yNorm.dedupeLeadingCountryPrefix,
+  });
+  for (const modRow of admittedModern) {
+    existingModernKeys.add(`${stripModCountry(modRow.country)}|${normPopKey(modRow.groupId)}`);
     trackBRows.push(modRow);
     matchedModernCount += 1;
   }
@@ -2663,7 +2775,6 @@ export async function buildOpenPca25M89Shards({
   // Poseidon 2026 PRs, uningested verified Community/Minotaur/AADR packages, and v4.4.0/v4.5.0 CC0/CC-BY/MIT
   // Zenodo/Dryad/GitHub studies) carrying explicit Crossref-verified non-embargoed non-preprint DOIs,
   // >= 30k SNPs, alpha >= 0.985, and valid land coordinates.
-  const localities = readLocalities(ledger);
   const seenExternalSids = new Set();
   for (const cand of byCid.values()) {
     if (cand.archive === 'aadr-ho-modern') {
@@ -3380,8 +3491,8 @@ export async function buildOpenPca25M89Shards({
   writeFileSync(path.join(REPO_ROOT, 'src', 'm89Citations.ts'), emitM89CitationsTs(usedCitRows), 'utf8');
 
   const manifestObj = {
-    schemaVersion: '4.8.1',
-    version: '4.8.1',
+    schemaVersion: '4.9.0',
+    version: '4.9.0',
     formatVersion: 2,
     deliveryTier: 'wave4_openpca25_3tier_ohge_v2',
     totalShards: entries.length,

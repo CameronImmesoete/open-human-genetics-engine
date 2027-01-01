@@ -1117,16 +1117,16 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.shards.length !== 86) {
     failures.push(`M89: expected 86 shards, got ${m89Manifest.M89_SHARD_MANIFEST.shards.length}`);
   }
-  if (m89Rows !== 30714 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
-    failures.push(`M89: expected 30,714 total rows (25,927 burials/modern + 4,787 3-Tier SitePool anchors), got ${m89Rows}`);
+  if (m89Rows !== 30760 || m89Rows !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueCohorts) {
+    failures.push(`M89: expected 30,760 total rows (25,945 burials/modern + 4,815 3-Tier SitePool anchors), got ${m89Rows}`);
   }
-  if (m89Individuals !== 70986 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
-    failures.push(`M89: expected 70,986 unique individuals (zero double-counting), got ${m89Individuals}`);
+  if (m89Individuals !== 71162 || m89Individuals !== m89Manifest.M89_SHARD_MANIFEST.totalUniqueIndividuals) {
+    failures.push(`M89: expected 71,162 unique individuals (zero double-counting), got ${m89Individuals}`);
   }
   if (
-    m89SitePoolAnchors !== 4787 ||
+    m89SitePoolAnchors !== 4815 ||
     m89SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.activeSiteAnchors ||
-    m89OpenPca25SitePoolAnchors !== 4267 ||
+    m89OpenPca25SitePoolAnchors !== 4295 ||
     m89OpenPca25SitePoolAnchors !== m89Manifest.M89_SHARD_MANIFEST.openPca25SiteAnchors
   ) {
     failures.push(
@@ -1163,8 +1163,8 @@ export async function runArchaeogeneticsChecks() {
       }
     }
   }
-  if (m89ByEpoch.modern !== 4477) {
-    failures.push(`M89: expected exactly 4,477 modern rows (zero synthetic modern double-counts), got ${m89ByEpoch.modern}`);
+  if (m89ByEpoch.modern !== 4483) {
+    failures.push(`M89: expected exactly 4,483 modern rows (zero synthetic modern double-counts), got ${m89ByEpoch.modern}`);
   }
   // Verify modern OpenPCA-25 _o/-o outlier cohorts never clone a same-country non-outlier majority centroid
   // and no two KDE-active same-worldScope modern rows duplicate across country/site aliases (e.g. Israel vs Levant:Israel)
@@ -1269,8 +1269,8 @@ export async function runArchaeogeneticsChecks() {
   if (m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d > 0.00015) {
     failures.push(`M89: 25D RMSE ${m89Manifest.M89_SHARD_MANIFEST.vectorRmse25d} > 0.00015`);
   }
-  if (m89UsedDois.size !== 448 || m89Citations.M89_CITATION_COUNT !== 448) {
-    failures.push(`M89: expected 448 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
+  if (m89UsedDois.size !== 449 || m89Citations.M89_CITATION_COUNT !== 449) {
+    failures.push(`M89: expected 449 zero-orphan DOIs, got used=${m89UsedDois.size}, table=${m89Citations.M89_CITATION_COUNT}`);
   }
   for (const v470Doi of [
     '10.1038/s41598-026-66094-z',
@@ -1281,20 +1281,30 @@ export async function runArchaeogeneticsChecks() {
     '10.1038/s42003-025-08073-0',
     '10.1016/j.ajhg.2024.10.022',
     '10.1016/j.isci.2025.113086',
+    '10.1186/s12915-025-02287-8',
+    '10.1126/sciadv.aeb3636',
+    '10.1038/s41467-025-67906-y',
+    '10.1038/s41467-026-71457-1',
   ]) {
-    if (!m89UsedDois.has(v470Doi)) failures.push(`M89 v4.7.0: expected verified CC-BY-4.0 DOI ${v470Doi} in active shards`);
+    if (!m89UsedDois.has(v470Doi)) failures.push(`M89 v4.9.0: expected verified CC-BY-4.0 DOI ${v470Doi} in active shards`);
   }
   if (m89RocaRadaCcByCount < 60 || m89RocaRadaCc0Count > 6) {
     failures.push(`M89 v4.7.0: Roca-Rada 2025 SPDX counts out of bounds (CC-BY-4.0=${m89RocaRadaCcByCount}, CC0-1.0=${m89RocaRadaCc0Count})`);
   }
-  for (const v470ModDoi of ['10.1038/s42003-025-08073-0', '10.1016/j.ajhg.2024.10.022']) {
+  for (const v470ModDoi of ['10.1038/s42003-025-08073-0', '10.1016/j.ajhg.2024.10.022', '10.1186/s12915-025-02287-8']) {
     if (!m89TrackBModernDois.has(v470ModDoi)) {
-      failures.push(`M89 v4.7.0: expected native OpenPCA-25 Track B modern cohort for DOI ${v470ModDoi}`);
+      failures.push(`M89 v4.9.0: expected native OpenPCA-25 Track B modern cohort for DOI ${v470ModDoi}`);
     }
   }
-  for (const v481TbDoi of ['10.1038/s41598-026-66094-z', '10.3389/fgene.2026.1864752']) {
+  for (const v481TbDoi of [
+    '10.1038/s41598-026-66094-z',
+    '10.3389/fgene.2026.1864752',
+    '10.1126/sciadv.aeb3636',
+    '10.1038/s41467-025-67906-y',
+    '10.1038/s41467-026-71457-1',
+  ]) {
     if (!m89TrackBOpenPca25Dois.has(v481TbDoi)) {
-      failures.push(`M89 v4.8.1: expected native OpenPCA-25 Track B (basisCode=3) burial for DOI ${v481TbDoi}`);
+      failures.push(`M89 v4.9.0: expected native OpenPCA-25 Track B (basisCode=3) burial for DOI ${v481TbDoi}`);
     }
   }
   if (m89CrossTrackSampleIdDups !== 0) failures.push(`M89: Track B-in-Track A sample-ID duplicates = ${m89CrossTrackSampleIdDups}`);

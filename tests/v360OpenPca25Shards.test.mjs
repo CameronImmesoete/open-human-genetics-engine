@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.5');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.5');
+    assert.equal(pkg.version, '4.9.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.9.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.8.1');
+    assert.equal(manifest.version, '4.9.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -998,5 +998,222 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('v4.9.0: verifies multi-ethnic Guizhou Hmong-Mien modern cohorts, Ladakh South Asia relocation guard, Lower Austria EBA upgrades, and Piast Poland native OpenPCA-25 burials', async () => {
+    const builder = await import('../scripts/build-m89-site-averages.mjs');
+    const pool = await import('../dist/siteStratumPool.js');
+    const yNorm = await import('../dist/yCladeNormalizer.js');
+    const ohgeDec = await import('../dist/ohgeDecode.js');
+
+    // (1) projectionAssessRank, isBetterProjection, and isHigherCuratedSnpProjection total preorder
+    assert.equal(builder.projectionAssessRank({ assessment: 'Pass' }), 1);
+    assert.equal(builder.projectionAssessRank({ assessment: 'PROVISIONAL_PASS' }), 1);
+    assert.equal(builder.projectionAssessRank({ assessment: '' }), 1);
+    assert.equal(builder.projectionAssessRank({ assessment: 'Questionable' }), 0);
+    assert.equal(builder.projectionAssessRank({ assessment: 'CRITICAL' }), 0);
+    assert.equal(builder.projectionAssessRank({ assessment: 'CONTAMINATED' }), 0);
+    assert.equal(
+      builder.isBetterProjection(
+        { sampleId: 'A_pass_d', archive: 'aadr-archive', assessment: 'Pass', snpCount: 150000 },
+        { sampleId: 'A_q', archive: 'aadr-archive', assessment: 'Questionable', snpCount: 400000 },
+      ),
+      true,
+      'Explicit PASS library must always beat higher-SNP Questionable library within same canonical ID',
+    );
+    assert.equal(
+      builder.isHigherCuratedSnpProjection(
+        { sampleId: 'KPL001.AG', archive: 'aadr-archive', assessment: 'Questionable', snpCount: 593698, basisSnpCount: 132079 },
+        { sampleId: 'KPL001', archive: 'community-archive', assessment: '', snpCount: 572074, basisSnpCount: 76568 },
+      ),
+      true,
+      'Cross-alias curated projection selector prefers higher-SNP healthy Questionable library over strand-depleted unassessed library',
+    );
+    assert.equal(
+      builder.isHigherCuratedSnpProjection(
+        { sampleId: 'WEHR_1564.AG', archive: 'aadr-archive', assessment: 'Questionable', snpCount: 600000, basisSnpCount: 132000 },
+        { sampleId: 'WEHR_1564_d.AG', archive: 'aadr-archive', assessment: 'Pass', snpCount: 150000, basisSnpCount: 33000 },
+      ),
+      false,
+      'Cross-alias selector must never let a higher-SNP Questionable library override an explicit Pass library',
+    );
+    assert.equal(
+      builder.isHigherCuratedSnpProjection(
+        { sampleId: 'HUGO_180Sk1.AG', archive: 'aadr-archive', assessment: 'PROVISIONAL_PASS', snpCount: 73269, basisSnpCount: 16419 },
+        { sampleId: 'HUGO_180Sk1_d', archive: 'community-archive', assessment: '', snpCount: 78861, basisSnpCount: 12376 },
+      ),
+      true,
+      'Cross-alias selector prefers healthy-overlap Pass library over strand-depleted (basisSnpCount/snpCount < 0.16) unassessed library',
+    );
+    assert.equal(
+      builder.isHigherCuratedSnpProjection(
+        { sampleId: 'Cur_40k', archive: 'aadr-archive', assessment: 'Pass', snpCount: 40000 },
+        { sampleId: 'Bam_500k', archive: 'ena-bam-v490', assessment: 'Pass', snpCount: 500000 },
+      ),
+      true,
+      'Curated >=30k matrix must always beat raw ENA BAM pileup across alias CIDs',
+    );
+    assert.equal(builder.projectionNonCriticalRank({ assessment: 'Pass', snpCount: 100000, basisSnpCount: 22000 }), 2);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: '', snpCount: 100000, basisSnpCount: 22000 }), 2);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: '', snpCount: 100000, basisSnpCount: 10000 }), 1);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: 'Questionable' }), 1);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: 'CRITICAL' }), 0);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: 'QUESTIONABLE_CRITICAL' }), 0);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: 'CONTAMINATED' }), 0);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: 'FAIL' }), 0);
+    assert.equal(builder.projectionNonCriticalRank({ assessment: 'IGNORE' }), 0);
+    for (const badAssess of ['CRITICAL', 'QUESTIONABLE_CRITICAL', 'CONTAMINATED', 'FAIL', 'IGNORE', 'UNKNOWN_QC']) {
+      for (const goodAssess of ['Pass', '', 'Questionable']) {
+        assert.equal(
+          builder.isHigherCuratedSnpProjection(
+            { sampleId: 'Bad_600k', archive: 'aadr-archive', assessment: badAssess, snpCount: 600000 },
+            { sampleId: 'Good_300k', archive: 'aadr-archive', assessment: goodAssess, snpCount: 300000 },
+          ),
+          false,
+          `Cross-alias selector must never let ${badAssess} override ${goodAssess || '<unassessed>'}`,
+        );
+      }
+    }
+
+    // (2) Behavioral unit tests for resolveGuardedRelocation (distance, border, label-pin, and valid move)
+    const placeCheck = await import('../scripts/m89-place-check.mjs');
+    const realBorders = placeCheck.readBorders();
+    const realLabelPlaces = placeCheck.readLabelPlaces();
+    const ladakhRow = {
+      country: 'India',
+      site: 'Gashu Lhabrog (Old Lady Spider Cave), Ladakh',
+      groupId: 'India_Ladakh_OldLadySpiderCave_1500BP_I36565',
+      display: 'India Gashu Lhabrog (Old Lady Spider Cave), Ladakh',
+      lat: 34.542,
+      lon: 75.9899,
+    };
+    const syntheticLabelPlaces = [
+      { start: 'India_Ladakh_OldLadySpiderCave', site: 'Gashu Lhabrog (Old Lady Spider Cave), Ladakh', lat: 34.542, lon: 75.9899, km: 15 },
+    ];
+    const emptyLocalities = new Map();
+    // (a) Reject > 250 km relocation
+    const farReloc = builder.resolveGuardedRelocation(
+      ladakhRow,
+      { lat: '30.0', lon: '75.9', site: 'FarSite' },
+      { borders: realBorders, labelPlaces: [], localities: emptyLocalities, haversineDistanceKm: pool.haversineDistanceKm },
+    );
+    assert.equal(farReloc.relocated, false);
+    assert.equal(farReloc.lat, 34.542);
+    // (b) Reject out-of-border relocation (placeProblems)
+    const oobReloc = builder.resolveGuardedRelocation(
+      { ...ladakhRow, lat: 35.5, lon: 75.9 },
+      { lat: '37.2', lon: '75.9', site: 'OutsideBorder' },
+      { borders: realBorders, labelPlaces: [], localities: emptyLocalities, haversineDistanceKm: pool.haversineDistanceKm },
+    );
+    assert.equal(oobReloc.relocated, false);
+    assert.equal(oobReloc.lat, 35.5);
+    // (c) Reject relocation contradicting verified label-pin geometry (placeFromLabel)
+    const labelContradict = builder.resolveGuardedRelocation(
+      ladakhRow,
+      { lat: '34.25', lon: '76.85', site: 'Ladakh' },
+      { borders: realBorders, labelPlaces: syntheticLabelPlaces, localities: emptyLocalities, haversineDistanceKm: pool.haversineDistanceKm },
+    );
+    assert.equal(labelContradict.relocated, false);
+    assert.equal(labelContradict.lat, 34.542);
+    // (d) Accept valid <= 250 km in-border relocation with no label contradiction
+    const okReloc = builder.resolveGuardedRelocation(
+      { country: 'India', site: 'GenericSite', groupId: 'India_Generic_s1', display: 'India Generic', lat: 28.6, lon: 77.2 },
+      { lat: '28.8', lon: '77.3', site: 'RefinedValley' },
+      { borders: realBorders, labelPlaces: realLabelPlaces, localities: emptyLocalities, haversineDistanceKm: pool.haversineDistanceKm },
+    );
+    assert.equal(okReloc.relocated, true);
+    assert.equal(okReloc.lat, 28.8);
+    assert.equal(okReloc.lon, 77.3);
+    assert.equal(okReloc.site, 'RefinedValley');
+
+    // (3) Behavioral unit tests for selectAdmittedModernGeoGroups (multi-ethnic same-DOI preservation + dedup)
+    const unitCoords = Array.from({ length: 25 }, (_, i) => (i === 0 ? 0.05 : 0.001));
+    const existingByCountry = new Map([['china', { scope: 'east_asia', lat: 25.5, lon: 106.5 }]]);
+    const knownCit = new Set(['10.1186/s12915-025-02287-8', '10.1038/s41467-025-00001-x']);
+    const admittedMod = builder.selectAdmittedModernGeoGroups(
+      [
+        { country: 'China', groupName: 'China_Guizhou_Miao_Ceheng', site: 'Ceheng, Guizhou', lat: 24.98, lon: 105.81, n: 30, primaryDoi: '10.1186/s12915-025-02287-8', dois: ['10.1186/s12915-025-02287-8'], spdx: 'CC-BY-4.0', coords: unitCoords },
+        { country: 'China', groupName: 'China_Guizhou_Bouyei_Ceheng', site: 'Ceheng, Guizhou', lat: 24.98, lon: 105.81, n: 33, primaryDoi: '10.1186/s12915-025-02287-8', dois: ['10.1186/s12915-025-02287-8'], spdx: 'CC-BY-4.0', coords: unitCoords },
+        { country: 'China', groupName: 'China_Guizhou_Miao_Ceheng', site: 'Ceheng, Guizhou', lat: 24.98, lon: 105.81, n: 30, primaryDoi: '10.1186/s12915-025-02287-8', dois: ['10.1186/s12915-025-02287-8'], spdx: 'CC-BY-4.0', coords: unitCoords },
+        { country: 'China', groupName: 'China_Preexisting_Doi_Pop', site: 'Beijing', lat: 30.0, lon: 110.0, n: 20, primaryDoi: '10.1038/s41467-025-00001-x', dois: ['10.1038/s41467-025-00001-x'], spdx: 'CC-BY-4.0', coords: unitCoords },
+      ],
+      {
+        existingModernKeys: new Set(),
+        existingModernTrackBCountryDois: new Set(['china|10.1038/s41467-025-00001-x']),
+        knownCitations: knownCit,
+        embargoedDois: ohgeDec.EMBARGOED_DOI_SET,
+        existingByCountry,
+        borders: realBorders,
+        dedupeLeadingCountryPrefix: yNorm.dedupeLeadingCountryPrefix,
+      },
+    );
+    assert.deepEqual(
+      admittedMod.map(r => r.groupId),
+      ['China_Guizhou_Miao_Ceheng', 'China_Guizhou_Bouyei_Ceheng'],
+      'selectAdmittedModernGeoGroups must admit all distinct ethnic populations under one (country, DOI) while blocking exact duplicates and pre-existing Track B (country, DOI) cohorts',
+    );
+    assert.equal(admittedMod.every(r => r.excludeFromKde === false), true);
+
+    // (4) Locked v4.9.0 M89 shard manifest & Wave 3 cohort assertions
+    const manifest = m89Manifest.M89_SHARD_MANIFEST;
+    assert.equal(manifest.version, '4.9.0');
+    assert.equal(manifest.totalUniqueCohorts, 30760);
+    assert.equal(manifest.totalUniqueIndividuals, 71162);
+    assert.equal(manifest.projectedAncientBurials, 18564);
+    assert.equal(manifest.activeSiteAnchors, 4815);
+    assert.equal(manifest.openPca25SiteAnchors, 4295);
+    assert.equal(manifest.combinedUniqueDois, 449);
+    assert.ok(manifest.totalOhgeBytes <= 2_600_000);
+    assert.ok(manifest.vectorRmse25d <= 0.00015);
+
+    const sharedDict = m89Loader.decodeM89SharedDictBytes(
+      new Uint8Array(readFileSync(path.join(M89_DIR, 'shared-dict.ohge'))),
+    );
+    const hmongRows = [];
+    const ladakhRows = [];
+    const ladakhPools = [];
+    const austriaRows = [];
+    const piastRows = [];
+    for (const entry of manifest.shards) {
+      if (entry.track !== 'track_b') continue;
+      const dec = m89Loader.decodeM89ShardBytes(
+        entry.shardPath,
+        new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/')))),
+        sharedDict,
+      );
+      for (const r of dec.pooledRows) {
+        if (!Array.isArray(r.coords) || r.coords.length !== 25) continue;
+        if (entry.epoch === 'modern' && r.primaryDoi === '10.1186/s12915-025-02287-8') hmongRows.push(r);
+        if (entry.epoch !== 'modern') {
+          const hasLadakhDoi = r.primaryDoi === '10.1126/sciadv.aeb3636' || (r.dois ?? []).includes('10.1126/sciadv.aeb3636');
+          if (r.groupId.startsWith('SitePool_')) {
+            if (hasLadakhDoi) ladakhPools.push(r);
+          } else {
+            if (hasLadakhDoi) ladakhRows.push(r);
+            if (r.primaryDoi === '10.1038/s41467-025-67906-y') austriaRows.push(r);
+            if (r.primaryDoi === '10.1038/s41467-026-71457-1') piastRows.push(r);
+          }
+        }
+      }
+    }
+
+    assert.equal(hmongRows.length, 6, `Expected all 6 Guizhou Hmong-Mien modern cohorts, got ${hmongRows.length}`);
+    assert.equal(new Set(hmongRows.map(r => r.groupId)).size, 6, 'All 6 Guizhou Hmong-Mien modern cohorts must have distinct groupIds');
+    assert.equal(hmongRows.every(r => r.excludeFromKde === false && r.spdx === 'CC-BY-4.0'), true);
+    assert.equal(hmongRows.reduce((s, r) => s + r.n, 0), 164, 'Expected 164 Guizhou Hmong-Mien modern individuals');
+    assert.ok(ladakhRows.length >= 2, `Expected >= 2 native OpenPCA-25 Ladakh South Asia burials (I36565 & I36566), got ${ladakhRows.length}`);
+    for (const lr of ladakhRows) {
+      assert.ok(
+        lr.primaryDoi === '10.1126/sciadv.aeb3636' || (lr.dois ?? []).includes('10.1126/sciadv.aeb3636'),
+        `Ladakh burial ${lr.groupId} must cite 10.1126/sciadv.aeb3636`,
+      );
+      assert.ok(
+        Math.hypot(lr.lat - 34.542, lr.lon - 75.9899) < 0.05,
+        `Ladakh burial ${lr.groupId} drifted off Old Lady Spider Cave verified coordinates: (${lr.lat}, ${lr.lon})`,
+      );
+    }
+    assert.ok(ladakhPools.length >= 1, 'Expected native OpenPCA-25 Ladakh SitePool_T2 anchor');
+    assert.ok(austriaRows.length >= 10, `Expected >= 10 native OpenPCA-25 Lower Austria EBA burials, got ${austriaRows.length}`);
+    assert.ok(piastRows.length >= 1, `Expected >= 1 native OpenPCA-25 Piast Poland burial, got ${piastRows.length}`);
   });
 });
