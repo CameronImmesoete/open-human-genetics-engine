@@ -359,7 +359,7 @@ export function detectRapid2Ibd(index: PbwtHaplotypeIndex, options: Rapid2IbdOpt
       }
       b = e;
     }
-    if (truncated) break;
+    if (segments.length >= maxSegments) break;
   }
   segments.sort((x, y) => (x.hapA - y.hapA) || (x.hapB - y.hapB) || (x.startSite - y.startSite));
   const qFp = Math.pow(pBg, minWindows);

@@ -337,6 +337,7 @@ describe('v4.13.0 Seeded RaPID2 Error-Tolerant IBD Consensus & Transferable Arra
     const bigMono = pbwt.buildPbwtIndex({ haplotypes: Array.from({ length: 330 }, () => '00000000000000000000000000'), positionsCm: Array.from({ length: 26 }, (_, k) => k) });
     const truncIbd = pbwt.detectRapid2Ibd(bigMono, { minLengthCm: 20.0, numProjections: 2, windowSites: 1, consensusThreshold: 1 });
     assert.equal(truncIbd.truncated, true);
+    assert.equal(truncIbd.segments.length, 5000);
     assert.throws(() => pbwt.buildPbwtIndex({ haplotypes: ['0101'] }), RangeError);
     assert.throws(() => pbwt.buildPbwtIndex({ haplotypes: ['0120', '0100'] }), RangeError);
     assert.throws(() => pbwt.buildPbwtIndex({ haplotypes: ['010', '101'], positionsCm: [1.0, 0.5, 2.0] }), RangeError);
