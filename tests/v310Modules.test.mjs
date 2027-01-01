@@ -119,9 +119,9 @@ describe('v3.1.0 Architecture: 0 B Eager Root FLJS, 18/18 G25-Free Firewall, Sub
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.4');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.4');
-    assert.equal(Object.keys(pkg.exports).length, 178);
+    assert.equal(pkg.version, '4.8.5');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.5');
+    assert.equal(Object.keys(pkg.exports).length, 180);
     for (const sp of V310_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
@@ -636,7 +636,7 @@ describe('Module 5 (./track-b-procrustes, m89-4): Orthogonal Procrustes, 10-Fold
 
 describe('v3.1.0 CLI & MCP Sub-Router Integration', () => {
   it('executes all 5 new v3.1.0 CLI commands and MCP tools cleanly', async () => {
-    assert.equal(MCP_TOOLS.length, 52);
+    assert.equal(MCP_TOOLS.length, 53);
 
     const c1 = await runCli(['herv-k-phylogeny', '--mode', 'age', '--ltr-length', '968', '--transitions', '4', '--transversions', '1']);
     assert.equal(c1.exitCode, 0);

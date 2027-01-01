@@ -2,6 +2,14 @@
 
 All notable changes to `open-human-genetics-engine` (formerly `g25-ancestry-engine`) are documented in this file.
 
+## [4.8.5] - 2026-12-31
+
+### Added
+
+- **Ancient DNA Post-Mortem Deamination Authentication & Contamination Estimation (`src/adnaPmdAuthentication.ts`, `./adna-pmd-authentication`, `./adnaPmdAuthentication`, `bin/v330-cli.mjs`, `bin/v330-mcp.mjs`, `tests/adnaPmdAuthentication.test.mjs`):**
+  - Implemented pure zero-dependency G25-free TypeScript module `src/adnaPmdAuthentication.ts` (`<= 450` LOC, `180` total subpath exports, `0 B` eager root FLJS delta) with Briggs et al. (2007, *PNAS*, `10.1073/pnas.0704665104`) 4-parameter (`deltaS`, `deltaD`, `lambda`, `nu`) binomial MLE fitter and UDG library-treatment diagnostic (`fitBriggsDeaminationModel`), Skoglund et al. (2014, *PNAS*, `10.1073/pnas.1318934111`) per-read PMDS log-likelihood ratio scorer (`scoreReadPmds`, `scoreReadsPmdsBatch`), and male hemizygous X-chromosome (`10.1126/science.1211177`, `10.1186/s12859-014-0356-4`) & mtDNA consensus-discordance (`10.1186/s13059-015-0776-0`) contamination MLE with exact 95% Wilson score and 95% profile-likelihood ratio CIs (`estimateDiscordanceContamination`) plus combined fail-closed `PASS`/`WARN`/`FAIL` authentication (`authenticateAncientSample`).
+  - Wired CLI command `adna-pmd-authentication` (`59` total CLI commands) and STDIO MCP tool `ohge_adna_pmd_authentication` + `g25_adna_pmd_authentication` alias (`53` total MCP tools) across all 4 modes (`briggs`, `pmds`, `contamination`, `authenticate`) via `bin/v330-cli.mjs` and `bin/v330-mcp.mjs` while staying strictly within the `check:bin-loc` ratchet, and added `ADNA_PMD_AUTH_CITATIONS` to the `37`-table zero-preprint DOI gate in `scripts/check-archaeogenetics.mjs` (`0` shard/corpus edits).
+
 ## [4.8.4] - 2026-12-31
 
 ### Added

@@ -54,9 +54,9 @@ function collectTransitiveJsDeps(entryAbs, visited = new Set()) {
 
 describe('v4.8.4 Architecture: 0 B Eager Root FLJS & G25-Free Metric Index Subpath', () => {
   it('exports ./metric-index and ./metricIndex lazily at 0 B eager root FLJS and zero G25/shard deps', () => {
-    assert.equal(pkg.version, '4.8.4');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.4');
-    assert.equal(Object.keys(pkg.exports).length, 178);
+    assert.equal(pkg.version, '4.8.5');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.8.5');
+    assert.equal(Object.keys(pkg.exports).length, 180);
     assert.equal(pkg.exports['./metric-index'].import, './dist/metricIndex.js');
     assert.equal(pkg.exports['./metric-index'].types, './dist/metricIndex.d.ts');
     assert.equal(pkg.exports['./metricIndex'].import, './dist/metricIndex.js');

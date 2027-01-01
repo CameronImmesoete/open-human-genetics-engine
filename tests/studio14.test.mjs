@@ -167,7 +167,7 @@ describe('v2.8.0 m70-2 Studio 14 Lazy Architecture, 0 B Eager Root FLJS, 128 Sub
       'centromereHorDynamics.js', 'xparDosageEvolution.js', 'mitonuclearDisequilibrium.js',
       'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
       'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
-      'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js',
+      'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
     ]);
     const prior59Files = readdirSync(DIST_DIR).filter(f => f.endsWith('.js') && !nonPriorSet.has(f));
     assert.equal(prior59Files.length, 59);
@@ -175,9 +175,9 @@ describe('v2.8.0 m70-2 Studio 14 Lazy Architecture, 0 B Eager Root FLJS, 128 Sub
     assert.ok(prior59Bytes <= 2_875_391, `prior59 (${prior59Bytes} B) exceeds 2,875,391 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.4');
+    assert.equal(pkg.version, '4.8.5');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 178);
+    assert.equal(Object.keys(pkg.exports).length, 180);
     for (const sp of STUDIO_14_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
@@ -571,7 +571,7 @@ describe('v2.8.0 Studio 14 CLI (45 commands) & Fail-Closed MCP (39 tools + g25_*
   it('executes all 3 Studio 14 CLI commands cleanly and fails closed with exitCode 1 and JSON stderr', async () => {
     const help = await runCli(['help', '--json']);
     assert.equal(help.exitCode, 0);
-    assert.equal(help.data.commands.length, 58);
+    assert.equal(help.data.commands.length, 59);
     assert.ok(help.data.commands.includes('arg-tree-explorer'));
     assert.ok(help.data.commands.includes('archaic-deserts'));
     assert.ok(help.data.commands.includes('selection-sv-lab'));
@@ -645,7 +645,7 @@ describe('v2.8.0 Studio 14 CLI (45 commands) & Fail-Closed MCP (39 tools + g25_*
   });
 
   it('executes all 3 Studio 14 MCP tools and g25_* aliases with strict null and schema fail-closed enforcement', async () => {
-    assert.equal(MCP_TOOLS.length, 52);
+    assert.equal(MCP_TOOLS.length, 53);
     const callMcp = async (name, args) => {
       const resp = await handleMcpMessage({
         jsonrpc: '2.0',
@@ -766,7 +766,7 @@ describe('v2.8.0 Cycle 10 Probe Beta Engine Hardening Regressions (H10-B-01..04)
 
     // CODE-02: GenUI validator defaults track G25_ENGINE_MANIFEST.version (3.2.0) with zero false SHA-256 drift
     const snap28 = genui.createFrozenSnapshot('scene_v28', { b1: 1 }, { engineVersion: genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion });
-    assert.equal(snap28.engineVersion, '4.8.4');
+    assert.equal(snap28.engineVersion, '4.8.5');
     const drift28 = genui.compareFrozenSnapshotToLive('scene_v28', snap28, { b1: 1 });
     assert.equal(drift28.sha256Changed, false);
     const upV0 = genui.upcastGenUiScene({
@@ -775,9 +775,9 @@ describe('v2.8.0 Cycle 10 Probe Beta Engine Hardening Regressions (H10-B-01..04)
       title: 'Legacy',
       nodes: [{ id: 'k1', type: 'MetricStrip', items: [{ label: 'N', value: '1' }] }],
     });
-    assert.equal(upV0.scene.engineVersion, '4.8.4');
+    assert.equal(upV0.scene.engineVersion, '4.8.5');
     const rep28 = genui.buildAgentRepairPrompt({ bad: true }, ['err']);
-    assert.ok(rep28.prompt.includes('4.8.4'));
+    assert.ok(rep28.prompt.includes('4.8.5'));
   });
 
   it('H10-B-02: rejects non-monotonic midpointCe checkpoints and negative/fractional tier3Attestation counts', () => {

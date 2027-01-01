@@ -198,9 +198,9 @@ describe('v2.6.0 m55-2 Lazy Architecture, 0 B Eager Root FLJS, Subpaths, Attribu
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B cap`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.8.4');
+    assert.equal(pkg.version, '4.8.5');
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 178);
+    assert.equal(Object.keys(pkg.exports).length, 180);
     for (const sp of ['./language-atlas', './languageAtlas', './language-atlas-shard', './languageAtlasShard']) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing package.json export ${sp}`);
     }
@@ -1125,7 +1125,7 @@ describe('v2.6.0 Read-Only CLI (41 commands) & MCP (35 tools + g25_language_atla
   it('executes language-atlas CLI and ohge_language_atlas / g25_language_atlas MCP tools cleanly and fails closed', async () => {
     const helpRes = await runCli(['help', '--json']);
     assert.equal(helpRes.exitCode, 0);
-    assert.equal(helpRes.data.commands.length, 58);
+    assert.equal(helpRes.data.commands.length, 59);
     assert.ok(helpRes.data.commands.includes('language-atlas'));
 
     const cliSummary = await runCli(['language-atlas', '--mode', 'summary', '--json']);
@@ -1193,7 +1193,7 @@ describe('v2.6.0 Read-Only CLI (41 commands) & MCP (35 tools + g25_language_atla
     assert.equal((await runCli(['language-atlas', '--node-id', '', '--json'])).exitCode, 1);
 
     // MCP ohge_language_atlas & g25_language_atlas alias
-    assert.equal(MCP_TOOLS.length, 52);
+    assert.equal(MCP_TOOLS.length, 53);
     assert.ok(MCP_TOOLS.some(t => t.name === 'ohge_language_atlas'));
 
     const callMcp = async (name, args) => {
