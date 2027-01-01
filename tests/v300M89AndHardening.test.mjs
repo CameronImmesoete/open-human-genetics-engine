@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_DATASET_LICENSE_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_M89_CORPUS_VERSION } from './helpers/parityManifest.mjs';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,8 +71,8 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
     for (const sp of [
       './m89-manifest',
       './m89Manifest',
@@ -99,7 +100,7 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
       licenseMeta.getDatasetLicenseMetaBySubpath('./m89-shards/track-a-g25-pooled/medieval/europe.ohge')?.datasetId,
       'm89Wave3aShards',
     );
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, EXPECTED_DATASET_LICENSE_COUNT);
   });
 
   it('decodes all 85 .ohge v2 shards + shared-dict.ohge with exact v4.9.0 3-Tier OpenPCA-25 counts, RMSE <= 0.00015, 0.000000 KDE delta, and 452 zero-orphan DOIs', async () => {
@@ -107,7 +108,7 @@ describe('v4.7.0 M89 Multi-Epoch .ohge v2 Shards (30,706 Rows / 70,981 Unique In
     assert.equal(Object.isFrozen(manifest), true);
     assert.equal(Object.isFrozen(manifest.byEpoch), true);
     assert.equal(Object.isFrozen(manifest.byScope), true);
-    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.version, EXPECTED_M89_CORPUS_VERSION);
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.shards.length, 85);
     assert.equal(manifest.totalUniqueCohorts, 30833);

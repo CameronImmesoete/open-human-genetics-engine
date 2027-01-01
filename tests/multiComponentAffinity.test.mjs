@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_DATASET_LICENSE_COUNT } from './helpers/parityManifest.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -689,7 +690,7 @@ describe('v2.8.2 H13-A-01..04 & m28-35 Hardening Regressions', () => {
     );
 
     // #5: licenseMeta explicit registration for both new subpaths
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, EXPECTED_DATASET_LICENSE_COUNT);
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./rsid-explorer/non-clinical-shard')?.datasetId, 'rsidExplorer');
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./multi-component-affinity')?.datasetId, 'multiComponentAffinity');
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./multiComponentAffinity')?.spdx, 'Apache-2.0');

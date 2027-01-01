@@ -7,6 +7,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { EXPECTED_M89_CORPUS_VERSION } from './helpers/parityManifest.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -133,7 +134,7 @@ const WAVE3C_7X7_FLOORS = Object.freeze({
 describe('v3.5.0 m89-5: M89 Wave 3C 7x7 Epoch-by-Region Scaling, Compression Curve, and Zero-Anomaly Contract', () => {
   it('enforces all 49 epoch-by-region Wave 3C floors, compact <= 2,600,000 B payload (<= 55.0 B/row), and zero anomalies', () => {
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.version, EXPECTED_M89_CORPUS_VERSION);
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.equal(manifest.totalShards, 85);
     assert.equal(manifest.totalUniqueCohorts, 30833);

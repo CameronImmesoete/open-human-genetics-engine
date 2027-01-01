@@ -8,6 +8,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { EXPECTED_CLI_COMMAND_COUNT, EXPECTED_DATASET_LICENSE_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_EXPORT_COUNT, EXPECTED_MCP_TOOL_COUNT } from './helpers/parityManifest.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -99,10 +100,10 @@ function parseMcpData(resp) {
 
 describe('v3.3.0 Architecture: 0 B Eager Root FLJS, 26/26 G25-Free Firewall, LOC Caps, 50 LicenseMeta, Zero Preprints', () => {
   it('enforces 0 B eager root FLJS, 180 exports, 50 licenseMeta entries, LOC caps, and 26/26 G25-free closure', () => {
-    assert.equal(pkg.version, '4.11.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
-    assert.equal(Object.keys(pkg.exports).length, 180);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, EXPECTED_DATASET_LICENSE_COUNT);
     assert.equal(licenseMeta.V330_DATASET_IDS.length, 2);
     assert.equal(licenseMeta.V330_LICENSE_ENTRIES.length, 2);
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500, 'dist/index.js > 1500 B');
@@ -545,10 +546,10 @@ describe('Studio #23 Module 2 (./adna-capture-bias): Clean-Room Delta f4 Skew, C
 
 describe('v3.3.0 CLI (58 commands) & MCP (52 tools) Dispatch + Fail-Closed Security Guards', () => {
   it('executes both v3.3.0 CLI commands and MCP tools (including g25_* aliases) and rejects forbidden keys / >256 KB payloads', async () => {
-    assert.equal(MCP_TOOLS.length, 53);
+    assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
     const help = await runCli(['help', '--json']);
     assert.equal(help.exitCode, 0);
-    assert.equal(JSON.parse(help.stdout).commands.length, 59);
+    assert.equal(JSON.parse(help.stdout).commands.length, EXPECTED_CLI_COMMAND_COUNT);
 
     for (const argv of [
       ['structured-coalescent-iicr', '--json'],

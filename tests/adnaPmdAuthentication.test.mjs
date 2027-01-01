@@ -10,6 +10,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { EXPECTED_CLI_COMMAND_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_EXPORT_COUNT, EXPECTED_MCP_TOOL_COUNT } from './helpers/parityManifest.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -65,9 +66,9 @@ function assertDeepFrozenNoNegZero(val, label) {
 
 describe('v4.8.5 Architecture: 0 B Eager Root FLJS, <=450 LOC, 180 Exports, G25-Free Closure, & Verified DOIs', () => {
   it('exports ./adna-pmd-authentication lazily at 0 B FLJS with zero G25/shard deps and verified non-preprint DOIs', () => {
-    assert.equal(pkg.version, '4.11.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
-    assert.equal(Object.keys(pkg.exports).length, 180);
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT);
     assert.equal(pkg.exports['./adna-pmd-authentication'].import, './dist/adnaPmdAuthentication.js');
     assert.equal(pkg.exports['./adna-pmd-authentication'].types, './dist/adnaPmdAuthentication.d.ts');
     assert.equal(pkg.exports['./adnaPmdAuthentication'].import, './dist/adnaPmdAuthentication.js');
@@ -396,10 +397,10 @@ describe('v4.8.5 Contamination MLE (Wilson + Profile CIs) & Combined Fail-Closed
 
 describe('v4.8.5 CLI (59 commands) & STDIO MCP (53 tools) adna-pmd-authentication Dispatch', () => {
   it('executes CLI and MCP adna-pmd-authentication across all 4 modes, overrides, provenance verification, and fail-closed guards', async () => {
-    assert.equal(MCP_TOOLS.length, 53);
+    assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
     const help = await runCli(['help', '--json']);
     assert.equal(help.exitCode, 0);
-    assert.equal(JSON.parse(help.stdout).commands.length, 59);
+    assert.equal(JSON.parse(help.stdout).commands.length, EXPECTED_CLI_COMMAND_COUNT);
 
     const briggsJson = JSON.stringify({ fivePrimeCt: [{ pos: 1, mismatches: 300, total: 1000 }, { pos: 2, mismatches: 190, total: 1000 }, { pos: 10, mismatches: 20, total: 1000 }] });
     for (const argv of [

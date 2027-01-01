@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_CLI_COMMAND_COUNT, EXPECTED_DATASET_LICENSE_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_EXPORT_COUNT, EXPECTED_MCP_TOOL_COUNT, NON_PRIOR59_DIST_FILE_SET } from './helpers/parityManifest.mjs';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -364,25 +365,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     }
 
     // Legacy byte ceilings remain strictly intact
-    const nonPriorSet = new Set([
-      'ancientPathogens.js', 'geneLanguageEntropy.js', 'ghostAncestors.js', 'paleodietCnv.js',
-      'recombinationAtlas.js', 'pangenomeBias.js', 'domesticateComigration.js', 'adnaTaphonomy.js',
-      'rsidExplorer.js', 'rsidExplorerShard.js', 'rsidExplorerTypes.js',
-      'openBasisPane.js', 'frameMigration.js', 'sexBiasedMobility.js',
-      'phylotreeAuditor.js', 'phylotreeAuditorShard.js',
-      'parsers.js', 'rsidExplorerNonClinical.js', 'rsidExplorerNonClinicalShard.js', 'licenseMeta.js',
-      'ohgeCrypto.js', 'ohgeDecode.js', 'm64Manifest.js', 'm64Citations.js', 'm64Loader.js',
-      'languageAtlas.js', 'languageAtlasShard.js',
-      'argTreeExplorer.js', 'archaicDeserts.js', 'selectionSvLab.js', 'multiComponentAffinity.js',
-      'ohgeV2.js', 'm73Manifest.js', 'm73Loader.js',
-      'mtdnaMacroClade.js', 'deltaZigZagCodec.js', 'm89Manifest.js', 'm89Citations.js', 'm89Loader.js',
-      'hervKPhylogeny.js', 'imputationBiasLab.js', 'multiAncestryFinemap.js',
-      'radiocarbonCurvesShard.js', 'radiocarbonReservoirBayes.js', 'trackBProcrustes.js',
-      'centromereHorDynamics.js', 'xparDosageEvolution.js', 'mitonuclearDisequilibrium.js',
-      'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
-      'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
-      'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
-    ]);
+    const nonPriorSet = NON_PRIOR59_DIST_FILE_SET;
     const topDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = topDistJs.filter(f => !nonPriorSet.has(f));
     assert.equal(prior59Files.length, 59);
@@ -396,9 +379,9 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.ok(v22Bytes <= 85_000, `v2.2 lazy JS (${v22Bytes} B) exceeds 85,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 180);
+    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT);
     for (const sp of [
       './genui', './genui/schema', './genui/validator', './genui/privacy',
       './genui/builders', './genui/storyboard', './genui/exporters', './genui/codec',
@@ -410,7 +393,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.CANONICAL_DATASET_IDS.length, 9);
     assert.equal(licenseMeta.GENUI_DATASET_IDS.length, 1);
     assert.equal(licenseMeta.GENUI_LICENSE_ENTRIES.length, 1);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, EXPECTED_DATASET_LICENSE_COUNT);
     const meta = licenseMeta.getDatasetLicenseMeta('genuiRuntime');
     assert.equal(meta.spdx, 'Apache-2.0');
     assert.equal(meta.commercialSafe, true);
@@ -420,7 +403,7 @@ describe('v2.7.0 m13-2 Lazy Architecture, 0 B Eager Root FLJS, Pure ESM, license
     assert.equal(licenseMeta.getDatasetLicenseMetaBySubpath('./genui/codec')?.datasetId, 'genuiRuntime');
 
     assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.priority, 100);
-    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, '4.11.0');
+    assert.equal(genui.OHGE_GENUI_PROVIDER_MANIFEST.engineVersion, EXPECTED_ENGINE_VERSION);
     assert.equal(genui.GENUI_NODE_TYPES.length, 14);
   });
 });
@@ -1076,7 +1059,7 @@ describe('v2.7.0 CLI (genui, 42 commands) & Fail-Closed MCP STDIO (ohge_render_g
   it('executes genui CLI across sources/formats and fails closed with structured JSON stderr on bad flags', async () => {
     const help = await runCli(['help', '--json']);
     assert.equal(help.exitCode, 0);
-    assert.equal(help.data.commands.length, 59);
+    assert.equal(help.data.commands.length, EXPECTED_CLI_COMMAND_COUNT);
     assert.ok(help.data.commands.includes('genui'));
 
     const svgRes = await runCli(['genui', '--source', 'admixture', '--target', 'mod_de_ni', '--format', 'svg', '--theme', 'chartreuse-light']);
@@ -1113,7 +1096,7 @@ describe('v2.7.0 CLI (genui, 42 commands) & Fail-Closed MCP STDIO (ohge_render_g
   });
 
   it('executes ohge_render_genui and g25_render_genui alias over direct MCP and NDJSON STDIO with fail-closed null rejection', async () => {
-    assert.equal(MCP_TOOLS.length, 53);
+    assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
     assert.ok(MCP_TOOLS.some(t => t.name === 'ohge_render_genui'));
 
     const callMcp = async (name, args) =>

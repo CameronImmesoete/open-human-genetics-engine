@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_ENGINE_VERSION } from './helpers/parityManifest.mjs';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -791,7 +792,7 @@ describe('Hunter Cycle #1 & Cycle #2 Engine Regressions (v1.13.0)', () => {
     assert.equal(CLI_VERSION, g25.G25_ENGINE_MANIFEST.version);
     assert.equal(SERVER_INFO.version, g25.G25_ENGINE_MANIFEST.version);
     assert.equal(SERVER_INFO.name, g25.G25_ENGINE_MANIFEST.packageName);
-    assert.equal(CLI_VERSION, '4.11.0');
+    assert.equal(CLI_VERSION, EXPECTED_ENGINE_VERSION);
     assert.equal(SERVER_INFO.name, 'open-human-genetics-engine');
     const estTool = MCP_TOOLS.find(t => t.name === 'g25_estimate_ancestry');
     assert.ok(estTool);

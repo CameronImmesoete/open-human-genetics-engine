@@ -11,6 +11,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { EXPECTED_ENGINE_VERSION, EXPECTED_MCP_TOOL_COUNT } from './helpers/parityManifest.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -46,8 +47,8 @@ function collectTransitiveJsDeps(entryAbs, visited = new Set()) {
 
 describe('v4.8.3 Architecture: 0 B Eager Root FLJS & G25-Free Provenance Subpath', () => {
   it('exports ./provenance lazily at 0 B eager root FLJS and zero G25/shard transitive deps', () => {
-    assert.equal(pkg.version, '4.11.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
     assert.ok(pkg.exports['./provenance'], 'Missing ./provenance subpath export');
     assert.equal(pkg.exports['./provenance'].import, './dist/provenance.js');
     assert.equal(pkg.exports['./provenance'].types, './dist/provenance.d.ts');
@@ -169,7 +170,7 @@ describe('v4.8.3 W3C PROV-DM JSON-LD & RO-Crate 1.1 Envelope Builder + Verifier'
     });
 
     assert.equal(prov.canonicalizeJson(env1), prov.canonicalizeJson(env2));
-    assert.equal(env1.engine.version, '4.11.0');
+    assert.equal(env1.engine.version, EXPECTED_ENGINE_VERSION);
     assert.equal(env1.engine.license, 'Apache-2.0');
     assert.equal(env1.corpusManifest.m89TotalShards, 85);
     assert.match(env1.corpusManifest.corpusManifestSha256, /^[0-9a-f]{64}$/);
@@ -321,7 +322,7 @@ describe('v4.8.3 CLI --prov-out Integration Across All 58 Commands + Path Jail',
 
 describe('v4.8.3 STDIO MCP includeProvenance: true Across All 52 Tools', () => {
   it('exposes opt-in provenance schema on all 52 MCP tools and attaches verified _provenance on demand', async () => {
-    assert.equal(MCP_TOOLS.length, 53);
+    assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
     for (const tool of MCP_TOOLS) {
       const props = tool.inputSchema?.properties ?? {};
       assert.ok(props.includeProvenance, `Tool ${tool.name} missing includeProvenance schema`);
