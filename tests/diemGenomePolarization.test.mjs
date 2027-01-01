@@ -223,6 +223,19 @@ describe('v4.12.0 Reference-Free EM Genome Polarization (diem): 100% Polarity Re
     assert.throws(() => diem.polarizeGenomeDiem({ genotypes: [[0], [2]] }), RangeError); // L < 2
     assert.throws(() => diem.polarizeGenomeDiem({ genotypes: [[0, 2], [2, 3]] }), RangeError); // invalid allele 3
     assert.throws(() => diem.polarizeGenomeDiem({ genotypes: [[0, 2], [2, 0]], alphaPrior: 0 }), RangeError);
+    assert.throws(() => diem.polarizeGenomeDiem({ genotypes: [[0, 2], [2, 0]], alphaPrior: 1e-16 }), RangeError);
+    // Small valid alphaPrior=1e-6 on large/monomorphic matrices stays strictly finite (zero NaN/-Infinity)
+    const tinyAlpha = diem.polarizeGenomeDiem({ genotypes: [Array(200).fill(0), Array(200).fill(2)], alphaPrior: 1e-6 });
+    assertDeepFrozenFiniteNoNegZero(tinyAlpha, 'tinyAlpha');
+    const monoTiny = diem.polarizeGenomeDiem({ genotypes: [[0, 2], [2, 2], [2, 2]], alphaPrior: 1e-6 });
+    assertDeepFrozenFiniteNoNegZero(monoTiny, 'monoTiny');
+    // Explicit sign-flip invariance: unflipped vs arbitrary marker-flipped matrix produce identical hybrid indices & LL
+    const baseMat = [[0, 0, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0], [2, 2, 1, 2, 2, 2], [2, 2, 2, 2, 2, 2]];
+    const flippedMat = baseMat.map(row => row.map((v, j) => (j % 2 === 1 ? 2 - v : v)));
+    const rBase = diem.polarizeGenomeDiem({ genotypes: baseMat });
+    const rFlip = diem.polarizeGenomeDiem({ genotypes: flippedMat });
+    assert.ok(Math.abs(rBase.finalLogLikelihood - rFlip.finalLogLikelihood) < 1e-12);
+    for (let i = 0; i < 4; i++) assert.ok(Math.abs(rBase.individuals[i].hybridIndex - rFlip.individuals[i].hybridIndex) < 1e-12);
     assert.throws(() => diem.polarizeGenomeDiem({ genotypes: [[0, 2], [2, 0]], maxIter: 201 }), RangeError);
     assert.throws(() => diem.polarizeGenomeDiem({ genotypes: [[0, 2], [2, 0]], tol: 1e-15 }), RangeError);
     assert.throws(() => diem.polarizeGenomeDiem({ genotypes: [[0, 2], [2, 0]], anchorIndividualId: 'missing' }), RangeError);
@@ -247,6 +260,20 @@ describe('v4.12.0 Exact Ancestral-Misidentification (epsilon) Unfolded-SFS Linea
         assert.ok(inv.highFreqTailFalsePositiveFraction > 0 && inv.highFreqTailFalsePositiveFraction < 1);
       }
     }
+
+    // Exact highFreqTailFalsePositiveFraction: uniform SFS at eps=0.20 -> exact 0.20; neutral 1/i at eps=0.10 -> exact 63.0/151.2
+    const unifFwd = diem.applyAncestralMisidentification({ sfsTrue: [100, 100, 100, 100, 100], epsilon: 0.20 });
+    const unifInv = diem.invertMisidentifiedSfs({ sfsObserved: unifFwd.sfsObserved, epsilon: 0.20 });
+    assert.ok(Math.abs(unifInv.highFreqTailFalsePositiveFraction - 0.20) < 1e-12);
+    const neutFwd = diem.applyAncestralMisidentification({ sfsTrue, epsilon: 0.10 });
+    const neutInv = diem.invertMisidentifiedSfs({ sfsObserved: neutFwd.sfsObserved, epsilon: 0.10 });
+    assert.ok(Math.abs(neutInv.highFreqTailFalsePositiveFraction - 63.0 / 151.2) < 1e-12);
+
+    // Exact eps = 0.25 warning threshold (kappa = 2.0, illConditionedWarning = true)
+    const eps25Fwd = diem.applyAncestralMisidentification({ sfsTrue, epsilon: 0.25 });
+    const eps25Inv = diem.invertMisidentifiedSfs({ sfsObserved: eps25Fwd.sfsObserved, epsilon: 0.25 });
+    assert.equal(eps25Inv.illConditionedWarning, true);
+    assert.ok(Math.abs(eps25Inv.conditionNumber - 2.0) < 1e-12);
 
     // Noisy high-epsilon SFS (eps = 0.30) triggers illConditionedWarning + non-negative mass-conserving projection
     const noisyObs = [500, 180, 90, 60, 50, 40, 30, 10, 5];
@@ -301,7 +328,32 @@ describe('v4.12.0 CLI & STDIO MCP Dispatch via src/toolRegistryV5.ts (+0 bin/ LO
     assert.equal(mcpPayload.converged, true);
     assert.equal(mcpPayload.markers.length, 4);
 
-    // Fail-closed unknown mode & prototype pollution
+    const cliPol = await runCli([
+      'diem-genome-polarization', '--mode', 'polarize',
+      '--input-json', JSON.stringify({ genotypes: [[0, 2, 0, 2], [0, 2, 0, 2], [2, 0, 2, 0], [2, 0, 2, 0]] }),
+      '--json',
+    ]);
+    assert.equal(cliPol.exitCode, 0);
+    const cliFwd = await runCli([
+      'diem-genome-polarization', '--mode', 'sfs-forward',
+      '--input-json', JSON.stringify({ sfsTrue: [100, 50, 25, 10], epsilon: 0.1 }),
+      '--json',
+    ]);
+    assert.equal(cliFwd.exitCode, 0);
+    const mcpInfo = await handleMcpMessage({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'ohge_diem_genome_polarization', arguments: { mode: 'info' } } });
+    assert.equal(mcpInfo.result.isError, false);
+    const mcpFwd = await handleMcpMessage({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'ohge_diem_genome_polarization', arguments: { mode: 'sfs_forward', sfsTrue: [100, 50, 25], epsilon: 0.1 } } });
+    assert.equal(mcpFwd.result.isError, false);
+    const mcpInv = await handleMcpMessage({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'ohge_diem_genome_polarization', arguments: { mode: 'sfs_invert', sfsObserved: [91, 50, 34], epsilon: 0.1 } } });
+    assert.equal(mcpInv.result.isError, false);
+
+    // Fail-closed unknown mode & prototype pollution on both CLI and MCP
+    const badCliMode = await runCli(['diem-genome-polarization', '--mode', 'bogus', '--json']);
+    assert.equal(badCliMode.exitCode, 1);
+    assert.match(JSON.parse(badCliMode.stderr).error, /Invalid mode "bogus"/);
+    const cliProto = await runCli(['diem-genome-polarization', '--mode', 'sfs-invert', '--input-json', '{"__proto__":{"bad":1}}', '--json']);
+    assert.equal(cliProto.exitCode, 1);
+    assert.match(cliProto.stderr, /Forbidden key/);
     const badMcp = await handleMcpMessage({
       jsonrpc: '2.0',
       id: 2,
@@ -309,5 +361,12 @@ describe('v4.12.0 CLI & STDIO MCP Dispatch via src/toolRegistryV5.ts (+0 bin/ LO
       params: { name: 'ohge_diem_genome_polarization', arguments: { mode: 'gamma_dfe' } },
     });
     assert.equal(badMcp.result.isError, true);
+    const mcpProto = await handleMcpMessage({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'ohge_diem_genome_polarization', arguments: JSON.parse('{"mode":"info","__proto__":{"bad":1}}') },
+    });
+    assert.equal(mcpProto.result.isError, true);
   });
 });

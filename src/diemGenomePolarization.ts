@@ -64,7 +64,7 @@ export const DIEM_POLARIZATION_GUARD = Object.freeze({
 
 export const DIEM_POLARIZATION_CONSTANTS = Object.freeze({
   maxIndividuals: 256, maxMarkers: 4096, maxIterations: 200, minTolerance: 1e-12,
-  defaultAlphaPrior: 0.5, maxAlphaPrior: 50, defaultMaxIter: 100, defaultTol: 1e-9,
+  minAlphaPrior: 1e-6, defaultAlphaPrior: 0.5, maxAlphaPrior: 50, defaultMaxIter: 100, defaultTol: 1e-9,
   defaultEpsilonWarningThreshold: 0.25, maxSfsBins: 4096, defaultHighFreqTailFraction: 0.2,
 });
 
@@ -133,7 +133,7 @@ export function polarizeGenomeDiem(input: DiemPolarizeInput): DiemPolarizeResult
   const nMarkers = firstRow.length;
 
   const alphaPrior = input.alphaPrior === undefined
-    ? C.defaultAlphaPrior : assertFiniteRange(input.alphaPrior, 'alphaPrior', 0, C.maxAlphaPrior, false, true);
+    ? C.defaultAlphaPrior : assertFiniteRange(input.alphaPrior, 'alphaPrior', C.minAlphaPrior, C.maxAlphaPrior, true, true);
   const maxIter = input.maxIter === undefined
     ? C.defaultMaxIter : assertFiniteRange(input.maxIter, 'maxIter', 1, C.maxIterations, true, true);
   if (!Number.isInteger(maxIter)) throw new RangeError('maxIter must be an integer.');
@@ -230,10 +230,12 @@ export function polarizeGenomeDiem(input: DiemPolarizeInput): DiemPolarizeResult
   const ln1mH = new Float64Array(nInd);
   const trace: number[] = [];
 
+  const clampProb = (p: number): number => (p < 1e-15 ? 1e-15 : p > 1 - 1e-15 ? 1 - 1e-15 : p);
   const evaluateEStep = (): number => {
     let priorTerm = 0;
     for (let i = 0; i < nInd; i++) {
-      lnH[i] = Math.log(h[i]); ln1mH[i] = Math.log(1 - h[i]);
+      const hi = clampProb(h[i]);
+      lnH[i] = Math.log(hi); ln1mH[i] = Math.log(1 - hi);
       priorTerm += alphaPrior * (lnH[i] + ln1mH[i]);
     }
     let dataTerm = 0;
@@ -243,8 +245,8 @@ export function polarizeGenomeDiem(input: DiemPolarizeInput): DiemPolarizeResult
         const k0 = mat[i * nMarkers + j];
         if (k0 < 0) continue;
         const k1 = ploidy[i] - k0;
-        l0 += k0 * lnH[i] + k1 * ln1mH[i];
-        l1 += k1 * lnH[i] + k0 * ln1mH[i];
+        if (k0 > 0) { l0 += k0 * lnH[i]; l1 += k0 * ln1mH[i]; }
+        if (k1 > 0) { l0 += k1 * ln1mH[i]; l1 += k1 * lnH[i]; }
       }
       ll0Arr[j] = l0; ll1Arr[j] = l1; r[j] = sigmoid(l1 - l0);
       dataTerm += logSumExp2(l0, l1) - LN2;
@@ -268,7 +270,7 @@ export function polarizeGenomeDiem(input: DiemPolarizeInput): DiemPolarizeResult
         const exp1 = (1 - r[j]) * k0 + r[j] * (pi - k0);
         aSum += exp1; bSum += pi - exp1;
       }
-      const nextH = aSum / (aSum + bSum);
+      const nextH = clampProb(aSum / (aSum + bSum));
       const dh = Math.abs(nextH - h[i]);
       if (dh > maxDeltaH) maxDeltaH = dh;
       h[i] = nextH;
@@ -299,8 +301,9 @@ export function polarizeGenomeDiem(input: DiemPolarizeInput): DiemPolarizeResult
     }
     let nullLL = 0;
     if (totalTrials > 0) {
-      const pBar = (alphaPrior + totalAllele1) / (2 * alphaPrior + totalTrials);
-      nullLL = totalAllele1 * Math.log(pBar) + (totalTrials - totalAllele1) * Math.log(1 - pBar);
+      const pBar = clampProb((alphaPrior + totalAllele1) / (2 * alphaPrior + totalTrials));
+      const a0 = totalTrials - totalAllele1;
+      nullLL = (totalAllele1 > 0 ? totalAllele1 * Math.log(pBar) : 0) + (a0 > 0 ? a0 * Math.log(1 - pBar) : 0);
     }
     markers.push({
       markerId: markerIds[j], markerIndex: j, polarity, posteriorFlipProb: nz(r[j]),
@@ -394,7 +397,7 @@ export function invertMisidentifiedSfs(input: InvertMisidSfsInput): InvertMisidS
   const tailStartIdx = Math.min(m - 1, Math.max(0, Math.floor((1 - tailFrac) * m)));
   let obsTailMass = 0; let trueTailMass = 0;
   for (let i = tailStartIdx; i < m; i++) { obsTailMass += sfsObs[i]; trueTailMass += sfsTrueNonNegative[i]; }
-  const fpFrac = obsTailMass > 0 ? Math.max(0, Math.min(1, (obsTailMass - trueTailMass) / obsTailMass)) : 0;
+  const fpFrac = obsTailMass > 0 ? Math.max(0, Math.min(1, (obsTailMass - (1 - eps) * trueTailMass) / obsTailMass)) : 0;
   const illConditionedWarning = eps >= DIEM_POLARIZATION_CONSTANTS.defaultEpsilonWarningThreshold || negativeBinCount > 0;
 
   return deepFreezeClean({

@@ -96,6 +96,9 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
       };
       return { data, text: `diem polarization & M(eps)^-1 SFS auditor (max N=${data.constants.maxIndividuals}, L=${data.constants.maxMarkers})` };
     }
+    if (mode !== 'polarize' && mode !== 'sfs-forward' && mode !== 'sfs-invert') {
+      throw new CliError(`Invalid mode "${mode}" for diem-genome-polarization`, 'INVALID_ARGUMENT');
+    }
     const payload = parseV5JsonFlag(flags['input-json'], 'input-json', CliError);
     if (mode === 'polarize') {
       const d = mod.polarizeGenomeDiem(payload as Parameters<typeof mod.polarizeGenomeDiem>[0]);
@@ -105,11 +108,8 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
       const d = mod.applyAncestralMisidentification(payload as Parameters<typeof mod.applyAncestralMisidentification>[0]);
       return { data: d, text: `M(eps=${d.epsilon}) forward SFS (n=${d.sampleSizeN}, mass=${d.totalMass.toFixed(2)})` };
     }
-    if (mode === 'sfs-invert') {
-      const d = mod.invertMisidentifiedSfs(payload as Parameters<typeof mod.invertMisidentifiedSfs>[0]);
-      return { data: d, text: `M(eps=${d.epsilon})^-1 SFS (kappa=${d.conditionNumber.toFixed(3)}, warn=${d.illConditionedWarning})` };
-    }
-    throw new CliError(`Invalid mode "${mode}" for diem-genome-polarization`, 'INVALID_ARGUMENT');
+    const d = mod.invertMisidentifiedSfs(payload as Parameters<typeof mod.invertMisidentifiedSfs>[0]);
+    return { data: d, text: `M(eps=${d.epsilon})^-1 SFS (kappa=${d.conditionNumber.toFixed(3)}, warn=${d.illConditionedWarning})` };
   },
 });
 

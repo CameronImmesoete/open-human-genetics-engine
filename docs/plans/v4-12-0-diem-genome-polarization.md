@@ -10,7 +10,7 @@ owner: CameronImmesoete
 
 ## Objective
 
-Ship a strictly lazy, G25-free, zero-dependency pure-ES2022 TypeScript module (`src/diemGenomePolarization.ts`, `407 <= 420` LOC, exported via `./diem-genome-polarization` and `./diemGenomePolarization`) paired with the shared pure-TS Studio 45 Wave 1 CLI/MCP registry (`src/toolRegistryV5.ts`, `+0` LOC in `bin/`).
+Ship a strictly lazy, G25-free, zero-dependency pure-ES2022 TypeScript module (`src/diemGenomePolarization.ts`, `410 <= 420` LOC, exported via `./diem-genome-polarization` and `./diemGenomePolarization`) paired with the shared pure-TS Studio 45 Wave 1 CLI/MCP registry (`src/toolRegistryV5.ts`, `+0` LOC in `bin/`).
 
 ## Algorithmic Scope and Explicit Excisions
 
