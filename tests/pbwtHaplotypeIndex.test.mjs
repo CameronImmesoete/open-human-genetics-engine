@@ -232,6 +232,24 @@ describe('v4.13.0 Exact Bit-Packed PBWT Oracle Equivalence (L-Long & Durbin Algo
       assert.equal(got.size, want.size, `Query ${qIdx} count mismatch: got ${got.size} vs oracle ${want.size}`);
       for (const k of want) assert.ok(got.has(k), `Query ${qIdx} missing set-maximal match ${k}`);
     }
+
+    // Multi-word bit-packing boundary (M=65 spans 3 Uint32 words) oracle parity + O(M*N) monomorphic scaling
+    const panel65 = Array.from({ length: 65 }, (_, i) => Array.from({ length: 48 }, (__, k) => ((i + k) % 7 === 0 ? 1 : 0)));
+    const idx65 = pbwt.buildPbwtIndex({ haplotypes: panel65 });
+    const l65 = pbwt.findPbwtLongMatches(idx65, { minLengthSites: 10, maxMatches: 50_000 });
+    assert.equal(new Set(l65.matches.map(m => `${m.hapA}:${m.hapB}:${m.startSite}:${m.endSite}`)).size, bruteForceLongMatches(panel65, 10).size);
+    const q65 = pbwt.queryPbwtSetMaximal(idx65, { query: panel65[64], minLengthSites: 10 });
+    assert.equal(new Set(q65.matches.map(m => `${m.hapIndex}:${m.startSite}:${m.endSite}`)).size, bruteForceSetMaximal(panel65, panel65[64], 10).size);
+
+    // O(M*N) monomorphic / low-MAF panel scaling: must NOT degrade to O(M^2*N)
+    const monoPanel = Array.from({ length: 512 }, () => '0'.repeat(512));
+    const monoIdx = pbwt.buildPbwtIndex({ haplotypes: monoPanel });
+    const cpu0 = process.cpuUsage();
+    const monoRes = pbwt.findPbwtLongMatches(monoIdx, { minLengthSites: 10, maxMatches: 10 });
+    const cpuMs = (process.cpuUsage(cpu0).user + process.cpuUsage(cpu0).system) / 1000;
+    assert.equal(monoRes.truncated, true);
+    assert.equal(monoRes.matches.length, 10);
+    assert.ok(cpuMs < 250, `Expected O(M*N) monomorphic sweep < 250 ms CPU, took ${cpuMs.toFixed(1)} ms`);
   });
 });
 
@@ -299,6 +317,26 @@ describe('v4.13.0 Seeded RaPID2 Error-Tolerant IBD Consensus & Transferable Arra
     const badBody = new Uint8Array(buf.slice(0));
     badBody[badBody.length - 1] ^= 0x01;
     assert.throws(() => pbwt.deserializePbwtSnapshot(badBody.buffer), RangeError);
+    // Header ctxCode tampering (personal_upload -> reference_benchmark downgrade) must fail CRC-32
+    const puIdx = pbwt.buildPbwtIndex({ haplotypes: panel, context: 'personal_upload' });
+    const puBuf = pbwt.serializePbwtSnapshot(puIdx);
+    const tamperedCtx = new Uint8Array(puBuf.slice(0));
+    tamperedCtx[24] = 0;
+    assert.throws(() => pbwt.deserializePbwtSnapshot(tamperedCtx.buffer), /CRC-32/);
+    // Non-zero byteOffset Uint8Array subarray round-trip
+    const padded = new Uint8Array(puBuf.byteLength + 16);
+    padded.set(new Uint8Array(puBuf), 8);
+    const subRestored = pbwt.deserializePbwtSnapshot(padded.subarray(8, 8 + puBuf.byteLength));
+    assert.equal(subRestored.context, 'personal_upload');
+    // Monomorphic panel exact pBg=1 => analyticalFalsePositiveBound=1, plus null options RangeError & truncation propagation
+    const mono4 = pbwt.buildPbwtIndex({ haplotypes: ['00000000', '00000000', '00000000', '00000000'], positionsCm: [0, 1, 2, 3, 4, 5, 6, 7] });
+    const monoIbd = pbwt.detectRapid2Ibd(mono4, { minLengthCm: 2.0, numProjections: 4, windowSites: 2, consensusThreshold: 2 });
+    assert.equal(monoIbd.backgroundAlleleMatchProb, 1);
+    assert.equal(monoIbd.analyticalFalsePositiveBound, 1);
+    assert.throws(() => pbwt.detectRapid2Ibd(mono4, null), RangeError);
+    const bigMono = pbwt.buildPbwtIndex({ haplotypes: Array.from({ length: 330 }, () => '00000000000000000000000000'), positionsCm: Array.from({ length: 26 }, (_, k) => k) });
+    const truncIbd = pbwt.detectRapid2Ibd(bigMono, { minLengthCm: 20.0, numProjections: 2, windowSites: 1, consensusThreshold: 1 });
+    assert.equal(truncIbd.truncated, true);
     assert.throws(() => pbwt.buildPbwtIndex({ haplotypes: ['0101'] }), RangeError);
     assert.throws(() => pbwt.buildPbwtIndex({ haplotypes: ['0120', '0100'] }), RangeError);
     assert.throws(() => pbwt.buildPbwtIndex({ haplotypes: ['010', '101'], positionsCm: [1.0, 0.5, 2.0] }), RangeError);

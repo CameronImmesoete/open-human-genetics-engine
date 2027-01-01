@@ -10,7 +10,7 @@ owner: CameronImmesoete
 
 ## Objective
 
-Ship a strictly lazy, G25-free, zero-COEP, zero-WASM pure-ES2022 bit-packed Positional Burrows-Wheeler Transform (`PBWT`) haplotype-panel matcher and seeded `RaPID2` error-tolerant IBD consensus detector (`src/pbwtHaplotypeIndex.ts`, `392 <= 440` LOC, `./pbwt-haplotype-index` and `./pbwtHaplotypeIndex`), wired into `src/toolRegistryV5.ts` at **`+0` `bin/` LOC** (`9,152 / 12,000` unchanged).
+Ship a strictly lazy, G25-free, zero-COEP, zero-WASM pure-ES2022 bit-packed Positional Burrows-Wheeler Transform (`PBWT`) haplotype-panel matcher and seeded `RaPID2` error-tolerant IBD consensus detector (`src/pbwtHaplotypeIndex.ts`, `429 <= 440` LOC, `./pbwt-haplotype-index` and `./pbwtHaplotypeIndex`), wired into `src/toolRegistryV5.ts` at **`+0` `bin/` LOC** (`9,152 / 12,000` unchanged).
 
 ## Algorithmic Scope and Explicit Excisions
 
@@ -22,7 +22,7 @@ Ship a strictly lazy, G25-free, zero-COEP, zero-WASM pure-ES2022 bit-packed Posi
    - Grounded in Tang et al. (2026, `10.1093/bioadv/vbag078`), projecting `R` independent seeded (`mulberry32`) window-sampled sub-panels, running exact PBWT matching per projection, retaining `>= c` consensus segments above `minLengthCm`, and reporting exact log-space analytical binomial false-positive upper bounds and expected true-segment retention probabilities under `genotypingErrorRate`.
    - Includes `NON_CLINICAL_FDA_POLICY_NOTICE` and `personal_upload` educational close-kinship guard.
 3. **Zero-Copy Transferable `ArrayBuffer` Snapshots (`serializePbwtSnapshot`, `deserializePbwtSnapshot`):**
-   - Little-endian `"PBWT"` v1 binary envelope with IEEE CRC-32 checksum over body bytes, strict dimension/length/context/monotonicity/UTF-8 JSON validation, failing closed with `RangeError` on truncation or corruption.
+   - Little-endian `"PBWT"` v1 binary envelope with IEEE CRC-32 checksum over header and body bytes, strict dimension/length/context/monotonicity/UTF-8 JSON validation, failing closed with `RangeError` on truncation or corruption.
 
 ## Verification
 

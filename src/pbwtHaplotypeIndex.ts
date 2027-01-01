@@ -71,9 +71,13 @@ function binomialUpperTail(R: number, c: number, p: number): number {
   return nz(Math.min(1, Math.max(0, sum)));
 }
 
-function crc32(bytes: Uint8Array, startOffset: number): number {
+function crc32Snapshot(bytes: Uint8Array): number {
   let crc = 0xffffffff;
-  for (let i = startOffset; i < bytes.length; i++) { crc ^= bytes[i]; for (let b = 0; b < 8; b++) crc = (crc >>> 1) ^ (-(crc & 1) & 0xedb88320); }
+  for (let i = 0; i < bytes.length; i++) {
+    if (i >= 28 && i < 32) continue;
+    crc ^= bytes[i];
+    for (let b = 0; b < 8; b++) crc = (crc >>> 1) ^ (-(crc & 1) & 0xedb88320);
+  }
   return (crc ^ 0xffffffff) >>> 0;
 }
 
@@ -175,30 +179,54 @@ export function findPbwtLongMatches(index: PbwtHaplotypeIndex, options: PbwtLong
   const L = assertIntIn(options.minLengthSites, 'minLengthSites', 1, N);
   const maxMatches = assertIntIn(options.maxMatches ?? PBWT_HAP_INDEX_CONSTANTS.defaultMaxMatches, 'maxMatches', 1, PBWT_HAP_INDEX_CONSTANTS.maxMatchesCap);
   let a = new Int32Array(M); let d = new Int32Array(M); let aNext = new Int32Array(M); let dNext = new Int32Array(M);
-  const a1 = new Int32Array(M); const d1 = new Int32Array(M);
+  const a1 = new Int32Array(M); const d1 = new Int32Array(M); const z0 = new Int32Array(M); const z1 = new Int32Array(M);
   for (let i = 0; i < M; i++) { a[i] = i; d[i] = 0; }
   const matches: PbwtLongMatch[] = [];
   let truncated = false;
+  const pushPair = (hu: number, hv: number, startSite: number, endSite: number): boolean => {
+    if (matches.length >= maxMatches) { truncated = true; return false; }
+    const hapA = hu < hv ? hu : hv; const hapB = hu < hv ? hv : hu;
+    matches.push({ hapA, hapB, hapAId: index.haplotypeIds[hapA], hapBId: index.haplotypeIds[hapB], startSite, endSite, lengthSites: endSite - startSite, lengthCm: spanCm(index.positionsCm, startSite, endSite) });
+    return true;
+  };
   const emitBlock = (bStart: number, bEnd: number, endSite: number, checkOpp: boolean): void => {
     if (bEnd - bStart < 2 || truncated) return;
-    for (let u = bStart; u < bEnd; u++) {
-      const hu = a[u]; const alU = checkOpp ? getBit(bits, wps, endSite, hu) : 0; let maxD = 0;
-      for (let v = u + 1; v < bEnd; v++) {
+    if (!checkOpp) {
+      for (let u = bStart; u < bEnd; u++) {
+        const hu = a[u]; let maxD = 0;
+        for (let v = u + 1; v < bEnd; v++) {
+          if (d[v] > maxD) maxD = d[v];
+          if (!pushPair(hu, a[v], maxD, endSite)) return;
+        }
+      }
+      return;
+    }
+    let c0 = 0; let c1 = 0;
+    for (let i = bStart; i < bEnd; i++) { if (getBit(bits, wps, endSite, a[i]) === 0) z0[c0++] = i; else z1[c1++] = i; }
+    if (c0 === 0 || c1 === 0) return;
+    const small = c0 <= c1 ? z0 : z1; const nSmall = c0 <= c1 ? c0 : c1; const smallAl = c0 <= c1 ? 0 : 1;
+    for (let s = 0; s < nSmall; s++) {
+      const idx = small[s]; const hu = a[idx];
+      let maxD = 0;
+      for (let v = idx + 1; v < bEnd; v++) {
         if (d[v] > maxD) maxD = d[v];
         const hv = a[v];
-        if (!checkOpp || getBit(bits, wps, endSite, hv) !== alU) {
-          if (matches.length >= maxMatches) { truncated = true; return; }
-          const hapA = hu < hv ? hu : hv; const hapB = hu < hv ? hv : hu;
-          matches.push({ hapA, hapB, hapAId: index.haplotypeIds[hapA], hapBId: index.haplotypeIds[hapB], startSite: maxD, endSite, lengthSites: endSite - maxD, lengthCm: spanCm(index.positionsCm, maxD, endSite) });
-        }
+        if (getBit(bits, wps, endSite, hv) !== smallAl && !pushPair(hu, hv, maxD, endSite)) return;
+      }
+      maxD = 0;
+      for (let v = idx - 1; v >= bStart; v--) {
+        if (d[v + 1] > maxD) maxD = d[v + 1];
+        const hv = a[v];
+        if (getBit(bits, wps, endSite, hv) !== smallAl && !pushPair(hu, hv, maxD, endSite)) return;
       }
     }
   };
-  for (let k = 0; k < N; k++) {
+  for (let k = 0; k < N && !truncated; k++) {
     if (k >= L) {
       let bStart = 0;
-      for (let i = 0; i < M; i++) if (d[i] > k - L) { emitBlock(bStart, i, k, true); bStart = i; }
-      emitBlock(bStart, M, k, true);
+      for (let i = 0; i < M && !truncated; i++) if (d[i] > k - L) { emitBlock(bStart, i, k, true); bStart = i; }
+      if (!truncated) emitBlock(bStart, M, k, true);
+      if (truncated) break;
     }
     let u = 0; let v = 0; let p = k + 1; let q = k + 1;
     for (let i = 0; i < M; i++) {
@@ -210,9 +238,11 @@ export function findPbwtLongMatches(index: PbwtHaplotypeIndex, options: PbwtLong
     for (let j = 0; j < v; j++) { aNext[u + j] = a1[j]; dNext[u + j] = d1[j]; }
     const tmpA = a; a = aNext; aNext = tmpA; const tmpD = d; d = dNext; dNext = tmpD;
   }
-  let bStart = 0;
-  for (let i = 0; i < M; i++) if (d[i] > N - L) { emitBlock(bStart, i, N, false); bStart = i; }
-  emitBlock(bStart, M, N, false);
+  if (!truncated) {
+    let bStart = 0;
+    for (let i = 0; i < M && !truncated; i++) if (d[i] > N - L) { emitBlock(bStart, i, N, false); bStart = i; }
+    if (!truncated) emitBlock(bStart, M, N, false);
+  }
   return deepFreezeClean({ minLengthSites: L, matchCount: matches.length, truncated, matches, guard: PBWT_HAP_INDEX_GUARD });
 }
 
@@ -267,6 +297,7 @@ export function queryPbwtSetMaximal(index: PbwtHaplotypeIndex, options: PbwtSetM
 
 export function detectRapid2Ibd(index: PbwtHaplotypeIndex, options: Rapid2IbdOptions = {}): Rapid2IbdResult {
   validateIndex(index);
+  if (!options || typeof options !== 'object' || Array.isArray(options)) throw new RangeError('detectRapid2Ibd requires an options object.');
   const C = PBWT_HAP_INDEX_CONSTANTS;
   const M = index.haplotypeCount; const N = index.siteCount; const wps = index.wordsPerSite;
   const minLengthCm = options.minLengthCm ?? 3.0;
@@ -282,10 +313,13 @@ export function detectRapid2Ibd(index: PbwtHaplotypeIndex, options: Rapid2IbdOpt
   const maxSegments = assertIntIn(options.maxSegments ?? 5_000, 'maxSegments', 1, 20_000);
   let bgMatchSum = 0;
   for (let k = 0; k < N; k++) { let ones = 0; for (let i = 0; i < M; i++) ones += getBit(index.bits, wps, k, i); const p1 = ones / M; bgMatchSum += p1 * p1 + (1 - p1) * (1 - p1); }
-  const pBg = Math.min(0.999, Math.max(0.5, bgMatchSum / N));
+  const pBg = Math.min(1, Math.max(0.5, bgMatchSum / N));
   const totalCm = Math.max(1e-9, index.positionsCm[N - 1] - index.positionsCm[0]);
   const minWindows = Math.max(2, Math.min(B, Math.floor(minLengthCm / Math.max(1e-9, totalCm / B))));
-  const pairWinVotes = new Map<string, Uint16Array>();
+  const pairWinVotes = new Map<string, Uint8Array>();
+  const maxVoteBytes = Math.max(B, C.maxWorkingMemoryBytes - index.workingMemoryBytes - B * (wps * 4 + 8));
+  let voteBytes = 0;
+  let truncated = false;
   const projBits = new Uint32Array(B * wps); const projPos = new Float64Array(B);
   for (let r = 0; r < R; r++) {
     const rng = mulberry32((seed + Math.imul(r + 1, 0x9e3779b1)) >>> 0);
@@ -297,15 +331,18 @@ export function detectRapid2Ibd(index: PbwtHaplotypeIndex, options: Rapid2IbdOpt
     }
     const projIdx: PbwtHaplotypeIndex = Object.freeze({ haplotypeCount: M, siteCount: B, wordsPerSite: wps, workingMemoryBytes: projBits.byteLength, context: index.context, haplotypeIds: index.haplotypeIds, positionsCm: projPos, bits: projBits, guard: PBWT_HAP_INDEX_GUARD });
     const found = findPbwtLongMatches(projIdx, { minLengthSites: minWindows, maxMatches: C.maxMatchesCap });
+    if (found.truncated) truncated = true;
     for (const m of found.matches) {
       const key = `${m.hapA}:${m.hapB}`;
       let arr = pairWinVotes.get(key);
-      if (!arr) { arr = new Uint16Array(B); pairWinVotes.set(key, arr); }
-      for (let b = m.startSite; b < m.endSite; b++) arr[b] += 1;
+      if (!arr) {
+        if (voteBytes + B > maxVoteBytes) { truncated = true; continue; }
+        arr = new Uint8Array(B); pairWinVotes.set(key, arr); voteBytes += B;
+      }
+      for (let b = m.startSite; b < m.endSite; b++) if (arr[b] < 255) arr[b] += 1;
     }
   }
   const segments: Rapid2IbdSegment[] = [];
-  let truncated = false;
   for (const [key, votes] of pairWinVotes) {
     const sep = key.indexOf(':'); const hapA = Number(key.slice(0, sep)); const hapB = Number(key.slice(sep + 1));
     let b = 0;
@@ -352,7 +389,7 @@ export function serializePbwtSnapshot(index: PbwtHaplotypeIndex): ArrayBuffer {
   const bitStart = 32 + posBytes;
   for (let i = 0; i < index.bits.length; i++) dv.setUint32(bitStart + i * 4, index.bits[i], true);
   u8.set(idsBytes, bitStart + bitBytes);
-  dv.setUint32(28, crc32(u8, 32), true);
+  dv.setUint32(28, crc32Snapshot(u8), true);
   return buf;
 }
 
@@ -366,7 +403,7 @@ export function deserializePbwtSnapshot(raw: ArrayBuffer | Uint8Array): PbwtHapl
   const idsLen = dv.getUint32(20, true); const ctxCode = dv.getUint32(24, true); const expectedCrc = dv.getUint32(28, true);
   if (M < 2 || M > C.maxHaplotypes || N < 2 || N > C.maxSites || wps !== ((M + 31) >>> 5) || idsLen > C.maxSnapshotIdsBytes) throw new RangeError('Invalid PBWT snapshot dimensions.');
   if (u8.byteLength !== 32 + N * 8 + N * wps * 4 + idsLen) throw new RangeError('PBWT snapshot byte length mismatch.');
-  if (crc32(u8, 32) !== expectedCrc) throw new RangeError('PBWT snapshot CRC-32 checksum mismatch.');
+  if (crc32Snapshot(u8) !== expectedCrc) throw new RangeError('PBWT snapshot CRC-32 checksum mismatch.');
   if (ctxCode !== 0 && ctxCode !== 1 && ctxCode !== 2) throw new RangeError('Invalid PBWT snapshot context code.');
   const context: PbwtContext = ctxCode === 2 ? 'personal_upload' : ctxCode === 1 ? 'educational_simulation' : 'reference_benchmark';
   const positionsCm = new Float64Array(N);
