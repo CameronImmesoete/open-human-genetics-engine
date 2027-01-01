@@ -52,8 +52,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.9.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.9.0');
+    assert.equal(pkg.version, '4.10.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.10.0');
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +62,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.9.0');
+    assert.equal(manifest.version, '4.10.0');
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -341,7 +341,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.equal(builder.resolveVerifiedSiteRecovery('toString', 'Newcastle', 'Newcastle'), null, 'Object.prototype key must not throw');
     const { placeProblems, readBorders } = await import('../scripts/m89-place-check.mjs');
     const borders = readBorders();
-    assert.equal(builder.RECOVERED_VERIFIED_SITES.length, 108);
+    assert.equal(builder.RECOVERED_VERIFIED_SITES.length, 110);
     for (const [, spec] of builder.RECOVERED_VERIFIED_SITES) {
       const probs = placeProblems({ country: spec.country, site: spec.site, groupId: spec.site, lat: spec.lat, lon: spec.lon }, borders);
       assert.deepEqual(probs, [], `RECOVERED_VERIFIED_SITES entry ${spec.country} / ${spec.site} failed placeProblems: ${probs.join('; ')}`);
@@ -1156,12 +1156,12 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
 
     // (4) Locked v4.9.0 M89 shard manifest & Wave 3 cohort assertions
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.9.0');
-    assert.equal(manifest.totalUniqueCohorts, 30760);
-    assert.equal(manifest.totalUniqueIndividuals, 71162);
-    assert.equal(manifest.projectedAncientBurials, 18564);
-    assert.equal(manifest.activeSiteAnchors, 4815);
-    assert.equal(manifest.openPca25SiteAnchors, 4295);
+    assert.equal(manifest.version, '4.10.0');
+    assert.equal(manifest.totalUniqueCohorts, 30798);
+    assert.equal(manifest.totalUniqueIndividuals, 71189);
+    assert.equal(manifest.projectedAncientBurials, 18611);
+    assert.equal(manifest.activeSiteAnchors, 4826);
+    assert.equal(manifest.openPca25SiteAnchors, 4306);
     assert.equal(manifest.combinedUniqueDois, 449);
     assert.ok(manifest.totalOhgeBytes <= 2_600_000);
     assert.ok(manifest.vectorRmse25d <= 0.00015);
@@ -1215,5 +1215,159 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(ladakhPools.length >= 1, 'Expected native OpenPCA-25 Ladakh SitePool_T2 anchor');
     assert.ok(austriaRows.length >= 10, `Expected >= 10 native OpenPCA-25 Lower Austria EBA burials, got ${austriaRows.length}`);
     assert.ok(piastRows.length >= 1, `Expected >= 1 native OpenPCA-25 Piast Poland burial, got ${piastRows.length}`);
+  });
+
+  it('v4.10.0: verifies formatBurialGroupId, resolveBurialDateWindow, Himachal Pradesh South Asia recovery, Ibiza, Lower Austria EBA, Sarmatian, and Machu Picchu native OpenPCA-25 cohorts', async () => {
+    const builder = await import('../scripts/build-m89-site-averages.mjs');
+    const recMod = await import('../scripts/m89-archive-reconcile.mjs');
+
+    // (1) formatBurialGroupId: TitleCase mid-label containment must still append trailing lowercase sample code
+    assert.equal(builder.formatBurialGroupId('India_Kibber_Modern', 'Kibber'), 'India_Kibber_Modern_kibber');
+    assert.equal(builder.formatBurialGroupId('India_Tashigang_EarlyMiddleAges', 'Tashigang'), 'India_Tashigang_EarlyMiddleAges_tashigang');
+    assert.equal(builder.formatBurialGroupId('India_Kibber_Modern_kibber', 'Kibber'), 'India_Kibber_Modern_kibber');
+    assert.equal(builder.formatBurialGroupId('kibber', 'Kibber'), 'kibber');
+    assert.equal(
+      recMod.namesBurial({ groupId: builder.formatBurialGroupId('India_Kibber_Modern', 'Kibber'), site: 'Kibber (Himachal Pradesh)' }),
+      true,
+      'Formatted burial groupId must satisfy namesBurial()',
+    );
+
+    // (2) resolveBurialDateWindow: ledger first, then projection median, then span midpoint <= 1000 yr, fail-closed otherwise
+    assert.deepEqual(
+      builder.resolveBurialDateWindow({ date: 798, lo: 705, hi: 878 }, { dateMedian: '900' }),
+      { dateMeanCe: 798, cal14cMinCe: 705, cal14cMaxCe: 878, source: 'ledger' },
+    );
+    assert.deepEqual(
+      builder.resolveBurialDateWindow({ date: Number.NaN, lo: Number.NaN, hi: Number.NaN }, { dateMedian: '275', dateStart: '100', dateStop: '450' }),
+      { dateMeanCe: 275, cal14cMinCe: 100, cal14cMaxCe: 450, source: 'projection_median' },
+    );
+    assert.deepEqual(
+      builder.resolveBurialDateWindow({ date: Number.NaN }, { dateMedian: '', dateStart: '400', dateStop: '600' }),
+      { dateMeanCe: 500, cal14cMinCe: 400, cal14cMaxCe: 600, source: 'projection_midpoint' },
+    );
+    assert.equal(
+      builder.resolveBurialDateWindow({ date: Number.NaN }, { dateMedian: '', dateStart: '200', dateStop: '1500' }),
+      null,
+      'Midpoint fallback must reject non-prehistoric spans > 1000 yr',
+    );
+    assert.equal(
+      builder.resolveBurialDateWindow({ date: Number.NaN }, { dateMedian: '', dateStart: '600', dateStop: '400' }),
+      null,
+      'Midpoint fallback must reject reversed dateStart > dateStop',
+    );
+    assert.equal(
+      builder.resolveBurialDateWindow({ date: Number.NaN }, { dateMedian: '500', dateStart: '600', dateStop: '400' }),
+      null,
+      'Median fallback must reject reversed dateStart > dateStop fail-closed',
+    );
+    assert.equal(
+      builder.resolveBurialDateWindow({ date: Number.NaN }, { dateMedian: '1500', dateStart: '100', dateStop: '400' }),
+      null,
+      'Median fallback must reject post-clamp non-prehistoric spans > 1000 yr',
+    );
+    assert.deepEqual(
+      builder.resolveBurialDateWindow({ date: Number.NaN }, { dateMedian: '-4500', dateStart: '-5200', dateStop: '-3800' }),
+      { dateMeanCe: -4500, cal14cMinCe: -5200, cal14cMaxCe: -3800, source: 'projection_median' },
+      'Prehistoric (< -3000 CE) spans > 1000 yr remain permitted',
+    );
+    assert.deepEqual(
+      builder.resolveBurialDateWindow({ date: null, lo: '', hi: false }, { dateMedian: '275', dateStart: '100', dateStop: '450' }),
+      { dateMeanCe: 275, cal14cMinCe: 100, cal14cMaxCe: 450, source: 'projection_median' },
+      'null/blank/boolean ledger dates must not coerce to 0 CE',
+    );
+    assert.deepEqual(
+      builder.resolveBurialDateWindow({ date: 798, lo: null, hi: '' }, { dateMedian: '900' }),
+      { dateMeanCe: 798, cal14cMinCe: 798, cal14cMaxCe: 798, source: 'ledger' },
+      'null/blank ledger lo/hi must not widen bounds to 0 CE',
+    );
+    assert.equal(builder.resolveBurialDateWindow({ date: Number.NaN }, { dateMedian: 'n/a', dateStart: '', dateStop: '' }), null);
+
+    // (2b) DS-01 & DS-02: kinship-annotation CID stripping and alpha-only trailing lowercase sample codes
+    const mtwapaTiers = builder.candidateCidTiersForBurial(
+      { groupId: 'Kenya_Mtwapa_Swahili_1d.or.2d.rel.I21475_i19419', display: 'Kenya Mtwapa I19419', site: 'Mtwapa' },
+      { ids: ['i19419'] },
+    );
+    assert.deepEqual(mtwapaTiers.authoritative, ['i19419'], 'Kinship relation annotation I21475 must never pollute authoritative CIDs of I19419');
+    assert.equal(mtwapaTiers.fallback.includes('i21475'), false, 'Kinship relation annotation I21475 must not enter fallback CIDs');
+    const devilsTiers = builder.candidateCidTiersForBurial(
+      { groupId: 'Russia_DevilsCave_N_sister.NEO236.mother.NEO238.SG_neo237', display: 'Russia DevilsCave neo237', site: 'DevilsCave' },
+      { ids: ['neo237'] },
+    );
+    assert.equal(devilsTiers.authoritative.includes('neo236') || devilsTiers.fallback.includes('neo236'), false);
+    assert.equal(devilsTiers.authoritative.includes('neo238') || devilsTiers.fallback.includes('neo238'), false);
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'India_Tashigang_EarlyMiddleAges_tashigang', display: 'India Tashigang', site: 'Tashigang' }, null).includes('tashigang'),
+      true,
+      'Alpha-only trailing lowercase sample code tashigang must resolve on rebuild',
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'India_Kibber_Modern_kibber', display: 'India Kibber', site: 'Kibber' }, null).includes('kibber'),
+      true,
+      'Alpha-only trailing lowercase sample code kibber must resolve on rebuild',
+    );
+    assert.equal(
+      builder.candidateCidsForBurial({ groupId: 'Greece_Ten_Pel_LHellenisticERoman_tenpellhellenisticeroman', display: 'Greece Tenea', site: 'Tenea' }, null).includes('tenpellhellenisticeroman'),
+      true,
+      'Alpha-only trailing lowercase sample code tenpellhellenisticeroman must resolve on rebuild',
+    );
+
+    // (3) Locked v4.10.0 shard manifest & recovered cohort invariants
+    const manifest = m89Manifest.M89_SHARD_MANIFEST;
+    assert.equal(manifest.version, '4.10.0');
+    assert.equal(manifest.totalUniqueCohorts, 30798);
+    assert.equal(manifest.totalUniqueIndividuals, 71189);
+    assert.equal(manifest.projectedAncientBurials, 18611);
+    assert.equal(manifest.activeSiteAnchors, 4826);
+    assert.equal(manifest.openPca25SiteAnchors, 4306);
+    assert.equal(manifest.combinedUniqueDois, 449);
+    assert.ok((manifest.activeSiteAnchorsByScope?.south_asia ?? 0) >= 40);
+
+    const sharedDict = m89Loader.decodeM89SharedDictBytes(
+      new Uint8Array(readFileSync(path.join(M89_DIR, 'shared-dict.ohge'))),
+    );
+    const himachalRows = [];
+    const ibizaRows = [];
+    const austriaRows = [];
+    const sarmatianRows = [];
+    const machuRows = [];
+    let mtwapaI19419 = null;
+    let mtwapaS24981 = null;
+    let greeceTeneaAlpha = null;
+    let saMigAnchors = 0;
+    for (const entry of manifest.shards) {
+      const dec = m89Loader.decodeM89ShardBytes(
+        entry.shardPath,
+        new Uint8Array(readFileSync(path.join(M89_DIR, ...entry.shardPath.split('/')))),
+        sharedDict,
+      );
+      for (const r of dec.pooledRows) {
+        if (!Array.isArray(r.coords) || r.coords.length !== 25) continue;
+        if (entry.epoch === 'migration' && entry.worldScope === 'south_asia' && r.groupId.startsWith('SitePool_') && !r.excludeFromKde) {
+          saMigAnchors += 1;
+        }
+        if (entry.track !== 'track_b' || entry.epoch === 'modern' || r.groupId.startsWith('SitePool_')) continue;
+        if (r.primaryDoi === '10.1126/sciadv.adu9625' && /kibber|tashigang/i.test(r.groupId)) himachalRows.push(r);
+        if (r.primaryDoi === '10.1038/s41467-026-70615-9') ibizaRows.push(r);
+        if (r.primaryDoi === '10.1038/s41467-025-67906-y') austriaRows.push(r);
+        if (r.primaryDoi === '10.1016/j.cell.2025.05.009') sarmatianRows.push(r);
+        if (r.primaryDoi === '10.1126/sciadv.adg3377') machuRows.push(r);
+        if (r.groupId === 'Kenya_Mtwapa_Swahili_1d.or.2d.rel.I21475_i19419') mtwapaI19419 = r;
+        if (r.groupId.includes('s24981') && r.country === 'Kenya') mtwapaS24981 = r;
+        if (r.groupId === 'Greece_Ten_Pel_LHellenisticERoman_tenpellhellenisticeroman') greeceTeneaAlpha = r;
+      }
+    }
+    assert.ok(saMigAnchors >= 8, `Expected >= 8 active South Asia Migration anchors, got ${saMigAnchors}`);
+    assert.equal(himachalRows.some(r => /kibber/i.test(r.groupId)), true, 'Expected recovered Himachal Pradesh Kibber burial');
+    assert.equal(himachalRows.some(r => /tashigang/i.test(r.groupId)), true, 'Expected recovered Himachal Pradesh Tashigang burial');
+    assert.ok(mtwapaI19419 && mtwapaS24981, 'Both Kenya Mtwapa relatives I19419 and I21475 (s24981) must remain distinct Track B burials');
+    assert.ok(
+      Math.hypot(...mtwapaI19419.coords.map((v, i) => v - mtwapaS24981.coords[i])) > 0.03,
+      'I19419 must retain its own 25D vector distinct from relative I21475 (s24981)',
+    );
+    assert.ok(greeceTeneaAlpha, 'Alpha-only Greece_Ten_Pel_LHellenisticERoman_tenpellhellenisticeroman burial must survive rebuilds');
+    assert.ok(ibizaRows.length >= 5, `Expected >= 5 native OpenPCA-25 Medieval Islamic Ibiza burials, got ${ibizaRows.length}`);
+    assert.ok(austriaRows.length >= 23, `Expected >= 23 native OpenPCA-25 Lower Austria EBA burials, got ${austriaRows.length}`);
+    assert.ok(sarmatianRows.length >= 153, `Expected >= 153 native OpenPCA-25 Carpathian Sarmatian/Hun burials, got ${sarmatianRows.length}`);
+    assert.ok(machuRows.length >= 30, `Expected >= 30 native OpenPCA-25 Cusco/Machu Picchu burials, got ${machuRows.length}`);
   });
 });
