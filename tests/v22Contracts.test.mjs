@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_ENGINE_VERSION } from './helpers/parityManifest.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -62,7 +63,7 @@ describe('v2.2.0 Lazy Architecture, 0 B Eager Root FLJS, & Package Subpath Contr
     assert.ok(combinedNewBytes <= 85_000, `Combined v2.2.0 lazy JS (${combinedNewBytes} B) exceeds 85,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
     assert.deepEqual(pkg.dependencies, {});
     assert.deepEqual(pkg.sideEffects, ['./dist/mtdnaBaselines.js', './src/mtdnaBaselines.ts']);
     for (const sp of [

@@ -21,9 +21,62 @@ import {
   VALID_GENUI_THEMES,
   renderGenUiForSource,
 } from './genui-runner.mjs';
-import { V310_COMMAND_FLAGS, V310_COMMAND_NAMES, V310_HELP_LINES, dispatchV310Cli } from './v310-cli.mjs';
-import { V320_COMMAND_FLAGS, V320_COMMAND_NAMES, V320_HELP_LINES, dispatchV320Cli } from './v320-cli.mjs';
-import { V330_COMMAND_FLAGS, V330_COMMAND_NAMES, V330_HELP_LINES, dispatchV330Cli } from './v330-cli.mjs';
+import {
+  VALID_ADC,
+  VALID_ALT_MODERN_ERAS,
+  VALID_ANCIENT_EPOCHS,
+  VALID_ATLAS_KINDS,
+  VALID_ATLAS_MODES,
+  VALID_ATLAS_STEP_MODES,
+  VALID_DEMO_PROFILES,
+  VALID_EPOCHS,
+  VALID_FRAME_GROUP_BY,
+  VALID_FRAME_SOURCES,
+  VALID_FST_ESTIMATORS,
+  VALID_GRANULARITIES,
+  VALID_HAPLO_GRANULARITIES,
+  VALID_M64_EPOCHS,
+  VALID_M64_MODES,
+  VALID_M64_SCOPES,
+  VALID_M64_TRACKS,
+  VALID_MOBILITY_GROUP_BY,
+  VALID_MOBILITY_SOURCES,
+  VALID_MODERN_ERAS,
+  VALID_MTDNA_DIVERSITY_METRICS,
+  VALID_MTDNA_MODES,
+  VALID_PERIODS,
+  VALID_PHYLOTREE_RANGES,
+  VALID_PREHISTORIC_MODES,
+  VALID_PREHISTORIC_REGIONS,
+  VALID_PREHISTORIC_SLICES,
+  VALID_REGIONS,
+  VALID_RSID_DOMAINS,
+  VALID_RSID_SORTS,
+  VALID_RSID_TIERS,
+  VALID_SCALE_MODES,
+  VALID_SCOPES,
+  VALID_TIMELINE_SLICES,
+  VALID_TRAIT_CATEGORIES,
+} from '../dist/agent/sharedEnums.js';
+import {
+  CORE_COMMAND_ALLOWED_FLAGS,
+  GLOBAL_FLAGS,
+  buildAllKnownFlags,
+  parseAdc as parseCliAdc,
+  parseCliArgv,
+  parseCsvList,
+  parseMaxDist as parseCliMaxDist,
+  parseOptionalFiniteNum as parseCliOptionalFiniteNum,
+  parsePositiveInt as parseCliPositiveInt,
+  validateCliCommandFlags,
+  validateCliEnum,
+} from '../dist/agent/cliRegistry.js';
+import {
+  FRONTIER_CLI_COMMAND_FLAGS,
+  FRONTIER_CLI_COMMAND_NAMES,
+  FRONTIER_CLI_HELP_LINES,
+  dispatchFrontierCli,
+} from '../dist/agent/cliFrontierRouter.js';
 import { validateCliProvenanceFlags, writeCliProvenanceArtifacts } from './provenance-io.mjs';
 import {
   ensureMtDnaBaselinesLoaded, foldOpenBasisSourcesByGroup, loadExtendedCorpus, loadExtendedCorpusForRegion,
@@ -42,478 +95,13 @@ const FMT_TOTAL_INDIVS = CORPUS_SHARD_MANIFEST.totalIndividuals.toLocaleString('
 export const MAX_GENOME_FILE_BYTES = 40 * 1024 * 1024;
 export const MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
 
-const VALID_EPOCHS = new Set(['modern', 'medieval', 'migration', 'iron_age', 'copper_bronze']);
-const VALID_MODERN_ERAS = new Set(['indigenous', 'modern_1900', 'modern_2026']);
-const VALID_ALT_MODERN_ERAS = new Set(['modern_1900', 'modern_2026']);
-const VALID_ANCIENT_EPOCHS = new Set(['medieval', 'migration', 'iron_age', 'copper_bronze']);
-const VALID_SCOPES = new Set([
-  'europe',
-  'mena',
-  'south_asia',
-  'east_asia',
-  'southeast_asia',
-  'sub_saharan_africa',
-  'americas',
-  'global',
-]);
-const VALID_REGIONS = new Set([
-  'europe',
-  'mediterranean',
-  'mena',
-  'south_asia',
-  'east_asia',
-  'southeast_asia',
-  'sub_saharan_africa',
-  'americas',
-  'world',
-]);
-const VALID_PREHISTORIC_REGIONS = new Set([...VALID_REGIONS, 'eurasia']);
-const VALID_PREHISTORIC_SLICES = new Set([
-  'S1_early_neolithic',
-  'S1b_middle_neolithic',
-  'S2_late_neolithic_copper',
-  'S3_early_bronze',
-  'S4_middle_bronze',
-  'S5_late_bronze',
-]);
-const VALID_TIMELINE_SLICES = new Set([
-  ...VALID_PREHISTORIC_SLICES,
-  'iron_age',
-  'migration',
-  'medieval',
-  'modern',
-]);
-const VALID_GRANULARITIES = new Set(['parent', 'subgroup']);
-const VALID_HAPLO_GRANULARITIES = new Set(['macro', 'subclade', 'ancestral']);
-const VALID_PERIODS = new Set(['all', 'modern', 'ancient']);
-const VALID_ADC = new Set([0, 0.25, 0.5, 1, 2]);
-const VALID_DEMO_PROFILES = new Set([
-  'nw_european_m223',
-  'balkan_ev13',
-  'admixed_eur_eas',
-  'admixed_eur_afr',
-]);
-const VALID_TRAIT_CATEGORIES = new Set([
-  'physical',
-  'nutrition_fitness',
-  'sleep_neuro',
-  'pharmacogenomics',
-  'health_awareness',
-]);
-const VALID_ATLAS_MODES = new Set([
-  'migration_atlas',
-  'hybrid_territory',
-  'rgb_blend',
-  'predominant_ydna',
-  'predominant_mtdna',
-]);
-const VALID_ATLAS_KINDS = new Set(['autosomal', 'ydna', 'mtdna']);
-const VALID_ATLAS_STEP_MODES = new Set(['full_chain', 'single_step']);
-const VALID_MTDNA_MODES = new Set([
-  'haplogroups',
-  'subclades',
-  'diversity',
-  'era_shift',
-  'dominance',
-  'sex_bias',
-]);
-const VALID_MTDNA_DIVERSITY_METRICS = new Set(['nei', 'shannon']);
-const VALID_PREHISTORIC_MODES = new Set([
-  'manifest',
-  'horizon_table',
-  'support_mask',
-  'contact_grid',
-  'lineage_vectors',
-  'full_timeline',
-]);
-const VALID_RSID_DOMAINS = new Set([
-  'all',
-  'pharmacogenomics',
-  'nutrigenomics_metabolism',
-  'pigmentation_morphology',
-  'sensory_taste_olfaction',
-  'ancient_selection',
-  'athletics_circadian_sleep',
-  'immune_hla_longevity',
-  'array_qc_diagnostics',
-]);
-const VALID_RSID_TIERS = new Set(['all', 'Tier A', 'Tier B', 'Tier C']);
-const VALID_RSID_SORTS = new Set(['notable_first', 'evidence_tier', 'chrom_pos', 'gene_alpha']);
-const VALID_SCALE_MODES = new Set(['none', 'unit_sum', 'sqrt_eval', 'unit_sum_rms_normalized']);
-const VALID_FRAME_SOURCES = new Set(['prehistoric', 'ancient', 'modern']);
-const VALID_FRAME_GROUP_BY = new Set(['horizon', 'parentGroup', 'subgroup', 'country']);
-const VALID_MOBILITY_SOURCES = new Set(['prehistoric', 'corpus']);
-const VALID_MOBILITY_GROUP_BY = new Set(['slice', 'horizon']);
-const VALID_FST_ESTIMATORS = new Set(['weir_cockerham', 'hudson']);
-const VALID_PHYLOTREE_RANGES = new Set(['full', 'hvr1', 'hvr1_hvr2']);
-const VALID_M64_MODES = new Set(['manifest', 'shard', 'citations']);
-const VALID_M64_TRACKS = new Set(['track_a', 'track_b']);
-const VALID_M64_EPOCHS = new Set([
-  'prehistoric',
-  'copper_bronze',
-  'iron_age',
-  'migration',
-  'medieval',
-  'early_modern',
-  'modern',
-]);
-const VALID_M64_SCOPES = new Set([
-  'europe',
-  'mena',
-  'south_asia',
-  'east_asia',
-  'southeast_asia',
-  'sub_saharan_africa',
-  'americas',
-]);
-
-const BOOLEAN_FLAGS = new Set([
-  'json',
-  'help',
-  'version',
-  'v',
-  'include-grid',
-  'include-prehistoric',
-  'include-periphery',
-  'include-strata',
-  'include-quarantined',
-  'catalog-only',
-  'non-clinical',
-  'unlock-sensitive',
-  'matched-only',
-  'notable-only',
-  'palindromic-only',
-  'ancient-map-only',
-  'extended',
-  'enforce-chronology',
-  'include-private-coords',
-  'include-edges',
-]);
-
-const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'v', 'allowed-root', 'prov-out', 'prov-format', 'prov-timestamp']);
-
 const COMMAND_ALLOWED_FLAGS = Object.freeze({
-  'help': new Set([]),
-  'catalog': new Set(['kind', 'scope', 'epoch', 'granularity', 'query', 'limit', 'extended']),
-  'list-epochs': new Set(['scope', 'extended']),
-  'list-groups': new Set(['epoch', 'granularity', 'scope', 'extended', 'include-periphery']),
-  'list-haplogroups': new Set(['granularity', 'scope', 'include-periphery']),
-  'list-traits': new Set(['category']),
-  'list-historical': new Set([]),
-  'territories': new Set(['epoch', 'era', 'granularity', 'region', 'scope', 'extended', 'include-periphery']),
-  'admixture': new Set(['target', 'scope', 'preset', 'granularity', 'adc', 'exclude', 'add', 'include-periphery']),
-  'ghost': new Set(['target', 'subtract', 'scope', 'preset', 'granularity', 'adc', 'exclude', 'add']),
-  'closest': new Set(['target', 'period', 'limit', 'query', 'scope', 'extended', 'metric', 'use-index']),
-  'kriging': new Set([
-    'target',
-    'epoch',
-    'era',
-    'region',
-    'scope',
-    'max-dist',
-    'granularity',
-    'exclude',
-    'include-grid',
-    'include-prehistoric',
-    'include-periphery',
-    'extended',
-  ]),
-  'pies': new Set([
-    'scope',
-    'epoch',
-    'era',
-    'map-epoch',
-    'basis',
-    'source-basis',
-    'region',
-    'granularity',
-    'limit',
-    'adc',
-    'exclude',
-    'add',
-    'include-periphery',
-  ]),
-  'ydna': new Set([
-    'scope',
-    'epoch',
-    'region',
-    'clades',
-    'granularity',
-    'include-grid',
-    'include-prehistoric',
-    'include-periphery',
-    'extended',
-  ]),
-  'migration': new Set([
-    'scope',
-    'from',
-    'to',
-    'region',
-    'max-vectors',
-    'include-grid',
-    'include-periphery',
-    'group',
-    'clades',
-    'basis',
-    'granularity',
-    'adc',
-  ]),
-  'trait-map': new Set([
-    'trait',
-    'epoch',
-    'region',
-    'scope',
-    'granularity',
-    'include-periphery',
-    'include-prehistoric',
-    'include-grid',
-    'extended',
-    'limit',
-  ]),
+  ...CORE_COMMAND_ALLOWED_FLAGS,
   'gedmatch': new Set(['input', 'file', 'kit']),
-  'estimate-ancestry': new Set(['input', 'text', 'label', 'extended']),
-  'genome': new Set(['file', 'demo']),
-  'identifiability': new Set([
-    'target',
-    'scope',
-    'preset',
-    'granularity',
-    'adc',
-    'exclude',
-    'add',
-    'include-periphery',
-    'max-ghosts',
-    'right-outgroups',
-    'extended',
-  ]),
-  'chronology': new Set([
-    'center-year',
-    'half-window',
-    'target',
-    'top-k',
-    'scope',
-    'region',
-    'include-periphery',
-    'extended',
-    'limit',
-  ]),
-  'duo-phase': new Set([
-    'primary',
-    'relative',
-    'primary-demo',
-    'relative-demo',
-    'primary-label',
-    'relative-label',
-  ]),
-  'atlas': new Set([
-    'mode',
-    'kind',
-    'step-mode',
-    'from',
-    'to',
-    'epoch',
-    'era',
-    'basis',
-    'keys',
-    'granularity',
-    'region',
-    'scope',
-    'adc',
-    'exclude',
-    'add',
-    'max-arrows',
-    'include-periphery',
-    'include-prehistoric',
-    'include-grid',
-    'extended',
-  ]),
-  'demographics': new Set(['era', 'scope', 'include-strata', 'query', 'limit']),
-  'mtdna': new Set([
-    'mode',
-    'epoch',
-    'from',
-    'to',
-    'clades',
-    'y-clades',
-    'granularity',
-    'metric',
-    'region',
-    'scope',
-    'include-periphery',
-    'include-prehistoric',
-    'include-grid',
-    'extended',
-  ]),
-  'prehistoric-atlas': new Set([
-    'mode',
-    'slice',
-    'from-slice',
-    'to-slice',
-    'region',
-    'scope',
-    'min-individuals',
-    'max-vectors',
-    'adc',
-  ]),
-  'rsid-explorer': new Set([
-    'file',
-    'demo',
-    'catalog-only',
-    'non-clinical',
-    'unlock-sensitive',
-    'unlocked',
-    'domain',
-    'tier',
-    'query',
-    'matched-only',
-    'notable-only',
-    'palindromic-only',
-    'ancient-map-only',
-    'sort',
-    'limit',
-  ]),
-  'open-basis-pane': new Set([
-    'target',
-    'preset',
-    'granularity',
-    'scope',
-    'evec-file',
-    'eval-file',
-    'scale-mode',
-    'snp-count',
-    'min-rank',
-    'max-rank',
-    'adc',
-  ]),
-  'frame-migration': new Set([
-    'source',
-    'slice',
-    'epoch',
-    'scope',
-    'group-by',
-    'max-demes',
-    'bootstraps',
-    'smoothness',
-    'enforce-chronology',
-    'extended',
-  ]),
-  'sex-biased-mobility': new Set([
-    'source',
-    'slice',
-    'epoch',
-    'scope',
-    'group-by',
-    'estimator',
-    'min-site-n',
-    'permutations',
-    'extended',
-  ]),
-  'phylotree-audit': new Set([
-    'variants',
-    'file',
-    'demo',
-    'sample-id',
-    'range',
-    'max-candidates',
-  ]),
-  'm64-shards': new Set([
-    'mode',
-    'track',
-    'epoch',
-    'scope',
-    'query',
-    'limit',
-    'include-quarantined',
-  ]),
-  'ancient-pathogens': new Set(['region', 'years-bp', 'hits', 'skeletons']),
-  'gene-language-entropy': new Set(['scope', 'dg', 'dl', 'baseline-entropy', 'delta-z']),
-  'ghost-ancestors': new Set(['max-gen', 'pop-n', 'autosomes', 'map-morgans', 'gen-years']),
-  'paleodiet-cnv': new Set(['d13c', 'd15n', 'cn-start', 'cn-end', 't-start-bp', 't-end-bp']),
-  'recombination-atlas': new Set(['female-meioses', 'male-meioses', 'segment-mb', 'chr', 'rate-scale']),
-  'pangenome-bias': new Set(['superpop', 'linear-pct', 'pangenome-pct', 'baseline-unreliable', 'improved-unreliable']),
-  'domesticate-comigration': new Set(['species', 'delta-h', 'delta-d']),
-  'adna-taphonomy': new Set(['region', 'temp-c', 'burial-age', 'adsorption']),
-  'language-atlas': new Set([
-    'mode',
-    'tier',
-    'epoch',
-    'scope',
-    'attestation',
-    'node-id',
-    'glottocode',
-    'iso',
-    'query',
-    'year-ce',
-    'limit',
-  ]),
-  'genui': new Set([
-    'source',
-    'format',
-    'theme',
-    'include-private-coords',
-    'target',
-    'preset',
-    'adc',
-    'epoch',
-    'slice',
-    'region',
-    'scope',
-    'era',
-    'granularity',
-    'clade',
-    'focus-composite-id',
-    'track',
-    'non-clinical',
-    'variants',
-    'sample-id',
-    'file',
-  ]),
-  'arg-tree-explorer': new Set(['n', 'length-bp', 'rho', 'seed', 'include-edges']),
-  'archaic-deserts': new Set([
-    'mode',
-    'm',
-    'r',
-    'generations',
-    'threshold-mb',
-    'sample-age-bp',
-    'mean-tract-mb',
-    'gen-years',
-    'p0',
-    's',
-    'p-target',
-  ]),
-  'selection-sv-lab': new Set([
-    'mode',
-    'p0',
-    'h',
-    'epochs-json',
-    'long-read',
-    'short-read',
-    'snp-array',
-    'preset',
-  ]),
-  ...V310_COMMAND_FLAGS,
-  ...V320_COMMAND_FLAGS,
-  ...V330_COMMAND_FLAGS,
+  ...FRONTIER_CLI_COMMAND_FLAGS,
 });
 
-const ALL_KNOWN_FLAGS = new Set([
-  ...GLOBAL_FLAGS,
-  ...Object.values(COMMAND_ALLOWED_FLAGS).flatMap(set => Array.from(set)),
-]);
-
-function validateCommandFlags(command, flags) {
-  const allowed = Object.hasOwn(COMMAND_ALLOWED_FLAGS, command) ? COMMAND_ALLOWED_FLAGS[command] : null;
-  if (!allowed) return;
-  for (const key of Object.keys(flags)) {
-    if (!GLOBAL_FLAGS.has(key) && !allowed.has(key)) {
-      throw new CliError(
-        `Unknown flag "--${key}" for command "${command}". Run "help" to inspect allowed flags.`,
-        'UNKNOWN_FLAG',
-      );
-    }
-  }
-}
+const ALL_KNOWN_FLAGS = buildAllKnownFlags(COMMAND_ALLOWED_FLAGS);
 
 class CliError extends Error {
   constructor(message, code = 'INVALID_ARGUMENT', details = undefined) {
@@ -522,6 +110,10 @@ class CliError extends Error {
     this.code = code;
     this.details = details;
   }
+}
+
+function validateCommandFlags(command, flags) {
+  validateCliCommandFlags(command, flags, COMMAND_ALLOWED_FLAGS, CliError);
 }
 
 function requireEngineExport(name) {
@@ -535,147 +127,12 @@ function requireEngineExport(name) {
   return val;
 }
 
-function isKnownLongFlagToken(tok) {
-  if (typeof tok !== 'string' || !tok.startsWith('--') || tok.length <= 2) return false;
-  const eqIdx = tok.indexOf('=');
-  const key = eqIdx > 2 ? tok.slice(2, eqIdx) : tok.slice(2);
-  return ALL_KNOWN_FLAGS.has(key);
-}
-
-function parseArgv(argv) {
-  const args = Array.isArray(argv) ? argv.map(String) : [];
-  let command = '';
-  const flags = Object.create(null);
-  const positionals = [];
-
-  for (let i = 0; i < args.length; i++) {
-    const token = args[i];
-    if (!command && !token.startsWith('-')) {
-      command = token;
-      continue;
-    }
-    if (token === '-h' || token === '--help') {
-      flags.help = true;
-      continue;
-    }
-    if (token === '-v' || token === '--version') {
-      flags.version = true;
-      continue;
-    }
-    if (token.startsWith('--')) {
-      const eqIdx = token.indexOf('=');
-      if (eqIdx > 2) {
-        const key = token.slice(2, eqIdx);
-        const val = token.slice(eqIdx + 1);
-        if (!ALL_KNOWN_FLAGS.has(key)) {
-          throw new CliError(`Unknown flag "--${key}". Run "help" to see valid flags.`, 'UNKNOWN_FLAG');
-        }
-        if (BOOLEAN_FLAGS.has(key)) {
-          const norm = val.toLowerCase();
-          if (norm === 'true' || norm === '1') {
-            flags[key] = true;
-          } else if (norm === 'false' || norm === '0') {
-            flags[key] = false;
-          } else {
-            throw new CliError(
-              `Invalid boolean value "${val}" for --${key}. Expected true, false, 1, or 0.`,
-              'INVALID_BOOLEAN',
-            );
-          }
-        } else {
-          flags[key] = val;
-        }
-      } else {
-        const key = token.slice(2);
-        if (!ALL_KNOWN_FLAGS.has(key)) {
-          throw new CliError(`Unknown flag "--${key}". Run "help" to see valid flags.`, 'UNKNOWN_FLAG');
-        }
-        if (BOOLEAN_FLAGS.has(key)) {
-          flags[key] = true;
-        } else {
-          if (i + 1 >= args.length) {
-            throw new CliError(`Flag "--${key}" requires a value.`, 'MISSING_FLAG_VALUE');
-          }
-          const next = args[i + 1];
-          if (next === '-h' || next === '-v' || isKnownLongFlagToken(next)) {
-            throw new CliError(`Flag "--${key}" requires a value.`, 'MISSING_FLAG_VALUE');
-          }
-          flags[key] = args[++i];
-        }
-      }
-      continue;
-    }
-    if (token.startsWith('-')) {
-      throw new CliError(`Unknown flag "${token}". Run "help" to see valid flags.`, 'UNKNOWN_FLAG');
-    }
-    positionals.push(token);
-  }
-
-  return { command: command || (flags.help ? 'help' : ''), flags, positionals };
-}
-
-function parseCsvList(raw) {
-  if (!raw || typeof raw !== 'string') return [];
-  return raw
-    .split(',')
-    .map(item => item.trim())
-    .filter(item => item.length > 0);
-}
-
-function validateEnum(value, allowedSet, flagName) {
-  if (!allowedSet.has(value)) {
-    throw new CliError(
-      `Invalid value "${value}" for ${flagName}. Allowed: ${Array.from(allowedSet).join(', ')}.`,
-      'INVALID_ENUM',
-    );
-  }
-  return value;
-}
-
-function parsePositiveInt(raw, fallback, min, max, flagName) {
-  if (raw === undefined || raw === null) return fallback;
-  const trimmed = typeof raw === 'boolean' ? '' : String(raw).trim();
-  if (trimmed === '') {
-    throw new CliError(
-      `Invalid value "${raw}" for ${flagName}. Expected an integer between ${min} and ${max}.`,
-      'INVALID_NUMBER',
-    );
-  }
-  const num = Number(trimmed);
-  if (!Number.isInteger(num) || num < min || num > max) {
-    throw new CliError(
-      `Invalid value "${raw}" for ${flagName}. Expected an integer between ${min} and ${max}.`,
-      'INVALID_NUMBER',
-    );
-  }
-  return num;
-}
-
-function parseAdc(raw) {
-  if (raw === undefined || raw === null) return 0;
-  const trimmed = typeof raw === 'boolean' ? '' : String(raw).trim();
-  const num = trimmed === '' ? Number.NaN : Number(trimmed);
-  if (!Number.isFinite(num) || !VALID_ADC.has(num)) {
-    throw new CliError(
-      `Invalid value "${raw}" for --adc. Allowed: ${Array.from(VALID_ADC).join(', ')}.`,
-      'INVALID_ADC',
-    );
-  }
-  return num;
-}
-
-function parseMaxDist(raw) {
-  if (raw === undefined || raw === null) return 0.1;
-  const trimmed = typeof raw === 'boolean' ? '' : String(raw).trim();
-  const num = trimmed === '' ? Number.NaN : Number(trimmed);
-  if (!Number.isFinite(num) || num <= 0 || num > 2) {
-    throw new CliError(
-      `Invalid value "${raw}" for --max-dist. Expected a number in (0, 2].`,
-      'INVALID_NUMBER',
-    );
-  }
-  return num;
-}
+const parseArgv = argv => parseCliArgv(argv, ALL_KNOWN_FLAGS, CliError);
+const validateEnum = (value, allowedSet, flagName) => validateCliEnum(value, allowedSet, flagName, CliError);
+const parsePositiveInt = (raw, fallback, min, max, flagName) => parseCliPositiveInt(raw, fallback, min, max, flagName, CliError);
+const parseAdc = raw => parseCliAdc(raw, CliError);
+const parseMaxDist = raw => parseCliMaxDist(raw, CliError);
+const parseOptionalFiniteNum = (raw, flagName) => parseCliOptionalFiniteNum(raw, flagName, CliError);
 
 function validateScope(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
@@ -984,9 +441,7 @@ function buildUsageText() {
     '  arg-tree-explorer                 Simulate lazy Studio 14 deterministic Hudson coalescent-with-recombination ARG & succinct edge table (--n <2..12> --length-bp <100..10000000> --rho <0..50> --seed <uint32> [--include-edges])',
     '  archaic-deserts                   Compute lazy Studio 14 Pleistocene archaic tract decay, 45..49 ka pulse dating, purifying-selection ODE, & 5-desert catalog (--mode tract|pulse|ode|catalog ...)',
     '  selection-sv-lab                  Integrate lazy Studio 14 diploid time-variant selection s(t) trajectories & Schloissnig 2025 SV/VNTR blind spots (--mode selection|sv-blindspot|sv-classes|presets ...)',
-    ...V310_HELP_LINES,
-    ...V320_HELP_LINES,
-    ...V330_HELP_LINES,
+    ...FRONTIER_CLI_HELP_LINES,
     '',
     'Global flags:',
     '  --json                            Emit structured JSON output',
@@ -3799,16 +3254,6 @@ async function cmdM64Shards(flags) {
   };
 }
 
-function parseOptionalFiniteNum(raw, flagName) {
-  if (raw === undefined || raw === null) return undefined;
-  const trimmed = typeof raw === 'boolean' ? '' : String(raw).trim();
-  const num = trimmed === '' ? Number.NaN : Number(trimmed);
-  if (!Number.isFinite(num)) {
-    throw new CliError(`Invalid numeric value "${raw}" for ${flagName}.`, 'INVALID_NUMBER');
-  }
-  return num;
-}
-
 async function cmdAncientPathogens(flags) {
   const mod = await loadAncientPathogensModule();
   const region = flags.region ?? 'all';
@@ -4619,9 +4064,7 @@ export async function runCli(argv = []) {
           'arg-tree-explorer',
           'archaic-deserts',
           'selection-sv-lab',
-          ...V310_COMMAND_NAMES,
-          ...V320_COMMAND_NAMES,
-          ...V330_COMMAND_NAMES,
+          ...FRONTIER_CLI_COMMAND_NAMES,
         ],
       };
       const provenance = provCfg ? await writeCliProvenanceArtifacts(provCfg, flags, 'help', data, CliError) : undefined;
@@ -4771,16 +4214,8 @@ export async function runCli(argv = []) {
         result = await cmdSelectionSvLab(flags);
         break;
       default:
-        if (V310_COMMAND_NAMES.includes(command)) {
-          result = await dispatchV310Cli(command, flags, CliError);
-          break;
-        }
-        if (V320_COMMAND_NAMES.includes(command)) {
-          result = await dispatchV320Cli(command, flags, CliError);
-          break;
-        }
-        if (V330_COMMAND_NAMES.includes(command)) {
-          result = await dispatchV330Cli(command, flags, CliError);
+        if (FRONTIER_CLI_COMMAND_NAMES.includes(command)) {
+          result = await dispatchFrontierCli(command, flags, CliError);
           break;
         }
         throw new CliError(

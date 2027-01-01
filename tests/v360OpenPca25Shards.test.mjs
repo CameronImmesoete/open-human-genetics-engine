@@ -16,6 +16,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { EXPECTED_ENGINE_VERSION, EXPECTED_M89_CORPUS_VERSION } from './helpers/parityManifest.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -52,8 +53,8 @@ const ANCIENT_EPOCHS = new Set([
 describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Shards', () => {
   it('pins immutable OpenPCA-25 basis metadata, 0 B eager FLJS, and <= 2,600,000 B total payload', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
 
     const indexJs = readFileSync(path.join(DIST_DIR, 'index.js'), 'utf8');
     for (const mod of ['m89Manifest', 'm89Citations', 'm89Loader', 'ohgeV2', 'siteStratumPool']) {
@@ -62,7 +63,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
     assert.ok(statSync(path.join(DIST_DIR, 'index.js')).size <= 1500);
 
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.version, EXPECTED_M89_CORPUS_VERSION);
     assert.equal(manifest.deliveryTier, 'wave4_openpca25_3tier_ohge_v2');
     assert.ok(manifest.totalOhgeBytes <= 2_600_000, `shards/m89/ ${manifest.totalOhgeBytes} B > 2,600,000 B`);
 
@@ -1156,7 +1157,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
 
     // (4) Locked v4.9.0 M89 shard manifest & Wave 3 cohort assertions
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.version, EXPECTED_M89_CORPUS_VERSION);
     assert.equal(manifest.totalUniqueCohorts, 30833);
     assert.equal(manifest.totalUniqueIndividuals, 71215);
     assert.equal(manifest.projectedAncientBurials, 18650);
@@ -1313,7 +1314,7 @@ describe('v4.7.0 OpenPCA-25 Sovereign Basis & Dense M89 .ohge v2 Site-Stratum Sh
 
     // (3) Locked v4.11.0 shard manifest & recovered cohort invariants
     const manifest = m89Manifest.M89_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.version, EXPECTED_M89_CORPUS_VERSION);
     assert.equal(manifest.totalUniqueCohorts, 30833);
     assert.equal(manifest.totalUniqueIndividuals, 71215);
     assert.equal(manifest.projectedAncientBurials, 18650);

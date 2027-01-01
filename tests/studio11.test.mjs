@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_ENGINE_VERSION, EXPECTED_MCP_TOOL_COUNT } from './helpers/parityManifest.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,7 +60,7 @@ describe('v2.1.0 Studio 11 Lazy Architecture, 0 B Eager Root FLJS, & Byte Budget
     assert.ok(phyloShard.PHYLOTREE_SHARD_B64.length <= 37_500);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
     assert.deepEqual(pkg.dependencies, {});
     assert.deepEqual(pkg.sideEffects, ['./dist/mtdnaBaselines.js', './src/mtdnaBaselines.ts']);
     for (const sp of [
@@ -751,7 +752,7 @@ describe('v2.1.0 Studio 11 CLI (31 commands) & MCP (25 tools + g25_* aliases) Pa
       assert.equal(cPhyloFile.data.audit.topHit.haplogroup, 'H1');
 
       // MCP tests (canonical ohge_* + backwards-compatible g25_* aliases)
-      assert.equal(MCP_TOOLS.length, 53);
+      assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
       process.env.OHGE_ALLOWED_ROOT = tmp;
       const callTool = async (name, args) => {
         const resp = await handleMcpMessage({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name, arguments: args } });

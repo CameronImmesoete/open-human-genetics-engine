@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_CLI_COMMAND_COUNT, EXPECTED_ENGINE_VERSION } from './helpers/parityManifest.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -46,8 +47,8 @@ describe('Contract & schema invariants (manifest, corpus, citations, exports)', 
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(pkg.name, 'open-human-genetics-engine');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
-    assert.equal(pkg.version, '4.11.0');
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
     assert.equal(g25.ALTERNATIVE_MODERN_ERAS_MAX_INFLATED_BYTES, 81_920);
     assert.throws(() => g25.buildAlternativeModernPopulations('invalid_era', g25.MODERN_POPULATIONS), RangeError);
     assert.equal(pkg.license, 'Apache-2.0');
@@ -1201,7 +1202,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
   it('verifies all 31 CLI commands (runCli) and all 25 STDIO MCP tools (handleMcpMessage)', async () => {
     const helpJson = await runCli(['help', '--json']);
     assert.equal(helpJson.exitCode, 0);
-    assert.equal(helpJson.data.commands.length, 59);
+    assert.equal(helpJson.data.commands.length, EXPECTED_CLI_COMMAND_COUNT);
     assert.ok(helpJson.data.commands.includes('demographics'));
     assert.ok(helpJson.data.commands.includes('mtdna'));
     assert.ok(helpJson.data.commands.includes('prehistoric-atlas'));
@@ -1358,7 +1359,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     const cliVer = await runCli(['--version', '--json']);
     assert.equal(cliVer.exitCode, 0);
     assert.equal(cliVer.data.name, 'open-human-genetics-engine');
-    assert.equal(cliVer.data.version, '4.11.0');
+    assert.equal(cliVer.data.version, EXPECTED_ENGINE_VERSION);
 
     for (const v2Argv of [
       ['ydna', '--granularity', 'ancestral', '--region', 'europe', '--json'],
@@ -1412,7 +1413,7 @@ describe('v1.3.0 Kriging cache, First-Derivative Migration Flows, GEDmatch, Loca
     // MCP JSON-RPC 2.0 protocol + all 21 tools
     const initResp = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     assert.equal(initResp.result.serverInfo.name, 'open-human-genetics-engine');
-    assert.equal(initResp.result.serverInfo.version, '4.11.0');
+    assert.equal(initResp.result.serverInfo.version, EXPECTED_ENGINE_VERSION);
     assert.equal(await handleMcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
     assert.deepEqual((await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'ping' })).result, {});
 
@@ -2542,7 +2543,7 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     assert.ok(totalGzipBytes <= 1_310_720, `Combined gzipped dist/shard*.js is ${totalGzipBytes} bytes (ceiling 1,310,720 / 1.25 MiB)`);
 
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.version, EXPECTED_ENGINE_VERSION);
     assert.equal(manifest.totalCoreCount, 701);
     assert.equal(manifest.totalShardCount, 11_186);
     assert.equal(manifest.totalCombinedCount, extCorpus.EXTENDED_CORPUS_STATS.totalCombinedCount);
@@ -2716,7 +2717,7 @@ describe('v1.7.0 AADR v66.p1 7-Region Int16 Base64 Sharded Corpus, Real Ancient 
     // Scope-targeted shard loading in CLI and MCP
     const cliStats = await runCli(['catalog', '--kind', 'stats', '--json']);
     assert.equal(cliStats.exitCode, 0);
-    assert.equal(cliStats.data.manifest.version, '4.11.0');
+    assert.equal(cliStats.data.manifest.version, EXPECTED_ENGINE_VERSION);
     assert.equal(cliStats.data.stats.totalCombinedCount, 11_887);
 
     const cliScopesExt = await runCli(['catalog', '--kind', 'scopes', '--extended', '--json']);
@@ -3403,7 +3404,7 @@ describe('v1.8.0 180 Traits, 15 Trait Maps, Migration & Iron Age Refinements, Ne
 
   it('verifies v2.9.0 Wave 5A+5B+5C & m35-2 folded corpus across all 35 cells with zero orphans and < 900 KiB combined RFC 1951 deflate ceiling', () => {
     const manifest = corpusShards.CORPUS_SHARD_MANIFEST;
-    assert.equal(manifest.version, '4.11.0');
+    assert.equal(manifest.version, EXPECTED_ENGINE_VERSION);
     assert.equal(manifest.totalCombinedCount, 11_887, `expected 11,912 combined folded cohorts, got ${manifest.totalCombinedCount}`);
     assert.equal(manifest.totalIndividuals, 69_619, `expected 69,619 individuals, got ${manifest.totalIndividuals}`);
     assert.ok(manifest.regions.europe.totalByEpoch.copper_bronze >= 1_600);

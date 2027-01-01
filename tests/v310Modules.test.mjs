@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_DATASET_LICENSE_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_EXPORT_COUNT, EXPECTED_MCP_TOOL_COUNT } from './helpers/parityManifest.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -119,14 +120,14 @@ describe('v3.1.0 Architecture: 0 B Eager Root FLJS, 18/18 G25-Free Firewall, Sub
     }
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
-    assert.equal(Object.keys(pkg.exports).length, 180);
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT);
     for (const sp of V310_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
 
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, EXPECTED_DATASET_LICENSE_COUNT);
     assert.equal(licenseMeta.V310_DATASET_IDS.length, 5);
     assert.equal(licenseMeta.V310_LICENSE_ENTRIES.length, 5);
     for (const id of licenseMeta.V310_DATASET_IDS) {
@@ -636,7 +637,7 @@ describe('Module 5 (./track-b-procrustes, m89-4): Orthogonal Procrustes, 10-Fold
 
 describe('v3.1.0 CLI & MCP Sub-Router Integration', () => {
   it('executes all 5 new v3.1.0 CLI commands and MCP tools cleanly', async () => {
-    assert.equal(MCP_TOOLS.length, 53);
+    assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
 
     const c1 = await runCli(['herv-k-phylogeny', '--mode', 'age', '--ltr-length', '968', '--transitions', '4', '--transversions', '1']);
     assert.equal(c1.exitCode, 0);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_DATASET_LICENSE_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_EXPORT_COUNT, EXPECTED_MCP_TOOL_COUNT } from './helpers/parityManifest.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -121,14 +122,14 @@ describe('v3.2.0 Architecture: 0 B Eager Root FLJS, 24/24 G25-Free Firewall, LOC
     assert.ok(countLoc(path.join(SRC_DIR, 'qpadmFdrSslAuditor.ts')) <= 420, 'qpadmFdrSslAuditor.ts > 420 LOC');
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
-    assert.equal(g25.G25_ENGINE_MANIFEST.version, '4.11.0');
-    assert.equal(Object.keys(pkg.exports).length, 180);
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(g25.G25_ENGINE_MANIFEST.version, EXPECTED_ENGINE_VERSION);
+    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT);
     for (const sp of V320_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
 
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, EXPECTED_DATASET_LICENSE_COUNT);
     assert.equal(licenseMeta.V320_DATASET_IDS.length, 6);
     assert.equal(licenseMeta.V320_LICENSE_ENTRIES.length, 6);
     for (const id of licenseMeta.V320_DATASET_IDS) {
@@ -649,7 +650,7 @@ describe('Module 6 (./qpadm-fdr-ssl-auditor, N23-GEN-02): Flegontova Eq. 1 FDR, 
 
 describe('v3.2.0 CLI (56 commands) & MCP (50 tools) Dispatch + Fail-Closed Guards', () => {
   it('executes all 6 v3.2.0 CLI commands and MCP tools (including g25_* aliases) and rejects null/invalid modes', async () => {
-    assert.equal(MCP_TOOLS.length, 53);
+    assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
 
     const cliChecks = [
       ['centromere-hor-dynamics', '--mode', 'mutability', '--json'],

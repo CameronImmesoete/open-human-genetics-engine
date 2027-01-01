@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_ENGINE_VERSION } from './helpers/parityManifest.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -140,7 +141,7 @@ describe('v2.4.1 Lazy .ohge v1 Architecture, 0 B Eager Root FLJS, Pure ESM, & By
     assert.ok(m64RuntimeJsBytes <= 110_000, `M64 lazy runtime JS (${m64RuntimeJsBytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
     assert.deepEqual(pkg.dependencies, {});
     assert.equal(pkg.scripts.prepack, 'npm run build', 'H7-A-04: prepack must run npm run build');
     assert.ok(pkg.files.includes('dist'));

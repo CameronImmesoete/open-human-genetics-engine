@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EXPECTED_DATASET_LICENSE_COUNT, EXPECTED_ENGINE_VERSION, EXPECTED_EXPORT_COUNT, EXPECTED_MCP_TOOL_COUNT, NON_PRIOR59_DIST_FILE_SET } from './helpers/parityManifest.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -94,55 +95,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     assert.ok(combinedStudio1213 <= 110_000, `Studio 12 & 13 lazy JS (${combinedStudio1213} B) exceeds 110,000 B cap`);
 
     // Verify all legacy byte ceilings remain untouched / strictly under cap
-    const nonPriorSet = new Set([
-      ...STUDIO_12_13_FILES,
-      'rsidExplorer.js',
-      'rsidExplorerShard.js',
-      'rsidExplorerTypes.js',
-      'openBasisPane.js',
-      'frameMigration.js',
-      'sexBiasedMobility.js',
-      'phylotreeAuditor.js',
-      'phylotreeAuditorShard.js',
-      'parsers.js',
-      'rsidExplorerNonClinical.js',
-      'rsidExplorerNonClinicalShard.js',
-      'licenseMeta.js',
-      'ohgeCrypto.js',
-      'ohgeDecode.js',
-      'm64Manifest.js',
-      'm64Citations.js',
-      'm64Loader.js',
-      'languageAtlas.js',
-      'languageAtlasShard.js',
-      'argTreeExplorer.js',
-      'archaicDeserts.js',
-      'selectionSvLab.js',
-      'multiComponentAffinity.js',
-      'ohgeV2.js',
-      'm73Manifest.js',
-      'm73Loader.js',
-      'mtdnaMacroClade.js',
-      'deltaZigZagCodec.js',
-      'm89Manifest.js',
-      'm89Citations.js',
-      'm89Loader.js',
-      'hervKPhylogeny.js',
-      'imputationBiasLab.js',
-      'multiAncestryFinemap.js',
-      'radiocarbonCurvesShard.js',
-      'radiocarbonReservoirBayes.js',
-      'trackBProcrustes.js',
-      'centromereHorDynamics.js',
-      'xparDosageEvolution.js',
-      'mitonuclearDisequilibrium.js',
-      'rohEndogamyLab.js',
-      'pcaMissingnessLab.js',
-      'qpadmFdrSslAuditor.js',
-      'structuredCoalescentIicr.js',
-      'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
-      'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
-    ]);
+    const nonPriorSet = NON_PRIOR59_DIST_FILE_SET;
     const allDistJs = readdirSync(DIST_DIR).filter(f => f.endsWith('.js'));
     const prior59Files = allDistJs.filter(f => !nonPriorSet.has(f));
     assert.equal(prior59Files.length, 59, `Expected 59 prior core dist/*.js files, got ${prior59Files.length}`);
@@ -162,9 +115,9 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
     assert.ok(m64Bytes <= 110_000, `m64 (${m64Bytes} B) exceeds 110,000 B ceiling`);
 
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '4.11.0');
+    assert.equal(pkg.version, EXPECTED_ENGINE_VERSION);
     assert.deepEqual(pkg.dependencies, {});
-    assert.equal(Object.keys(pkg.exports).length, 180, 'Expected exact 180 subpath exports');
+    assert.equal(Object.keys(pkg.exports).length, EXPECTED_EXPORT_COUNT, 'Expected exact 180 subpath exports');
     for (const sp of STUDIO_12_13_SUBPATHS) {
       assert.ok(pkg.exports[sp]?.import && pkg.exports[sp]?.types, `Missing export ${sp}`);
     }
@@ -193,7 +146,7 @@ describe('v2.5.0 Studio 12 & 13 Lazy Architecture, 0 B Eager FLJS, 110 Subpaths,
   it('verifies commercial-safe licenseMeta registration, null-prototype citation maps, zero embargoed DOIs, and M60 terminology', () => {
     assert.equal(licenseMeta.STUDIO_12_13_DATASET_IDS.length, 8);
     assert.equal(licenseMeta.STUDIO_12_13_LICENSE_ENTRIES.length, 8);
-    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, 50);
+    assert.equal(licenseMeta.DATASET_LICENSE_LIST.length, EXPECTED_DATASET_LICENSE_COUNT);
 
     for (const id of licenseMeta.STUDIO_12_13_DATASET_IDS) {
       const meta = licenseMeta.getDatasetLicenseMeta(id);
@@ -766,7 +719,7 @@ describe('v2.5.0 Read-Only CLI (40 commands) & MCP (34 tools + g25_* aliases) In
     assert.equal(patOnlyCli.data.persistence.maleMeioses, 5);
     assertNear(patOnlyCli.data.persistence.expectedTractLengthMb, 20.535, 1e-6, 'CLI paternal-only tract length');
 
-    assert.equal(MCP_TOOLS.length, 53);
+    assert.equal(MCP_TOOLS.length, EXPECTED_MCP_TOOL_COUNT);
     const mcpCases = [
       { name: 'ohge_ancient_pathogens', arguments: { region: 'pontic_caspian_steppe', yearsBp: 6000, hits: 0, skeletons: 114 } },
       { name: 'g25_gene_language_entropy', arguments: { scope: 'af', geneticTurnoverDg: 0.76, linguisticTurnoverDl: 0.84, baselineEntropy: 0.35 } },
