@@ -74,14 +74,17 @@ function parseV5JsonFlag(raw: unknown, flag: string, CliError: CliErrorCtor): un
 
 export const V5_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   'diem-genome-polarization',
+  'pbwt-haplotype-index',
 ]);
 
 export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
   'diem-genome-polarization': new Set(['mode', 'input-json']),
+  'pbwt-haplotype-index': new Set(['mode', 'input-json']),
 });
 
 export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
   '  diem-genome-polarization          Lazy Setter 2026 reference-free EM genome polarization (diem) & exact M(eps)^-1 SFS unfolding audit (--mode info|polarize|sfs-forward|sfs-invert --input-json <json>)',
+  '  pbwt-haplotype-index              Lazy bit-packed O(M*N) PBWT L-long & Durbin Alg 5 set-maximal matcher + seeded RaPID2 error-tolerant IBD (--mode info|long-matches|set-maximal|rapid2-ibd --input-json <json>)',
 ]);
 
 export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.freeze({
@@ -110,6 +113,29 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     }
     const d = mod.invertMisidentifiedSfs(payload as Parameters<typeof mod.invertMisidentifiedSfs>[0]);
     return { data: d, text: `M(eps=${d.epsilon})^-1 SFS (kappa=${d.conditionNumber.toFixed(3)}, warn=${d.illConditionedWarning})` };
+  },
+  'pbwt-haplotype-index': async (flags, CliError) => {
+    const mod = await import('./pbwtHaplotypeIndex.js');
+    const mode = String(flags.mode ?? 'info');
+    if (mode === 'info') {
+      const data = { constants: mod.PBWT_HAP_INDEX_CONSTANTS, guard: mod.PBWT_HAP_INDEX_GUARD, citations: Object.values(mod.PBWT_HAP_INDEX_CITATIONS) };
+      return { data, text: `PBWT/RaPID2 haplotype index (max M=${data.constants.maxHaplotypes}, N=${data.constants.maxSites})` };
+    }
+    if (mode !== 'long-matches' && mode !== 'set-maximal' && mode !== 'rapid2-ibd') {
+      throw new CliError(`Invalid mode "${mode}" for pbwt-haplotype-index`, 'INVALID_ARGUMENT');
+    }
+    const p = parseV5JsonFlag(flags['input-json'], 'input-json', CliError) as Record<string, unknown>;
+    const idx = mod.buildPbwtIndex(p as unknown as Parameters<typeof mod.buildPbwtIndex>[0]);
+    if (mode === 'long-matches') {
+      const d = mod.findPbwtLongMatches(idx, p as unknown as Parameters<typeof mod.findPbwtLongMatches>[1]);
+      return { data: d, text: `PBWT L-long matches (L=${d.minLengthSites}): ${d.matchCount}` };
+    }
+    if (mode === 'set-maximal') {
+      const d = mod.queryPbwtSetMaximal(idx, p as unknown as Parameters<typeof mod.queryPbwtSetMaximal>[1]);
+      return { data: d, text: `PBWT Alg 5 set-maximal matches: ${d.matchCount}` };
+    }
+    const d = mod.detectRapid2Ibd(idx, p as unknown as Parameters<typeof mod.detectRapid2Ibd>[1]);
+    return { data: d, text: `RaPID2 IBD segments (>=${d.minLengthCm} cM): ${d.segments.length} (FP bound=${d.analyticalFalsePositiveBound.toExponential(2)})` };
   },
 });
 
@@ -146,6 +172,17 @@ export const V5_MCP_TOOLS: readonly V5McpToolSpec[] = Object.freeze([
       highFreqTailFraction: N,
     }),
   },
+  {
+    name: 'ohge_pbwt_haplotype_index',
+    description:
+      'Run zero-COEP pure-ES2022 bit-packed Uint32Array O(M*N) PBWT L-long and Durbin Algorithm 5 out-of-panel set-maximal haplotype queries plus seeded RaPID2 random-projection error-tolerant IBD consensus with exact analytical binomial FP bounds (dynamic skiplist GBWT excised; non-clinical).',
+    inputSchema: mkV5Schema(['info', 'long_matches', 'set_maximal', 'rapid2_ibd'], {
+      haplotypes: A, haplotypeIds: A, positionsCm: A, context: S,
+      minLengthSites: I, maxMatches: I, query: {},
+      minLengthCm: N, numProjections: I, windowSites: I, consensusThreshold: I,
+      genotypingErrorRate: N, seed: I, maxSegments: I,
+    }),
+  },
 ]);
 
 export const V5_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
@@ -161,6 +198,12 @@ export const V5_ALLOWED_BY_MODE: V5ModeAllowlistMap = Object.freeze({
     polarize: new Set(['mode', 'genotypes', 'individualIds', 'markerIds', 'ploidy', 'alphaPrior', 'maxIter', 'tol', 'anchorIndividualId']),
     sfs_forward: new Set(['mode', 'sfsTrue', 'epsilon']),
     sfs_invert: new Set(['mode', 'sfsObserved', 'epsilon', 'highFreqTailFraction']),
+  },
+  ohge_pbwt_haplotype_index: {
+    info: new Set(['mode']),
+    long_matches: new Set(['mode', 'haplotypes', 'haplotypeIds', 'positionsCm', 'context', 'minLengthSites', 'maxMatches']),
+    set_maximal: new Set(['mode', 'haplotypes', 'haplotypeIds', 'positionsCm', 'context', 'query', 'minLengthSites']),
+    rapid2_ibd: new Set(['mode', 'haplotypes', 'haplotypeIds', 'positionsCm', 'context', 'minLengthCm', 'numProjections', 'windowSites', 'consensusThreshold', 'genotypingErrorRate', 'seed', 'maxSegments']),
   },
 });
 
@@ -188,6 +231,16 @@ export async function executeV5McpTool(
     if (args.mode === 'sfs_invert') {
       return mod.invertMisidentifiedSfs(args as unknown as Parameters<typeof mod.invertMisidentifiedSfs>[0]);
     }
+  }
+  if (name === 'ohge_pbwt_haplotype_index') {
+    const mod = await import('./pbwtHaplotypeIndex.js');
+    if (args.mode === 'info') {
+      return { constants: mod.PBWT_HAP_INDEX_CONSTANTS, guard: mod.PBWT_HAP_INDEX_GUARD, citations: Object.values(mod.PBWT_HAP_INDEX_CITATIONS) };
+    }
+    const idx = mod.buildPbwtIndex(args as unknown as Parameters<typeof mod.buildPbwtIndex>[0]);
+    if (args.mode === 'long_matches') return mod.findPbwtLongMatches(idx, args as unknown as Parameters<typeof mod.findPbwtLongMatches>[1]);
+    if (args.mode === 'set_maximal') return mod.queryPbwtSetMaximal(idx, args as unknown as Parameters<typeof mod.queryPbwtSetMaximal>[1]);
+    if (args.mode === 'rapid2_ibd') return mod.detectRapid2Ibd(idx, args as unknown as Parameters<typeof mod.detectRapid2Ibd>[1]);
   }
   throw new Error(`Unknown V5 MCP tool "${name}"`);
 }
