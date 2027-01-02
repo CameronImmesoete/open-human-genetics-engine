@@ -76,18 +76,21 @@ export const V5_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   'diem-genome-polarization',
   'pbwt-haplotype-index',
   'associative-overdominance-falsifier',
+  'personalized-pangenome-sampler',
 ]);
 
 export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
   'diem-genome-polarization': new Set(['mode', 'input-json']),
   'pbwt-haplotype-index': new Set(['mode', 'input-json']),
   'associative-overdominance-falsifier': new Set(['mode', 'input-json']),
+  'personalized-pangenome-sampler': new Set(['mode', 'input-json']),
 });
 
 export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
   '  diem-genome-polarization          Lazy Setter 2026 reference-free EM genome polarization (diem) & exact M(eps)^-1 SFS unfolding audit (--mode info|polarize|sfs-forward|sfs-invert --input-json <json>)',
   '  pbwt-haplotype-index              Lazy bit-packed O(M*N) PBWT L-long & Durbin Alg 5 set-maximal matcher + seeded RaPID2 error-tolerant IBD (--mode info|long-matches|set-maximal|rapid2-ibd --input-json <json>)',
   '  associative-overdominance-falsifier Lazy BGS->AOD sign-flip classifier, exact 2-locus repulsion POD solver, & balancing-selection falsifier (--mode info|regime|pod|scorecard --input-json <json>)',
+  '  personalized-pangenome-sampler    Lazy BigInt canonical k-mer (k<=31) diploid Viterbi (K=2, H<=64), greedy K<=32 subpanel sampler, & PanMixer benchmark Pareto auditor (--mode info|viterbi|greedy|panmixer --input-json <json>)',
 ]);
 
 export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.freeze({
@@ -162,6 +165,28 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     const d = mod.scoreBalancingSelectionFalsifier(p as Parameters<typeof mod.scoreBalancingSelectionFalsifier>[0]);
     return { data: d, text: `Falsifier verdict=${d.verdict} (AOD=${d.aodPodArtifactScore}, Bal=${d.trueBalancingSupportScore})` };
   },
+  'personalized-pangenome-sampler': async (flags, CliError) => {
+    const mod = await import('./personalizedPangenomeSampler.js');
+    const mode = String(flags.mode ?? 'info');
+    if (mode === 'info') {
+      const data = { constants: mod.PANGENOME_SAMPLER_CONSTANTS, guard: mod.PANGENOME_SAMPLER_GUARD, citations: Object.values(mod.PANGENOME_SAMPLER_CITATIONS) };
+      return { data, text: `Personalized pangenome sampler & PanMixer auditor (k<=${data.constants.maxKmerLength}, Viterbi H<=${data.constants.maxViterbiHaplotypes}, greedy K<=${data.constants.maxGreedyK})` };
+    }
+    if (mode !== 'viterbi' && mode !== 'greedy' && mode !== 'panmixer') {
+      throw new CliError(`Invalid mode "${mode}" for personalized-pangenome-sampler`, 'INVALID_ARGUMENT');
+    }
+    const p = parseV5JsonFlag(flags['input-json'], 'input-json', CliError);
+    if (mode === 'viterbi') {
+      const d = mod.decodeDiploidMosaicViterbi(p as Parameters<typeof mod.decodeDiploidMosaicViterbi>[0]);
+      return { data: d, text: `Diploid Viterbi (${d.model}): switches=${d.totalSwitches}, LL=${d.totalLogLikelihood.toFixed(4)}` };
+    }
+    if (mode === 'greedy') {
+      const d = mod.samplePersonalizedSubpanel(p as Parameters<typeof mod.samplePersonalizedSubpanel>[0]);
+      return { data: d, text: `Greedy subpanel (targetK=${d.targetK}): optimalK=${d.optimalK}` };
+    }
+    const d = mod.auditPanMixerPrivacy(p as Parameters<typeof mod.auditPanMixerPrivacy>[0]);
+    return { data: d, text: `PanMixer benchmark audit (${d.paretoCurve.length} budgets)` };
+  },
 });
 
 export async function dispatchV5Cli(command: string, flags: V5CliFlags, CliError: CliErrorCtor): Promise<V5CliDispatchResult> {
@@ -220,6 +245,17 @@ export const V5_MCP_TOOLS: readonly V5McpToolSpec[] = Object.freeze([
       rohetInflationRatio: N, transSpeciesPolymorphism: { type: 'boolean' },
     }),
   },
+  {
+    name: 'ohge_personalized_pangenome_sampler',
+    description:
+      'Run overflow-safe BigInt canonical k-mer (k<=31) Poisson/Negative-Binomial haplotype scoring with exact O(B*H^2) diploid mosaic Viterbi (K=2, H<=64), iterative greedy marginal-likelihood + switch/irrelevant-variant penalty subpanel sampling (K in [2,32], H<=512, B<=256), and PanMixer synthetic/benchmark privacy-vs-utility Pareto auditing (non-clinical).',
+    inputSchema: mkV5Schema(['info', 'viterbi', 'greedy', 'panmixer'], {
+      haplotypeIds: A, blocks: A, sampleKmerCounts: { type: 'object' },
+      expectedCoverage: N, errorRate: N, switchPenalty: N, irrelevantVariantPenalty: N,
+      model: S, dispersionR: N, targetK: I, obfuscationBudgets: A,
+      syntheticOrBenchmarkPanelsOnly: { type: 'boolean' },
+    }),
+  },
 ]);
 
 export const V5_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
@@ -247,6 +283,12 @@ export const V5_ALLOWED_BY_MODE: V5ModeAllowlistMap = Object.freeze({
     regime: new Set(['mode', 'recombinationRateR', 'deleteriousMutationRateUd', 'selectionCoeffS', 'dominanceH', 'effectiveSizeNe', 'migrationRateM']),
     pod: new Set(['mode', 'selectionCoeffS', 'dominanceH', 'recombinationRateR', 'initialFreqAb', 'generations', 'neutralExpectedHeterozygosity']),
     scorecard: new Set(['mode', 'piRatio', 'tajimasD', 'recombinationCmPerMb', 'deleteriousVariantDensityPerMb', 'genomeMeanDeleteriousDensityPerMb', 'rohetInflationRatio', 'transSpeciesPolymorphism']),
+  },
+  ohge_personalized_pangenome_sampler: {
+    info: new Set(['mode']),
+    viterbi: new Set(['mode', 'haplotypeIds', 'blocks', 'sampleKmerCounts', 'expectedCoverage', 'errorRate', 'switchPenalty', 'model', 'dispersionR']),
+    greedy: new Set(['mode', 'haplotypeIds', 'blocks', 'sampleKmerCounts', 'targetK', 'expectedCoverage', 'errorRate', 'switchPenalty', 'irrelevantVariantPenalty', 'model', 'dispersionR']),
+    panmixer: new Set(['mode', 'haplotypeIds', 'blocks', 'obfuscationBudgets', 'syntheticOrBenchmarkPanelsOnly']),
   },
 });
 
@@ -291,6 +333,13 @@ export async function executeV5McpTool(
     if (args.mode === 'regime') return mod.classifyBgsToAodRegime(args as unknown as Parameters<typeof mod.classifyBgsToAodRegime>[0]);
     if (args.mode === 'pod') return mod.solveTwoLocusPod(args as unknown as Parameters<typeof mod.solveTwoLocusPod>[0]);
     if (args.mode === 'scorecard') return mod.scoreBalancingSelectionFalsifier(args as unknown as Parameters<typeof mod.scoreBalancingSelectionFalsifier>[0]);
+  }
+  if (name === 'ohge_personalized_pangenome_sampler') {
+    const mod = await import('./personalizedPangenomeSampler.js');
+    if (args.mode === 'info') return { constants: mod.PANGENOME_SAMPLER_CONSTANTS, guard: mod.PANGENOME_SAMPLER_GUARD, citations: Object.values(mod.PANGENOME_SAMPLER_CITATIONS) };
+    if (args.mode === 'viterbi') return mod.decodeDiploidMosaicViterbi(args as unknown as Parameters<typeof mod.decodeDiploidMosaicViterbi>[0]);
+    if (args.mode === 'greedy') return mod.samplePersonalizedSubpanel(args as unknown as Parameters<typeof mod.samplePersonalizedSubpanel>[0]);
+    if (args.mode === 'panmixer') return mod.auditPanMixerPrivacy(args as unknown as Parameters<typeof mod.auditPanMixerPrivacy>[0]);
   }
   throw new Error(`Unknown V5 MCP tool "${name}"`);
 }
