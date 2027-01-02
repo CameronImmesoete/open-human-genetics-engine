@@ -137,7 +137,8 @@ function sanitizeErrorRecord(raw: unknown, label: string): Readonly<Record<strin
   if (keys.length === 0 || keys.length > BIOCOMPUTE_BCO_CONSTANTS.maxErrorMetrics) throw new RangeError(`${label} must contain 1..${BIOCOMPUTE_BCO_CONSTANTS.maxErrorMetrics} metrics.`);
   const out: Record<string, number | string> = {};
   for (const k of keys) {
-    if (FORBIDDEN_KEYS.has(k) || !isSafeString(k, 128)) throw new RangeError(`Invalid key "${k}" in ${label}.`);
+    if (FORBIDDEN_KEYS.has(k) || !isSafeString(k, 128)) throw new RangeError(`Invalid key in ${label}.`);
+    assertCleanViaProvenance(`${label} key`, k);
     const v = (raw as Record<string, unknown>)[k];
     if (typeof v === 'number') { if (!Number.isFinite(v)) throw new RangeError(`${label}["${k}"] must be finite.`); out[k] = z0(v); }
     else if (typeof v === 'string') out[k] = assertCleanViaProvenance(`${label}["${k}"]`, v);
@@ -274,42 +275,42 @@ export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioCompu
   });
 }
 
-function checkSafeTreeAndLeafHygiene(val: unknown, depth: number, seen: Set<object>, errors: string[]): boolean {
+function checkSafeTreeAndLeafHygiene(val: unknown, depth: number, seen: Set<object>, errors: string[], st: { overclaim: boolean }): boolean {
   if (depth > 32) return false;
-  if (typeof val === 'string') {
-    if (typeof sanitizeProvenanceParameters({ v: val }).v !== 'string') errors.push('Unredacted OS path, email, secret, or oversized string in BCO.');
-    return true;
-  }
+  const checkStr = (s: string): void => {
+    if (typeof sanitizeProvenanceParameters({ v: s }).v !== 'string') errors.push('Unredacted OS path, email, secret, or oversized string in BCO.');
+    try { assertNoClinicalOverclaim(s); } catch (err) { st.overclaim = true; errors.push(err instanceof Error ? err.message : String(err)); }
+  };
+  if (typeof val === 'string') { checkStr(val); return true; }
   if (val === null || typeof val !== 'object') return true;
   if (seen.has(val)) return false;
   seen.add(val);
   try {
-    if (Array.isArray(val)) return val.every(x => checkSafeTreeAndLeafHygiene(x, depth + 1, seen, errors));
+    if (Array.isArray(val)) return val.every(x => checkSafeTreeAndLeafHygiene(x, depth + 1, seen, errors, st));
     for (const k of Object.getOwnPropertyNames(val)) {
-      if (FORBIDDEN_KEYS.has(k) || !checkSafeTreeAndLeafHygiene((val as Record<string, unknown>)[k], depth + 1, seen, errors)) return false;
+      if (FORBIDDEN_KEYS.has(k)) return false;
+      checkStr(k);
+      if (!checkSafeTreeAndLeafHygiene((val as Record<string, unknown>)[k], depth + 1, seen, errors, st)) return false;
     }
     return true;
   } finally { seen.delete(val); }
 }
 
 export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult {
-  const errors: string[] = []; let clinicalOverclaimDetected = false; let verifiedEtag = false;
+  const errors: string[] = []; const st = { overclaim: false }; let verifiedEtag = false;
   const fail = (): ValidateBioComputeBcoResult => Object.freeze({
-    valid: false, verifiedEtag, clinicalOverclaimDetected, errors: Object.freeze(errors), guard: BIOCOMPUTE_BCO_GUARD,
+    valid: false, verifiedEtag, clinicalOverclaimDetected: st.overclaim, errors: Object.freeze(errors), guard: BIOCOMPUTE_BCO_GUARD,
   });
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errors.push('BCO must be a plain object.'); return fail(); }
-  if (!checkSafeTreeAndLeafHygiene(raw, 0, new Set(), errors)) { errors.push('Circular reference, excessive nesting, or forbidden prototype key detected.'); return fail(); }
+  if (!checkSafeTreeAndLeafHygiene(raw, 0, new Set(), errors, st)) { errors.push('Circular reference, excessive nesting, or forbidden prototype key detected.'); return fail(); }
   const b = raw as Record<string, unknown>;
   if (b.spec_version !== IEEE_2791_SPEC_VERSION) errors.push('Invalid spec_version.');
   if (!isSafeString(b.object_id) || !HTTPS_URL_RE.test(b.object_id)) errors.push('Invalid HTTPS object_id.');
   if (typeof b.etag !== 'string' || !SHA256_RE.test(b.etag)) errors.push('Invalid 64-hex etag.');
 
   const scanText = (label: string, val: unknown): void => {
-    if (!isSafeString(val)) { errors.push(`${label} must be a non-empty safe string.`); return; }
-    try { assertNoClinicalOverclaim(val); }
-    catch (err) { clinicalOverclaimDetected = true; errors.push(`${label}: ${err instanceof Error ? err.message : String(err)}`); }
+    if (!isSafeString(val)) errors.push(`${label} must be a non-empty safe string.`);
   };
-
   const pd = b.provenance_domain as Record<string, unknown> | undefined;
   if (!pd || typeof pd !== 'object' || Array.isArray(pd)) errors.push('Missing provenance_domain.');
   else {
@@ -385,18 +386,17 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
       try { sanitizeErrorRecord(erd[key], `error_domain.${key}`); }
       catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('Clinical/regulatory overclaim')) clinicalOverclaimDetected = true;
+        if (msg.includes('Clinical/regulatory overclaim')) st.overclaim = true;
         errors.push(msg);
       }
     }
   }
-
   if (typeof b.etag === 'string' && SHA256_RE.test(b.etag)) {
     try { verifiedEtag = computeBcoEtag(b) === b.etag; } catch { verifiedEtag = false; }
   }
   if (!verifiedEtag) errors.push('RFC 8785 JCS SHA-256 etag mismatch.');
   return Object.freeze({
-    valid: errors.length === 0 && verifiedEtag && !clinicalOverclaimDetected,
-    verifiedEtag, clinicalOverclaimDetected, errors: Object.freeze(errors), guard: BIOCOMPUTE_BCO_GUARD,
+    valid: errors.length === 0 && verifiedEtag && !st.overclaim,
+    verifiedEtag, clinicalOverclaimDetected: st.overclaim, errors: Object.freeze(errors), guard: BIOCOMPUTE_BCO_GUARD,
   });
 }

@@ -258,6 +258,26 @@ describe('v4.18.0 IEEE 2791-2020 BioCompute Object (BCO v1.4.2) Compilation, JCS
       name: 'Bad OID', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
       empiricalError: { e: 0 }, algorithmicError: { a: 0 },
     }), RangeError);
+
+    // Object-key hygiene & clinical-overclaim rejection in error_domain, environment_variables, and provenance_domain.version
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'bad-ek', parameters: { a: 1 }, outputPayload: { ok: true } },
+      name: 'Bad Err Key', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { [nestedKeyEmail]: 0.1 }, algorithmicError: { a: 0 },
+    }), RangeError);
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'bad-ek2', parameters: { a: 1 }, outputPayload: { ok: true } },
+      name: 'Bad Err Key 2', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { 'FDA-approved clinical diagnosis': 0.1 }, algorithmicError: { a: 0 },
+    }), RangeError);
+    const badEnvKey = { ...baseDoc, execution_domain: { ...baseDoc.execution_domain, environment_variables: { [nestedKeyEmail]: 'ok' } } };
+    badEnvKey.etag = recomputeEtag(badEnvKey);
+    assert.equal(bco.validateBioComputeBco(badEnvKey).valid, false);
+    const badVerOver = { ...baseDoc, provenance_domain: { ...baseDoc.provenance_domain, version: 'FDA-approved clinical diagnostic' } };
+    badVerOver.etag = recomputeEtag(badVerOver);
+    const badVerRes = bco.validateBioComputeBco(badVerOver);
+    assert.equal(badVerRes.valid, false);
+    assert.equal(badVerRes.clinicalOverclaimDetected, true);
   });
 });
 
