@@ -119,10 +119,15 @@ describe('v4.19.0 MLCommons Croissant v1.0 + RAI v1.0 Compilation, ohgeCrypto SH
       'http://mlcommons.org/croissant/RAI/1.0',
     ]);
 
-    // 1 shared-dict + 85 M89 shards + 1 extraFile = 87 FileObjects
-    assert.equal(doc.distribution.length, manifest.shards.length + 2);
+    // 1 shared-dict + 85 M89 shards + 1 extraFile = 87 FileObjects + 1 cr:FileSet covering all 85 shards
+    assert.equal(doc.distribution.length, manifest.shards.length + 3);
     assert.equal(res1.summary.shardCount, manifest.shards.length);
     assert.equal(res1.summary.fileObjectCount, manifest.shards.length + 2);
+    const fileSetObj = doc.distribution.find(f => f['@type'] === 'cr:FileSet');
+    assert.ok(fileSetObj);
+    assert.equal(fileSetObj['@id'], 'fileset/m89-ohge-v2');
+    assert.equal(fileSetObj.containedIn.length, manifest.shards.length);
+    assert.ok(doc.recordSet[2].field.every(f => f.source?.fileSet?.['@id'] === 'fileset/m89-ohge-v2'));
 
     // Verify synchronous ohgeCrypto SHA-256 matches Node crypto byte-for-byte
     const expectedExtraHash = crypto
@@ -230,7 +235,7 @@ describe('v4.19.0 Adversarial Offline Structural Validator (Zero-Throw Fail-Clos
     assert.ok(raiRes.errors.some(e => /RAI/i.test(e)));
     assert.ok(raiRes.errors.some(e => /rai:dataBiases/i.test(e)));
 
-    // 7. Prototype pollution, cyclic object, primitives, and path leak never throw
+    // 7. Prototype pollution, cyclic object, NaN/function with expectedSha256, missing key, unsafe URL, long RAI text, & leaks never throw
     const polluted = JSON.parse('{"__proto__":{"polluted":true}}');
     assert.equal(croissant.validateCroissantRaiDescriptor(polluted).valid, false);
     const cyc = clone();
@@ -238,6 +243,35 @@ describe('v4.19.0 Adversarial Offline Structural Validator (Zero-Throw Fail-Clos
     const cycRes = croissant.validateCroissantRaiDescriptor(cyc);
     assert.equal(cycRes.valid, false);
     assert.ok(cycRes.errors.some(e => /cyclic/i.test(e)));
+
+    const nanDoc = clone();
+    nanDoc.recordSet[0].data[0].sample_count = Number.NaN;
+    const nanRes = croissant.validateCroissantRaiDescriptor(nanDoc, { expectedSha256: '0'.repeat(64) });
+    assert.equal(nanRes.valid, false);
+    assert.ok(nanRes.errors.some(e => /non-finite/i.test(e)));
+
+    const fnDoc = clone();
+    fnDoc.extraFn = () => 1;
+    const fnRes = croissant.validateCroissantRaiDescriptor(fnDoc, { expectedSha256: '0'.repeat(64) });
+    assert.equal(fnRes.valid, false);
+    assert.ok(fnRes.errors.some(e => /non-JSON/i.test(e)));
+
+    const noKey = clone();
+    noKey.recordSet[0].key = [];
+    noKey.url = 'javascript:alert(1)';
+    const noKeyRes = croissant.validateCroissantRaiDescriptor(noKey);
+    assert.equal(noKeyRes.valid, false);
+    assert.ok(noKeyRes.errors.some(e => /key/i.test(e)));
+    assert.ok(noKeyRes.errors.some(e => /url/i.test(e)));
+
+    const longUrl = 'https://example.org/' + 'a'.repeat(430);
+    const longUrlCompiled = croissant.compileCroissantRaiDescriptor({ maxShards: 2, url: longUrl });
+    assert.equal(croissant.validateCroissantRaiDescriptor(longUrlCompiled.descriptor, { expectedSha256: longUrlCompiled.descriptorSha256 }).valid, true);
+    const longRaiDoc = clone();
+    longRaiDoc['rai:dataBiases'][0] = 'Long clean quantitative sampling note: ' + 'x'.repeat(660);
+    assert.equal(croissant.validateCroissantRaiDescriptor(longRaiDoc).valid, true);
+    longRaiDoc['rai:dataBiases'][0] += ' ' + ['C:', 'Us' + 'ers', 'late_leak', 'raw.vcf'].join('\\');
+    assert.equal(croissant.validateCroissantRaiDescriptor(longRaiDoc).valid, false);
 
     const leaked = clone();
     leaked['rai:dataBiases'].push(['C:', 'Us' + 'ers', 'leak_user', 'raw.vcf'].join('\\'));
@@ -274,6 +308,16 @@ describe('v4.19.0 CLI & STDIO MCP Integration (+0 bin/ LOC via src/toolRegistryV
     ]);
     assert.equal(valOut.valid, true);
     assert.equal(valOut.verifiedSha256, true);
+
+    const badShaCli = runCli([
+      'croissant-rai',
+      '--mode',
+      'validate',
+      '--input-json',
+      JSON.stringify({ descriptor: compOut.descriptor, expectedSha256: '' }),
+    ]);
+    assert.equal(badShaCli.valid, false);
+    assert.equal(badShaCli.verifiedSha256, false);
 
     const hashOut = runCli([
       'croissant-rai',

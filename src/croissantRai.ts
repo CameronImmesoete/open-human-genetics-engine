@@ -20,7 +20,9 @@ export interface CroissantFileObject {
   readonly '@type': 'cr:FileObject'; readonly '@id': string; readonly name: string; readonly description: string;
   readonly contentUrl: string; readonly encodingFormat: string; readonly sha256: string; readonly contentSize?: string;
 }
-export interface CroissantFieldSource { readonly fileObject: Readonly<{ readonly '@id': string }>; readonly extract: Readonly<{ readonly column: string }>; }
+export interface CroissantFileSet { readonly '@type': 'cr:FileSet'; readonly '@id': string; readonly name: string; readonly description: string; readonly containedIn: readonly Readonly<{ readonly '@id': string }>[]; readonly encodingFormat: string; readonly includes: string; }
+export type CroissantDistributionItem = CroissantFileObject | CroissantFileSet;
+export interface CroissantFieldSource { readonly fileObject?: Readonly<{ readonly '@id': string }>; readonly fileSet?: Readonly<{ readonly '@id': string }>; readonly extract: Readonly<{ readonly column: string }>; }
 export interface CroissantFieldReference { readonly field: Readonly<{ readonly '@id': string }>; }
 export interface CroissantField {
   readonly '@type': 'cr:Field'; readonly '@id': string; readonly name: string; readonly description: string;
@@ -48,7 +50,7 @@ export interface CroissantRaiDescriptor {
   readonly conformsTo: readonly [typeof CROISSANT_SPEC_URL, typeof CROISSANT_RAI_SPEC_URL];
   readonly name: string; readonly description: string; readonly url: string; readonly version: string;
   readonly license: string; readonly datePublished: string; readonly citeAs: string; readonly isLiveDataset: false;
-  readonly distribution: readonly CroissantFileObject[]; readonly recordSet: readonly CroissantRecordSet[];
+  readonly distribution: readonly CroissantDistributionItem[]; readonly recordSet: readonly CroissantRecordSet[];
   readonly 'rai:dataCollection': string; readonly 'rai:dataCollectionType': string;
   readonly 'rai:dataPreprocessingProtocol': readonly string[]; readonly 'rai:dataBiases': readonly string[];
   readonly 'rai:dataLimitations': readonly string[]; readonly 'rai:dataUseCases': readonly string[];
@@ -101,17 +103,18 @@ const z0 = (x: number): number => (x === 0 ? 0 : x);
 const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const isSafeString = (v: unknown, maxLen: number = CROISSANT_RAI_CONSTANTS.maxTextLength): v is string =>
   typeof v === 'string' && v.length > 0 && v.length <= maxLen && v === v.trim() && !CTRL_RE.test(v);
+function isProvenanceSafeText(s: string): boolean {
+  if (CTRL_RE.test(s)) return false;
+  if (s.length <= 450) return typeof sanitizeProvenanceParameters({ v: s }).v === 'string';
+  for (let i = 0; i < s.length; i += 350) if (typeof sanitizeProvenanceParameters({ v: s.slice(i, i + 450) }).v !== 'string') return false;
+  return true;
+}
 function assertCleanText(label: string, v: unknown, maxLen: number = CROISSANT_RAI_CONSTANTS.maxTextLength): string {
   if (!isSafeString(v, maxLen)) throw new RangeError(`${label} must be a trimmed safe string (1..${maxLen} chars).`);
-  const sanitized = sanitizeProvenanceParameters({ v });
-  if (typeof sanitized.v !== 'string') throw new RangeError(`${label} contains sensitive OS path, email, or secret material rejected by provenance policy.`);
-  return sanitized.v;
+  if (!isProvenanceSafeText(v)) throw new RangeError(`${label} contains sensitive OS path, email, or secret material rejected by provenance policy.`);
+  return v;
 }
-function assertCleanHttpsUrl(label: string, v: unknown): string {
-  const clean = assertCleanText(label, v, 512);
-  if (!HTTPS_URL_RE.test(clean)) throw new RangeError(`${label} must be a valid https:// URL.`);
-  return clean;
-}
+function assertCleanHttpsUrl(label: string, v: unknown): string { const clean = assertCleanText(label, v, 512); if (!HTTPS_URL_RE.test(clean)) throw new RangeError(`${label} must be a valid https:// URL.`); return clean; }
 function sanitizeStringArray(raw: unknown, label: string, maxItems: number): readonly string[] {
   if (raw === undefined) return Object.freeze([]);
   if (!Array.isArray(raw) || raw.length > maxItems) throw new RangeError(`${label} must be an array of at most ${maxItems} strings.`);
@@ -119,11 +122,10 @@ function sanitizeStringArray(raw: unknown, label: string, maxItems: number): rea
 }
 function deepFreezeValue<T>(value: T): T {
   if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) { for (let i = 0; i < value.length; i++) deepFreezeValue(value[i]); }
-  else { for (const k of Object.keys(value as Record<string, unknown>)) deepFreezeValue((value as Record<string, unknown>)[k]); }
+  if (Array.isArray(value)) for (let i = 0; i < value.length; i++) deepFreezeValue(value[i]);
+  else for (const k of Object.keys(value as Record<string, unknown>)) deepFreezeValue((value as Record<string, unknown>)[k]);
   return Object.freeze(value);
 }
-
 /** Synchronous pure-TypeScript FIPS 180-4 SHA-256 over raw file bytes or UTF-8 content via `src/ohgeCrypto.ts`. */
 export function computeFileObjectSha256(payload: Uint8Array | string): string {
   if (payload instanceof Uint8Array) return bytesToHex(sha256BytesSync(payload));
@@ -195,11 +197,11 @@ const COHORT_FIELDS: readonly FieldTuple[] = [
   ['primary_doi', 'Crossref-verified primary DOI URL.', 'sc:URL'], ['exclude_from_kde', 'True when quarantined from spatial Kriging.', 'sc:Boolean'],
 ];
 
-function buildFields(prefix: string, specs: readonly FieldTuple[], fileObjectId?: string): CroissantField[] {
+function buildFields(prefix: string, specs: readonly FieldTuple[], fileSetId?: string): CroissantField[] {
   return specs.map(([col, desc, dataType, refTarget, repeated]) => ({
     '@type': 'cr:Field', '@id': `${prefix}/${col}`, name: col, description: desc, dataType,
     ...(repeated ? { repeated: true } : {}),
-    ...(fileObjectId ? { source: { fileObject: { '@id': fileObjectId }, extract: { column: col } } } : {}),
+    ...(fileSetId ? { source: { fileSet: { '@id': fileSetId }, extract: { column: col } } } : {}),
     ...(refTarget ? { references: { field: { '@id': refTarget } } } : {}),
   }));
 }
@@ -223,12 +225,13 @@ export function compileCroissantRaiDescriptor(input: CompileCroissantRaiInput = 
     '@type': 'cr:FileObject', '@id': id, name: nm, description: desc, contentUrl: cu, encodingFormat: fmt, sha256: sha,
     ...(sz !== undefined && Number.isInteger(sz) && sz >= 0 ? { contentSize: `${z0(sz)} B` } : {}),
   });
-  const distribution: CroissantFileObject[] = [mkFile('file/shared-dict', manifest.sharedDict.shardPath, 'Shared compressed string dictionary for M89 .ohge v2 columnar shards.', `${normalizedBase}${manifest.sharedDict.shardPath}`, CROISSANT_OHGE_V2_MEDIA_TYPE, manifest.sharedDict.sha256File, manifest.sharedDict.ohgeFileBytes)];
+  const distribution: CroissantDistributionItem[] = [mkFile('file/shared-dict', manifest.sharedDict.shardPath, 'Shared compressed string dictionary for M89 .ohge v2 columnar shards.', `${normalizedBase}${manifest.sharedDict.shardPath}`, CROISSANT_OHGE_V2_MEDIA_TYPE, manifest.sharedDict.sha256File, manifest.sharedDict.ohgeFileBytes)];
   const seenFileIds = new Set<string>(['file/shared-dict']);
+  const shardFileRefs: { readonly '@id': string }[] = [];
   for (const s of shards) {
     const fid = `file/${s.shardPath}`;
     if (seenFileIds.has(fid)) throw new RangeError(`Duplicate shard file @id "${fid}".`);
-    seenFileIds.add(fid);
+    seenFileIds.add(fid); shardFileRefs.push({ '@id': fid });
     distribution.push(mkFile(fid, s.shardPath, `${s.track} ${s.epoch} ${s.worldScope} (${s.rows} rows, ${s.individuals} individuals, ${s.basisKind})`, `${normalizedBase}${s.shardPath}`, CROISSANT_OHGE_V2_MEDIA_TYPE, s.sha256File, s.ohgeFileBytes));
   }
   if (input.extraFiles !== undefined) {
@@ -245,11 +248,13 @@ export function compileCroissantRaiDescriptor(input: CompileCroissantRaiInput = 
       distribution.push(mkFile(fid, assertCleanText(`extraFiles[${i}].name`, ef.name, 128), assertCleanText(`extraFiles[${i}].description`, ef.description), assertCleanHttpsUrl(`extraFiles[${i}].contentUrl`, ef.contentUrl), assertCleanText(`extraFiles[${i}].encodingFormat`, ef.encodingFormat, 128), digest, sz));
     }
   }
+  const fileObjectCount = distribution.length;
+  distribution.push({ '@type': 'cr:FileSet', '@id': 'fileset/m89-ohge-v2', name: 'm89_ohge_v2_shards', description: `All ${shards.length} selected OpenPCA-25 .ohge v2 columnar shard files.`, containedIn: shardFileRefs, encodingFormat: CROISSANT_OHGE_V2_MEDIA_TYPE, includes: '*.ohge' });
   const basis = manifest.openPca25Basis, basisId = basis?.paneReferencePanelId ?? 'openpca25_1kgp_hgdp_sgdp_v1';
   const recordSet: CroissantRecordSet[] = [
     { '@type': 'cr:RecordSet', '@id': 'rs/basis', name: 'openpca25_reference_basis', description: 'Frozen Sovereign Apache-2.0 OpenPCA-25 reference panel basis metadata.', key: [{ '@id': 'rs/basis/basis_id' }], field: buildFields('rs/basis', BASIS_FIELDS), data: [{ basis_id: basisId, basis_sha256: basis?.paneBasisSha256 ?? '0'.repeat(64), sample_count: z0(basis?.paneSampleCount ?? 2247), snp_count: z0(basis?.snpCount ?? 250856), dimensions: z0(basis?.dimensions ?? 25), scale_mode: basis?.paneScaleMode ?? 'unit_sum_rms_normalized' }] },
     { '@type': 'cr:RecordSet', '@id': 'rs/shards', name: 'm89_shard_catalog', description: 'Per-shard manifest index with integrity digests, counts, and foreign key to rs/basis.', key: [{ '@id': 'rs/shards/shard_id' }], field: buildFields('rs/shards', SHARD_FIELDS), data: shards.map(s => ({ shard_id: s.shardPath, file_id: `file/${s.shardPath}`, basis_id: basisId, track: s.track, epoch: s.epoch, world_scope: s.worldScope, rows: z0(s.rows), individuals: z0(s.individuals), effective_n: z0(s.effectiveN), sha256_file: s.sha256File })) },
-    { '@type': 'cr:RecordSet', '@id': 'rs/cohorts', name: 'm89_openpca25_cohorts', description: 'Columnar .ohge v2 ancient and modern population cohort records linked to rs/shards and rs/basis.', key: [{ '@id': 'rs/cohorts/cohort_id' }], field: buildFields('rs/cohorts', COHORT_FIELDS, `file/${shards[0].shardPath}`) },
+    { '@type': 'cr:RecordSet', '@id': 'rs/cohorts', name: 'm89_openpca25_cohorts', description: 'Columnar .ohge v2 ancient and modern population cohort records linked to rs/shards and rs/basis.', key: [{ '@id': 'rs/cohorts/cohort_id' }], field: buildFields('rs/cohorts', COHORT_FIELDS, 'fileset/m89-ohge-v2') },
   ];
   const dataBiases = deriveManifestDataBiases(manifest, input.dataBiases);
   const dataLimitations = Object.freeze(['Research and educational population-genetics reference dataset only; never a clinical diagnostic or individual ancestry certificate.', 'Ancient DNA preservation, capture-array ascertainment, and archaeological excavation density vary strongly across climates and eras.', ...sanitizeStringArray(input.dataLimitations, 'dataLimitations', CROISSANT_RAI_CONSTANTS.maxLimitations)]);
@@ -275,7 +280,7 @@ export function compileCroissantRaiDescriptor(input: CompileCroissantRaiInput = 
   return deepFreezeValue({
     descriptor, descriptorSha256, guard: CROISSANT_RAI_GUARD,
     summary: {
-      shardCount: shards.length, fileObjectCount: distribution.length, recordSetCount: recordSet.length,
+      shardCount: shards.length, fileObjectCount, recordSetCount: recordSet.length,
       fieldCount: check.fieldCount, foreignKeyCount: check.foreignKeyCount, dataBiasCount: dataBiases.length,
       totalRows: z0(shards.reduce((acc, s) => acc + s.rows, 0)), totalIndividuals: z0(shards.reduce((acc, s) => acc + s.individuals, 0)),
     },
@@ -284,19 +289,17 @@ export function compileCroissantRaiDescriptor(input: CompileCroissantRaiInput = 
 
 function scanObjectSafety(value: unknown, errors: string[], seen: Set<object>, depth: number): void {
   if (depth > CROISSANT_RAI_CONSTANTS.maxValidationDepth) { errors.push('Descriptor exceeds max nesting depth.'); return; }
+  if (value === null || typeof value === 'boolean') return;
   if (typeof value === 'number') { if (!Number.isFinite(value)) errors.push('Descriptor contains non-finite number.'); return; }
-  if (typeof value === 'string') {
-    if (CTRL_RE.test(value) || typeof sanitizeProvenanceParameters({ v: value }).v !== 'string') errors.push('Descriptor contains control characters or sensitive provenance material (path/email/secret).');
-    return;
-  }
-  if (value === null || typeof value !== 'object') return;
+  if (typeof value === 'string') { if (!isProvenanceSafeText(value)) errors.push('Descriptor contains control characters or sensitive provenance material (path/email/secret).'); return; }
+  if (typeof value !== 'object') { errors.push(`Descriptor contains unsupported non-JSON value type "${typeof value}".`); return; }
   if (seen.has(value)) { errors.push('Descriptor contains cyclic object reference.'); return; }
   seen.add(value);
   if (Array.isArray(value)) { for (let i = 0; i < value.length; i++) scanObjectSafety(value[i], errors, seen, depth + 1); }
   else {
     for (const k of Object.getOwnPropertyNames(value)) {
       if (FORBIDDEN_KEYS.has(k)) { errors.push(`Forbidden prototype key "${k}".`); continue; }
-      if (CTRL_RE.test(k) || typeof sanitizeProvenanceParameters({ v: k }).v !== 'string') errors.push('Descriptor contains sensitive provenance material in object key.');
+      if (!isProvenanceSafeText(k)) errors.push('Descriptor contains sensitive provenance material in object key.');
       scanObjectSafety((value as Record<string, unknown>)[k], errors, seen, depth + 1);
     }
   }
@@ -307,54 +310,50 @@ function scanObjectSafety(value: unknown, errors: string[], seen: Set<object>, d
 export function validateCroissantRaiDescriptor(doc: unknown, options: ValidateCroissantOptions = {}): ValidateCroissantRaiResult {
   const errors: string[] = [];
   let fileObjectCount = 0, recordSetCount = 0, fieldCount = 0, foreignKeyCount = 0, verifiedSha256 = false;
-  const finish = (): ValidateCroissantRaiResult => deepFreezeValue({
-    valid: errors.length === 0, verifiedSha256, fileObjectCount, recordSetCount, fieldCount, foreignKeyCount, errors, guard: CROISSANT_RAI_GUARD,
-  });
+  const finish = (): ValidateCroissantRaiResult => deepFreezeValue({ valid: errors.length === 0, verifiedSha256, fileObjectCount, recordSetCount, fieldCount, foreignKeyCount, errors, guard: CROISSANT_RAI_GUARD });
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) { errors.push('Descriptor must be a plain JSON-LD object.'); return finish(); }
   scanObjectSafety(doc, errors, new Set<object>(), 0);
   if (errors.some(e => e.includes('cyclic') || e.includes('depth') || e.includes('prototype'))) return finish();
 
-  const d = doc as Record<string, unknown>;
-  const ctx = d['@context'] as Record<string, unknown> | undefined;
-  if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx) || ctx['@vocab'] !== 'https://schema.org/' || ctx.cr !== 'http://mlcommons.org/croissant/' || ctx.rai !== 'http://mlcommons.org/croissant/RAI/' || ctx.sc !== 'https://schema.org/') {
-    errors.push('Invalid or incomplete Croissant/RAI JSON-LD 1.1 @context.');
-  }
+  const d = doc as Record<string, unknown>, ctx = d['@context'] as Record<string, unknown> | undefined;
+  if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx) || ctx['@vocab'] !== 'https://schema.org/' || ctx.cr !== 'http://mlcommons.org/croissant/' || ctx.rai !== 'http://mlcommons.org/croissant/RAI/' || ctx.sc !== 'https://schema.org/') errors.push('Invalid or incomplete Croissant/RAI JSON-LD 1.1 @context.');
   if (d['@type'] !== 'sc:Dataset') errors.push('Descriptor @type must be "sc:Dataset".');
   const conf = Array.isArray(d.conformsTo) ? d.conformsTo : [d.conformsTo];
   if (!conf.includes(CROISSANT_SPEC_URL)) errors.push(`conformsTo missing Croissant v1.0 (${CROISSANT_SPEC_URL}).`);
   if (!conf.includes(CROISSANT_RAI_SPEC_URL)) errors.push(`conformsTo missing Croissant RAI v1.0 (${CROISSANT_RAI_SPEC_URL}).`);
-  for (const req of ['name', 'description', 'version', 'citeAs', 'rai:dataCollection', 'rai:dataSocialImpact', 'rai:personalSensitiveInformation'] as const) {
-    if (!isSafeString(d[req], 1024)) errors.push(`Missing or invalid required string property "${req}".`);
-  }
-  if (!isSafeString(d.license) || !HTTPS_URL_RE.test(d.license)) errors.push('license must be a valid https:// URL.');
+  for (const req of ['name', 'description', 'version', 'citeAs', 'rai:dataCollection', 'rai:dataCollectionType', 'rai:dataSocialImpact', 'rai:personalSensitiveInformation'] as const) if (!isSafeString(d[req], 1024)) errors.push(`Missing or invalid required string property "${req}".`);
+  if (!isSafeString(d.url, 512) || !HTTPS_URL_RE.test(d.url)) errors.push('url must be a valid https:// URL.');
+  if (!isSafeString(d.license, 512) || !HTTPS_URL_RE.test(d.license)) errors.push('license must be a valid https:// URL.');
   if (typeof d.datePublished !== 'string' || Number.isNaN(Date.parse(d.datePublished))) errors.push('datePublished must be a valid ISO-8601 date.');
-  for (const arrKey of ['rai:dataPreprocessingProtocol', 'rai:dataBiases', 'rai:dataLimitations', 'rai:dataUseCases'] as const) {
-    const arr = d[arrKey];
-    if (!Array.isArray(arr) || arr.length === 0 || !arr.every(x => isSafeString(x, 1024))) errors.push(`${arrKey} must be a non-empty array of safe strings.`);
-  }
-  const fileIds = new Set<string>();
-  if (!Array.isArray(d.distribution) || d.distribution.length === 0) { errors.push('distribution must be a non-empty array of cr:FileObject entries.'); }
+  for (const arrKey of ['rai:dataPreprocessingProtocol', 'rai:dataBiases', 'rai:dataLimitations', 'rai:dataUseCases'] as const) { const arr = d[arrKey]; if (!Array.isArray(arr) || arr.length === 0 || !arr.every(x => isSafeString(x, 1024))) errors.push(`${arrKey} must be a non-empty array of safe strings.`); }
+  const fileIds = new Set<string>(), fileSetIds = new Set<string>(), pendingFileSets: { idx: number; containedIn: unknown }[] = [];
+  if (!Array.isArray(d.distribution) || d.distribution.length === 0) errors.push('distribution must be a non-empty array of cr:FileObject/cr:FileSet entries.');
   else {
-    fileObjectCount = d.distribution.length;
     for (let i = 0; i < d.distribution.length; i++) {
       const f = d.distribution[i] as Record<string, unknown>;
-      if (!f || typeof f !== 'object' || f['@type'] !== 'cr:FileObject') { errors.push(`distribution[${i}] must have @type "cr:FileObject".`); continue; }
+      if (!f || typeof f !== 'object' || (f['@type'] !== 'cr:FileObject' && f['@type'] !== 'cr:FileSet')) { errors.push(`distribution[${i}] must have @type "cr:FileObject" or "cr:FileSet".`); continue; }
       const fid = f['@id'];
       if (!isSafeString(fid, 128) || !ID_RE.test(fid)) errors.push(`distribution[${i}].@id invalid.`);
-      else if (fileIds.has(fid)) errors.push(`Duplicate FileObject @id "${fid}".`);
-      else fileIds.add(fid);
+      else if (fileIds.has(fid) || fileSetIds.has(fid)) errors.push(`Duplicate distribution @id "${fid}".`);
+      else if (f['@type'] === 'cr:FileObject') fileIds.add(fid); else fileSetIds.add(fid);
       if (!isSafeString(f.name, 256)) errors.push(`distribution[${i}].name invalid.`);
       if (!isSafeString(f.encodingFormat, 128)) errors.push(`distribution[${i}].encodingFormat invalid.`);
-      if (!isSafeString(f.contentUrl) || !HTTPS_URL_RE.test(f.contentUrl)) errors.push(`distribution[${i}].contentUrl must be https://.`);
-      if (typeof f.sha256 !== 'string' || !SHA256_RE.test(f.sha256)) errors.push(`distribution[${i}].sha256 must be 64 lowercase hex.`);
+      if (f['@type'] === 'cr:FileObject') {
+        fileObjectCount++;
+        if (!isSafeString(f.contentUrl, 512) || !HTTPS_URL_RE.test(f.contentUrl)) errors.push(`distribution[${i}].contentUrl must be https://.`);
+        if (typeof f.sha256 !== 'string' || !SHA256_RE.test(f.sha256)) errors.push(`distribution[${i}].sha256 must be 64 lowercase hex.`);
+      } else { if (!isSafeString(f.includes, 128)) errors.push(`distribution[${i}].includes invalid.`); pendingFileSets.push({ idx: i, containedIn: f.containedIn }); }
+    }
+    if (fileObjectCount === 0) errors.push('distribution must contain at least one cr:FileObject.');
+    for (const fsItem of pendingFileSets) {
+      const refs = Array.isArray(fsItem.containedIn) ? fsItem.containedIn : [fsItem.containedIn];
+      if (refs.length === 0 || !refs.every(r => r && typeof r === 'object' && typeof (r as Record<string, unknown>)['@id'] === 'string' && fileIds.has((r as Record<string, unknown>)['@id'] as string))) errors.push(`distribution[${fsItem.idx}].containedIn must reference existing cr:FileObject @id entries.`);
     }
   }
-  const allFieldOwner = new Map<string, string>();
-  const pendingFks: { fromRs: string; fromField: string; targetField: string }[] = [];
-  if (!Array.isArray(d.recordSet) || d.recordSet.length === 0) { errors.push('recordSet must be a non-empty array of cr:RecordSet entries.'); }
+  const allFieldOwner = new Map<string, string>(), pendingFks: { fromRs: string; fromField: string; targetField: string }[] = [];
+  if (!Array.isArray(d.recordSet) || d.recordSet.length === 0) errors.push('recordSet must be a non-empty array of cr:RecordSet entries.');
   else {
-    const rsIds = new Set<string>();
-    recordSetCount = d.recordSet.length;
+    const rsIds = new Set<string>(); recordSetCount = d.recordSet.length;
     for (let i = 0; i < d.recordSet.length; i++) {
       const rs = d.recordSet[i] as Record<string, unknown>;
       if (!rs || typeof rs !== 'object' || rs['@type'] !== 'cr:RecordSet') { errors.push(`recordSet[${i}] must have @type "cr:RecordSet".`); continue; }
@@ -372,20 +371,16 @@ export function validateCroissantRaiDescriptor(doc: unknown, options: ValidateCr
         if (typeof fld.dataType !== 'string' || !SUPPORTED_DATA_TYPES.has(fld.dataType)) errors.push(`Unsupported dataType "${String(fld.dataType)}" on ${flId}.`);
         const src = fld.source as Record<string, unknown> | undefined;
         if (src !== undefined) {
-          const fo = src?.fileObject as Record<string, unknown> | undefined;
-          const ex = src?.extract as Record<string, unknown> | undefined;
-          if (!fo || typeof fo['@id'] !== 'string' || !fileIds.has(fo['@id'])) errors.push(`Dangling source.fileObject reference on ${flId}.`);
+          const fo = src?.fileObject as Record<string, unknown> | undefined, fsRef = src?.fileSet as Record<string, unknown> | undefined, ex = src?.extract as Record<string, unknown> | undefined;
+          if (!(fo && typeof fo['@id'] === 'string' && fileIds.has(fo['@id'])) && !(fsRef && typeof fsRef['@id'] === 'string' && fileSetIds.has(fsRef['@id']))) errors.push(`Dangling source.fileObject/fileSet reference on ${flId}.`);
           if (!ex || !isSafeString(ex.column, 128)) errors.push(`Invalid source.extract.column on ${flId}.`);
         }
         const ref = fld.references as Record<string, unknown> | undefined;
-        if (ref !== undefined) {
-          const rf = ref?.field as Record<string, unknown> | undefined;
-          if (!rf || typeof rf['@id'] !== 'string') errors.push(`Malformed references.field on ${flId}.`);
-          else pendingFks.push({ fromRs: rsId, fromField: flId, targetField: rf['@id'] });
-        }
+        if (ref !== undefined) { const rf = ref?.field as Record<string, unknown> | undefined; if (!rf || typeof rf['@id'] !== 'string') errors.push(`Malformed references.field on ${flId}.`); else pendingFks.push({ fromRs: rsId, fromField: flId, targetField: rf['@id'] }); }
       }
       if (rs.data !== undefined && (!Array.isArray(rs.data) || !rs.data.every(row => row && typeof row === 'object' && !Array.isArray(row)))) errors.push(`recordSet[${i}].data must be an array of plain row objects.`);
-      if (Array.isArray(rs.key)) for (const k of rs.key as Record<string, unknown>[]) if (!k || typeof k['@id'] !== 'string' || !localFields.has(k['@id'])) errors.push(`Dangling key reference in ${rsId}.`);
+      if (!Array.isArray(rs.key) || rs.key.length === 0) errors.push(`recordSet[${i}].key must be a non-empty array of local field references.`);
+      else for (const k of rs.key as Record<string, unknown>[]) if (!k || typeof k['@id'] !== 'string' || !localFields.has(k['@id'])) errors.push(`Dangling key reference in ${rsId}.`);
     }
     for (const fk of pendingFks) {
       const targetRs = allFieldOwner.get(fk.targetField);
@@ -396,7 +391,7 @@ export function validateCroissantRaiDescriptor(doc: unknown, options: ValidateCr
   }
   if (options.expectedSha256 !== undefined) {
     if (typeof options.expectedSha256 !== 'string' || !SHA256_RE.test(options.expectedSha256)) errors.push('expectedSha256 must be 64 lowercase hex.');
-    else { const actual = computeCroissantDescriptorSha256(doc); verifiedSha256 = actual === options.expectedSha256; if (!verifiedSha256) errors.push(`Descriptor SHA-256 mismatch: expected ${options.expectedSha256}, computed ${actual}.`); }
+    else { try { const actual = computeCroissantDescriptorSha256(doc); verifiedSha256 = actual === options.expectedSha256; if (!verifiedSha256) errors.push(`Descriptor SHA-256 mismatch: expected ${options.expectedSha256}, computed ${actual}.`); } catch (err) { errors.push(`Failed to canonicalize/hash descriptor: ${err instanceof Error ? err.message : String(err)}`); } }
   }
   return finish();
 }

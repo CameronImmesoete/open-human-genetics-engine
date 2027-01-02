@@ -238,8 +238,8 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     }
     if (mode === 'validate') {
       const doc = p && typeof p === 'object' && !Array.isArray(p) && Object.hasOwn(p, 'descriptor') ? p.descriptor : p;
-      const expectedSha256 = p && typeof p === 'object' && !Array.isArray(p) && typeof p.expectedSha256 === 'string' ? p.expectedSha256 : undefined;
-      const d = mod.validateCroissantRaiDescriptor(doc, expectedSha256 ? { expectedSha256 } : undefined);
+      const hasSha = p && typeof p === 'object' && !Array.isArray(p) && Object.hasOwn(p, 'expectedSha256') && p.expectedSha256 !== undefined;
+      const d = mod.validateCroissantRaiDescriptor(doc, hasSha ? { expectedSha256: p.expectedSha256 as string } : undefined);
       return { data: d, text: `Croissant v1.0 + RAI valid=${d.valid}, sha256=${d.verifiedSha256}, errors=${d.errors.length}` };
     }
     if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.utf8Content !== 'string') {
@@ -451,9 +451,10 @@ export async function executeV5McpTool(
     if (args.mode === 'info') return { constants: mod.CROISSANT_RAI_CONSTANTS, guard: mod.CROISSANT_RAI_GUARD, citations: Object.values(mod.CROISSANT_RAI_CITATIONS) };
     if (args.mode === 'compile') return mod.compileCroissantRaiDescriptor(args as unknown as Parameters<typeof mod.compileCroissantRaiDescriptor>[0]);
     if (args.mode === 'validate') {
+      const hasSha = Object.hasOwn(args, 'expectedSha256') && args.expectedSha256 !== undefined;
       return mod.validateCroissantRaiDescriptor(
         args.descriptor,
-        typeof args.expectedSha256 === 'string' ? { expectedSha256: args.expectedSha256 } : undefined,
+        hasSha ? { expectedSha256: args.expectedSha256 as string } : undefined,
       );
     }
     if (args.mode === 'hash_file') {
