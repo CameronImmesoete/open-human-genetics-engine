@@ -9,7 +9,7 @@ import { EMBARGOED_DOI_SET } from './ohgeDecode.js';
 import type { CitationRecord } from './types.js';
 
 export type DuoPrimaryPermission = 'DUO:0000004' | 'DUO:0000042' | 'DUO:0000006' | 'DUO:0000007' | 'DUO:0000016';
-export type DuoModifierCurie = 'DUO:0000018' | 'DUO:0000019' | 'DUO:0000024' | 'DUO:0000022' | 'DUO:0000012';
+export type DuoModifierCurie = 'DUO:0000018' | 'DUO:0000019' | 'DUO:0000024' | 'DUO:0000022' | 'DUO:0000029' | 'DUO:0000016';
 export type DuoBasePermission = 'DUO:0000004' | 'DUO:0000042' | 'DUO:0000006' | 'DUO:0000007' | 'BOTTOM';
 export type IntendedResearchPurpose = 'general_research' | 'biomedical' | 'disease_specific' | 'genetic_study' | 'commercial_product';
 
@@ -26,7 +26,8 @@ export interface NormalizedDuoPolicy {
 }
 export interface IntendedUseSpec {
   readonly purpose: IntendedResearchPurpose; readonly commercialRedistribution?: boolean;
-  readonly diseaseScope?: string; readonly evaluationDateIso: string; readonly executionRegion?: string;
+  readonly geneticStudy?: boolean; readonly diseaseScope?: string;
+  readonly evaluationDateIso: string; readonly executionRegion?: string;
 }
 export interface AuditCohortPoolingInput { readonly cohorts: readonly DuoCohortPolicy[]; readonly intendedUse: IntendedUseSpec; }
 export interface OdrlCompatibilityReceipt {
@@ -51,25 +52,26 @@ export const GA4GH_DUO_GUARD = Object.freeze({
 });
 export const GA4GH_DUO_CONSTANTS = Object.freeze({
   duoVersion: '2.0', maxCohorts: 256, maxModifiersPerCohort: 16, maxRegionsPerCohort: 64,
+  maxPrimaryDoisPerCohort: 64, maxStudyIdLength: 128,
   primaryPermissions: Object.freeze({
     'DUO:0000004': 'NRES', 'DUO:0000042': 'GRU', 'DUO:0000006': 'HMB',
     'DUO:0000007': 'DS', 'DUO:0000016': 'GSO',
   }),
   modifiers: Object.freeze({
     'DUO:0000018': 'NPUNP', 'DUO:0000019': 'PUB', 'DUO:0000024': 'MOR',
-    'DUO:0000022': 'GS', 'DUO:0000012': 'RTN',
+    'DUO:0000022': 'GS', 'DUO:0000029': 'RTN', 'DUO:0000016': 'GSO',
   }),
 });
 
 export const GA4GH_DUO_CITATIONS: Readonly<Record<string, CitationRecord>> = Object.freeze({
   pandit2024: Object.freeze({
-    id: 'pandit2024', authors: 'Pandit HJ, Esteves B, et al.', year: 2024,
-    title: 'Machine-actionable ODRL and DPV semantics for GA4GH Data Use Ontology policy auditing',
+    id: 'pandit2024', authors: 'Pandit HJ, Esteves B', year: 2024,
+    title: 'Enhancing Data Use Ontology (DUO) for health-data sharing by extending it with ODRL and DPV',
     journal: 'Semantic Web', doi: '10.3233/sw-243583', url: 'https://doi.org/10.3233/sw-243583',
   }),
   lawson2023: Object.freeze({
-    id: 'lawson2023', authors: 'Lawson J, Cabili MN, et al.', year: 2023,
-    title: 'Normative alignment of repository consent restrictions into GA4GH DUO CURIEs',
+    id: 'lawson2023', authors: 'Lawson J, Ghanaim EM, Baek J, et al.', year: 2023,
+    title: "Aligning NIH's existing data use restrictions to the GA4GH DUO standard",
     journal: 'Cell Genomics', doi: '10.1016/j.xgen.2023.100381', url: 'https://doi.org/10.1016/j.xgen.2023.100381',
   }),
   lawson2021: Object.freeze({
@@ -79,7 +81,7 @@ export const GA4GH_DUO_CITATIONS: Readonly<Record<string, CitationRecord>> = Obj
   }),
   cabili2021: Object.freeze({
     id: 'cabili2021', authors: 'Cabili MN, Lawson J, Saltzman A, et al.', year: 2021,
-    title: 'Empirical validation of automated DUO data-access pre-screening against human DACs',
+    title: 'Empirical validation of an automated approach to data use oversight',
     journal: 'Cell Genomics', doi: '10.1016/j.xgen.2021.100031', url: 'https://doi.org/10.1016/j.xgen.2021.100031',
   }),
 });
@@ -87,6 +89,7 @@ export const GA4GH_DUO_CITATIONS: Readonly<Record<string, CitationRecord>> = Obj
 const MONDO_RE = /^MONDO:\d{7}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const REGION_RE = /^[A-Z]{2,3}(?:-[A-Z0-9]{2,4})?$/;
+const CTRL_RE = /[\u0000-\u001f\u007f]/;
 const VALID_PRIMARY: ReadonlySet<string> = new Set(Object.keys(GA4GH_DUO_CONSTANTS.primaryPermissions));
 const VALID_MODIFIERS: ReadonlySet<string> = new Set(Object.keys(GA4GH_DUO_CONSTANTS.modifiers));
 const VALID_PURPOSES: ReadonlySet<string> = new Set(['general_research', 'biomedical', 'disease_specific', 'genetic_study', 'commercial_product']);
@@ -124,16 +127,36 @@ function buildActiveCuries(p: Omit<NormalizedDuoPolicy, 'activeCuries'>): readon
   if (p.geneticsOnly) curies.push('DUO:0000016');
   if (p.nonProfitOnly) curies.push('DUO:0000018');
   if (p.publicationRequired) curies.push('DUO:0000019');
-  if (p.returnToResourceRequired) curies.push('DUO:0000012');
+  if (p.returnToResourceRequired) curies.push('DUO:0000029');
   if (p.moratoriumUntil !== null) curies.push('DUO:0000024');
   if (p.geographicRegions !== null || p.geographicConflict) curies.push('DUO:0000022');
   return Object.freeze(curies);
 }
 
 function freezePolicy(raw: Omit<NormalizedDuoPolicy, 'activeCuries'>): NormalizedDuoPolicy {
-  const regs = raw.geographicRegions ? Object.freeze([...raw.geographicRegions].sort()) : null;
+  const regs = raw.geographicRegions ? Object.freeze([...new Set(raw.geographicRegions)].sort()) : null;
   const base = { ...raw, geographicRegions: regs };
   return Object.freeze({ ...base, activeCuries: buildActiveCuries(base) });
+}
+
+function assertNormalizedPolicy(p: unknown, label: string): asserts p is NormalizedDuoPolicy {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw new RangeError(`${label} must be a NormalizedDuoPolicy object.`);
+  const q = p as Record<string, unknown>;
+  if (typeof q.basePermission !== 'string' || !Object.hasOwn(BASE_RANK, q.basePermission)) throw new RangeError(`${label}.basePermission is invalid.`);
+  for (const k of ['geneticsOnly', 'nonProfitOnly', 'publicationRequired', 'returnToResourceRequired', 'geographicConflict']) {
+    if (typeof q[k] !== 'boolean') throw new RangeError(`${label}.${k} must be a boolean.`);
+  }
+  if (q.basePermission === 'DUO:0000007') {
+    if (typeof q.diseaseScope !== 'string' || !MONDO_RE.test(q.diseaseScope)) throw new RangeError(`${label}.diseaseScope must match MONDO:NNNNNNN.`);
+  } else if (q.diseaseScope !== null) throw new RangeError(`${label}.diseaseScope must be null unless basePermission is DUO:0000007.`);
+  if (q.moratoriumUntil !== null && !isValidIsoDate(q.moratoriumUntil)) throw new RangeError(`${label}.moratoriumUntil must be null or valid ISO date.`);
+  if (q.geographicConflict === true && q.geographicRegions !== null) throw new RangeError(`${label}.geographicRegions must be null on geographicConflict.`);
+  if (q.geographicRegions !== null) {
+    if (!Array.isArray(q.geographicRegions) || q.geographicRegions.length === 0 || q.geographicRegions.length > GA4GH_DUO_CONSTANTS.maxRegionsPerCohort) {
+      throw new RangeError(`${label}.geographicRegions must be null or non-empty bounded array.`);
+    }
+    for (const r of q.geographicRegions) if (typeof r !== 'string' || !REGION_RE.test(r)) throw new RangeError(`${label} invalid region "${String(r)}".`);
+  }
 }
 
 export function normalizeDuoPolicy(input: DuoPolicyInput): NormalizedDuoPolicy {
@@ -142,14 +165,12 @@ export function normalizeDuoPolicy(input: DuoPolicyInput): NormalizedDuoPolicy {
     throw new RangeError(`Unrecognized DUO primary permission "${String(input.permission)}".`);
   }
   const basePermission: DuoBasePermission = input.permission === 'DUO:0000016' ? 'DUO:0000042' : (input.permission as DuoBasePermission);
-  const geneticsOnly = input.permission === 'DUO:0000016';
+  let geneticsOnly = input.permission === 'DUO:0000016';
   let diseaseScope: string | null = null;
   if (basePermission === 'DUO:0000007') {
     if (typeof input.diseaseScope !== 'string' || !MONDO_RE.test(input.diseaseScope)) throw new RangeError('DUO:0000007 (DS) requires a valid MONDO:NNNNNNN diseaseScope.');
     diseaseScope = input.diseaseScope;
-  } else if (input.diseaseScope !== undefined) {
-    throw new RangeError('diseaseScope is only permitted with DUO:0000007 (DS).');
-  }
+  } else if (input.diseaseScope !== undefined) throw new RangeError('diseaseScope is only permitted with DUO:0000007 (DS).');
   let nonProfitOnly = false; let publicationRequired = false; let returnToResourceRequired = false;
   let hasMor = false; let hasGs = false;
   if (input.modifiers !== undefined) {
@@ -158,7 +179,8 @@ export function normalizeDuoPolicy(input: DuoPolicyInput): NormalizedDuoPolicy {
       if (typeof m !== 'string' || !VALID_MODIFIERS.has(m)) throw new RangeError(`Unrecognized DUO modifier "${String(m)}".`);
       if (m === 'DUO:0000018') nonProfitOnly = true;
       else if (m === 'DUO:0000019') publicationRequired = true;
-      else if (m === 'DUO:0000012') returnToResourceRequired = true;
+      else if (m === 'DUO:0000029') returnToResourceRequired = true;
+      else if (m === 'DUO:0000016') geneticsOnly = true;
       else if (m === 'DUO:0000024') hasMor = true;
       else if (m === 'DUO:0000022') hasGs = true;
     }
@@ -184,9 +206,8 @@ export function normalizeDuoPolicy(input: DuoPolicyInput): NormalizedDuoPolicy {
 }
 
 export function meetDuoPolicies(a: NormalizedDuoPolicy, b: NormalizedDuoPolicy): NormalizedDuoPolicy {
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || !Object.hasOwn(BASE_RANK, a.basePermission) || !Object.hasOwn(BASE_RANK, b.basePermission)) {
-    throw new RangeError('meetDuoPolicies requires two valid NormalizedDuoPolicy objects.');
-  }
+  assertNormalizedPolicy(a, 'a');
+  assertNormalizedPolicy(b, 'b');
   let basePermission: DuoBasePermission; let diseaseScope: string | null = null;
   if (a.basePermission === 'BOTTOM' || b.basePermission === 'BOTTOM') {
     basePermission = 'BOTTOM';
@@ -202,22 +223,22 @@ export function meetDuoPolicies(a: NormalizedDuoPolicy, b: NormalizedDuoPolicy):
     : b.moratoriumUntil === null ? a.moratoriumUntil
       : (a.moratoriumUntil >= b.moratoriumUntil ? a.moratoriumUntil : b.moratoriumUntil);
   let geographicRegions: string[] | null = null;
-  let geographicConflict = Boolean(a.geographicConflict || b.geographicConflict);
+  let geographicConflict = a.geographicConflict || b.geographicConflict;
   if (!geographicConflict) {
     if (a.geographicRegions === null) geographicRegions = b.geographicRegions ? [...b.geographicRegions] : null;
     else if (b.geographicRegions === null) geographicRegions = [...a.geographicRegions];
     else {
       const bSet = new Set(b.geographicRegions);
-      const inter = a.geographicRegions.filter(r => bSet.has(r));
+      const inter = [...new Set(a.geographicRegions)].filter(r => bSet.has(r));
       if (inter.length === 0) { geographicConflict = true; geographicRegions = null; }
       else geographicRegions = inter;
     }
   }
   return freezePolicy({
-    basePermission, geneticsOnly: Boolean(a.geneticsOnly || b.geneticsOnly), diseaseScope,
-    nonProfitOnly: Boolean(a.nonProfitOnly || b.nonProfitOnly),
-    publicationRequired: Boolean(a.publicationRequired || b.publicationRequired),
-    returnToResourceRequired: Boolean(a.returnToResourceRequired || b.returnToResourceRequired),
+    basePermission, geneticsOnly: a.geneticsOnly || b.geneticsOnly, diseaseScope,
+    nonProfitOnly: a.nonProfitOnly || b.nonProfitOnly,
+    publicationRequired: a.publicationRequired || b.publicationRequired,
+    returnToResourceRequired: a.returnToResourceRequired || b.returnToResourceRequired,
     moratoriumUntil, geographicRegions, geographicConflict,
   });
 }
@@ -231,12 +252,12 @@ function buildOdrlReceipt(allowed: boolean, reason: string, pooled: NormalizedDu
   if (pooled?.moratoriumUntil) prohib.push(`odrl:distribute before ${pooled.moratoriumUntil} (duo:0000024)`);
   if (pooled?.geographicRegions) duty.push(`odrl:spatial in [${pooled.geographicRegions.join(',')}] (duo:0000022)`);
   if (pooled?.publicationRequired) duty.push('duo:0000019 (PUB)');
-  if (pooled?.returnToResourceRequired) duty.push('duo:0000012 (RTN)');
+  if (pooled?.returnToResourceRequired) duty.push('duo:0000029 (RTN)');
   if (!allowed) prohib.push(`pool:denied (${reason})`);
   const core = {
     '@context': Object.freeze(['https://www.w3.org/ns/odrl.jsonld', Object.freeze({ duo: 'http://purl.obolibrary.org/obo/DUO_', mondo: 'http://purl.obolibrary.org/obo/MONDO_' })] as const),
     '@type': 'odrl:Policy' as const,
-    'odrl:uid': `urn:ohge:duo-pool:${[...studyIds].sort().join('+')}`,
+    'odrl:uid': `urn:ohge:duo-pool:${[...studyIds].sort().map(encodeURIComponent).join('+')}`,
     'odrl:permission': Object.freeze(perm), 'odrl:prohibition': Object.freeze(prohib), 'odrl:duty': Object.freeze(duty),
   };
   return Object.freeze({ ...core, receiptSha256: bytesToHex(sha256BytesSync(encodeUtf8(JSON.stringify(core)))) });
@@ -252,45 +273,49 @@ export function auditCohortPooling(input: AuditCohortPoolingInput): CohortPoolin
   if (typeof intendedUse.purpose !== 'string' || !VALID_PURPOSES.has(intendedUse.purpose)) throw new RangeError(`Invalid intendedUse.purpose "${String(intendedUse.purpose)}".`);
   if (!isValidIsoDate(intendedUse.evaluationDateIso)) throw new RangeError('intendedUse.evaluationDateIso must be a valid ISO YYYY-MM-DD date.');
   if (intendedUse.commercialRedistribution !== undefined && typeof intendedUse.commercialRedistribution !== 'boolean') throw new RangeError('intendedUse.commercialRedistribution must be a boolean.');
+  if (intendedUse.geneticStudy !== undefined && typeof intendedUse.geneticStudy !== 'boolean') throw new RangeError('intendedUse.geneticStudy must be a boolean.');
+  if (intendedUse.purpose === 'genetic_study' && intendedUse.geneticStudy === false) throw new RangeError('intendedUse.geneticStudy cannot be false when purpose is genetic_study.');
   if (intendedUse.diseaseScope !== undefined && (typeof intendedUse.diseaseScope !== 'string' || !MONDO_RE.test(intendedUse.diseaseScope))) throw new RangeError('intendedUse.diseaseScope must match MONDO:NNNNNNN.');
   if (intendedUse.executionRegion !== undefined && (typeof intendedUse.executionRegion !== 'string' || !REGION_RE.test(intendedUse.executionRegion))) throw new RangeError('intendedUse.executionRegion must be a valid ISO-3166 region code.');
 
   const studyIds: string[] = []; const seenStudies = new Set<string>();
+  for (let i = 0; i < cohorts.length; i++) {
+    const c = cohorts[i];
+    if (!c || typeof c !== 'object' || Array.isArray(c) || typeof c.studyId !== 'string' || c.studyId.length === 0 || c.studyId.length > GA4GH_DUO_CONSTANTS.maxStudyIdLength || c.studyId !== c.studyId.trim() || CTRL_RE.test(c.studyId) || seenStudies.has(c.studyId)) {
+      throw new RangeError(`cohorts[${i}].studyId must be a unique trimmed safe string (1..${GA4GH_DUO_CONSTANTS.maxStudyIdLength} chars).`);
+    }
+    if (c.modifiers !== undefined && (!Array.isArray(c.modifiers) || c.modifiers.length > GA4GH_DUO_CONSTANTS.maxModifiersPerCohort)) {
+      throw new RangeError(`cohorts[${i}].modifiers must be an array of at most ${GA4GH_DUO_CONSTANTS.maxModifiersPerCohort} entries.`);
+    }
+    if (c.primaryDois !== undefined) {
+      if (!Array.isArray(c.primaryDois) || c.primaryDois.length > GA4GH_DUO_CONSTANTS.maxPrimaryDoisPerCohort) {
+        throw new RangeError(`cohorts[${i}].primaryDois must be an array of at most ${GA4GH_DUO_CONSTANTS.maxPrimaryDoisPerCohort} entries.`);
+      }
+      for (const d of c.primaryDois) if (typeof d !== 'string' || d.trim().length === 0) throw new RangeError(`cohorts[${i}].primaryDois entries must be non-empty strings.`);
+    }
+    seenStudies.add(c.studyId); studyIds.push(c.studyId);
+  }
   const fail = (reason: string, offending: readonly string[], pooled: NormalizedDuoPolicy | null): CohortPoolingAuditResult =>
     Object.freeze({
       allowed: false, reason, offendingStudyIds: Object.freeze([...new Set(offending)].sort()),
       pooledPolicy: pooled, odrlReceipt: buildOdrlReceipt(false, reason, pooled, studyIds),
       pre_screen_only: true, legal_disclaimer: GA4GH_DUO_LEGAL_DISCLAIMER, guard: GA4GH_DUO_GUARD,
     });
-  for (let i = 0; i < cohorts.length; i++) {
-    const c = cohorts[i];
-    if (!c || typeof c !== 'object' || typeof c.studyId !== 'string' || c.studyId.trim().length === 0 || seenStudies.has(c.studyId)) {
-      throw new RangeError(`cohorts[${i}].studyId must be a unique non-empty string.`);
-    }
-    if (c.primaryDois !== undefined && !Array.isArray(c.primaryDois)) throw new RangeError(`cohorts[${i}].primaryDois must be an array.`);
-    seenStudies.add(c.studyId); studyIds.push(c.studyId);
-  }
-  const normalized: { studyId: string; policy: NormalizedDuoPolicy }[] = [];
+
   const unknownCurieStudies: string[] = []; const badDsStudies: string[] = []; const embargoedStudies: string[] = [];
   for (const c of cohorts) {
-    if (Array.isArray(c.primaryDois)) {
-      for (const doi of c.primaryDois) {
-        if (typeof doi === 'string' && EMBARGOED_DOI_SET.has(doi.trim().toLowerCase())) embargoedStudies.push(c.studyId);
-      }
+    if (c.primaryDois) {
+      for (const doi of c.primaryDois) if (EMBARGOED_DOI_SET.has(doi.trim().toLowerCase())) embargoedStudies.push(c.studyId);
     }
     if (typeof c.permission !== 'string' || !VALID_PRIMARY.has(c.permission)) { unknownCurieStudies.push(c.studyId); continue; }
-    if (Array.isArray(c.modifiers) && c.modifiers.some((m: unknown) => typeof m !== 'string' || !VALID_MODIFIERS.has(m))) {
-      unknownCurieStudies.push(c.studyId); continue;
-    }
-    if (c.permission === 'DUO:0000007' && (typeof c.diseaseScope !== 'string' || !MONDO_RE.test(c.diseaseScope))) {
-      badDsStudies.push(c.studyId); continue;
-    }
-    normalized.push({ studyId: c.studyId, policy: normalizeDuoPolicy(c) });
+    if (c.modifiers && c.modifiers.some((m: unknown) => typeof m !== 'string' || !VALID_MODIFIERS.has(m))) { unknownCurieStudies.push(c.studyId); continue; }
+    if (c.permission === 'DUO:0000007' && (typeof c.diseaseScope !== 'string' || !MONDO_RE.test(c.diseaseScope))) badDsStudies.push(c.studyId);
   }
   if (unknownCurieStudies.length > 0) return fail('unrecognized_duo_curie', unknownCurieStudies, null);
   if (badDsStudies.length > 0) return fail('missing_or_invalid_disease_scope', badDsStudies, null);
   if (embargoedStudies.length > 0) return fail('embargoed_doi_blocked', embargoedStudies, null);
 
+  const normalized = cohorts.map(c => ({ studyId: c.studyId, policy: normalizeDuoPolicy(c) }));
   let pooled = normalized[0].policy;
   for (let i = 1; i < normalized.length; i++) pooled = meetDuoPolicies(pooled, normalized[i].policy);
   if (pooled.basePermission === 'BOTTOM' || (pooled.basePermission === 'DUO:0000007' && intendedUse.diseaseScope !== pooled.diseaseScope)) {
@@ -303,17 +328,22 @@ export function auditCohortPooling(input: AuditCohortPoolingInput): CohortPoolin
   if (pooled.basePermission !== 'DUO:0000004' && intendedUse.purpose === 'commercial_product') {
     return fail('research_only_blocks_commercial_product', normalized.filter(x => x.policy.basePermission !== 'DUO:0000004').map(x => x.studyId), pooled);
   }
-  if ((pooled.basePermission === 'DUO:0000006' || pooled.basePermission === 'DUO:0000007') && intendedUse.purpose === 'general_research') {
+  if ((pooled.basePermission === 'DUO:0000006' || pooled.basePermission === 'DUO:0000007') && (intendedUse.purpose === 'general_research' || intendedUse.purpose === 'genetic_study')) {
     return fail('purpose_narrower_than_intended_use', normalized.filter(x => x.policy.basePermission === 'DUO:0000006' || x.policy.basePermission === 'DUO:0000007').map(x => x.studyId), pooled);
   }
-  if (pooled.geneticsOnly && intendedUse.purpose !== 'genetic_study') {
+  const wantsGenetic = intendedUse.geneticStudy === true || intendedUse.purpose === 'genetic_study';
+  if (pooled.geneticsOnly && !wantsGenetic) {
     return fail('genetics_only_restriction', normalized.filter(x => x.policy.geneticsOnly).map(x => x.studyId), pooled);
   }
   if (pooled.moratoriumUntil !== null && intendedUse.evaluationDateIso <= pooled.moratoriumUntil) {
     return fail('active_moratorium', normalized.filter(x => x.policy.moratoriumUntil !== null && intendedUse.evaluationDateIso <= x.policy.moratoriumUntil).map(x => x.studyId), pooled);
   }
   if (pooled.geographicConflict || (pooled.geographicRegions !== null && (!intendedUse.executionRegion || !pooled.geographicRegions.includes(intendedUse.executionRegion)))) {
-    return fail('geographic_restriction_conflict', normalized.filter(x => x.policy.geographicRegions !== null).map(x => x.studyId), pooled);
+    const reg = intendedUse.executionRegion;
+    const gsOffenders = (!pooled.geographicConflict && reg)
+      ? normalized.filter(x => x.policy.geographicRegions !== null && !x.policy.geographicRegions.includes(reg)).map(x => x.studyId)
+      : normalized.filter(x => x.policy.geographicRegions !== null).map(x => x.studyId);
+    return fail('geographic_restriction_conflict', gsOffenders, pooled);
   }
   return Object.freeze({
     allowed: true, reason: 'compatible', offendingStudyIds: Object.freeze([]), pooledPolicy: pooled,

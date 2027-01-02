@@ -111,8 +111,8 @@ describe('v4.15.0 GA4GH DUO v2.0 Exact Semilattice Algebra (Commutativity, Assoc
       duo.normalizeDuoPolicy({ permission: 'DUO:0000042', modifiers: ['DUO:0000019'] }),
       duo.normalizeDuoPolicy({ permission: 'DUO:0000006', modifiers: ['DUO:0000018'] }),
       duo.normalizeDuoPolicy({ permission: 'DUO:0000007', diseaseScope: 'MONDO:0005015', modifiers: ['DUO:0000024'], moratoriumUntil: '2027-06-01' }),
-      duo.normalizeDuoPolicy({ permission: 'DUO:0000007', diseaseScope: 'MONDO:0004975', modifiers: ['DUO:0000012'] }),
-      duo.normalizeDuoPolicy({ permission: 'DUO:0000016', modifiers: ['DUO:0000022'], geographicRegions: ['EU', 'US'] }),
+      duo.normalizeDuoPolicy({ permission: 'DUO:0000007', diseaseScope: 'MONDO:0004975', modifiers: ['DUO:0000029'] }),
+      duo.normalizeDuoPolicy({ permission: 'DUO:0000006', modifiers: ['DUO:0000016', 'DUO:0000022'], geographicRegions: ['EU', 'US'] }),
       duo.normalizeDuoPolicy({ permission: 'DUO:0000042', modifiers: ['DUO:0000022', 'DUO:0000024'], geographicRegions: ['US', 'CA'], moratoriumUntil: '2028-01-15' }),
     ];
 
@@ -237,5 +237,121 @@ describe('v4.15.0 Transitive Cohort-Pooling Audit, Commercial/Moratorium/Embargo
     assert.equal(embBlock.allowed, false);
     assert.equal(embBlock.reason, 'embargoed_doi_blocked');
     assert.deepEqual(embBlock.offendingStudyIds, ['emb_study']);
+  });
+
+  it('enforces DUO:0000029 RTN, GSO modifier/HMB isolation, ODRL receipt determinism & UID non-collision, DoS caps, and strict meetDuoPolicies guards', () => {
+    // DUO:0000029 = RTN succeeds with duty; DUO:0000012 (RS) fails closed
+    const rtnOk = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'rtn_s', permission: 'DUO:0000042', modifiers: ['DUO:0000029'] }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(rtnOk.allowed, true);
+    assert.equal(rtnOk.pooledPolicy.returnToResourceRequired, true);
+    assert.ok(rtnOk.odrlReceipt['odrl:duty'].includes('duo:0000029 (RTN)'));
+
+    const rsFail = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'rs_s', permission: 'DUO:0000042', modifiers: ['DUO:0000012'] }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(rsFail.allowed, false);
+    assert.equal(rsFail.reason, 'unrecognized_duo_curie');
+
+    // GSO as modifier on HMB/DS; HMB blocks non-biomedical genetic_study & general_research; GSO requires geneticStudy
+    const hmbGenBlock = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'hmb_s', permission: 'DUO:0000006' }],
+      intendedUse: { purpose: 'genetic_study', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(hmbGenBlock.allowed, false);
+    assert.equal(hmbGenBlock.reason, 'purpose_narrower_than_intended_use');
+
+    const hmbGsoNonGen = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'hmb_gso', permission: 'DUO:0000006', modifiers: ['DUO:0000016'] }],
+      intendedUse: { purpose: 'biomedical', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(hmbGsoNonGen.allowed, false);
+    assert.equal(hmbGsoNonGen.reason, 'genetics_only_restriction');
+
+    const hmbGsoOk = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'hmb_gso', permission: 'DUO:0000006', modifiers: ['DUO:0000016'] }],
+      intendedUse: { purpose: 'biomedical', geneticStudy: true, evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(hmbGsoOk.allowed, true);
+
+    // Research-only blocks commercial_product; missing DS scope fails closed; inclusive MOR equality blocks
+    const resComm = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'gru_s', permission: 'DUO:0000042' }],
+      intendedUse: { purpose: 'commercial_product', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(resComm.allowed, false);
+    assert.equal(resComm.reason, 'research_only_blocks_commercial_product');
+
+    const badDs = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'bad_ds', permission: 'DUO:0000007' }],
+      intendedUse: { purpose: 'disease_specific', diseaseScope: 'MONDO:0005015', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(badDs.allowed, false);
+    assert.equal(badDs.reason, 'missing_or_invalid_disease_scope');
+
+    const eqMor = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'eq_mor', permission: 'DUO:0000042', modifiers: ['DUO:0000024'], moratoriumUntil: '2027-06-01' }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-06-01' },
+    });
+    assert.equal(eqMor.allowed, false);
+    assert.equal(eqMor.reason, 'active_moratorium');
+
+    // Precise offendingStudyIds on executionRegion mismatch
+    const regPrecise = duo.auditCohortPooling({
+      cohorts: [
+        { studyId: 'ok_us', permission: 'DUO:0000042', modifiers: ['DUO:0000022'], geographicRegions: ['EU', 'US'] },
+        { studyId: 'only_eu', permission: 'DUO:0000042', modifiers: ['DUO:0000022'], geographicRegions: ['EU'] },
+      ],
+      intendedUse: { purpose: 'general_research', executionRegion: 'US', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(regPrecise.allowed, false);
+    assert.deepEqual(regPrecise.offendingStudyIds, ['only_eu']);
+
+    // ODRL receipt determinism across repeated & permuted cohort orders + UID '+' non-collision
+    const r1 = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'a+b', permission: 'DUO:0000004' }, { studyId: 'c', permission: 'DUO:0000042' }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    });
+    const r1Perm = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'c', permission: 'DUO:0000042' }, { studyId: 'a+b', permission: 'DUO:0000004' }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    });
+    const r2 = duo.auditCohortPooling({
+      cohorts: [{ studyId: 'a', permission: 'DUO:0000004' }, { studyId: 'b+c', permission: 'DUO:0000042' }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(r1.odrlReceipt.receiptSha256, r1Perm.odrlReceipt.receiptSha256);
+    assert.notEqual(r1.odrlReceipt['odrl:uid'], r2.odrlReceipt['odrl:uid']);
+    assert.notEqual(r1.odrlReceipt.receiptSha256, r2.odrlReceipt.receiptSha256);
+
+    // Fail-closed policy precedence: unknown CURIE beats later cohort's invalid ISO date
+    const prec = duo.auditCohortPooling({
+      cohorts: [
+        { studyId: 's0', permission: 'DUO:9999999' },
+        { studyId: 's1', permission: 'DUO:0000042', modifiers: ['DUO:0000024'], moratoriumUntil: '2026-02-30' },
+      ],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    });
+    assert.equal(prec.allowed, false);
+    assert.equal(prec.reason, 'unrecognized_duo_curie');
+
+    // DoS caps, non-string primaryDois, invalid ISO date, and malformed meetDuoPolicies throw RangeError
+    assert.throws(() => duo.normalizeDuoPolicy({ permission: 'DUO:0000042', modifiers: ['DUO:0000024'], moratoriumUntil: '2026-02-30' }), RangeError);
+    assert.throws(() => duo.auditCohortPooling({
+      cohorts: [{ studyId: 'dos_m', permission: 'DUO:0000042', modifiers: Array(17).fill('DUO:0000019') }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    }), RangeError);
+    assert.throws(() => duo.auditCohortPooling({
+      cohorts: [{ studyId: 'bad_doi', permission: 'DUO:0000004', primaryDois: [123] }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    }), RangeError);
+    assert.throws(() => duo.auditCohortPooling({
+      cohorts: [{ studyId: 'dos_d', permission: 'DUO:0000004', primaryDois: Array(65).fill('10.1000/a') }],
+      intendedUse: { purpose: 'general_research', evaluationDateIso: '2027-01-01' },
+    }), RangeError);
+    assert.throws(() => duo.meetDuoPolicies({ basePermission: 'DUO:0000004' }, { basePermission: 'DUO:0000004' }), RangeError);
   });
 });
