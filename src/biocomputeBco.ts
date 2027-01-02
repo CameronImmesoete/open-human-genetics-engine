@@ -147,16 +147,20 @@ function sanitizeErrorRecord(raw: unknown, label: string): Readonly<Record<strin
   return Object.freeze(out);
 }
 function isCleanHttpsUrl(u: unknown): u is string {
-  return isSafeString(u) && HTTPS_URL_RE.test(u) && typeof sanitizeProvenanceParameters({ v: u }).v === 'string';
+  if (!isSafeString(u) || !HTTPS_URL_RE.test(u) || typeof sanitizeProvenanceParameters({ v: u }).v !== 'string') return false;
+  try { assertNoClinicalOverclaim(u); return true; } catch { return false; }
 }
 function flattenParametric(prefix: string, rec: Readonly<Record<string, unknown>>, out: { param: string; value: string; step: string }[]): void {
   for (const k of Object.keys(rec).sort(cmpStr)) {
     if (out.length >= BIOCOMPUTE_BCO_CONSTANTS.maxParametricEntries) throw new RangeError('parametric_domain exceeds maxParametricEntries.');
     const param = prefix ? `${prefix}.${k}` : k;
-    if (!isSafeString(param, 128) || typeof sanitizeProvenanceParameters({ v: param }).v !== 'string') throw new RangeError(`Invalid or sensitive parametric key "${param.slice(0, 32)}".`);
+    if (!isSafeString(param, 128) || typeof sanitizeProvenanceParameters({ v: param }).v !== 'string') throw new RangeError(`Invalid or sensitive parametric key.`);
+    assertNoClinicalOverclaim(param);
     const v = rec[k]; const rawStr = typeof v === 'string' ? v : canonicalizeJson(v);
     const clean = sanitizeProvenanceParameters({ v: rawStr }).v;
-    out.push(Object.freeze({ param, value: typeof clean === 'string' ? clean : canonicalizeJson(clean), step: '1' }));
+    const val = typeof clean === 'string' ? clean : canonicalizeJson(clean);
+    assertNoClinicalOverclaim(val);
+    out.push(Object.freeze({ param, value: val, step: '1' }));
   }
 }
 function computeBcoEtag(body: Record<string, unknown>): string {
@@ -220,30 +224,23 @@ export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioCompu
   const rawKw = input.keywords ?? ['population-genetics', 'reproducibility', env.operation];
   if (!Array.isArray(rawKw) || rawKw.length === 0 || rawKw.length > BIOCOMPUTE_BCO_CONSTANTS.maxKeywords) throw new RangeError('keywords must contain 1..64 entries.');
   const keywords = Object.freeze([...new Set(rawKw.map((k, i) => assertCleanViaProvenance(`keywords[${i}]`, k)))].sort(cmpStr));
-
   const corpusUri: BcoUriRef = Object.freeze({ uri: `urn:ohge:corpus:${env.corpusManifest.corpusManifestSha256}`, filename: 'corpus-manifest.json' });
   const inputUri: BcoUriRef = Object.freeze({ uri: `urn:ohge:input:${env.inputSha256}`, filename: 'redacted-input.json' });
   const outputUri: BcoUriRef = Object.freeze({ uri: `urn:ohge:output:${env.outputSha256}`, filename: 'output.json' });
-
   const rawSteps = input.pipelineSteps ?? [{ name: env.operation, description: `Deterministic pure-ES2022 ${env.surface} execution of ${env.operation}.`, version: env.engine.version }];
   if (!Array.isArray(rawSteps) || rawSteps.length === 0 || rawSteps.length > BIOCOMPUTE_BCO_CONSTANTS.maxPipelineSteps) throw new RangeError('pipelineSteps must contain 1..64 entries.');
   const pipelineSteps = Object.freeze(rawSteps.map((st, i) => {
     if (!st || typeof st !== 'object' || Array.isArray(st)) throw new RangeError(`pipelineSteps[${i}] must be an object.`);
     return Object.freeze({
-      step_number: i + 1,
-      name: assertCleanViaProvenance(`pipelineSteps[${i}].name`, st.name),
+      step_number: i + 1, name: assertCleanViaProvenance(`pipelineSteps[${i}].name`, st.name),
       description: assertCleanViaProvenance(`pipelineSteps[${i}].description`, st.description),
       version: st.version === undefined ? env.engine.version : assertCleanViaProvenance(`pipelineSteps[${i}].version`, st.version),
-      input_list: Object.freeze([corpusUri, inputUri]),
-      output_list: Object.freeze([outputUri]),
+      input_list: Object.freeze([corpusUri, inputUri]), output_list: Object.freeze([outputUri]),
     });
   }));
-
-  const safeParams = sanitizeProvenanceParameters(env.parameters);
-  const safeSolver = sanitizeProvenanceParameters(env.solverParameters);
   const paramList: { param: string; value: string; step: string }[] = [];
-  flattenParametric('', safeParams, paramList);
-  flattenParametric('solver', safeSolver, paramList);
+  flattenParametric('', sanitizeProvenanceParameters(env.parameters), paramList);
+  flattenParametric('solver', sanitizeProvenanceParameters(env.solverParameters), paramList);
 
   const empiricalError = sanitizeErrorRecord(input.empiricalError, 'empiricalError');
   const algorithmicError = sanitizeErrorRecord(input.algorithmicError, 'algorithmicError');
@@ -268,11 +265,14 @@ export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioCompu
     }),
     error_domain: Object.freeze({ empirical_error: empiricalError, algorithmic_error: algorithmicError }),
   };
-  return Object.freeze({
+  const out = Object.freeze({
     object_id: objectId, spec_version: IEEE_2791_SPEC_VERSION,
     bco_schema_version: '1.4.2' as const, ieee_standard: 'IEEE 2791-2020' as const,
     etag: computeBcoEtag(body), ...body, guard: BIOCOMPUTE_BCO_GUARD,
   });
+  const check = validateBioComputeBco(out);
+  if (!check.valid) throw new RangeError(`Compiled BCO failed self-validation: ${check.errors[0]}`);
+  return out;
 }
 
 function checkSafeTreeAndLeafHygiene(val: unknown, depth: number, seen: Set<object>, errors: string[], st: { overclaim: boolean }): boolean {

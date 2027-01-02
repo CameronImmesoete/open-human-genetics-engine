@@ -278,6 +278,24 @@ describe('v4.18.0 IEEE 2791-2020 BioCompute Object (BCO v1.4.2) Compilation, JCS
     const badVerRes = bco.validateBioComputeBco(badVerOver);
     assert.equal(badVerRes.valid, false);
     assert.equal(badVerRes.clinicalOverclaimDetected, true);
+
+    // Compile-time overclaim rejection in parameters, solverParameters, and objectId
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'p-over', parameters: { note: 'FDA-approved clinical diagnosis' }, outputPayload: { ok: true } },
+      name: 'Param Over', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    }), RangeError);
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'sp-over', parameters: { a: 1 }, solverParameters: { mode: 'FDA-cleared medical diagnostic' }, outputPayload: { ok: true } },
+      name: 'Solver Param Over', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    }), RangeError);
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'oid-over', parameters: { a: 1 }, outputPayload: { ok: true } },
+      objectId: 'https://example.org/bco/fda-approved',
+      name: 'OID Over', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    }), RangeError);
   });
 });
 
