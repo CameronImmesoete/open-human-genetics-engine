@@ -172,6 +172,52 @@ describe('v4.18.0 IEEE 2791-2020 BioCompute Object (BCO v1.4.2) Compilation, JCS
     const ov = bco.validateBioComputeBco(overclaimed);
     assert.equal(ov.valid, false);
     assert.equal(ov.clinicalOverclaimDetected, true);
+
+    // Forged envelope rejected fail-closed via verifyProvenanceEnvelope
+    assert.throws(() => bco.compileBioComputeBco({
+      envelope: { runId: 'forged', inputSha256: 'a'.repeat(64), outputSha256: 'b'.repeat(64), engine: { spdxLicenseUrl: 'http://evil', repositoryUrl: 'http://evil', packageName: 'x', version: '1' }, corpusManifest: { corpusManifestSha256: 'c'.repeat(64) } },
+      name: 'Forged Env Test', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    }), RangeError);
+
+    // Missing & inverted timestamps, missing domains, prototype-pollution key, unredacted affiliation, error_domain overclaim, missing notice
+    const noTs = { ...baseDoc, provenance_domain: { ...baseDoc.provenance_domain, created: undefined, modified: undefined } };
+    assert.equal(bco.validateBioComputeBco(noTs).valid, false);
+    const invTs = { ...baseDoc, provenance_domain: { ...baseDoc.provenance_domain, created: '2027-01-02T00:00:00Z', modified: '2027-01-01T00:00:00Z' } };
+    assert.equal(bco.validateBioComputeBco(invTs).valid, false);
+    const noIo = { ...baseDoc, io_domain: undefined };
+    assert.equal(bco.validateBioComputeBco(noIo).valid, false);
+    const protoBad = JSON.parse(`{"__proto__":{"polluted":true}}`);
+    assert.equal(bco.validateBioComputeBco(protoBad).valid, false);
+    const badAff = {
+      ...baseDoc,
+      provenance_domain: {
+        ...baseDoc.provenance_domain,
+        contributors: [{ name: 'A', contribution: ['authoredBy'], affiliation: ['user', 'example.org'].join('@'), orcid: 'bad-orcid' }],
+      },
+    };
+    const affRes = bco.validateBioComputeBco(badAff);
+    assert.equal(affRes.valid, false);
+    assert.ok(affRes.errors.some(e => e.includes('orcid')));
+    const errOver = { ...baseDoc, error_domain: { ...baseDoc.error_domain, algorithmic_error: { note: 'FDA-cleared clinical diagnostic.' } } };
+    const errOverRes = bco.validateBioComputeBco(errOver);
+    assert.equal(errOverRes.valid, false);
+    assert.equal(errOverRes.clinicalOverclaimDetected, true);
+    const noNotice = { ...baseDoc, usability_domain: ['Plain research statement without mandatory notice.'] };
+    assert.equal(bco.validateBioComputeBco(noNotice).valid, false);
+
+    // Oversized nested parameter (>512 chars serialized) compiles and round-trips through validateBioComputeBco cleanly
+    const bigNested = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`param_key_${i}`, `value_entry_${i}_benchmark`]));
+    const bigDoc = bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'big-params', parameters: { nested: bigNested }, outputPayload: { ok: true }, generatedAtUtc: '2027-01-01T00:00:00Z' },
+      name: 'Oversized Nested Parameter Round-Trip',
+      usabilityStatements: ['Verifies oversized parametric digest round-trip.'],
+      contributors: [{ name: 'Maintainer', contribution: ['authoredBy'] }],
+      empiricalError: { rmse: 0.001 }, algorithmicError: { tol: 1e-12 },
+    });
+    const bigVal = bco.validateBioComputeBco(bigDoc);
+    assert.equal(bigVal.valid, true);
+    assert.equal(bigVal.verifiedEtag, true);
   });
 });
 
@@ -184,6 +230,24 @@ describe('v4.18.0 CLI & MCP Registry Integration (+0 bin/ LOC via src/toolRegist
     ));
     assert.equal(cliInfo.guard.policyNoticeId, 'NON_CLINICAL_FDA_POLICY_NOTICE');
     assert.equal(cliInfo.constants.bcoSchemaVersion, '1.4.2');
+
+    // CLI check-overclaim: clean passes; affirmative overclaim and missing/non-string text fail closed
+    const cliChkOk = JSON.parse(execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'bin', 'g25-cli.mjs'), 'biocompute-bco', '--mode', 'check-overclaim', '--input-json', JSON.stringify({ text: 'Non-clinical research only.' }), '--json'],
+      { encoding: 'utf8' },
+    ));
+    assert.equal(cliChkOk.ok, true);
+    assert.throws(() => execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'bin', 'g25-cli.mjs'), 'biocompute-bco', '--mode', 'check-overclaim', '--input-json', '{}', '--json'],
+      { stdio: 'pipe' },
+    ));
+    assert.throws(() => execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'bin', 'g25-cli.mjs'), 'biocompute-bco', '--mode', 'check-overclaim', '--input-json', JSON.stringify({ text: 'FDA-approved clinical diagnosis' }), '--json'],
+      { stdio: 'pipe' },
+    ));
 
     const compilePayload = {
       provenanceOptions: { surface: 'cli', operation: 'fit', parameters: { preset: 'europe_migration' }, outputPayload: { ok: true }, generatedAtUtc: '2027-01-01T00:00:00Z' },

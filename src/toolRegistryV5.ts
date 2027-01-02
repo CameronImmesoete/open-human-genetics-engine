@@ -206,10 +206,13 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
       return { data: d, text: `Compiled BCO v1.4.2 etag=${d.etag.slice(0, 12)}...` };
     }
     if (mode === 'validate') {
-      const d = mod.validateBioComputeBco(p.bco ?? p);
+      const d = mod.validateBioComputeBco(p && typeof p === 'object' && !Array.isArray(p) && Object.hasOwn(p, 'bco') ? p.bco : p);
       return { data: d, text: `BCO v1.4.2 valid=${d.valid}, etag=${d.verifiedEtag}, errors=${d.errors.length}` };
     }
-    mod.assertNoClinicalOverclaim(String(p.text ?? ''));
+    if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.text !== 'string') {
+      throw new CliError('biocompute-bco --mode check-overclaim requires a JSON object with string "text".', 'INVALID_ARGUMENT');
+    }
+    mod.assertNoClinicalOverclaim(p.text);
     const data = Object.freeze({ ok: true, clinicalOverclaimDetected: false, guard: mod.BIOCOMPUTE_BCO_GUARD });
     return { data, text: 'No clinical/regulatory overclaim detected' };
   },

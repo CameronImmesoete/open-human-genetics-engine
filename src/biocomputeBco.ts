@@ -14,6 +14,7 @@ import {
   normalizeProvenanceTimestamp,
   sanitizeProvenanceParameters,
   sha256Utf8Hex,
+  verifyProvenanceEnvelope,
   type BuildProvenanceEnvelopeOptions,
   type OhgeProvenanceEnvelope,
 } from './provenance.js';
@@ -148,7 +149,9 @@ function flattenParametric(prefix: string, rec: Readonly<Record<string, unknown>
   for (const k of Object.keys(rec).sort(cmpStr)) {
     if (out.length >= BIOCOMPUTE_BCO_CONSTANTS.maxParametricEntries) throw new RangeError('parametric_domain exceeds maxParametricEntries.');
     const v = rec[k];
-    out.push(Object.freeze({ param: prefix ? `${prefix}.${k}` : k, value: typeof v === 'string' ? v : canonicalizeJson(v), step: '1' }));
+    let valStr = typeof v === 'string' ? v : canonicalizeJson(v);
+    if (valStr.length > BIOCOMPUTE_BCO_CONSTANTS.maxTextLength) valStr = canonicalizeJson(sanitizeProvenanceParameters({ v: valStr }).v);
+    out.push(Object.freeze({ param: prefix ? `${prefix}.${k}` : k, value: valStr, step: '1' }));
   }
 }
 function computeBcoEtag(body: Record<string, unknown>): string {
@@ -161,14 +164,17 @@ function computeBcoEtag(body: Record<string, unknown>): string {
 
 export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioComputeObjectV142 {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new RangeError('compileBioComputeBco requires an object.');
-  if ((input.envelope === undefined) === (input.provenanceOptions === undefined)) {
-    throw new RangeError('Provide exactly one of envelope or provenanceOptions.');
+  if ((input.envelope === undefined) === (input.provenanceOptions === undefined)) throw new RangeError('Provide exactly one of envelope or provenanceOptions.');
+  let env: OhgeProvenanceEnvelope;
+  if (input.envelope !== undefined) {
+    const vr = verifyProvenanceEnvelope(input.envelope);
+    if (!vr.ok) throw new RangeError(`Invalid OhgeProvenanceEnvelope: ${vr.errors.join('; ')}`);
+    env = input.envelope;
+  } else {
+    env = buildProvenanceEnvelope({ ...input.provenanceOptions!, format: 'prov' });
   }
-  const env: OhgeProvenanceEnvelope = input.envelope
-    ? input.envelope
-    : buildProvenanceEnvelope({ ...input.provenanceOptions!, format: 'prov' });
-  if (!env || typeof env !== 'object' || typeof env.runId !== 'string' || !SHA256_RE.test(env.inputSha256) || !SHA256_RE.test(env.outputSha256) || !env.engine || !env.corpusManifest) {
-    throw new RangeError('Invalid OhgeProvenanceEnvelope supplied to compileBioComputeBco.');
+  if (!isSafeString(env.engine.packageName, 128) || !isSafeString(env.engine.version, 64) || !HTTPS_URL_RE.test(env.engine.spdxLicenseUrl) || !HTTPS_URL_RE.test(env.engine.repositoryUrl)) {
+    throw new RangeError('Invalid provenance envelope engine metadata.');
   }
   const ts = normalizeProvenanceTimestamp(env.generatedAtUtc).generatedAtUtc;
   const name = assertCleanViaProvenance('name', input.name);
@@ -268,15 +274,19 @@ export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioCompu
   });
 }
 
-function checkNoForbiddenKeys(val: unknown, depth: number, seen: Set<object>): boolean {
+function checkSafeTreeAndLeafHygiene(val: unknown, depth: number, seen: Set<object>, errors: string[]): boolean {
   if (depth > 32) return false;
+  if (typeof val === 'string') {
+    if (typeof sanitizeProvenanceParameters({ v: val }).v !== 'string') errors.push('Unredacted OS path, email, secret, or oversized string in BCO.');
+    return true;
+  }
   if (val === null || typeof val !== 'object') return true;
   if (seen.has(val)) return false;
   seen.add(val);
   try {
-    if (Array.isArray(val)) return val.every(x => checkNoForbiddenKeys(x, depth + 1, seen));
+    if (Array.isArray(val)) return val.every(x => checkSafeTreeAndLeafHygiene(x, depth + 1, seen, errors));
     for (const k of Object.getOwnPropertyNames(val)) {
-      if (FORBIDDEN_KEYS.has(k) || !checkNoForbiddenKeys((val as Record<string, unknown>)[k], depth + 1, seen)) return false;
+      if (FORBIDDEN_KEYS.has(k) || !checkSafeTreeAndLeafHygiene((val as Record<string, unknown>)[k], depth + 1, seen, errors)) return false;
     }
     return true;
   } finally { seen.delete(val); }
@@ -288,7 +298,7 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
     valid: false, verifiedEtag, clinicalOverclaimDetected, errors: Object.freeze(errors), guard: BIOCOMPUTE_BCO_GUARD,
   });
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errors.push('BCO must be a plain object.'); return fail(); }
-  if (!checkNoForbiddenKeys(raw, 0, new Set())) { errors.push('Circular reference, excessive nesting, or forbidden prototype key detected.'); return fail(); }
+  if (!checkSafeTreeAndLeafHygiene(raw, 0, new Set(), errors)) { errors.push('Circular reference, excessive nesting, or forbidden prototype key detected.'); return fail(); }
   const b = raw as Record<string, unknown>;
   if (b.spec_version !== IEEE_2791_SPEC_VERSION) errors.push('Invalid spec_version.');
   if (!isSafeString(b.object_id) || !HTTPS_URL_RE.test(b.object_id)) errors.push('Invalid HTTPS object_id.');
@@ -298,8 +308,6 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
     if (!isSafeString(val)) { errors.push(`${label} must be a non-empty safe string.`); return; }
     try { assertNoClinicalOverclaim(val); }
     catch (err) { clinicalOverclaimDetected = true; errors.push(`${label}: ${err instanceof Error ? err.message : String(err)}`); }
-    const san = sanitizeProvenanceParameters({ v: val });
-    if (typeof san.v !== 'string') errors.push(`${label} contains unredacted path, email, or secret.`);
   };
 
   const pd = b.provenance_domain as Record<string, unknown> | undefined;
@@ -308,21 +316,24 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
     scanText('provenance_domain.name', pd.name);
     if (!isSafeString(pd.version, 64)) errors.push('Invalid provenance_domain.version.');
     if (!isSafeString(pd.license) || !HTTPS_URL_RE.test(pd.license)) errors.push('Invalid provenance_domain.license URL.');
-    try {
-      const cTs = normalizeProvenanceTimestamp(pd.created as string).generatedAtUtc;
-      const mTs = normalizeProvenanceTimestamp(pd.modified as string).generatedAtUtc;
-      if (cTs > mTs) errors.push('provenance_domain.created must be <= modified.');
-    } catch { errors.push('Invalid RFC 3339 UTC created/modified timestamps.'); }
+    if (typeof pd.created !== 'string' || typeof pd.modified !== 'string') errors.push('provenance_domain.created and modified must be RFC 3339 UTC strings.');
+    else {
+      try {
+        const cTs = normalizeProvenanceTimestamp(pd.created).generatedAtUtc;
+        const mTs = normalizeProvenanceTimestamp(pd.modified).generatedAtUtc;
+        if (cTs !== pd.created || mTs !== pd.modified || cTs > mTs) errors.push('provenance_domain.created/modified non-canonical or inverted.');
+      } catch { errors.push('Invalid RFC 3339 UTC created/modified timestamps.'); }
+    }
     if (!Array.isArray(pd.contributors) || pd.contributors.length === 0 || pd.contributors.length > BIOCOMPUTE_BCO_CONSTANTS.maxContributors) {
       errors.push('provenance_domain.contributors must be non-empty.');
     } else {
       for (let i = 0; i < pd.contributors.length; i++) {
         const c = pd.contributors[i] as Record<string, unknown>;
-        if (!c || typeof c !== 'object') { errors.push(`contributors[${i}] malformed.`); continue; }
+        if (!c || typeof c !== 'object' || Array.isArray(c)) { errors.push(`contributors[${i}] malformed.`); continue; }
         scanText(`contributors[${i}].name`, c.name);
-        if (!Array.isArray(c.contribution) || c.contribution.length === 0 || c.contribution.some(r => typeof r !== 'string' || !VALID_ROLES.has(r))) {
-          errors.push(`contributors[${i}].contribution invalid.`);
-        }
+        if (c.affiliation !== undefined) scanText(`contributors[${i}].affiliation`, c.affiliation);
+        if (c.orcid !== undefined && (typeof c.orcid !== 'string' || !ORCID_RE.test(c.orcid))) errors.push(`contributors[${i}].orcid invalid.`);
+        if (!Array.isArray(c.contribution) || c.contribution.length === 0 || c.contribution.some(r => typeof r !== 'string' || !VALID_ROLES.has(r))) errors.push(`contributors[${i}].contribution invalid.`);
       }
     }
   }
@@ -331,15 +342,11 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
   if (!Array.isArray(ud) || ud.length === 0 || ud.length > BIOCOMPUTE_BCO_CONSTANTS.maxUsabilityEntries) errors.push('usability_domain must be a non-empty string array.');
   else {
     let hasNotice = false;
-    for (let i = 0; i < ud.length; i++) {
-      scanText(`usability_domain[${i}]`, ud[i]);
-      if (ud[i] === NON_CLINICAL_BCO_USABILITY_NOTICE) hasNotice = true;
-    }
+    for (let i = 0; i < ud.length; i++) { scanText(`usability_domain[${i}]`, ud[i]); if (ud[i] === NON_CLINICAL_BCO_USABILITY_NOTICE) hasNotice = true; }
     if (!hasNotice) errors.push('usability_domain missing mandatory non-clinical scope notice.');
   }
-
   const dd = b.description_domain as Record<string, unknown> | undefined;
-  if (!dd || typeof dd !== 'object' || Array.isArray(dd) || !Array.isArray(dd.keywords) || dd.keywords.length === 0 || !Array.isArray(dd.pipeline_steps) || dd.pipeline_steps.length === 0) {
+  if (!dd || typeof dd !== 'object' || Array.isArray(dd) || !Array.isArray(dd.keywords) || dd.keywords.length === 0 || dd.keywords.length > BIOCOMPUTE_BCO_CONSTANTS.maxKeywords || !Array.isArray(dd.pipeline_steps) || dd.pipeline_steps.length === 0 || dd.pipeline_steps.length > BIOCOMPUTE_BCO_CONSTANTS.maxPipelineSteps) {
     errors.push('Invalid description_domain.');
   } else {
     for (let i = 0; i < dd.keywords.length; i++) scanText(`keywords[${i}]`, dd.keywords[i]);
@@ -349,7 +356,6 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
       else { scanText(`pipeline_steps[${i}].name`, st.name); scanText(`pipeline_steps[${i}].description`, st.description); }
     }
   }
-
   const exd = b.execution_domain as Record<string, unknown> | undefined;
   if (!exd || typeof exd !== 'object' || Array.isArray(exd) || !Array.isArray(exd.script) || exd.script.length === 0 || !isSafeString(exd.script_driver, 128) || !Array.isArray(exd.software_prerequisites) || !exd.environment_variables || typeof exd.environment_variables !== 'object' || Array.isArray(exd.environment_variables)) {
     errors.push('Invalid execution_domain.');
@@ -362,23 +368,14 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
     for (let i = 0; i < prd.length; i++) {
       const p = prd[i] as Record<string, unknown>;
       if (!p || !isSafeString(p.param, 128) || typeof p.value !== 'string' || !isSafeString(p.step, 32)) errors.push(`parametric_domain[${i}] malformed.`);
-      else if (typeof sanitizeProvenanceParameters({ v: p.value }).v !== 'string') errors.push(`parametric_domain[${i}].value contains unredacted path, email, or secret.`);
     }
   }
   const iod = b.io_domain as Record<string, unknown> | undefined;
   if (!iod || typeof iod !== 'object' || Array.isArray(iod) || !Array.isArray(iod.input_subdomain) || iod.input_subdomain.length === 0 || !Array.isArray(iod.output_subdomain) || iod.output_subdomain.length === 0) {
     errors.push('Invalid io_domain.');
   } else {
-    for (let i = 0; i < iod.input_subdomain.length; i++) {
-      const e = iod.input_subdomain[i] as Record<string, unknown>;
-      const u = e?.uri as Record<string, unknown> | undefined;
-      if (!u || !isSafeString(u.uri)) errors.push(`io_domain.input_subdomain[${i}] invalid uri.`);
-    }
-    for (let i = 0; i < iod.output_subdomain.length; i++) {
-      const e = iod.output_subdomain[i] as Record<string, unknown>;
-      const u = e?.uri as Record<string, unknown> | undefined;
-      if (!isSafeString(e?.mediatype, 128) || !u || !isSafeString(u.uri)) errors.push(`io_domain.output_subdomain[${i}] invalid mediatype or uri.`);
-    }
+    for (let i = 0; i < iod.input_subdomain.length; i++) { const u = (iod.input_subdomain[i] as Record<string, unknown>)?.uri as Record<string, unknown> | undefined; if (!u || !isSafeString(u.uri)) errors.push(`io_domain.input_subdomain[${i}] invalid uri.`); }
+    for (let i = 0; i < iod.output_subdomain.length; i++) { const e = iod.output_subdomain[i] as Record<string, unknown>; const u = e?.uri as Record<string, unknown> | undefined; if (!isSafeString(e?.mediatype, 128) || !u || !isSafeString(u.uri)) errors.push(`io_domain.output_subdomain[${i}] invalid mediatype or uri.`); }
   }
 
   const erd = b.error_domain as Record<string, unknown> | undefined;
@@ -386,7 +383,11 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
   else {
     for (const key of ['empirical_error', 'algorithmic_error'] as const) {
       try { sanitizeErrorRecord(erd[key], `error_domain.${key}`); }
-      catch (err) { errors.push(err instanceof Error ? err.message : String(err)); }
+      catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('Clinical/regulatory overclaim')) clinicalOverclaimDetected = true;
+        errors.push(msg);
+      }
     }
   }
 
@@ -394,7 +395,6 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
     try { verifiedEtag = computeBcoEtag(b) === b.etag; } catch { verifiedEtag = false; }
   }
   if (!verifiedEtag) errors.push('RFC 8785 JCS SHA-256 etag mismatch.');
-
   return Object.freeze({
     valid: errors.length === 0 && verifiedEtag && !clinicalOverclaimDetected,
     verifiedEtag, clinicalOverclaimDetected, errors: Object.freeze(errors), guard: BIOCOMPUTE_BCO_GUARD,
