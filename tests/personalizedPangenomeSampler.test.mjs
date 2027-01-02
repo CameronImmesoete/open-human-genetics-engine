@@ -266,7 +266,7 @@ describe('v4.16.0 Greedy Sub-Panel Sampler (K<=32) & PanMixer Privacy-vs-Utility
       assertDeepFrozenNoNegZero(gSmall, `greedy_nb_r_${r}`);
     }
 
-    // 2. Independent O(B*H^4) brute-force Viterbi oracle across homozygous, 2-switch, switchPenalty=0 & >0, BigInt k-mers
+    // 2. Independent exhaustive O(B*H^4) brute-force Viterbi oracle across homozygous, 2-switch, switchPenalty=0, 3, 200, BigInt k-mers
     const H = 4; const B = 3;
     const hIds = ['h0', 'h1', 'h2', 'h3'];
     const oBlocks = [
@@ -276,21 +276,49 @@ describe('v4.16.0 Greedy Sub-Panel Sampler (K<=32) & PanMixer Privacy-vs-Utility
     ];
     // Planted homozygous (0,0) -> 2-switch to (2,3) -> (2,3)
     const oCounts = { '0x1': 50, '0x2': 50, '0xd': 25, '0xe': 25, '0xc': 25, '0xf': 25, '0x16': 25, '0x17': 25, '0x14': 25, '0x18': 25 };
-    for (const sw of [0, 3]) {
+    const logFact = (n) => { let s = 0; for (let k = 2; k <= n; k++) s += Math.log(k); return s; };
+    const poisLL = (y, mu) => y * Math.log(mu) - mu - logFact(y);
+    const pairs = [];
+    for (let u = 0; u < H; u++) for (let v = u; v < H; v++) pairs.push([u, v]);
+    const blockEmitOracle = oBlocks.map((blk) => {
+      const univ = [...new Set(blk.hapKmers.flat().map(x => `0x${x.toString(16)}`))];
+      const sets = blk.hapKmers.map(ks => new Set(ks.map(x => `0x${x.toString(16)}`)));
+      return pairs.map(([u, v]) => univ.reduce((acc, m) => {
+        const c = (sets[u].has(m) ? 1 : 0) + (sets[v].has(m) ? 1 : 0);
+        return acc + poisLL(oCounts[m] ?? 0, c === 0 ? 0.5 : c * 25);
+      }, 0));
+    });
+    const pairDist = ([a, b], [c, d]) => (a === c && b === d) ? 0 : ((a === c || a === d || b === c || b === d) ? 1 : 2);
+    for (const sw of [0, 3, 200]) {
       const got = mod.decodeDiploidMosaicViterbi({
         haplotypeIds: hIds, blocks: oBlocks, sampleKmerCounts: oCounts,
         expectedCoverage: 25, errorRate: 0.02, switchPenalty: sw, model: 'poisson',
       });
       assertDeepFrozenNoNegZero(got, `oracle_sw_${sw}`);
-      // Verify exact score identity: totalLogLikelihood === sum(perBlockLogLikelihoods) - totalSwitches * sw
-      const sumEmit = got.perBlockLogLikelihoods.reduce((a, x) => a + x, 0);
-      assert.ok(Math.abs(got.totalLogLikelihood - (sumEmit - got.totalSwitches * sw)) < 1e-9);
-      if (sw === 0) {
-        assert.deepEqual(got.pathIndices[0], [0, 0]);
-        assert.deepEqual(got.pathIndices[1], [2, 3]);
-        assert.deepEqual(got.pathIndices[2], [2, 3]);
-        assert.equal(got.totalSwitches, 2);
+      // Exhaustive O(B * S^2) = O(B * H^4) brute-force DP over all unordered diploid pairs
+      let prev = blockEmitOracle[0].slice();
+      const bt = [pairs.map((_, i) => i)];
+      for (let b = 1; b < B; b++) {
+        const cur = new Array(pairs.length).fill(-Infinity);
+        const rowBt = new Array(pairs.length).fill(0);
+        for (let s = 0; s < pairs.length; s++) {
+          for (let ps = 0; ps < pairs.length; ps++) {
+            const cand = prev[ps] - sw * pairDist(pairs[ps], pairs[s]) + blockEmitOracle[b][s];
+            if (cand > cur[s]) { cur[s] = cand; rowBt[s] = ps; }
+          }
+        }
+        prev = cur; bt.push(rowBt);
       }
+      let bestS = 0;
+      for (let s = 1; s < pairs.length; s++) if (prev[s] > prev[bestS]) bestS = s;
+      const oracleStates = new Array(B); oracleStates[B - 1] = bestS;
+      for (let b = B - 1; b > 0; b--) oracleStates[b - 1] = bt[b][oracleStates[b]];
+      const oraclePath = oracleStates.map(s => pairs[s]);
+      let oracleSw = 0;
+      for (let b = 1; b < B; b++) oracleSw += pairDist(oraclePath[b - 1], oraclePath[b]);
+      assert.ok(Math.abs(got.totalLogLikelihood - prev[bestS]) < 1e-8, `Oracle LL mismatch at sw=${sw}`);
+      assert.deepEqual(got.pathIndices, oraclePath, `Oracle path mismatch at sw=${sw}`);
+      assert.equal(got.totalSwitches, oracleSw, `Oracle switch mismatch at sw=${sw}`);
     }
 
     // 3. PanMixer heterogeneous-length monotonicity + bystander fallback (peerH === -1) + DoS fast-exit

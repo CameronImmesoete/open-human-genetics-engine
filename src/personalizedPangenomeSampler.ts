@@ -382,14 +382,14 @@ export function auditPanMixerPrivacy(input: PanMixerAuditInput): PanMixerAuditRe
     }
     const bestB = Math.floor(bestIdx / H); const bestH = bestIdx % H;
     const kc = kCounts[bestB]; const src = curLists[bestB][bestH]; const srcSet = new Set(src);
+    let srcTwoCount = 0; for (const m of src) if (kc[m] === 2) srcTwoCount++;
     let peerH = -1; let peerScore = -1;
     for (let h = 0; h < H; h++) {
       if (h === bestH) continue;
-      const peerSet = new Set(curLists[bestB][h]);
-      let created = 0; for (const m of src) if (kc[m] === 2 && !peerSet.has(m)) created++;
-      if (created > 0) continue;
-      let shared = 0; let peerSing = 0;
-      for (const m of curLists[bestB][h]) { if (srcSet.has(m)) shared++; if (kc[m] === 1) peerSing++; }
+      let shared = 0; let peerSing = 0; let matchedTwo = 0;
+      for (const m of curLists[bestB][h]) {
+        if (srcSet.has(m)) { shared++; if (kc[m] === 2) matchedTwo++; } if (kc[m] === 1) peerSing++; }
+      if (matchedTwo < srcTwoCount) continue;
       if (shared * 2 + peerSing > peerScore) { peerScore = shared * 2 + peerSing; peerH = h; }
     }
     if (peerH >= 0) {
