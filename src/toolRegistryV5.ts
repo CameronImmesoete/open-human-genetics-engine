@@ -80,6 +80,7 @@ export const V5_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   'biocompute-bco',
   'croissant-rai',
   'adna-metagenomic-auth',
+  'pathogen-virulence-attenuation',
 ]);
 
 export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
@@ -90,6 +91,7 @@ export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>>
   'biocompute-bco': new Set(['mode', 'input-json']),
   'croissant-rai': new Set(['mode', 'input-json']),
   'adna-metagenomic-auth': new Set(['mode', 'input-json']),
+  'pathogen-virulence-attenuation': new Set(['mode', 'input-json']),
 });
 
 export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
@@ -100,6 +102,7 @@ export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
   '  biocompute-bco                    Lazy IEEE 2791-2020 BioCompute Object (BCO v1.4.2) compiler, RFC 8785 JCS SHA-256 etag verifier, & non-clinical overclaim guard (--mode info|compile|validate|check-overclaim --input-json <json>)',
   '  croissant-rai                     Lazy MLCommons Croissant v1.0 + RAI v1.0 JSON-LD 1.1 OpenPCA-25 shard catalog exporter, SHA-256 file hasher, & offline structural validator (--mode info|compile|validate|hash-file --input-json <json>)',
   '  adna-metagenomic-auth             Lazy Bamdam LCA k-mer duplicity, expm1 Lander-Waterman breadth uniformity, & Guinet 2026 ANI divergence-adjusted aDNA damage authenticator (--mode info|duplicity|breadth|damage|authenticate --input-json <json>)',
+  '  pathogen-virulence-attenuation    Lazy bounded RK4 two-strain pPCP1 pla depletion SIR-D ODE, exact invasion eigenvalue lambda_inv, & LNBA vs First/Second Pandemic sensitivity presets (--mode info|invasion|simulate|preset --input-json <json>)',
 ]);
 
 export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.freeze({
@@ -277,6 +280,31 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     const d = mod.authenticateMetagenomicTaxon(p as Parameters<typeof mod.authenticateMetagenomicTaxon>[0]);
     return { data: d, text: `Metagenomic auth [${d.taxonLabel}]: ${d.overallVerdict} (${d.reasons.length} issue(s))` };
   },
+  'pathogen-virulence-attenuation': async (flags, CliError) => {
+    const mod = await import('./pathogenVirulenceAttenuation.js');
+    const mode = String(flags.mode ?? 'info');
+    if (mode === 'info') {
+      const data = { constants: mod.PATHOGEN_ATTENUATION_CONSTANTS, guard: mod.PATHOGEN_ATTENUATION_GUARD, presets: Object.keys(mod.PATHOGEN_ATTENUATION_PRESETS), citations: Object.values(mod.PATHOGEN_ATTENUATION_CITATIONS) };
+      return { data, text: `Pathogen virulence-attenuation RK4 SIR-D ODE & invasion eigenvalue simulator (presets: ${data.presets.join(', ')})` };
+    }
+    if (mode !== 'invasion' && mode !== 'simulate' && mode !== 'preset') {
+      throw new CliError(`Invalid mode "${mode}" for pathogen-virulence-attenuation`, 'INVALID_ARGUMENT');
+    }
+    const p = parseV5JsonFlag(flags['input-json'], 'input-json', CliError) as Record<string, unknown>;
+    if (mode === 'invasion') {
+      const d = mod.computeInvasionEigenvalue(p as unknown as Parameters<typeof mod.computeInvasionEigenvalue>[0]);
+      return { data: d, text: `Invasion lambda_inv=${d.lambdaInv.toFixed(5)} (canInvade=${d.canInvade}, c*=${d.optimalPlaCopyFraction.toFixed(3)})` };
+    }
+    if (mode === 'simulate') {
+      const d = mod.simulateTwoStrainPlaOde(p as unknown as Parameters<typeof mod.simulateTwoStrainPlaOde>[0]);
+      return { data: d, text: `RK4 SIR-D (${d.steps} steps): dominant=${d.dominantStrain}, massErr=${d.maxMassConservationError.toExponential(2)}` };
+    }
+    if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.presetId !== 'string') {
+      throw new CliError('pathogen-virulence-attenuation --mode preset requires JSON object with string "presetId".', 'INVALID_ARGUMENT');
+    }
+    const d = mod.runAttenuationPreset(p.presetId as Parameters<typeof mod.runAttenuationPreset>[0]);
+    return { data: d, text: `Preset ${d.preset.id}: lambda_inv=${d.invasion.lambdaInv.toFixed(5)}, dominant=${d.simulation.dominantStrain}` };
+  },
 });
 
 export async function dispatchV5Cli(command: string, flags: V5CliFlags, CliError: CliErrorCtor): Promise<V5CliDispatchResult> {
@@ -383,6 +411,17 @@ export const V5_MCP_TOOLS: readonly V5McpToolSpec[] = Object.freeze([
       taxonLabel: S, duplicity: { type: 'object' }, breadth: { type: 'object' }, damage: { type: 'object' },
     }),
   },
+  {
+    name: 'ohge_pathogen_virulence_attenuation',
+    description:
+      'Run illustrative educational bounded-RK4 coupled two-strain SIR-D virulence-transmission ODE parameterized by pPCP1 pla copy-number depletion with mass-conserving quasi-extinction cutoff, exact invasion eigenvalue lambda_inv, and LNBA pre-bubonic vs First/Second Pandemic sensitivity presets (Sidhu et al. 2025; Sun et al. 2026; strictly non-clinical and non-biosecurity).',
+    inputSchema: mkV5Schema(['info', 'invasion', 'simulate', 'preset'], {
+      residentPlaCopyFraction: N, invaderPlaCopyFraction: N, susceptibleFractionSStar: N,
+      strain1PlaCopyFraction: N, strain2PlaCopyFraction: N, tradeOff: { type: 'object' },
+      initialI1: N, initialI2: N, initialR: N, initialD: N,
+      quasiExtinctionEps: N, dt: N, steps: I, recordStride: I, presetId: S,
+    }),
+  },
 ]);
 
 export const V5_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
@@ -435,6 +474,12 @@ export const V5_ALLOWED_BY_MODE: V5ModeAllowlistMap = Object.freeze({
     breadth: new Set(['mode', 'genomeLengthBp', 'alignedBasesBp', 'coveredBasesBp', 'observedBreadth', 'uniformityPassMin', 'uniformityWarnMin']),
     damage: new Set(['mode', 'aniPercent', 'terminal5pCT', 'terminal3pGA', 'interiorCT', 'interiorGA', 'tiTvRatioKappa', 'udgTreatment', 'minExcessDamage', 'minZScore']),
     authenticate: new Set(['mode', 'taxonLabel', 'duplicity', 'breadth', 'damage']),
+  },
+  ohge_pathogen_virulence_attenuation: {
+    info: new Set(['mode']),
+    invasion: new Set(['mode', 'residentPlaCopyFraction', 'invaderPlaCopyFraction', 'tradeOff', 'susceptibleFractionSStar']),
+    simulate: new Set(['mode', 'strain1PlaCopyFraction', 'strain2PlaCopyFraction', 'tradeOff', 'initialI1', 'initialI2', 'initialR', 'initialD', 'quasiExtinctionEps', 'dt', 'steps', 'recordStride']),
+    preset: new Set(['mode', 'presetId']),
   },
 });
 
@@ -520,6 +565,13 @@ export async function executeV5McpTool(
     if (args.mode === 'breadth') return mod.scoreLanderWatermanBreadth(args as unknown as Parameters<typeof mod.scoreLanderWatermanBreadth>[0]);
     if (args.mode === 'damage') return mod.authenticateDivergenceAdjustedDamage(args as unknown as Parameters<typeof mod.authenticateDivergenceAdjustedDamage>[0]);
     if (args.mode === 'authenticate') return mod.authenticateMetagenomicTaxon(args as unknown as Parameters<typeof mod.authenticateMetagenomicTaxon>[0]);
+  }
+  if (name === 'ohge_pathogen_virulence_attenuation') {
+    const mod = await import('./pathogenVirulenceAttenuation.js');
+    if (args.mode === 'info') return { constants: mod.PATHOGEN_ATTENUATION_CONSTANTS, guard: mod.PATHOGEN_ATTENUATION_GUARD, presets: Object.keys(mod.PATHOGEN_ATTENUATION_PRESETS), citations: Object.values(mod.PATHOGEN_ATTENUATION_CITATIONS) };
+    if (args.mode === 'invasion') return mod.computeInvasionEigenvalue(args as unknown as Parameters<typeof mod.computeInvasionEigenvalue>[0]);
+    if (args.mode === 'simulate') return mod.simulateTwoStrainPlaOde(args as unknown as Parameters<typeof mod.simulateTwoStrainPlaOde>[0]);
+    if (args.mode === 'preset') return mod.runAttenuationPreset(args.presetId as Parameters<typeof mod.runAttenuationPreset>[0]);
   }
   throw new Error(`Unknown V5 MCP tool "${name}"`);
 }
