@@ -79,6 +79,7 @@ export const V5_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   'personalized-pangenome-sampler',
   'biocompute-bco',
   'croissant-rai',
+  'adna-metagenomic-auth',
 ]);
 
 export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
@@ -88,6 +89,7 @@ export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>>
   'personalized-pangenome-sampler': new Set(['mode', 'input-json']),
   'biocompute-bco': new Set(['mode', 'input-json']),
   'croissant-rai': new Set(['mode', 'input-json']),
+  'adna-metagenomic-auth': new Set(['mode', 'input-json']),
 });
 
 export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
@@ -97,6 +99,7 @@ export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
   '  personalized-pangenome-sampler    Lazy BigInt canonical k-mer (k<=31) diploid Viterbi (K=2, H<=64), greedy K<=32 subpanel sampler, & PanMixer benchmark Pareto auditor (--mode info|viterbi|greedy|panmixer --input-json <json>)',
   '  biocompute-bco                    Lazy IEEE 2791-2020 BioCompute Object (BCO v1.4.2) compiler, RFC 8785 JCS SHA-256 etag verifier, & non-clinical overclaim guard (--mode info|compile|validate|check-overclaim --input-json <json>)',
   '  croissant-rai                     Lazy MLCommons Croissant v1.0 + RAI v1.0 JSON-LD 1.1 OpenPCA-25 shard catalog exporter, SHA-256 file hasher, & offline structural validator (--mode info|compile|validate|hash-file --input-json <json>)',
+  '  adna-metagenomic-auth             Lazy Bamdam LCA k-mer duplicity, expm1 Lander-Waterman breadth uniformity, & Guinet 2026 ANI divergence-adjusted aDNA damage authenticator (--mode info|duplicity|breadth|damage|authenticate --input-json <json>)',
 ]);
 
 export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.freeze({
@@ -248,6 +251,32 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     const sha256 = mod.computeFileObjectSha256(p.utf8Content);
     return { data: Object.freeze({ sha256, guard: mod.CROISSANT_RAI_GUARD }), text: `SHA-256: ${sha256}` };
   },
+  'adna-metagenomic-auth': async (flags, CliError) => {
+    const mod = await import('./adnaMetagenomicAuth.js');
+    const mode = String(flags.mode ?? 'info');
+    if (mode === 'info') {
+      const data = { constants: mod.ADNA_METAGENOMIC_AUTH_CONSTANTS, guard: mod.ADNA_METAGENOMIC_AUTH_GUARD, citations: Object.values(mod.ADNA_METAGENOMIC_AUTH_CITATIONS) };
+      return { data, text: 'Bamdam LCA k-mer duplicity, expm1 Lander-Waterman breadth, & Guinet 2026 ANI divergence-adjusted damage authenticator' };
+    }
+    if (mode !== 'duplicity' && mode !== 'breadth' && mode !== 'damage' && mode !== 'authenticate') {
+      throw new CliError(`Invalid mode "${mode}" for adna-metagenomic-auth`, 'INVALID_ARGUMENT');
+    }
+    const p = parseV5JsonFlag(flags['input-json'], 'input-json', CliError);
+    if (mode === 'duplicity') {
+      const d = mod.scoreBamdamKmerDuplicity(p as Parameters<typeof mod.scoreBamdamKmerDuplicity>[0]);
+      return { data: d, text: `Bamdam k-mer duplicity=${d.duplicity.toFixed(2)}x (${d.verdict})` };
+    }
+    if (mode === 'breadth') {
+      const d = mod.scoreLanderWatermanBreadth(p as Parameters<typeof mod.scoreLanderWatermanBreadth>[0]);
+      return { data: d, text: `Lander-Waterman breadth ratio=${d.breadthRatio.toFixed(3)} (${d.verdict})` };
+    }
+    if (mode === 'damage') {
+      const d = mod.authenticateDivergenceAdjustedDamage(p as Parameters<typeof mod.authenticateDivergenceAdjustedDamage>[0]);
+      return { data: d, text: `ANI-adjusted damage (${d.verdict}, confounded=${d.divergenceConfounded}, net5p=${d.netExcess5p.toFixed(4)}, net3p=${d.netExcess3p.toFixed(4)})` };
+    }
+    const d = mod.authenticateMetagenomicTaxon(p as Parameters<typeof mod.authenticateMetagenomicTaxon>[0]);
+    return { data: d, text: `Metagenomic auth [${d.taxonLabel}]: ${d.overallVerdict} (${d.reasons.length} issue(s))` };
+  },
 });
 
 export async function dispatchV5Cli(command: string, flags: V5CliFlags, CliError: CliErrorCtor): Promise<V5CliDispatchResult> {
@@ -339,6 +368,21 @@ export const V5_MCP_TOOLS: readonly V5McpToolSpec[] = Object.freeze([
       descriptor: { type: 'object' }, expectedSha256: S, utf8Content: S,
     }),
   },
+  {
+    name: 'ohge_adna_metagenomic_auth',
+    description:
+      'Authenticate post-mapping ancient metagenomic taxa combining Bamdam LCA k-mer duplicity (total/unique >= 1.0) and expm1-stabilized Lander-Waterman breadth uniformity (De Sanctis et al. 2025) with Guinet et al. (2026) ANI reference-divergence background subtraction for terminal 5p C->T and 3p G->A damage (non-clinical).',
+    inputSchema: mkV5Schema(['info', 'duplicity', 'breadth', 'damage', 'authenticate'], {
+      totalKmers: I, uniqueKmers: I, readCount: I, meanReadLengthBp: N, kmerSize: I,
+      duplicityWarnThreshold: N, duplicityFailThreshold: N,
+      genomeLengthBp: I, alignedBasesBp: N, coveredBasesBp: N, observedBreadth: N,
+      uniformityPassMin: N, uniformityWarnMin: N,
+      aniPercent: N, terminal5pCT: { type: 'object' }, terminal3pGA: { type: 'object' },
+      interiorCT: { type: 'object' }, interiorGA: { type: 'object' },
+      tiTvRatioKappa: N, udgTreatment: S, minExcessDamage: N, minZScore: N,
+      taxonLabel: S, duplicity: { type: 'object' }, breadth: { type: 'object' }, damage: { type: 'object' },
+    }),
+  },
 ]);
 
 export const V5_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
@@ -384,6 +428,13 @@ export const V5_ALLOWED_BY_MODE: V5ModeAllowlistMap = Object.freeze({
     compile: new Set(['mode', 'name', 'description', 'url', 'version', 'datePublished', 'baseUrl', 'epochs', 'worldScopes', 'tracks', 'maxShards', 'dataBiases', 'dataLimitations', 'dataUseCases', 'extraFiles']),
     validate: new Set(['mode', 'descriptor', 'expectedSha256']),
     hash_file: new Set(['mode', 'utf8Content']),
+  },
+  ohge_adna_metagenomic_auth: {
+    info: new Set(['mode']),
+    duplicity: new Set(['mode', 'totalKmers', 'uniqueKmers', 'readCount', 'meanReadLengthBp', 'kmerSize', 'duplicityWarnThreshold', 'duplicityFailThreshold']),
+    breadth: new Set(['mode', 'genomeLengthBp', 'alignedBasesBp', 'coveredBasesBp', 'observedBreadth', 'uniformityPassMin', 'uniformityWarnMin']),
+    damage: new Set(['mode', 'aniPercent', 'terminal5pCT', 'terminal3pGA', 'interiorCT', 'interiorGA', 'tiTvRatioKappa', 'udgTreatment', 'minExcessDamage', 'minZScore']),
+    authenticate: new Set(['mode', 'taxonLabel', 'duplicity', 'breadth', 'damage']),
   },
 });
 
@@ -461,6 +512,14 @@ export async function executeV5McpTool(
       if (typeof args.utf8Content !== 'string') throw new RangeError('hash_file mode requires string "utf8Content".');
       return Object.freeze({ sha256: mod.computeFileObjectSha256(args.utf8Content), guard: mod.CROISSANT_RAI_GUARD });
     }
+  }
+  if (name === 'ohge_adna_metagenomic_auth') {
+    const mod = await import('./adnaMetagenomicAuth.js');
+    if (args.mode === 'info') return { constants: mod.ADNA_METAGENOMIC_AUTH_CONSTANTS, guard: mod.ADNA_METAGENOMIC_AUTH_GUARD, citations: Object.values(mod.ADNA_METAGENOMIC_AUTH_CITATIONS) };
+    if (args.mode === 'duplicity') return mod.scoreBamdamKmerDuplicity(args as unknown as Parameters<typeof mod.scoreBamdamKmerDuplicity>[0]);
+    if (args.mode === 'breadth') return mod.scoreLanderWatermanBreadth(args as unknown as Parameters<typeof mod.scoreLanderWatermanBreadth>[0]);
+    if (args.mode === 'damage') return mod.authenticateDivergenceAdjustedDamage(args as unknown as Parameters<typeof mod.authenticateDivergenceAdjustedDamage>[0]);
+    if (args.mode === 'authenticate') return mod.authenticateMetagenomicTaxon(args as unknown as Parameters<typeof mod.authenticateMetagenomicTaxon>[0]);
   }
   throw new Error(`Unknown V5 MCP tool "${name}"`);
 }

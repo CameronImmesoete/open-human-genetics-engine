@@ -1404,6 +1404,7 @@ export async function runArchaeogeneticsChecks() {
   const mixsIsa = await imp('mixsIsaAuditor.js');
   const bioBco = await imp('biocomputeBco.js');
   const croissantRai = await imp('croissantRai.js');
+  const metaAuth = await imp('adnaMetagenomicAuth.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -1451,6 +1452,7 @@ export async function runArchaeogeneticsChecks() {
     ['MIXS_ISA_CITATIONS', mixsIsa.MIXS_ISA_CITATIONS],
     ['BIOCOMPUTE_BCO_CITATIONS', bioBco.BIOCOMPUTE_BCO_CITATIONS],
     ['CROISSANT_RAI_CITATIONS', croissantRai.CROISSANT_RAI_CITATIONS],
+    ['ADNA_METAGENOMIC_AUTH_CITATIONS', metaAuth.ADNA_METAGENOMIC_AUTH_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {

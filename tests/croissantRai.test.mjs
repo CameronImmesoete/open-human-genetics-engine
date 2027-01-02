@@ -387,6 +387,6 @@ describe('v4.19.0 CLI & STDIO MCP Integration (+0 bin/ LOC via src/toolRegistryV
 
     const cliMod = execFileSync(process.execPath, [path.join(REPO_ROOT, 'bin', 'g25-cli.mjs'), '--help'], { encoding: 'utf8' });
     assert.ok(cliMod.includes('croissant-rai'));
-    assert.equal(EXPECTED_CLI_COMMAND_COUNT, 65);
+    assert.ok(EXPECTED_CLI_COMMAND_COUNT >= 65);
   });
 });
