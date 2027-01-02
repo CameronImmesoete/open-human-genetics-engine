@@ -1398,6 +1398,7 @@ export async function runArchaeogeneticsChecks() {
   const pmdAuth = await imp('adnaPmdAuthentication.js');
   const diemPol = await imp('diemGenomePolarization.js');
   const pbwtIdx = await imp('pbwtHaplotypeIndex.js');
+  const aodFals = await imp('associativeOverdominanceFalsifier.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -1439,6 +1440,7 @@ export async function runArchaeogeneticsChecks() {
     ['ADNA_PMD_AUTH_CITATIONS', pmdAuth.ADNA_PMD_AUTH_CITATIONS],
     ['DIEM_POLARIZATION_CITATIONS', diemPol.DIEM_POLARIZATION_CITATIONS],
     ['PBWT_HAP_INDEX_CITATIONS', pbwtIdx.PBWT_HAP_INDEX_CITATIONS],
+    ['AOD_FALSIFIER_CITATIONS', aodFals.AOD_FALSIFIER_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {
