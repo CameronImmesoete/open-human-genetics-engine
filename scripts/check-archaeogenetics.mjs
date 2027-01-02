@@ -1405,6 +1405,7 @@ export async function runArchaeogeneticsChecks() {
   const bioBco = await imp('biocomputeBco.js');
   const croissantRai = await imp('croissantRai.js');
   const metaAuth = await imp('adnaMetagenomicAuth.js');
+  const pvaMod = await imp('pathogenVirulenceAttenuation.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -1453,6 +1454,7 @@ export async function runArchaeogeneticsChecks() {
     ['BIOCOMPUTE_BCO_CITATIONS', bioBco.BIOCOMPUTE_BCO_CITATIONS],
     ['CROISSANT_RAI_CITATIONS', croissantRai.CROISSANT_RAI_CITATIONS],
     ['ADNA_METAGENOMIC_AUTH_CITATIONS', metaAuth.ADNA_METAGENOMIC_AUTH_CITATIONS],
+    ['PATHOGEN_ATTENUATION_CITATIONS', pvaMod.PATHOGEN_ATTENUATION_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {

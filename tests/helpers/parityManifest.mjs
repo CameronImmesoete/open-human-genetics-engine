@@ -8,11 +8,11 @@
 
 import assert from 'node:assert/strict';
 
-export const EXPECTED_ENGINE_VERSION = '4.20.0';
+export const EXPECTED_ENGINE_VERSION = '4.21.0';
 export const EXPECTED_M89_CORPUS_VERSION = '4.11.0';
-export const EXPECTED_EXPORT_COUNT = 198;
-export const EXPECTED_MCP_TOOL_COUNT = 60;
-export const EXPECTED_CLI_COMMAND_COUNT = 66;
+export const EXPECTED_EXPORT_COUNT = 200;
+export const EXPECTED_MCP_TOOL_COUNT = 61;
+export const EXPECTED_CLI_COMMAND_COUNT = 67;
 export const EXPECTED_DATASET_LICENSE_COUNT = 56;
 
 export const NON_PRIOR59_DIST_FILES = Object.freeze([
@@ -33,7 +33,7 @@ export const NON_PRIOR59_DIST_FILES = Object.freeze([
   'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
   'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
   'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
-  'diemGenomePolarization.js', 'toolRegistryV5.js', 'pbwtHaplotypeIndex.js', 'associativeOverdominanceFalsifier.js', 'ga4ghDuoAuditor.js', 'personalizedPangenomeSampler.js', 'mixsIsaAuditor.js', 'biocomputeBco.js', 'croissantRai.js', 'adnaMetagenomicAuth.js',
+  'diemGenomePolarization.js', 'toolRegistryV5.js', 'pbwtHaplotypeIndex.js', 'associativeOverdominanceFalsifier.js', 'ga4ghDuoAuditor.js', 'personalizedPangenomeSampler.js', 'mixsIsaAuditor.js', 'biocomputeBco.js', 'croissantRai.js', 'adnaMetagenomicAuth.js', 'pathogenVirulenceAttenuation.js',
 ]);
 
 export const NON_PRIOR59_DIST_FILE_SET = new Set(NON_PRIOR59_DIST_FILES);
