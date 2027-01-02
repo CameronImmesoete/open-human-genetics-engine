@@ -218,6 +218,46 @@ describe('v4.18.0 IEEE 2791-2020 BioCompute Object (BCO v1.4.2) Compilation, JCS
     const bigVal = bco.validateBioComputeBco(bigDoc);
     assert.equal(bigVal.valid, true);
     assert.equal(bigVal.verifiedEtag, true);
+
+    // Fractional-second RFC 3339 ordering ('.' < 'Z' ASCII trap): valid chronological passes, inverted fails
+    const recomputeEtag = (doc) => prov.sha256Utf8Hex(prov.canonicalizeJson({
+      provenance_domain: doc.provenance_domain, usability_domain: doc.usability_domain,
+      description_domain: doc.description_domain, execution_domain: doc.execution_domain,
+      parametric_domain: doc.parametric_domain, io_domain: doc.io_domain, error_domain: doc.error_domain,
+    }));
+    const validFrac = { ...baseDoc, provenance_domain: { ...baseDoc.provenance_domain, created: '2027-01-01T00:00:00Z', modified: '2027-01-01T00:00:00.500Z' } };
+    validFrac.etag = recomputeEtag(validFrac);
+    assert.equal(bco.validateBioComputeBco(validFrac).valid, true);
+    const invFrac = { ...baseDoc, provenance_domain: { ...baseDoc.provenance_domain, created: '2027-01-01T00:00:00.999Z', modified: '2027-01-01T00:00:00Z' } };
+    invFrac.etag = recomputeEtag(invFrac);
+    assert.equal(bco.validateBioComputeBco(invFrac).valid, false);
+
+    // Nested-key email redaction round-trips cleanly; >128-char key, >64-char version, and sensitive objectId fail closed
+    const nestedKeyEmail = ['nested_user', 'example.org'].join('@');
+    const nestedKeyDoc = bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'nested-key', parameters: { nested: { [nestedKeyEmail]: 1 } }, outputPayload: { ok: true }, generatedAtUtc: '2027-01-01T00:00:00Z' },
+      name: 'Nested Key Hygiene', usabilityStatements: ['Redacts nested object keys.'],
+      contributors: [{ name: 'Maintainer', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    });
+    assert.equal(JSON.stringify(nestedKeyDoc).includes('nested_user'), false);
+    assert.equal(bco.validateBioComputeBco(nestedKeyDoc).valid, true);
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'long-key', parameters: { ['k'.repeat(130)]: 1 }, outputPayload: { ok: true } },
+      name: 'Long Key', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    }), RangeError);
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'long-ver', parameters: { a: 1 }, outputPayload: { ok: true } },
+      name: 'Long Ver', version: 'v'.repeat(70), usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    }), RangeError);
+    assert.throws(() => bco.compileBioComputeBco({
+      provenanceOptions: { surface: 'library', operation: 'bad-oid', parameters: { a: 1 }, outputPayload: { ok: true } },
+      objectId: 'https://example.org/bco/' + nestedKeyEmail,
+      name: 'Bad OID', usabilityStatements: ['Test'], contributors: [{ name: 'A', contribution: ['authoredBy'] }],
+      empiricalError: { e: 0 }, algorithmicError: { a: 0 },
+    }), RangeError);
   });
 });
 

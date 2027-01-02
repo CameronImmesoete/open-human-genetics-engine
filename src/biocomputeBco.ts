@@ -145,13 +145,17 @@ function sanitizeErrorRecord(raw: unknown, label: string): Readonly<Record<strin
   }
   return Object.freeze(out);
 }
+function isCleanHttpsUrl(u: unknown): u is string {
+  return isSafeString(u) && HTTPS_URL_RE.test(u) && typeof sanitizeProvenanceParameters({ v: u }).v === 'string';
+}
 function flattenParametric(prefix: string, rec: Readonly<Record<string, unknown>>, out: { param: string; value: string; step: string }[]): void {
   for (const k of Object.keys(rec).sort(cmpStr)) {
     if (out.length >= BIOCOMPUTE_BCO_CONSTANTS.maxParametricEntries) throw new RangeError('parametric_domain exceeds maxParametricEntries.');
-    const v = rec[k];
-    let valStr = typeof v === 'string' ? v : canonicalizeJson(v);
-    if (valStr.length > BIOCOMPUTE_BCO_CONSTANTS.maxTextLength) valStr = canonicalizeJson(sanitizeProvenanceParameters({ v: valStr }).v);
-    out.push(Object.freeze({ param: prefix ? `${prefix}.${k}` : k, value: valStr, step: '1' }));
+    const param = prefix ? `${prefix}.${k}` : k;
+    if (!isSafeString(param, 128) || typeof sanitizeProvenanceParameters({ v: param }).v !== 'string') throw new RangeError(`Invalid or sensitive parametric key "${param.slice(0, 32)}".`);
+    const v = rec[k]; const rawStr = typeof v === 'string' ? v : canonicalizeJson(v);
+    const clean = sanitizeProvenanceParameters({ v: rawStr }).v;
+    out.push(Object.freeze({ param, value: typeof clean === 'string' ? clean : canonicalizeJson(clean), step: '1' }));
   }
 }
 function computeBcoEtag(body: Record<string, unknown>): string {
@@ -170,18 +174,16 @@ export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioCompu
     const vr = verifyProvenanceEnvelope(input.envelope);
     if (!vr.ok) throw new RangeError(`Invalid OhgeProvenanceEnvelope: ${vr.errors.join('; ')}`);
     env = input.envelope;
-  } else {
-    env = buildProvenanceEnvelope({ ...input.provenanceOptions!, format: 'prov' });
-  }
-  if (!isSafeString(env.engine.packageName, 128) || !isSafeString(env.engine.version, 64) || !HTTPS_URL_RE.test(env.engine.spdxLicenseUrl) || !HTTPS_URL_RE.test(env.engine.repositoryUrl)) {
+  } else env = buildProvenanceEnvelope({ ...input.provenanceOptions!, format: 'prov' });
+  if (!isSafeString(env.engine.packageName, 128) || !isSafeString(env.engine.version, 64) || !isCleanHttpsUrl(env.engine.spdxLicenseUrl) || !isCleanHttpsUrl(env.engine.repositoryUrl)) {
     throw new RangeError('Invalid provenance envelope engine metadata.');
   }
   const ts = normalizeProvenanceTimestamp(env.generatedAtUtc).generatedAtUtc;
   const name = assertCleanViaProvenance('name', input.name);
   const version = input.version === undefined ? env.engine.version : assertCleanViaProvenance('version', input.version);
+  if (!isSafeString(version, 64)) throw new RangeError('version must be 1..64 safe characters.');
   const objectId = input.objectId === undefined ? `https://immesoete.cam/genetics/bco/${env.runId}` : input.objectId;
-  if (!isSafeString(objectId) || !HTTPS_URL_RE.test(objectId)) throw new RangeError('objectId must be a valid HTTPS URL.');
-
+  if (!isCleanHttpsUrl(objectId)) throw new RangeError('objectId must be a valid clean HTTPS URL.');
   if (!Array.isArray(input.usabilityStatements) || input.usabilityStatements.length === 0 || input.usabilityStatements.length >= BIOCOMPUTE_BCO_CONSTANTS.maxUsabilityEntries) {
     throw new RangeError('usabilityStatements must contain 1..63 entries.');
   }
@@ -190,7 +192,6 @@ export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioCompu
     const clean = assertCleanViaProvenance(`usabilityStatements[${i}]`, input.usabilityStatements[i]);
     if (clean !== NON_CLINICAL_BCO_USABILITY_NOTICE) usability.push(clean);
   }
-
   if (!Array.isArray(input.contributors) || input.contributors.length === 0 || input.contributors.length > BIOCOMPUTE_BCO_CONSTANTS.maxContributors) {
     throw new RangeError(`contributors must contain 1..${BIOCOMPUTE_BCO_CONSTANTS.maxContributors} entries.`);
   }
@@ -215,7 +216,6 @@ export function compileBioComputeBco(input: CompileBioComputeBcoInput): BioCompu
     }
     contributors.push(Object.freeze(entry));
   }
-
   const rawKw = input.keywords ?? ['population-genetics', 'reproducibility', env.operation];
   if (!Array.isArray(rawKw) || rawKw.length === 0 || rawKw.length > BIOCOMPUTE_BCO_CONSTANTS.maxKeywords) throw new RangeError('keywords must contain 1..64 entries.');
   const keywords = Object.freeze([...new Set(rawKw.map((k, i) => assertCleanViaProvenance(`keywords[${i}]`, k)))].sort(cmpStr));
@@ -321,7 +321,7 @@ export function validateBioComputeBco(raw: unknown): ValidateBioComputeBcoResult
       try {
         const cTs = normalizeProvenanceTimestamp(pd.created).generatedAtUtc;
         const mTs = normalizeProvenanceTimestamp(pd.modified).generatedAtUtc;
-        if (cTs !== pd.created || mTs !== pd.modified || cTs > mTs) errors.push('provenance_domain.created/modified non-canonical or inverted.');
+        if (cTs !== pd.created || mTs !== pd.modified || Date.parse(cTs) > Date.parse(mTs)) errors.push('provenance_domain.created/modified non-canonical or inverted.');
       } catch { errors.push('Invalid RFC 3339 UTC created/modified timestamps.'); }
     }
     if (!Array.isArray(pd.contributors) || pd.contributors.length === 0 || pd.contributors.length > BIOCOMPUTE_BCO_CONSTANTS.maxContributors) {
