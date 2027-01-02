@@ -75,16 +75,19 @@ function parseV5JsonFlag(raw: unknown, flag: string, CliError: CliErrorCtor): un
 export const V5_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   'diem-genome-polarization',
   'pbwt-haplotype-index',
+  'associative-overdominance-falsifier',
 ]);
 
 export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
   'diem-genome-polarization': new Set(['mode', 'input-json']),
   'pbwt-haplotype-index': new Set(['mode', 'input-json']),
+  'associative-overdominance-falsifier': new Set(['mode', 'input-json']),
 });
 
 export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
   '  diem-genome-polarization          Lazy Setter 2026 reference-free EM genome polarization (diem) & exact M(eps)^-1 SFS unfolding audit (--mode info|polarize|sfs-forward|sfs-invert --input-json <json>)',
   '  pbwt-haplotype-index              Lazy bit-packed O(M*N) PBWT L-long & Durbin Alg 5 set-maximal matcher + seeded RaPID2 error-tolerant IBD (--mode info|long-matches|set-maximal|rapid2-ibd --input-json <json>)',
+  '  associative-overdominance-falsifier Lazy BGS->AOD sign-flip classifier, exact 2-locus repulsion POD solver, & balancing-selection falsifier (--mode info|regime|pod|scorecard --input-json <json>)',
 ]);
 
 export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.freeze({
@@ -137,6 +140,28 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     const d = mod.detectRapid2Ibd(idx, p as unknown as Parameters<typeof mod.detectRapid2Ibd>[1]);
     return { data: d, text: `RaPID2 IBD segments (>=${d.minLengthCm} cM): ${d.segments.length} (FP bound=${d.analyticalFalsePositiveBound.toExponential(2)})` };
   },
+  'associative-overdominance-falsifier': async (flags, CliError) => {
+    const mod = await import('./associativeOverdominanceFalsifier.js');
+    const mode = String(flags.mode ?? 'info');
+    if (mode === 'info') {
+      const data = { constants: mod.AOD_FALSIFIER_CONSTANTS, guard: mod.AOD_FALSIFIER_GUARD, citations: Object.values(mod.AOD_FALSIFIER_CITATIONS) };
+      return { data, text: 'AOD/POD vs balancing-selection falsifier (general BGS/F_ST carved out)' };
+    }
+    if (mode !== 'regime' && mode !== 'pod' && mode !== 'scorecard') {
+      throw new CliError(`Invalid mode "${mode}" for associative-overdominance-falsifier`, 'INVALID_ARGUMENT');
+    }
+    const p = parseV5JsonFlag(flags['input-json'], 'input-json', CliError);
+    if (mode === 'regime') {
+      const d = mod.classifyBgsToAodRegime(p as Parameters<typeof mod.classifyBgsToAodRegime>[0]);
+      return { data: d, text: `BGS->AOD regime=${d.regime} (B_eff=${d.bEff.toFixed(4)}, HRI_warn=${d.intermediateHriUncertaintyBand})` };
+    }
+    if (mode === 'pod') {
+      const d = mod.solveTwoLocusPod(p as Parameters<typeof mod.solveTwoLocusPod>[0]);
+      return { data: d, text: `2-locus POD: persists=${d.polymorphismPersists}, r_crit=${d.criticalRecombinationRCrit.toFixed(5)}, p_final=${d.finalFreqAb.toFixed(4)}` };
+    }
+    const d = mod.scoreBalancingSelectionFalsifier(p as Parameters<typeof mod.scoreBalancingSelectionFalsifier>[0]);
+    return { data: d, text: `Falsifier verdict=${d.verdict} (AOD=${d.aodPodArtifactScore}, Bal=${d.trueBalancingSupportScore})` };
+  },
 });
 
 export async function dispatchV5Cli(command: string, flags: V5CliFlags, CliError: CliErrorCtor): Promise<V5CliDispatchResult> {
@@ -183,6 +208,18 @@ export const V5_MCP_TOOLS: readonly V5McpToolSpec[] = Object.freeze([
       genotypingErrorRate: N, seed: I, maxSegments: I,
     }),
   },
+  {
+    name: 'ohge_associative_overdominance_falsifier',
+    description:
+      'Classify structured-population recessive BGS->AOD sign-flip regimes (asymptotic diffusion approximation with intermediate HRI caution for 0.25<=Ne*s*h<=2.5; general BGS/island F_ST carved out), solve exact 2-locus repulsion POD recurrence & Jacobian stability (r_crit=s*(1-2h)/2), and score true balancing selection vs AOD/POD artifacts (non-clinical).',
+    inputSchema: mkV5Schema(['info', 'regime', 'pod', 'scorecard'], {
+      recombinationRateR: N, deleteriousMutationRateUd: N, selectionCoeffS: N, dominanceH: N,
+      effectiveSizeNe: N, migrationRateM: N, initialFreqAb: N, generations: I,
+      neutralExpectedHeterozygosity: N, piRatio: N, tajimasD: N, recombinationCmPerMb: N,
+      deleteriousVariantDensityPerMb: N, genomeMeanDeleteriousDensityPerMb: N,
+      rohetInflationRatio: N, transSpeciesPolymorphism: { type: 'boolean' },
+    }),
+  },
 ]);
 
 export const V5_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
@@ -204,6 +241,12 @@ export const V5_ALLOWED_BY_MODE: V5ModeAllowlistMap = Object.freeze({
     long_matches: new Set(['mode', 'haplotypes', 'haplotypeIds', 'positionsCm', 'context', 'minLengthSites', 'maxMatches']),
     set_maximal: new Set(['mode', 'haplotypes', 'haplotypeIds', 'positionsCm', 'context', 'query', 'minLengthSites']),
     rapid2_ibd: new Set(['mode', 'haplotypes', 'haplotypeIds', 'positionsCm', 'context', 'minLengthCm', 'numProjections', 'windowSites', 'consensusThreshold', 'genotypingErrorRate', 'seed', 'maxSegments']),
+  },
+  ohge_associative_overdominance_falsifier: {
+    info: new Set(['mode']),
+    regime: new Set(['mode', 'recombinationRateR', 'deleteriousMutationRateUd', 'selectionCoeffS', 'dominanceH', 'effectiveSizeNe', 'migrationRateM']),
+    pod: new Set(['mode', 'selectionCoeffS', 'dominanceH', 'recombinationRateR', 'initialFreqAb', 'generations', 'neutralExpectedHeterozygosity']),
+    scorecard: new Set(['mode', 'piRatio', 'tajimasD', 'recombinationCmPerMb', 'deleteriousVariantDensityPerMb', 'genomeMeanDeleteriousDensityPerMb', 'rohetInflationRatio', 'transSpeciesPolymorphism']),
   },
 });
 
@@ -241,6 +284,13 @@ export async function executeV5McpTool(
     if (args.mode === 'long_matches') return mod.findPbwtLongMatches(idx, args as unknown as Parameters<typeof mod.findPbwtLongMatches>[1]);
     if (args.mode === 'set_maximal') return mod.queryPbwtSetMaximal(idx, args as unknown as Parameters<typeof mod.queryPbwtSetMaximal>[1]);
     if (args.mode === 'rapid2_ibd') return mod.detectRapid2Ibd(idx, args as unknown as Parameters<typeof mod.detectRapid2Ibd>[1]);
+  }
+  if (name === 'ohge_associative_overdominance_falsifier') {
+    const mod = await import('./associativeOverdominanceFalsifier.js');
+    if (args.mode === 'info') return { constants: mod.AOD_FALSIFIER_CONSTANTS, guard: mod.AOD_FALSIFIER_GUARD, citations: Object.values(mod.AOD_FALSIFIER_CITATIONS) };
+    if (args.mode === 'regime') return mod.classifyBgsToAodRegime(args as unknown as Parameters<typeof mod.classifyBgsToAodRegime>[0]);
+    if (args.mode === 'pod') return mod.solveTwoLocusPod(args as unknown as Parameters<typeof mod.solveTwoLocusPod>[0]);
+    if (args.mode === 'scorecard') return mod.scoreBalancingSelectionFalsifier(args as unknown as Parameters<typeof mod.scoreBalancingSelectionFalsifier>[0]);
   }
   throw new Error(`Unknown V5 MCP tool "${name}"`);
 }
