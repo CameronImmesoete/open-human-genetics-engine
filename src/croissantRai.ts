@@ -226,7 +226,7 @@ export function compileCroissantRaiDescriptor(input: CompileCroissantRaiInput = 
     ...(sz !== undefined && Number.isInteger(sz) && sz >= 0 ? { contentSize: `${z0(sz)} B` } : {}),
   });
   const distribution: CroissantDistributionItem[] = [mkFile('file/shared-dict', manifest.sharedDict.shardPath, 'Shared compressed string dictionary for M89 .ohge v2 columnar shards.', `${normalizedBase}${manifest.sharedDict.shardPath}`, CROISSANT_OHGE_V2_MEDIA_TYPE, manifest.sharedDict.sha256File, manifest.sharedDict.ohgeFileBytes)];
-  const seenFileIds = new Set<string>(['file/shared-dict']);
+  const seenFileIds = new Set<string>(['file/shared-dict', 'fileset/m89-ohge-v2']);
   const shardFileRefs: { readonly '@id': string }[] = [];
   for (const s of shards) {
     const fid = `file/${s.shardPath}`;
@@ -250,10 +250,19 @@ export function compileCroissantRaiDescriptor(input: CompileCroissantRaiInput = 
   }
   const fileObjectCount = distribution.length;
   distribution.push({ '@type': 'cr:FileSet', '@id': 'fileset/m89-ohge-v2', name: 'm89_ohge_v2_shards', description: `All ${shards.length} selected OpenPCA-25 .ohge v2 columnar shard files.`, containedIn: shardFileRefs, encodingFormat: CROISSANT_OHGE_V2_MEDIA_TYPE, includes: '*.ohge' });
-  const basis = manifest.openPca25Basis, basisId = basis?.paneReferencePanelId ?? 'openpca25_1kgp_hgdp_sgdp_v1';
+  const basis = manifest.openPca25Basis, openBasisId = basis?.paneReferencePanelId ?? 'openpca25_1kgp_hgdp_sgdp_v1';
+  const mapBasisId = (s: M89ShardManifestEntry): string => (s.basisKind === 'open_pane_25d' ? openBasisId : s.basisKind);
+  const basisRows: Record<string, string | number | boolean>[] = [], seenBasis = new Set<string>();
+  for (const s of shards) {
+    const bid = mapBasisId(s); if (seenBasis.has(bid)) continue; seenBasis.add(bid);
+    basisRows.push(s.basisKind === 'open_pane_25d'
+      ? { basis_id: bid, basis_sha256: basis?.paneBasisSha256 ?? '0'.repeat(64), sample_count: z0(basis?.paneSampleCount ?? 2247), snp_count: z0(basis?.snpCount ?? 250856), dimensions: z0(basis?.dimensions ?? 25), scale_mode: basis?.paneScaleMode ?? 'unit_sum_rms_normalized' }
+      : { basis_id: bid, basis_sha256: 'none_segregated_non_openpca25_basis', sample_count: 0, snp_count: 0, dimensions: z0(s.vectorDims), scale_mode: `segregated_${s.basisKind}` });
+  }
+  basisRows.sort((a, b) => cmpStr(String(a.basis_id), String(b.basis_id)));
   const recordSet: CroissantRecordSet[] = [
-    { '@type': 'cr:RecordSet', '@id': 'rs/basis', name: 'openpca25_reference_basis', description: 'Frozen Sovereign Apache-2.0 OpenPCA-25 reference panel basis metadata.', key: [{ '@id': 'rs/basis/basis_id' }], field: buildFields('rs/basis', BASIS_FIELDS), data: [{ basis_id: basisId, basis_sha256: basis?.paneBasisSha256 ?? '0'.repeat(64), sample_count: z0(basis?.paneSampleCount ?? 2247), snp_count: z0(basis?.snpCount ?? 250856), dimensions: z0(basis?.dimensions ?? 25), scale_mode: basis?.paneScaleMode ?? 'unit_sum_rms_normalized' }] },
-    { '@type': 'cr:RecordSet', '@id': 'rs/shards', name: 'm89_shard_catalog', description: 'Per-shard manifest index with integrity digests, counts, and foreign key to rs/basis.', key: [{ '@id': 'rs/shards/shard_id' }], field: buildFields('rs/shards', SHARD_FIELDS), data: shards.map(s => ({ shard_id: s.shardPath, file_id: `file/${s.shardPath}`, basis_id: basisId, track: s.track, epoch: s.epoch, world_scope: s.worldScope, rows: z0(s.rows), individuals: z0(s.individuals), effective_n: z0(s.effectiveN), sha256_file: s.sha256File })) },
+    { '@type': 'cr:RecordSet', '@id': 'rs/basis', name: 'openpca25_reference_basis', description: 'Segregated 25D coordinate reference basis metadata (OpenPCA-25 vs legacy bases).', key: [{ '@id': 'rs/basis/basis_id' }], field: buildFields('rs/basis', BASIS_FIELDS), data: basisRows },
+    { '@type': 'cr:RecordSet', '@id': 'rs/shards', name: 'm89_shard_catalog', description: 'Per-shard manifest index with integrity digests, counts, and foreign key to rs/basis.', key: [{ '@id': 'rs/shards/shard_id' }], field: buildFields('rs/shards', SHARD_FIELDS), data: shards.map(s => ({ shard_id: s.shardPath, file_id: `file/${s.shardPath}`, basis_id: mapBasisId(s), track: s.track, epoch: s.epoch, world_scope: s.worldScope, rows: z0(s.rows), individuals: z0(s.individuals), effective_n: z0(s.effectiveN), sha256_file: s.sha256File })) },
     { '@type': 'cr:RecordSet', '@id': 'rs/cohorts', name: 'm89_openpca25_cohorts', description: 'Columnar .ohge v2 ancient and modern population cohort records linked to rs/shards and rs/basis.', key: [{ '@id': 'rs/cohorts/cohort_id' }], field: buildFields('rs/cohorts', COHORT_FIELDS, 'fileset/m89-ohge-v2') },
   ];
   const dataBiases = deriveManifestDataBiases(manifest, input.dataBiases);
@@ -389,7 +398,9 @@ export function validateCroissantRaiDescriptor(doc: unknown, options: ValidateCr
       else foreignKeyCount++;
     }
   }
-  if (options.expectedSha256 !== undefined) {
+  if (options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options))) {
+    errors.push('options must be a plain object.');
+  } else if (options?.expectedSha256 !== undefined) {
     if (typeof options.expectedSha256 !== 'string' || !SHA256_RE.test(options.expectedSha256)) errors.push('expectedSha256 must be 64 lowercase hex.');
     else { try { const actual = computeCroissantDescriptorSha256(doc); verifiedSha256 = actual === options.expectedSha256; if (!verifiedSha256) errors.push(`Descriptor SHA-256 mismatch: expected ${options.expectedSha256}, computed ${actual}.`); } catch (err) { errors.push(`Failed to canonicalize/hash descriptor: ${err instanceof Error ? err.message : String(err)}`); } }
   }

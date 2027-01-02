@@ -140,11 +140,17 @@ describe('v4.19.0 MLCommons Croissant v1.0 + RAI v1.0 Compilation, ohgeCrypto SH
     assert.equal(croissant.computeFileObjectSha256(new Uint8Array([1, 2, 3, 4])),
       crypto.createHash('sha256').update(Buffer.from([1, 2, 3, 4])).digest('hex'));
 
-    // Verify RecordSets, typed Fields, keys, and foreign keys
+    // Verify RecordSets, typed Fields, keys, segregated Track A vs Track B basis rows, and foreign keys
     assert.equal(doc.recordSet.length, 3);
     const rsIds = doc.recordSet.map(r => r['@id']);
     assert.deepEqual(rsIds, ['rs/basis', 'rs/shards', 'rs/cohorts']);
     assert.equal(res1.summary.foreignKeyCount, 3);
+    const basisIds = doc.recordSet[0].data.map(r => r.basis_id);
+    assert.deepEqual(basisIds, ['official_g25_25d', 'openpca25_1kgp_hgdp_sgdp_v1']);
+    const trackARows = doc.recordSet[1].data.filter(r => r.track === 'track_a');
+    const trackBRows = doc.recordSet[1].data.filter(r => r.track === 'track_b');
+    assert.ok(trackARows.length > 0 && trackARows.every(r => r.basis_id === 'official_g25_25d'));
+    assert.ok(trackBRows.length > 0 && trackBRows.every(r => r.basis_id === 'openpca25_1kgp_hgdp_sgdp_v1'));
 
     // Manifest-derived + caller-supplied rai:dataBiases
     assert.ok(doc['rai:dataBiases'].length >= 4);
@@ -169,10 +175,17 @@ describe('v4.19.0 MLCommons Croissant v1.0 + RAI v1.0 Compilation, ohgeCrypto SH
       maxShards: 4,
     });
     assert.ok(filtered.summary.shardCount >= 1 && filtered.summary.shardCount <= 4);
+    assert.deepEqual(filtered.descriptor.recordSet[0].data.map(r => r.basis_id), ['official_g25_25d']);
+    assert.ok(filtered.descriptor.recordSet[1].data.every(r => r.basis_id === 'official_g25_25d'));
     const val = croissant.validateCroissantRaiDescriptor(filtered.descriptor, { expectedSha256: filtered.descriptorSha256 });
     assert.equal(val.valid, true);
+    assert.equal(croissant.validateCroissantRaiDescriptor(filtered.descriptor, null).valid, false);
 
-    // Rejects OS paths, emails, secrets, and empty filter results fail-closed
+    // Rejects reserved FileSet ID collision, OS paths, emails, secrets, and invalid filters fail-closed
+    assert.throws(() => croissant.compileCroissantRaiDescriptor({
+      maxShards: 1,
+      extraFiles: [{ id: 'fileset/m89-ohge-v2', name: 'x', description: 'x', contentUrl: 'https://example.org/x', encodingFormat: 'text/plain', utf8Content: 'x' }],
+    }), RangeError);
     const synthPath = ['C:', 'Us' + 'ers', 'synth_tester', 'data.ohge'].join('\\');
     const synthEmail = ['synth_tester', 'example.org'].join('@');
     assert.throws(() => croissant.compileCroissantRaiDescriptor({ dataBiases: [`Bias at ${synthPath}`] }), RangeError);
