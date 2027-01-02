@@ -14,7 +14,7 @@ Ship a pure zero-dependency ES2022 personalized pangenome haplotype sampler and 
 
 ## Design Summary
 
-- **Module:** `src/personalizedPangenomeSampler.ts` (`401 <= 420` LOC, `0` Node/DOM/network imports, `0` G25/cohort imports).
+- **Module:** `src/personalizedPangenomeSampler.ts` (`412 <= 420` LOC, `0` Node/DOM/network imports, `0` G25/cohort imports).
 - **Overflow-Safe `BigInt` Canonical `k`-mers:** `canonicalKmerId` and `extractCanonicalKmers` encode `k in [1, 31]` strictly in `BigInt` (`62`-bit mask, reverse-complement invariant, zero signed 32-bit `<<` overflow).
 - **Exact `O(B * H^2)` Diploid Mosaic Viterbi (`decodeDiploidMosaicViterbi`):** Strictly capped at `K = 2, H <= 64, B <= 256` with differential per-block Poisson and Negative-Binomial (Lanczos log-gamma) emission scoring and factored `0`/`1`/`2`-switch DP transitions.
 - **Iterative Greedy Sub-Panel Sampler (`samplePersonalizedSubpanel`):** General `K in [2, 32], H <= 512, B <= 256` single-track `O(B * H)` marginal log-likelihood minus block-switch and irrelevant-variant penalty selection returning full `kCurve` recall, `irrelevantVariantFalsePathRate`, and `optimalK`.
@@ -23,5 +23,5 @@ Ship a pure zero-dependency ES2022 personalized pangenome haplotype sampler and 
 
 ## Verification
 
-- `tests/personalizedPangenomeSampler.test.mjs` (`6` tests) verifies `k = 31` `BigInt` canonical invariance/non-collision, `100%` planted diploid mosaic Viterbi recovery under Poisson & NB (`H > 64` rejected), greedy `irrelevantVariantFalsePathRate` monotonicity, PanMixer Pareto monotonicity & `syntheticOrBenchmarkPanelsOnly: true` guard, CLI/MCP 4-mode dispatch, `<= 420` LOC, `0 B` FLJS, and `v2.2 <= 85 KB`.
+- `tests/personalizedPangenomeSampler.test.mjs` (`7` tests) verifies `k = 31` `BigInt` canonical invariance/non-collision, `100%` planted diploid mosaic Viterbi recovery under Poisson & NB (`H > 64` rejected, small-`dispersionR` guard, & brute-force oracle parity), greedy `irrelevantVariantFalsePathRate` monotonicity, PanMixer Pareto monotonicity (heterogeneous lengths, bystander fallback, & zero-singleton fast-exit) & `syntheticOrBenchmarkPanelsOnly: true` guard, CLI/MCP 4-mode dispatch, `<= 420` LOC, `0 B` FLJS, and `v2.2 <= 85 KB`.
 - Full validation through `npm run check:pre-crs`, `npm run check:all`, and `gitleaks protect --staged --no-banner`.

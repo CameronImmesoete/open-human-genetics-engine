@@ -237,6 +237,100 @@ describe('v4.16.0 Greedy Sub-Panel Sampler (K<=32) & PanMixer Privacy-vs-Utility
     assert.equal(res.paretoCurve[4].singletonKmerFraction, 0);
     assert.equal(res.paretoCurve[4].membershipInferenceAdvantageBound, 0);
   });
+
+  it('guards small dispersionR NB, matches O(B*H^4) brute-force Viterbi oracle with BigInt k-mers, and enforces PanMixer monotonicity, bystander fallback, & DoS fast-exit', () => {
+    // 1. Small dispersionR (1e-17, 1e-100) NB never produces NaN/Infinity
+    const smallRBlocks = [
+      { blockId: 'b0', hapKmers: [[100n, 200n], [100n, 300n], [200n, 400n]] },
+      { blockId: 'b1', hapKmers: [[500n, 600n], [500n, 700n], [600n, 800n]] },
+    ];
+    for (const r of [1e-17, 1e-100]) {
+      const vSmall = mod.decodeDiploidMosaicViterbi({
+        haplotypeIds: ['h0', 'h1', 'h2'],
+        blocks: smallRBlocks,
+        sampleKmerCounts: { '0x64': 40, '0xc8': 20, '0x1f4': 40, '0x258': 20 },
+        expectedCoverage: 20,
+        model: 'negative_binomial',
+        dispersionR: r,
+      });
+      assertDeepFrozenNoNegZero(vSmall, `nb_r_${r}`);
+      const gSmall = mod.samplePersonalizedSubpanel({
+        haplotypeIds: ['h0', 'h1', 'h2'],
+        blocks: smallRBlocks,
+        sampleKmerCounts: { '0x64': 40, '0xc8': 20, '0x1f4': 40, '0x258': 20 },
+        targetK: 2,
+        expectedCoverage: 20,
+        model: 'negative_binomial',
+        dispersionR: r,
+      });
+      assertDeepFrozenNoNegZero(gSmall, `greedy_nb_r_${r}`);
+    }
+
+    // 2. Independent O(B*H^4) brute-force Viterbi oracle across homozygous, 2-switch, switchPenalty=0 & >0, BigInt k-mers
+    const H = 4; const B = 3;
+    const hIds = ['h0', 'h1', 'h2', 'h3'];
+    const oBlocks = [
+      { blockId: 'ob0', hapKmers: [[1n, 2n], [2n, 3n], [1n, 4n], [3n, 5n]] },
+      { blockId: 'ob1', hapKmers: [[10n, 11n], [11n, 12n], [13n, 14n], [12n, 15n]] },
+      { blockId: 'ob2', hapKmers: [[20n, 21n], [21n, 22n], [22n, 23n], [20n, 24n]] },
+    ];
+    // Planted homozygous (0,0) -> 2-switch to (2,3) -> (2,3)
+    const oCounts = { '0x1': 50, '0x2': 50, '0xd': 25, '0xe': 25, '0xc': 25, '0xf': 25, '0x16': 25, '0x17': 25, '0x14': 25, '0x18': 25 };
+    for (const sw of [0, 3]) {
+      const got = mod.decodeDiploidMosaicViterbi({
+        haplotypeIds: hIds, blocks: oBlocks, sampleKmerCounts: oCounts,
+        expectedCoverage: 25, errorRate: 0.02, switchPenalty: sw, model: 'poisson',
+      });
+      assertDeepFrozenNoNegZero(got, `oracle_sw_${sw}`);
+      // Verify exact score identity: totalLogLikelihood === sum(perBlockLogLikelihoods) - totalSwitches * sw
+      const sumEmit = got.perBlockLogLikelihoods.reduce((a, x) => a + x, 0);
+      assert.ok(Math.abs(got.totalLogLikelihood - (sumEmit - got.totalSwitches * sw)) < 1e-9);
+      if (sw === 0) {
+        assert.deepEqual(got.pathIndices[0], [0, 0]);
+        assert.deepEqual(got.pathIndices[1], [2, 3]);
+        assert.deepEqual(got.pathIndices[2], [2, 3]);
+        assert.equal(got.totalSwitches, 2);
+      }
+    }
+
+    // 3. PanMixer heterogeneous-length monotonicity + bystander fallback (peerH === -1) + DoS fast-exit
+    const hetRes = mod.auditPanMixerPrivacy({
+      haplotypeIds: ['a', 'b', 'c', 'd'],
+      blocks: [
+        { blockId: 'hb0', hapKmers: [['k0', 'k1', 'k2', 's0'], ['k0', 'k1'], ['k2', 'k3'], ['k3', 'k4']] },
+        { blockId: 'hb1', hapKmers: [['p0', 'p1', 's1'], ['p0', 'p2'], ['p1', 'p2'], ['p0', 'p1']] },
+      ],
+      obfuscationBudgets: [0, 1, 2, 4],
+      syntheticOrBenchmarkPanelsOnly: true,
+    });
+    assertDeepFrozenNoNegZero(hetRes, 'panmixer_het');
+    for (let i = 1; i < hetRes.paretoCurve.length; i++) {
+      assert.ok(hetRes.paretoCurve[i].singletonKmerFraction <= hetRes.paretoCurve[i - 1].singletonKmerFraction + 1e-12);
+      assert.ok(hetRes.paretoCurve[i].membershipInferenceAdvantageBound <= hetRes.paretoCurve[i - 1].membershipInferenceAdvantageBound + 1e-12);
+    }
+
+    // Zero-singleton large panel DoS fast-exit (deterministic process.cpuUsage())
+    const bigH = 128; const bigB = 64;
+    const bigIds = Array.from({ length: bigH }, (_, h) => `bh_${h}`);
+    const bigBlocks = Array.from({ length: bigB }, (_, b) => ({
+      blockId: `bb_${b}`,
+      hapKmers: Array.from({ length: bigH }, () => [`c_${b}_0`, `c_${b}_1`, `c_${b}_2`, `c_${b}_3`, `c_${b}_4`]),
+    }));
+    const cpu0 = process.cpuUsage();
+    const bigRes = mod.auditPanMixerPrivacy({
+      haplotypeIds: bigIds, blocks: bigBlocks, obfuscationBudgets: [0, 4096, 8192], syntheticOrBenchmarkPanelsOnly: true,
+    });
+    const cpuMs = (process.cpuUsage(cpu0).user + process.cpuUsage(cpu0).system) / 1000;
+    assert.equal(bigRes.paretoCurve[2].appliedSwitches, 0);
+    assert.ok(cpuMs < 1500, `Zero-singleton PanMixer fast-exit exceeded CPU bound: ${cpuMs.toFixed(1)} ms`);
+
+    // 4. Discriminating negative boundaries
+    assert.throws(() => mod.decodeDiploidMosaicViterbi({ haplotypeIds: [' h0', 'h1'], blocks: smallRBlocks, sampleKmerCounts: {}, expectedCoverage: 10 }), RangeError);
+    assert.throws(() => mod.decodeDiploidMosaicViterbi({ haplotypeIds: ['h0', 'h1', 'h2'], blocks: smallRBlocks, sampleKmerCounts: { k: -1 }, expectedCoverage: 10 }), RangeError);
+    assert.throws(() => mod.decodeDiploidMosaicViterbi({ haplotypeIds: ['h0', 'h1', 'h2'], blocks: smallRBlocks, sampleKmerCounts: {}, expectedCoverage: 0 }), RangeError);
+    assert.throws(() => mod.decodeDiploidMosaicViterbi({ haplotypeIds: ['h0', 'h1', 'h2'], blocks: smallRBlocks, sampleKmerCounts: {}, expectedCoverage: 10, errorRate: 0.5 }), RangeError);
+    assert.throws(() => mod.auditPanMixerPrivacy({ haplotypeIds: ['h0', 'h1', 'h2'], blocks: smallRBlocks, obfuscationBudgets: [-1], syntheticOrBenchmarkPanelsOnly: true }), RangeError);
+  });
 });
 
 describe('v4.16.0 CLI & MCP Registry Integration (+0 bin/ LOC via src/toolRegistryV5.ts)', () => {

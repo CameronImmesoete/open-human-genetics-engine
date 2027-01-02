@@ -60,12 +60,14 @@ const CTRL_RE = /[\u0000-\u001f\u007f]/;
 const z0 = (x: number): number => (x === 0 ? 0 : x);
 const LANCZOS = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
 function logGamma(z: number): number {
+  if (z < 0.5) return logGamma(z + 1) - Math.log(z);
   let x = LANCZOS[0]; const zm1 = z - 1; for (let i = 1; i < LANCZOS.length; i++) x += LANCZOS[i] / (zm1 + i);
   const t = zm1 + 7.5; return 0.5 * Math.log(2 * Math.PI) + (zm1 + 0.5) * Math.log(t) - t + Math.log(x);
 }
 function logCountPmf(y: number, mu: number, model: CountLikelihoodModel, r: number): number {
   const m = Math.max(1e-12, mu);
-  return model === 'poisson' ? y * Math.log(m) - m - logGamma(y + 1) : logGamma(y + r) - logGamma(r) - logGamma(y + 1) + r * Math.log(r / (r + m)) + y * Math.log(m / (r + m));
+  if (y === 0) return model === 'poisson' ? -m : r * (Math.log(r) - Math.log(r + m));
+  return model === 'poisson' ? y * Math.log(m) - m - logGamma(y + 1) : logGamma(y + r) - logGamma(r) - logGamma(y + 1) + r * (Math.log(r) - Math.log(r + m)) + y * (Math.log(m) - Math.log(r + m));
 }
 function baseCode(ch: number): bigint {
   if (ch === 65 || ch === 97) return 0n; if (ch === 67 || ch === 99) return 1n;
@@ -330,21 +332,29 @@ export function auditPanMixerPrivacy(input: PanMixerAuditInput): PanMixerAuditRe
   }
   const curLists: number[][][] = hapBlockIdx.map(bl => bl.map(hl => [...hl]));
   const kCounts: Int32Array[] = blockKmerIds.map(ks => new Int32Array(ks.length));
-  let origDistinct = 0;
+  const singCache = new Int32Array(B * H);
+  let origDistinct = 0; let origTotalOcc = 0;
+  const refreshBlockSing = (b: number): void => {
+    const kc = kCounts[b]; const off = b * H;
+    for (let h = 0; h < H; h++) {
+      let s = 0; for (const m of curLists[b][h]) if (kc[m] === 1) s++;
+      singCache[off + h] = s;
+    }
+  };
   for (let b = 0; b < B; b++) {
-    for (let h = 0; h < H; h++) for (const m of curLists[b][h]) kCounts[b][m]++;
+    for (let h = 0; h < H; h++) { origTotalOcc += curLists[b][h].length; for (const m of curLists[b][h]) kCounts[b][m]++; }
     for (let m = 0; m < kCounts[b].length; m++) if (kCounts[b][m] > 0) origDistinct++;
+    refreshBlockSing(b);
   }
   const snapshotAt = (budget: number, appliedSwitches: number): PanMixerParetoPoint => {
-    let totalOcc = 0; let singletonOcc = 0; let retainedDistinct = 0; let entropySum = 0;
+    let singletonOcc = 0; let retainedDistinct = 0; let entropySum = 0;
     const hapSingletons = new Int32Array(H);
     for (let b = 0; b < B; b++) {
       const kc = kCounts[b]; for (let m = 0; m < kc.length; m++) if (kc[m] > 0) retainedDistinct++;
-      const sigCounts = new Map<string, number>();
+      const sigCounts = new Map<string, number>(); const off = b * H;
       for (let h = 0; h < H; h++) {
-        const hl = curLists[b][h]; totalOcc += hl.length;
-        for (const m of hl) if (kc[m] === 1) { singletonOcc++; hapSingletons[h]++; }
-        const sig = hl.join(','); sigCounts.set(sig, (sigCounts.get(sig) ?? 0) + 1);
+        const s = singCache[off + h]; singletonOcc += s; hapSingletons[h] += s;
+        const sig = curLists[b][h].join(','); sigCounts.set(sig, (sigCounts.get(sig) ?? 0) + 1);
       }
       let hb = 0; for (const cnt of sigCounts.values()) { const p = cnt / H; hb -= p * Math.log2(p); }
       entropySum += hb;
@@ -352,7 +362,7 @@ export function auditPanMixerPrivacy(input: PanMixerAuditInput): PanMixerAuditRe
     let miaSum = 0; for (let h = 0; h < H; h++) miaSum += 1 - Math.exp(-hapSingletons[h]);
     return Object.freeze({
       budget, appliedSwitches,
-      singletonKmerFraction: z0(totalOcc === 0 ? 0 : singletonOcc / totalOcc),
+      singletonKmerFraction: z0(origTotalOcc === 0 ? 0 : singletonOcc / origTotalOcc),
       meanBlockShannonEntropy: z0(entropySum / B),
       membershipInferenceAdvantageBound: z0(miaSum / H),
       utilityCoverageRetention: z0(origDistinct === 0 ? 1 : retainedDistinct / origDistinct),
@@ -361,36 +371,37 @@ export function auditPanMixerPrivacy(input: PanMixerAuditInput): PanMixerAuditRe
   const uniqueBudgets = new Set(budgets); const byBudget = new Map<number, PanMixerParetoPoint>(); let applied = 0;
   if (uniqueBudgets.has(0)) byBudget.set(0, snapshotAt(0, 0));
   for (let step = 1; step <= maxBudget; step++) {
-    let bestB = -1; let bestH = -1; let bestSing = 0;
-    for (let b = 0; b < B; b++) {
-      const kc = kCounts[b];
-      for (let h = 0; h < H; h++) {
-        let sCnt = 0; for (const m of curLists[b][h]) if (kc[m] === 1) sCnt++;
-        if (sCnt > bestSing) { bestSing = sCnt; bestB = b; bestH = h; }
+    let bestIdx = -1; let bestSing = 0;
+    for (let idx = 0; idx < singCache.length; idx++) if (singCache[idx] > bestSing) { bestSing = singCache[idx]; bestIdx = idx; }
+    if (bestSing === 0) {
+      const terminal = snapshotAt(step, applied);
+      for (const reqB of uniqueBudgets) {
+        if (reqB >= step && !byBudget.has(reqB)) byBudget.set(reqB, Object.freeze({ ...terminal, budget: reqB }));
       }
+      break;
     }
-    if (bestSing > 0 && bestB >= 0) {
-      const kc = kCounts[bestB]; const src = curLists[bestB][bestH]; const srcSet = new Set(src);
-      let peerH = -1; let peerScore = -1;
-      for (let h = 0; h < H; h++) {
-        if (h === bestH) continue;
-        const peerSet = new Set(curLists[bestB][h]);
-        let created = 0; for (const m of src) if (kc[m] === 2 && !peerSet.has(m)) created++;
-        if (created > 0) continue;
-        let shared = 0; let peerSing = 0;
-        for (const m of curLists[bestB][h]) { if (srcSet.has(m)) shared++; if (kc[m] === 1) peerSing++; }
-        if (shared * 2 + peerSing > peerScore) { peerScore = shared * 2 + peerSing; peerH = h; }
-      }
-      if (peerH >= 0) {
-        for (const m of src) kc[m]--;
-        curLists[bestB][bestH] = [...curLists[bestB][peerH]];
-        for (const m of curLists[bestB][bestH]) kc[m]++;
-      } else {
-        const kept: number[] = []; for (const m of src) { if (kc[m] === 1) kc[m]--; else kept.push(m); }
-        curLists[bestB][bestH] = kept;
-      }
-      applied++;
+    const bestB = Math.floor(bestIdx / H); const bestH = bestIdx % H;
+    const kc = kCounts[bestB]; const src = curLists[bestB][bestH]; const srcSet = new Set(src);
+    let peerH = -1; let peerScore = -1;
+    for (let h = 0; h < H; h++) {
+      if (h === bestH) continue;
+      const peerSet = new Set(curLists[bestB][h]);
+      let created = 0; for (const m of src) if (kc[m] === 2 && !peerSet.has(m)) created++;
+      if (created > 0) continue;
+      let shared = 0; let peerSing = 0;
+      for (const m of curLists[bestB][h]) { if (srcSet.has(m)) shared++; if (kc[m] === 1) peerSing++; }
+      if (shared * 2 + peerSing > peerScore) { peerScore = shared * 2 + peerSing; peerH = h; }
     }
+    if (peerH >= 0) {
+      for (const m of src) kc[m]--;
+      curLists[bestB][bestH] = [...curLists[bestB][peerH]];
+      for (const m of curLists[bestB][bestH]) kc[m]++;
+    } else {
+      const kept: number[] = []; for (const m of src) { if (kc[m] === 1) kc[m]--; else kept.push(m); }
+      curLists[bestB][bestH] = kept;
+    }
+    refreshBlockSing(bestB);
+    applied++;
     if (uniqueBudgets.has(step)) byBudget.set(step, snapshotAt(step, applied));
   }
   return Object.freeze({
