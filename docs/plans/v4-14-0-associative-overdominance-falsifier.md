@@ -10,7 +10,7 @@ owner: CameronImmesoete
 
 ## Objective
 
-Ship a strictly lazy, G25-free, zero-dependency pure-ES2022 module (`src/associativeOverdominanceFalsifier.ts`, `356 <= 420` LOC, `./associative-overdominance-falsifier` and `./associativeOverdominanceFalsifier`) registered in `src/toolRegistryV5.ts` at **`+0` `bin/` LOC** (`9,152 / 12,000` unchanged).
+Ship a strictly lazy, G25-free, zero-dependency pure-ES2022 module (`src/associativeOverdominanceFalsifier.ts`, `360 <= 420` LOC, `./associative-overdominance-falsifier` and `./associativeOverdominanceFalsifier`) registered in `src/toolRegistryV5.ts` at **`+0` `bin/` LOC** (`9,152 / 12,000` unchanged).
 
 ## Algorithmic Scope and Explicit Carve-Out
 

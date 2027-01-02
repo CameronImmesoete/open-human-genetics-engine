@@ -103,6 +103,7 @@ export const AOD_FALSIFIER_GUARD = Object.freeze({
 });
 
 export const AOD_FALSIFIER_CONSTANTS = Object.freeze({
+  minPositiveRate: 1e-12,
   hriBandLowerNeSH: 0.25,
   hriBandUpperNeSH: 2.5,
   recessiveThresholdH: 0.25,
@@ -163,9 +164,9 @@ export function classifyBgsToAodRegime(input: BgsToAodRegimeInput): BgsToAodRegi
     throw new RangeError('classifyBgsToAodRegime requires an input object.');
   }
   const C = AOD_FALSIFIER_CONSTANTS;
-  const r = assertFiniteIn(input.recombinationRateR, 'recombinationRateR', 0, 0.5, false, true);
-  const Ud = assertFiniteIn(input.deleteriousMutationRateUd, 'deleteriousMutationRateUd', 0, 0.5, false, true);
-  const s = assertFiniteIn(input.selectionCoeffS, 'selectionCoeffS', 0, 1, false, true);
+  const r = assertFiniteIn(input.recombinationRateR, 'recombinationRateR', C.minPositiveRate, 0.5, true, true);
+  const Ud = assertFiniteIn(input.deleteriousMutationRateUd, 'deleteriousMutationRateUd', C.minPositiveRate, 0.5, true, true);
+  const s = assertFiniteIn(input.selectionCoeffS, 'selectionCoeffS', C.minPositiveRate, 1, true, true);
   const h = assertFiniteIn(input.dominanceH, 'dominanceH', 0, 0.5, true, true);
   const Ne = assertFiniteIn(input.effectiveSizeNe, 'effectiveSizeNe', 10, 1e8, true, true);
   const m = assertFiniteIn(input.migrationRateM, 'migrationRateM', 0, 0.5, true, true);
@@ -174,18 +175,19 @@ export function classifyBgsToAodRegime(input: BgsToAodRegimeInput): BgsToAodRegi
   const neSH = Ne * s * h;
   const intermediateHriUncertaintyBand = neSH >= C.hriBandLowerNeSH && neSH <= C.hriBandUpperNeSH;
 
-  // Classical BGS log-decay weighted by heterozygous purging efficacy when h < 0.25 (exact Hudson-Kaplan at h >= 0.25).
-  const bgsPurgingWeight = h >= C.recessiveThresholdH ? 1 : (neSH * neSH) / (C.hriBandLowerNeSH * C.hriBandLowerNeSH + neSH * neSH);
-  const bgsLogTerm = -(Ud / (2 * (h * s + r))) * bgsPurgingWeight;
+  // Smoothly blended BGS purging efficacy: exact 0 at h=0, continuous C^1 ramp to exact 1.0 at h >= 0.25.
+  const rawW = (neSH * neSH) / (C.hriBandLowerNeSH * C.hriBandLowerNeSH + neSH * neSH);
+  const hFrac = h / C.recessiveThresholdH;
+  const bgsPurgingWeight = h >= C.recessiveThresholdH ? 1 : rawW + (1 - rawW) * (hFrac * hFrac * hFrac);
+  const bgsLogTerm = bgsPurgingWeight === 0 ? 0 : Math.max(-50, -(Ud / (2 * (h * s + r))) * bgsPurgingWeight);
 
   // Recessive (h < 0.25) drift-dominated AOD lift amplified by restricted migration m.
   const recFactor = h < C.recessiveThresholdH ? ((C.recessiveThresholdH - h) / C.recessiveThresholdH) * (1 - 2 * h) : 0;
   const driftGate = 1 / (1 + (neSH / C.hriBandLowerNeSH) * (neSH / C.hriBandLowerNeSH));
   const structFactor = 1 / (1 + (4 * Ne * m) / (1 + 2 * neS));
   const homSelGate = (2 * neS) / (1 + 2 * neS);
-  const rawAodLift = recFactor > 0
-    ? recFactor * driftGate * structFactor * homSelGate * (Ud / (2 * (s * (1 - 2 * h) + r)))
-    : 0;
+  const prefactor = recFactor * driftGate * structFactor * homSelGate;
+  const rawAodLift = prefactor > 0 ? prefactor * Math.min(1e12, Ud / (2 * (s * (1 - 2 * h) + r))) : 0;
   const aodLogLift = Math.min(C.maxAodLogLift, rawAodLift);
   const netLog = Math.max(-50, Math.min(C.maxAodLogLift, bgsLogTerm + aodLogLift));
   const bEff = Math.exp(netLog);
@@ -211,7 +213,7 @@ export function solveTwoLocusPod(input: TwoLocusPodInput): TwoLocusPodResult {
     throw new RangeError('solveTwoLocusPod requires an input object.');
   }
   const C = AOD_FALSIFIER_CONSTANTS;
-  const s = assertFiniteIn(input.selectionCoeffS, 'selectionCoeffS', 0, 0.95, false, true);
+  const s = assertFiniteIn(input.selectionCoeffS, 'selectionCoeffS', C.minPositiveRate, 0.95, true, true);
   const h = assertFiniteIn(input.dominanceH, 'dominanceH', 0, 0.5, true, true);
   const r = assertFiniteIn(input.recombinationRateR, 'recombinationRateR', 0, 0.5, true, true);
   const p0 = input.initialFreqAb === undefined
@@ -232,14 +234,16 @@ export function solveTwoLocusPod(input: TwoLocusPodInput): TwoLocusPodResult {
   // Exact analytical Jacobian eigenvalues of p_{t+1} = (p^2*wHom + p*(1-p)*wHetEff) / wBar
   const jacobianPolymorphicEigenvalue = wHom / (0.5 * wHom + 0.5 * wHetEff);
   const jacobianFixationEigenvalue = wHetEff / wHom;
-  const belowCriticalRecombination = r < rCrit - 1e-15;
+  const belowCriticalRecombination = rCrit > 0 && r < rCrit * (1 - 1e-12);
 
   let p = p0;
+  let generationsSimulated = 0;
   for (let t = 0; t < generations; t++) {
     const q = 1 - p;
     const wBar = (p * p + q * q) * wHom + 2 * p * q * wHetEff;
     const pNext = (p * p * wHom + p * q * wHetEff) / wBar;
     p = Math.min(1, Math.max(0, pNext));
+    generationsSimulated = t + 1;
     if (p < 1e-12 || p > 1 - 1e-12) break;
   }
 
@@ -256,7 +260,7 @@ export function solveTwoLocusPod(input: TwoLocusPodInput): TwoLocusPodResult {
     jacobianPolymorphicEigenvalue: nz(jacobianPolymorphicEigenvalue),
     jacobianFixationEigenvalue: nz(jacobianFixationEigenvalue),
     polymorphismPersists,
-    generationsSimulated: generations,
+    generationsSimulated,
     initialFreqAb: nz(p0),
     finalFreqAb: nz(p),
     finalHeterozygosity: nz(finalHet),

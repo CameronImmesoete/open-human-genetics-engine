@@ -173,8 +173,20 @@ describe('v4.14.0 Structured-Population BGS->AOD Sign-Flip Classifier & Intermed
     });
     assert.ok(highMig.aodLogLift < aodReg.aodLogLift);
 
-    // Fail-closed bounds
+    // Exact HRI boundaries: 0.25 and 2.5 are inside; 0.24 and 2.6 are outside
+    assert.equal(aod.classifyBgsToAodRegime({ recombinationRateR: 0.002, deleteriousMutationRateUd: 0.02, selectionCoeffS: 0.01, dominanceH: 0.05, effectiveSizeNe: 500, migrationRateM: 0 }).intermediateHriUncertaintyBand, true); // 0.25
+    assert.equal(aod.classifyBgsToAodRegime({ recombinationRateR: 0.002, deleteriousMutationRateUd: 0.02, selectionCoeffS: 0.01, dominanceH: 0.05, effectiveSizeNe: 5000, migrationRateM: 0 }).intermediateHriUncertaintyBand, true); // 2.5
+    assert.equal(aod.classifyBgsToAodRegime({ recombinationRateR: 0.002, deleteriousMutationRateUd: 0.02, selectionCoeffS: 0.01, dominanceH: 0.05, effectiveSizeNe: 5200, migrationRateM: 0 }).intermediateHriUncertaintyBand, false); // 2.6
+    // Continuity at h=0.25 and h=0 finite stability
+    const hZero = aod.classifyBgsToAodRegime({ recombinationRateR: 1e-12, deleteriousMutationRateUd: 0.5, selectionCoeffS: 1e-12, dominanceH: 0, effectiveSizeNe: 100, migrationRateM: 0 });
+    assertDeepFrozenFiniteNoNegZero(hZero, 'hZeroMinRate');
+    const h249 = aod.classifyBgsToAodRegime({ recombinationRateR: 0.002, deleteriousMutationRateUd: 0.02, selectionCoeffS: 0.01, dominanceH: 0.249, effectiveSizeNe: 100, migrationRateM: 0.001 });
+    const h250 = aod.classifyBgsToAodRegime({ recombinationRateR: 0.002, deleteriousMutationRateUd: 0.02, selectionCoeffS: 0.01, dominanceH: 0.250, effectiveSizeNe: 100, migrationRateM: 0.001 });
+    assert.ok(Math.abs(h249.bEff - h250.bEff) < 0.02, `Expected continuous transition at h=0.25, got ${h249.bEff} vs ${h250.bEff}`);
+
+    // Fail-closed bounds including subnormal rejection
     assert.throws(() => aod.classifyBgsToAodRegime(null), RangeError);
+    assert.throws(() => aod.classifyBgsToAodRegime({ recombinationRateR: 1e-320, deleteriousMutationRateUd: 0.5, selectionCoeffS: 0.01, dominanceH: 0, effectiveSizeNe: 100, migrationRateM: 0 }), RangeError);
     assert.throws(() => aod.classifyBgsToAodRegime({ recombinationRateR: 0, deleteriousMutationRateUd: 0.01, selectionCoeffS: 0.01, dominanceH: 0.1, effectiveSizeNe: 100, migrationRateM: 0 }), RangeError);
     assert.throws(() => aod.classifyBgsToAodRegime({ recombinationRateR: 0.01, deleteriousMutationRateUd: 0.01, selectionCoeffS: 0.01, dominanceH: 0.6, effectiveSizeNe: 100, migrationRateM: 0 }), RangeError);
   });
@@ -220,8 +232,16 @@ describe('v4.14.0 Exact Two-Locus Diploid Repulsion-Phase POD Recurrence & Jacob
     assert.ok(above.finalFreqAb > 0.999, `Expected collapse to fixation (>0.999), got ${above.finalFreqAb}`);
     assert.ok(above.finalHeterozygosity < 0.002);
 
+    // Early fixation reports exact generationsSimulated (< requested 2000), plus h=0 & p0=0.5 edge cases
+    const fastFix = aod.solveTwoLocusPod({ selectionCoeffS: 0.02, dominanceH: 0.05, recombinationRateR: 0.5, generations: 2000 });
+    assertDeepFrozenFiniteNoNegZero(fastFix, 'fastFix');
+    assert.ok(fastFix.generationsSimulated < 50, `Expected actual early-fixation count < 50, got ${fastFix.generationsSimulated}`);
+    const pHalf = aod.solveTwoLocusPod({ selectionCoeffS: 0.02, dominanceH: 0, recombinationRateR: 0.005, initialFreqAb: 0.5, generations: 100 });
+    assert.equal(pHalf.polymorphismPersists, true);
+    assert.equal(pHalf.generationsSimulated, 100);
     assert.throws(() => aod.solveTwoLocusPod({ selectionCoeffS: 0.02, dominanceH: 0.05, recombinationRateR: -0.001 }), RangeError);
     assert.throws(() => aod.solveTwoLocusPod({ selectionCoeffS: 0.02, dominanceH: 0.05, recombinationRateR: 0.004, initialFreqAb: 1.0 }), RangeError);
+    assert.throws(() => aod.solveTwoLocusPod({ selectionCoeffS: 0.02, dominanceH: 0.05, recombinationRateR: 0.004, generations: 12.5 }), RangeError);
   });
 });
 
@@ -304,7 +324,16 @@ describe('v4.14.0 Balancing-Selection vs AOD/POD Falsifier Scorecard & CLI/MCP D
 
     const badCli = await runCli(['associative-overdominance-falsifier', '--mode', 'bgs_bmap', '--json']);
     assert.equal(badCli.exitCode, 1);
+    const mixed = aod.scoreBalancingSelectionFalsifier({ piRatio: 1.1, tajimasD: 0.4, recombinationCmPerMb: 1.0, deleteriousVariantDensityPerMb: 10 });
+    assert.equal(mixed.verdict, 'INCONCLUSIVE_MIXED_SIGNAL');
+    assert.throws(() => aod.scoreBalancingSelectionFalsifier({ piRatio: -1, tajimasD: 0, recombinationCmPerMb: 1, deleteriousVariantDensityPerMb: 5 }), RangeError);
+    assert.throws(() => aod.scoreBalancingSelectionFalsifier({ piRatio: 1, tajimasD: 0, recombinationCmPerMb: 1, deleteriousVariantDensityPerMb: 5, transSpeciesPolymorphism: 'yes' }), RangeError);
+
+    const cliProto = await runCli(['associative-overdominance-falsifier', '--mode', 'pod', '--input-json', '{"__proto__":{"bad":1}}', '--json']);
+    assert.equal(cliProto.exitCode, 1);
     const badMcp = await handleMcpMessage({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'ohge_associative_overdominance_falsifier', arguments: { mode: 'bgs_bmap' } } });
     assert.equal(badMcp.result.isError, true);
+    const badMcpKey = await handleMcpMessage({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'ohge_associative_overdominance_falsifier', arguments: { mode: 'pod', selectionCoeffS: 0.02, dominanceH: 0.05, recombinationRateR: 0.004, piRatio: 2.0 } } });
+    assert.equal(badMcpKey.result.isError, true);
   });
 });
