@@ -77,6 +77,7 @@ export const V5_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   'pbwt-haplotype-index',
   'associative-overdominance-falsifier',
   'personalized-pangenome-sampler',
+  'biocompute-bco',
 ]);
 
 export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
@@ -84,6 +85,7 @@ export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>>
   'pbwt-haplotype-index': new Set(['mode', 'input-json']),
   'associative-overdominance-falsifier': new Set(['mode', 'input-json']),
   'personalized-pangenome-sampler': new Set(['mode', 'input-json']),
+  'biocompute-bco': new Set(['mode', 'input-json']),
 });
 
 export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
@@ -91,6 +93,7 @@ export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
   '  pbwt-haplotype-index              Lazy bit-packed O(M*N) PBWT L-long & Durbin Alg 5 set-maximal matcher + seeded RaPID2 error-tolerant IBD (--mode info|long-matches|set-maximal|rapid2-ibd --input-json <json>)',
   '  associative-overdominance-falsifier Lazy BGS->AOD sign-flip classifier, exact 2-locus repulsion POD solver, & balancing-selection falsifier (--mode info|regime|pod|scorecard --input-json <json>)',
   '  personalized-pangenome-sampler    Lazy BigInt canonical k-mer (k<=31) diploid Viterbi (K=2, H<=64), greedy K<=32 subpanel sampler, & PanMixer benchmark Pareto auditor (--mode info|viterbi|greedy|panmixer --input-json <json>)',
+  '  biocompute-bco                    Lazy IEEE 2791-2020 BioCompute Object (BCO v1.4.2) compiler, RFC 8785 JCS SHA-256 etag verifier, & non-clinical overclaim guard (--mode info|compile|validate|check-overclaim --input-json <json>)',
 ]);
 
 export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.freeze({
@@ -187,6 +190,29 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     const d = mod.auditPanMixerPrivacy(p as Parameters<typeof mod.auditPanMixerPrivacy>[0]);
     return { data: d, text: `PanMixer benchmark audit (${d.paretoCurve.length} budgets)` };
   },
+  'biocompute-bco': async (flags, CliError) => {
+    const mod = await import('./biocomputeBco.js');
+    const mode = String(flags.mode ?? 'info');
+    if (mode === 'info') {
+      const data = { constants: mod.BIOCOMPUTE_BCO_CONSTANTS, guard: mod.BIOCOMPUTE_BCO_GUARD, citations: Object.values(mod.BIOCOMPUTE_BCO_CITATIONS) };
+      return { data, text: `IEEE 2791-2020 BioCompute Object (BCO v${data.constants.bcoSchemaVersion}) compiler & validator` };
+    }
+    if (mode !== 'compile' && mode !== 'validate' && mode !== 'check-overclaim') {
+      throw new CliError(`Invalid mode "${mode}" for biocompute-bco`, 'INVALID_ARGUMENT');
+    }
+    const p = parseV5JsonFlag(flags['input-json'], 'input-json', CliError) as Record<string, unknown>;
+    if (mode === 'compile') {
+      const d = mod.compileBioComputeBco(p as unknown as Parameters<typeof mod.compileBioComputeBco>[0]);
+      return { data: d, text: `Compiled BCO v1.4.2 etag=${d.etag.slice(0, 12)}...` };
+    }
+    if (mode === 'validate') {
+      const d = mod.validateBioComputeBco(p.bco ?? p);
+      return { data: d, text: `BCO v1.4.2 valid=${d.valid}, etag=${d.verifiedEtag}, errors=${d.errors.length}` };
+    }
+    mod.assertNoClinicalOverclaim(String(p.text ?? ''));
+    const data = Object.freeze({ ok: true, clinicalOverclaimDetected: false, guard: mod.BIOCOMPUTE_BCO_GUARD });
+    return { data, text: 'No clinical/regulatory overclaim detected' };
+  },
 });
 
 export async function dispatchV5Cli(command: string, flags: V5CliFlags, CliError: CliErrorCtor): Promise<V5CliDispatchResult> {
@@ -256,6 +282,17 @@ export const V5_MCP_TOOLS: readonly V5McpToolSpec[] = Object.freeze([
       syntheticOrBenchmarkPanelsOnly: { type: 'boolean' },
     }),
   },
+  {
+    name: 'ohge_biocompute_bco',
+    description:
+      'Compile and offline-validate IEEE 2791-2020 BioCompute Objects (BCO v1.4.2) composed directly over src/provenance.ts with RFC 8785 JCS SHA-256 etags (src/ohgeCrypto.ts), error_domain/parametric_domain/usability_domain emission, and fail-closed assertNoClinicalOverclaim (non-clinical).',
+    inputSchema: mkV5Schema(['info', 'compile', 'validate', 'check_overclaim'], {
+      envelope: { type: 'object' }, provenanceOptions: { type: 'object' }, objectId: S,
+      name: S, version: S, usabilityStatements: A, contributors: A, keywords: A,
+      pipelineSteps: A, empiricalError: { type: 'object' }, algorithmicError: { type: 'object' },
+      bco: { type: 'object' }, text: S,
+    }),
+  },
 ]);
 
 export const V5_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
@@ -289,6 +326,12 @@ export const V5_ALLOWED_BY_MODE: V5ModeAllowlistMap = Object.freeze({
     viterbi: new Set(['mode', 'haplotypeIds', 'blocks', 'sampleKmerCounts', 'expectedCoverage', 'errorRate', 'switchPenalty', 'model', 'dispersionR']),
     greedy: new Set(['mode', 'haplotypeIds', 'blocks', 'sampleKmerCounts', 'targetK', 'expectedCoverage', 'errorRate', 'switchPenalty', 'irrelevantVariantPenalty', 'model', 'dispersionR']),
     panmixer: new Set(['mode', 'haplotypeIds', 'blocks', 'obfuscationBudgets', 'syntheticOrBenchmarkPanelsOnly']),
+  },
+  ohge_biocompute_bco: {
+    info: new Set(['mode']),
+    compile: new Set(['mode', 'envelope', 'provenanceOptions', 'objectId', 'name', 'version', 'usabilityStatements', 'contributors', 'keywords', 'pipelineSteps', 'empiricalError', 'algorithmicError']),
+    validate: new Set(['mode', 'bco']),
+    check_overclaim: new Set(['mode', 'text']),
   },
 });
 
@@ -340,6 +383,16 @@ export async function executeV5McpTool(
     if (args.mode === 'viterbi') return mod.decodeDiploidMosaicViterbi(args as unknown as Parameters<typeof mod.decodeDiploidMosaicViterbi>[0]);
     if (args.mode === 'greedy') return mod.samplePersonalizedSubpanel(args as unknown as Parameters<typeof mod.samplePersonalizedSubpanel>[0]);
     if (args.mode === 'panmixer') return mod.auditPanMixerPrivacy(args as unknown as Parameters<typeof mod.auditPanMixerPrivacy>[0]);
+  }
+  if (name === 'ohge_biocompute_bco') {
+    const mod = await import('./biocomputeBco.js');
+    if (args.mode === 'info') return { constants: mod.BIOCOMPUTE_BCO_CONSTANTS, guard: mod.BIOCOMPUTE_BCO_GUARD, citations: Object.values(mod.BIOCOMPUTE_BCO_CITATIONS) };
+    if (args.mode === 'compile') return mod.compileBioComputeBco(args as unknown as Parameters<typeof mod.compileBioComputeBco>[0]);
+    if (args.mode === 'validate') return mod.validateBioComputeBco(args.bco);
+    if (args.mode === 'check_overclaim') {
+      mod.assertNoClinicalOverclaim(args.text as string);
+      return Object.freeze({ ok: true, clinicalOverclaimDetected: false, guard: mod.BIOCOMPUTE_BCO_GUARD });
+    }
   }
   throw new Error(`Unknown V5 MCP tool "${name}"`);
 }
