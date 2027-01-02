@@ -1401,6 +1401,7 @@ export async function runArchaeogeneticsChecks() {
   const aodFals = await imp('associativeOverdominanceFalsifier.js');
   const duoAud = await imp('ga4ghDuoAuditor.js');
   const panSamp = await imp('personalizedPangenomeSampler.js');
+  const mixsIsa = await imp('mixsIsaAuditor.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -1445,6 +1446,7 @@ export async function runArchaeogeneticsChecks() {
     ['AOD_FALSIFIER_CITATIONS', aodFals.AOD_FALSIFIER_CITATIONS],
     ['GA4GH_DUO_CITATIONS', duoAud.GA4GH_DUO_CITATIONS],
     ['PANGENOME_SAMPLER_CITATIONS', panSamp.PANGENOME_SAMPLER_CITATIONS],
+    ['MIXS_ISA_CITATIONS', mixsIsa.MIXS_ISA_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {

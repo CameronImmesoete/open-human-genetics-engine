@@ -8,12 +8,12 @@
 
 import assert from 'node:assert/strict';
 
-export const EXPECTED_ENGINE_VERSION = '4.16.0';
+export const EXPECTED_ENGINE_VERSION = '4.17.0';
 export const EXPECTED_M89_CORPUS_VERSION = '4.11.0';
-export const EXPECTED_EXPORT_COUNT = 190;
+export const EXPECTED_EXPORT_COUNT = 192;
 export const EXPECTED_MCP_TOOL_COUNT = 57;
 export const EXPECTED_CLI_COMMAND_COUNT = 63;
-export const EXPECTED_DATASET_LICENSE_COUNT = 55;
+export const EXPECTED_DATASET_LICENSE_COUNT = 56;
 
 export const NON_PRIOR59_DIST_FILES = Object.freeze([
   'ancientPathogens.js', 'geneLanguageEntropy.js', 'ghostAncestors.js', 'paleodietCnv.js',
@@ -33,7 +33,7 @@ export const NON_PRIOR59_DIST_FILES = Object.freeze([
   'rohEndogamyLab.js', 'pcaMissingnessLab.js', 'qpadmFdrSslAuditor.js',
   'structuredCoalescentIicr.js', 'adnaCaptureBias.js', 'yCladeNormalizer.js', 'siteStratumPool.js',
   'principledSolver.js', 'populationLayers.js', 'provenance.js', 'metricIndex.js', 'adnaPmdAuthentication.js',
-  'diemGenomePolarization.js', 'toolRegistryV5.js', 'pbwtHaplotypeIndex.js', 'associativeOverdominanceFalsifier.js', 'ga4ghDuoAuditor.js', 'personalizedPangenomeSampler.js',
+  'diemGenomePolarization.js', 'toolRegistryV5.js', 'pbwtHaplotypeIndex.js', 'associativeOverdominanceFalsifier.js', 'ga4ghDuoAuditor.js', 'personalizedPangenomeSampler.js', 'mixsIsaAuditor.js',
 ]);
 
 export const NON_PRIOR59_DIST_FILE_SET = new Set(NON_PRIOR59_DIST_FILES);
