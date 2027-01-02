@@ -106,7 +106,7 @@ const isSafeString = (v: unknown, maxLen: number = CROISSANT_RAI_CONSTANTS.maxTe
 function isProvenanceSafeText(s: string): boolean {
   if (CTRL_RE.test(s)) return false;
   if (s.length <= 450) return typeof sanitizeProvenanceParameters({ v: s }).v === 'string';
-  for (let i = 0; i < s.length; i += 350) if (typeof sanitizeProvenanceParameters({ v: s.slice(i, i + 450) }).v !== 'string') return false;
+  for (let i = 0; i < s.length; i += 350) { let st = i; while (st > 0 && st > i - 16 && /[A-Za-z0-9]/.test(s[st - 1])) st--; if (typeof sanitizeProvenanceParameters({ v: s.slice(st, st + 450) }).v !== 'string') return false; }
   return true;
 }
 function assertCleanText(label: string, v: unknown, maxLen: number = CROISSANT_RAI_CONSTANTS.maxTextLength): string {
@@ -161,7 +161,7 @@ export function deriveManifestDataBiases(manifest: M89ShardManifest = M89_SHARD_
 function parseFilterSet(raw: readonly string[] | undefined, valid: ReadonlySet<string>, label: string): Set<string> | null {
   if (raw === undefined) return null;
   if (!Array.isArray(raw) || raw.length === 0) throw new RangeError(`${label} must be a non-empty array.`);
-  for (const item of raw) if (!valid.has(item)) throw new RangeError(`Unsupported ${label} value "${String(item)}".`);
+  for (const item of raw) if (!valid.has(item)) throw new RangeError(`Unsupported ${label} value "${typeof item === 'string' ? item : typeof item}".`);
   return new Set(raw);
 }
 function selectShards(manifest: M89ShardManifest, input: CompileCroissantRaiInput): readonly M89ShardManifestEntry[] {
@@ -177,13 +177,13 @@ function selectShards(manifest: M89ShardManifest, input: CompileCroissantRaiInpu
 
 type FieldTuple = readonly [col: string, desc: string, dataType: CroissantDataType, refTarget?: string, repeated?: boolean];
 const BASIS_FIELDS: readonly FieldTuple[] = [
-  ['basis_id', 'Canonical OpenPCA-25 reference basis ID.', 'sc:Text'], ['basis_sha256', 'SHA-256 of frozen Gram SVD eigenvectors.', 'sc:Text'],
+  ['basis_id', 'Canonical 25D coordinate reference basis ID.', 'sc:Text'], ['basis_sha256', 'SHA-256 of frozen Gram SVD eigenvectors.', 'sc:Text'],
   ['sample_count', 'KING-pruned unrelated WGS individuals.', 'sc:Integer'], ['snp_count', 'LD-pruned 1240K autosomal SNP count.', 'sc:Integer'],
   ['dimensions', 'Principal component dimensionality (K=25).', 'sc:Integer'], ['scale_mode', 'Coordinate scaling convention.', 'sc:Text'],
 ];
 const SHARD_FIELDS: readonly FieldTuple[] = [
   ['shard_id', 'Unique .ohge v2 shard path ID.', 'sc:Text'], ['file_id', 'Corresponding cr:FileObject @id.', 'sc:Text'],
-  ['basis_id', 'FK to OpenPCA-25 reference basis.', 'sc:Text', 'rs/basis/basis_id'], ['track', 'Corpus track (track_a or track_b).', 'sc:Text'],
+  ['basis_id', 'FK to 25D coordinate reference basis.', 'sc:Text', 'rs/basis/basis_id'], ['track', 'Corpus track (track_a or track_b).', 'sc:Text'],
   ['epoch', 'Archaeogenetic temporal epoch.', 'sc:Text'], ['world_scope', 'Regional world scope ID.', 'sc:Text'],
   ['rows', 'Pooled cohort or burial row count.', 'sc:Integer'], ['individuals', 'Unique individual count in shard.', 'sc:Integer'],
   ['effective_n', 'Effective sample size.', 'sc:Float'], ['sha256_file', 'SHA-256 hex digest of compressed .ohge file.', 'sc:Text'],
@@ -249,7 +249,7 @@ export function compileCroissantRaiDescriptor(input: CompileCroissantRaiInput = 
     }
   }
   const fileObjectCount = distribution.length;
-  distribution.push({ '@type': 'cr:FileSet', '@id': 'fileset/m89-ohge-v2', name: 'm89_ohge_v2_shards', description: `All ${shards.length} selected OpenPCA-25 .ohge v2 columnar shard files.`, containedIn: shardFileRefs, encodingFormat: CROISSANT_OHGE_V2_MEDIA_TYPE, includes: '*.ohge' });
+  distribution.push({ '@type': 'cr:FileSet', '@id': 'fileset/m89-ohge-v2', name: 'm89_ohge_v2_shards', description: `All ${shards.length} selected M89 .ohge v2 columnar shard files.`, containedIn: shardFileRefs, encodingFormat: CROISSANT_OHGE_V2_MEDIA_TYPE, includes: '*.ohge' });
   const basis = manifest.openPca25Basis, openBasisId = basis?.paneReferencePanelId ?? 'openpca25_1kgp_hgdp_sgdp_v1';
   const mapBasisId = (s: M89ShardManifestEntry): string => (s.basisKind === 'open_pane_25d' ? openBasisId : s.basisKind);
   const basisRows: Record<string, string | number | boolean>[] = [], seenBasis = new Set<string>();
@@ -377,11 +377,12 @@ export function validateCroissantRaiDescriptor(doc: unknown, options: ValidateCr
         const flId = fld['@id'];
         if (!isSafeString(flId, 128) || !ID_RE.test(flId) || allFieldOwner.has(flId)) { errors.push(`Field @id invalid or duplicate in ${rsId}.`); continue; }
         allFieldOwner.set(flId, rsId); localFields.add(flId);
-        if (typeof fld.dataType !== 'string' || !SUPPORTED_DATA_TYPES.has(fld.dataType)) errors.push(`Unsupported dataType "${String(fld.dataType)}" on ${flId}.`);
+        if (typeof fld.dataType !== 'string' || !SUPPORTED_DATA_TYPES.has(fld.dataType)) errors.push(`Unsupported dataType "${typeof fld.dataType === 'string' ? fld.dataType : typeof fld.dataType}" on ${flId}.`);
         const src = fld.source as Record<string, unknown> | undefined;
         if (src !== undefined) {
           const fo = src?.fileObject as Record<string, unknown> | undefined, fsRef = src?.fileSet as Record<string, unknown> | undefined, ex = src?.extract as Record<string, unknown> | undefined;
-          if (!(fo && typeof fo['@id'] === 'string' && fileIds.has(fo['@id'])) && !(fsRef && typeof fsRef['@id'] === 'string' && fileSetIds.has(fsRef['@id']))) errors.push(`Dangling source.fileObject/fileSet reference on ${flId}.`);
+          const hasFo = fo !== undefined, hasFs = fsRef !== undefined;
+          if (hasFo === hasFs || (hasFo && (!fo || typeof fo['@id'] !== 'string' || !fileIds.has(fo['@id']))) || (hasFs && (!fsRef || typeof fsRef['@id'] !== 'string' || !fileSetIds.has(fsRef['@id'])))) errors.push(`Dangling source.fileObject/fileSet reference on ${flId}.`);
           if (!ex || !isSafeString(ex.column, 128)) errors.push(`Invalid source.extract.column on ${flId}.`);
         }
         const ref = fld.references as Record<string, unknown> | undefined;

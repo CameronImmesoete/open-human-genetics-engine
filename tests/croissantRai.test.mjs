@@ -281,10 +281,22 @@ describe('v4.19.0 Adversarial Offline Structural Validator (Zero-Throw Fail-Clos
     const longUrlCompiled = croissant.compileCroissantRaiDescriptor({ maxShards: 2, url: longUrl });
     assert.equal(croissant.validateCroissantRaiDescriptor(longUrlCompiled.descriptor, { expectedSha256: longUrlCompiled.descriptorSha256 }).valid, true);
     const longRaiDoc = clone();
-    longRaiDoc['rai:dataBiases'][0] = 'Long clean quantitative sampling note: ' + 'x'.repeat(660);
+    longRaiDoc['rai:dataBiases'][0] = 'a'.repeat(346) + 'https://example.org/dataset/openpca25 ' + 'x'.repeat(260);
     assert.equal(croissant.validateCroissantRaiDescriptor(longRaiDoc).valid, true);
     longRaiDoc['rai:dataBiases'][0] += ' ' + ['C:', 'Us' + 'ers', 'late_leak', 'raw.vcf'].join('\\');
     assert.equal(croissant.validateCroissantRaiDescriptor(longRaiDoc).valid, false);
+
+    // Non-string dataType with null toString/valueOf must never throw
+    const badDataTypeObj = clone();
+    badDataTypeObj.recordSet[0].field[0].dataType = { toString: null, valueOf: null };
+    const dtObjRes = croissant.validateCroissantRaiDescriptor(badDataTypeObj);
+    assert.equal(dtObjRes.valid, false);
+    assert.ok(dtObjRes.errors.some(e => /dataType/i.test(e)));
+
+    // Dual source (valid fileObject + dangling fileSet) must be rejected
+    const dualSrc = clone();
+    dualSrc.recordSet[2].field[0].source = { fileObject: { '@id': 'file/shared-dict' }, fileSet: { '@id': 'fileset/missing' }, extract: { column: 'cohort_id' } };
+    assert.equal(croissant.validateCroissantRaiDescriptor(dualSrc).valid, false);
 
     const leaked = clone();
     leaked['rai:dataBiases'].push(['C:', 'Us' + 'ers', 'leak_user', 'raw.vcf'].join('\\'));
