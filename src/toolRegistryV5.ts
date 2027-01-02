@@ -78,6 +78,7 @@ export const V5_CLI_COMMAND_NAMES: readonly string[] = Object.freeze([
   'associative-overdominance-falsifier',
   'personalized-pangenome-sampler',
   'biocompute-bco',
+  'croissant-rai',
 ]);
 
 export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
@@ -86,6 +87,7 @@ export const V5_CLI_COMMAND_FLAGS: Readonly<Record<string, ReadonlySet<string>>>
   'associative-overdominance-falsifier': new Set(['mode', 'input-json']),
   'personalized-pangenome-sampler': new Set(['mode', 'input-json']),
   'biocompute-bco': new Set(['mode', 'input-json']),
+  'croissant-rai': new Set(['mode', 'input-json']),
 });
 
 export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
@@ -94,6 +96,7 @@ export const V5_CLI_HELP_LINES: readonly string[] = Object.freeze([
   '  associative-overdominance-falsifier Lazy BGS->AOD sign-flip classifier, exact 2-locus repulsion POD solver, & balancing-selection falsifier (--mode info|regime|pod|scorecard --input-json <json>)',
   '  personalized-pangenome-sampler    Lazy BigInt canonical k-mer (k<=31) diploid Viterbi (K=2, H<=64), greedy K<=32 subpanel sampler, & PanMixer benchmark Pareto auditor (--mode info|viterbi|greedy|panmixer --input-json <json>)',
   '  biocompute-bco                    Lazy IEEE 2791-2020 BioCompute Object (BCO v1.4.2) compiler, RFC 8785 JCS SHA-256 etag verifier, & non-clinical overclaim guard (--mode info|compile|validate|check-overclaim --input-json <json>)',
+  '  croissant-rai                     Lazy MLCommons Croissant v1.0 + RAI v1.0 JSON-LD 1.1 OpenPCA-25 shard catalog exporter, SHA-256 file hasher, & offline structural validator (--mode info|compile|validate|hash-file --input-json <json>)',
 ]);
 
 export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.freeze({
@@ -216,6 +219,35 @@ export const V5_CLI_HANDLERS: Readonly<Record<string, V5CliHandler>> = Object.fr
     const data = Object.freeze({ ok: true, clinicalOverclaimDetected: false, guard: mod.BIOCOMPUTE_BCO_GUARD });
     return { data, text: 'No clinical/regulatory overclaim detected' };
   },
+  'croissant-rai': async (flags, CliError) => {
+    const mod = await import('./croissantRai.js');
+    const mode = String(flags.mode ?? 'info');
+    if (mode === 'info') {
+      const data = { constants: mod.CROISSANT_RAI_CONSTANTS, guard: mod.CROISSANT_RAI_GUARD, citations: Object.values(mod.CROISSANT_RAI_CITATIONS) };
+      return { data, text: `MLCommons Croissant v${data.guard.croissantSpecVersion} + RAI v${data.guard.raiSpecVersion} JSON-LD 1.1 exporter & validator` };
+    }
+    if (mode !== 'compile' && mode !== 'validate' && mode !== 'hash-file') {
+      throw new CliError(`Invalid mode "${mode}" for croissant-rai`, 'INVALID_ARGUMENT');
+    }
+    const p = flags['input-json'] === undefined && mode === 'compile'
+      ? {}
+      : (parseV5JsonFlag(flags['input-json'], 'input-json', CliError) as Record<string, unknown>);
+    if (mode === 'compile') {
+      const d = mod.compileCroissantRaiDescriptor(p as Parameters<typeof mod.compileCroissantRaiDescriptor>[0]);
+      return { data: d, text: `Compiled Croissant v1.0 + RAI (${d.summary.shardCount} shards, ${d.summary.foreignKeyCount} FKs, sha256=${d.descriptorSha256.slice(0, 12)}...)` };
+    }
+    if (mode === 'validate') {
+      const doc = p && typeof p === 'object' && !Array.isArray(p) && Object.hasOwn(p, 'descriptor') ? p.descriptor : p;
+      const hasSha = p && typeof p === 'object' && !Array.isArray(p) && Object.hasOwn(p, 'expectedSha256') && p.expectedSha256 !== undefined;
+      const d = mod.validateCroissantRaiDescriptor(doc, hasSha ? { expectedSha256: p.expectedSha256 as string } : undefined);
+      return { data: d, text: `Croissant v1.0 + RAI valid=${d.valid}, sha256=${d.verifiedSha256}, errors=${d.errors.length}` };
+    }
+    if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.utf8Content !== 'string') {
+      throw new CliError('croissant-rai --mode hash-file requires a JSON object with string "utf8Content".', 'INVALID_ARGUMENT');
+    }
+    const sha256 = mod.computeFileObjectSha256(p.utf8Content);
+    return { data: Object.freeze({ sha256, guard: mod.CROISSANT_RAI_GUARD }), text: `SHA-256: ${sha256}` };
+  },
 });
 
 export async function dispatchV5Cli(command: string, flags: V5CliFlags, CliError: CliErrorCtor): Promise<V5CliDispatchResult> {
@@ -296,6 +328,17 @@ export const V5_MCP_TOOLS: readonly V5McpToolSpec[] = Object.freeze([
       bco: { type: 'object' }, text: S,
     }),
   },
+  {
+    name: 'ohge_croissant_rai',
+    description:
+      'Compile OHGE OpenPCA-25 M89 shard catalogs into W3C JSON-LD 1.1 MLCommons Croissant v1.0 + RAI v1.0 descriptors (cr:FileObject SHA-256 via src/ohgeCrypto.ts, linked cr:RecordSet tables, typed cr:Field schemas, foreign keys, manifest-derived & caller-supplied rai:dataBiases) and offline-validate descriptors (non-clinical).',
+    inputSchema: mkV5Schema(['info', 'compile', 'validate', 'hash_file'], {
+      name: S, description: S, url: S, version: S, datePublished: S, baseUrl: S,
+      epochs: A, worldScopes: A, tracks: A, maxShards: I,
+      dataBiases: A, dataLimitations: A, dataUseCases: A, extraFiles: A,
+      descriptor: { type: 'object' }, expectedSha256: S, utf8Content: S,
+    }),
+  },
 ]);
 
 export const V5_LEGACY_ALIASES: readonly (readonly [string, string])[] = Object.freeze(
@@ -335,6 +378,12 @@ export const V5_ALLOWED_BY_MODE: V5ModeAllowlistMap = Object.freeze({
     compile: new Set(['mode', 'envelope', 'provenanceOptions', 'objectId', 'name', 'version', 'usabilityStatements', 'contributors', 'keywords', 'pipelineSteps', 'empiricalError', 'algorithmicError']),
     validate: new Set(['mode', 'bco']),
     check_overclaim: new Set(['mode', 'text']),
+  },
+  ohge_croissant_rai: {
+    info: new Set(['mode']),
+    compile: new Set(['mode', 'name', 'description', 'url', 'version', 'datePublished', 'baseUrl', 'epochs', 'worldScopes', 'tracks', 'maxShards', 'dataBiases', 'dataLimitations', 'dataUseCases', 'extraFiles']),
+    validate: new Set(['mode', 'descriptor', 'expectedSha256']),
+    hash_file: new Set(['mode', 'utf8Content']),
   },
 });
 
@@ -395,6 +444,22 @@ export async function executeV5McpTool(
     if (args.mode === 'check_overclaim') {
       mod.assertNoClinicalOverclaim(args.text as string);
       return Object.freeze({ ok: true, clinicalOverclaimDetected: false, guard: mod.BIOCOMPUTE_BCO_GUARD });
+    }
+  }
+  if (name === 'ohge_croissant_rai') {
+    const mod = await import('./croissantRai.js');
+    if (args.mode === 'info') return { constants: mod.CROISSANT_RAI_CONSTANTS, guard: mod.CROISSANT_RAI_GUARD, citations: Object.values(mod.CROISSANT_RAI_CITATIONS) };
+    if (args.mode === 'compile') return mod.compileCroissantRaiDescriptor(args as unknown as Parameters<typeof mod.compileCroissantRaiDescriptor>[0]);
+    if (args.mode === 'validate') {
+      const hasSha = Object.hasOwn(args, 'expectedSha256') && args.expectedSha256 !== undefined;
+      return mod.validateCroissantRaiDescriptor(
+        args.descriptor,
+        hasSha ? { expectedSha256: args.expectedSha256 as string } : undefined,
+      );
+    }
+    if (args.mode === 'hash_file') {
+      if (typeof args.utf8Content !== 'string') throw new RangeError('hash_file mode requires string "utf8Content".');
+      return Object.freeze({ sha256: mod.computeFileObjectSha256(args.utf8Content), guard: mod.CROISSANT_RAI_GUARD });
     }
   }
   throw new Error(`Unknown V5 MCP tool "${name}"`);

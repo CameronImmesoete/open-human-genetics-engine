@@ -1403,6 +1403,7 @@ export async function runArchaeogeneticsChecks() {
   const panSamp = await imp('personalizedPangenomeSampler.js');
   const mixsIsa = await imp('mixsIsaAuditor.js');
   const bioBco = await imp('biocomputeBco.js');
+  const croissantRai = await imp('croissantRai.js');
 
   const citationTables = [
     ['G25_CITATIONS', g25.G25_CITATIONS],
@@ -1449,6 +1450,7 @@ export async function runArchaeogeneticsChecks() {
     ['PANGENOME_SAMPLER_CITATIONS', panSamp.PANGENOME_SAMPLER_CITATIONS],
     ['MIXS_ISA_CITATIONS', mixsIsa.MIXS_ISA_CITATIONS],
     ['BIOCOMPUTE_BCO_CITATIONS', bioBco.BIOCOMPUTE_BCO_CITATIONS],
+    ['CROISSANT_RAI_CITATIONS', croissantRai.CROISSANT_RAI_CITATIONS],
   ];
   let totalCitationEntriesChecked = 0;
   for (const [tblName, tblObj] of citationTables) {
